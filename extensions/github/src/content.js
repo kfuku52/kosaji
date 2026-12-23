@@ -869,13 +869,19 @@
       return true;
     }
 
+    // The target query covers attached children. Check moved and detached
+    // nodes separately, and never reuse a result across observer callbacks.
+    const checkedTargets = new Set();
     return relevantRecords.some((mutation) => {
-      if (timelineApi.containsRelevantTimelineNode(mutation.target)) return true;
-      for (const propertyName of ["addedNodes", "removedNodes"]) {
-        const nodes = boundedMutationItems(mutation[propertyName], 200);
-        if (nodes.some(timelineApi.containsRelevantTimelineNode)) return true;
+      const target = mutation.target;
+      if (!checkedTargets.has(target)) {
+        if (timelineApi.containsRelevantTimelineNode(target)) return true;
+        checkedTargets.add(target);
       }
-      return false;
+      const added = boundedMutationItems(mutation.addedNodes, 200);
+      return added.some(node => (target?.nodeType !== 1 || node.parentNode !== target)
+        && timelineApi.containsRelevantTimelineNode(node))
+        || boundedMutationItems(mutation.removedNodes, 200).some(timelineApi.containsRelevantTimelineNode);
     });
   }
 

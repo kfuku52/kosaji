@@ -33,6 +33,7 @@ function fixture({tabCount=1, runCount=3000, fieldCount=73, tables=false}) {
   for(let f=0;f<fieldCount;f++) {
    const r=Math.floor(f*runCount/fieldCount); const startIndex=textRuns[r].startIndex+1; const endIndex=textRuns[Math.min(r+1,runCount-1)].endIndex-1;
    const field=baseline.buildEmptyField(`T${t}${String(f).padStart(4,'0')}`);
+   textRuns[r].textRun.textStyle = { link: { url: field.linkUrl }, bold: f % 2 === 0 };
    for(const [chunk,name] of field.fieldRangeNames.entries()) namedRanges[name]={namedRanges:[{name,namedRangeId:`${field.fieldId}-${chunk}`,ranges:[{startIndex,endIndex}]}]};
   }
   const content=tables?paragraphs.flatMap((p,i)=>i%40===0?[{table:{tableRows:[{tableCells:[{content:[p]}]}]}}]:i%41===0?[{tableOfContents:{content:[p]}}]:[p]):paragraphs;
@@ -42,6 +43,32 @@ function fixture({tabCount=1, runCount=3000, fieldCount=73, tables=false}) {
  if(tabs.length>1) tabs[0].childTabs=[tabs.pop()];
  return {revisionId:'revision-0',tabs};
 }
+// Sample the beginning, middle and end of the document. A style lookup is
+// part of an edit and runs against the current document, without a warm index.
+function measureStyleLookups(document, fields, cycles) {
+  const targets = [fields[0], fields[Math.floor(fields.length / 2)], fields.at(-1)];
+  const read = api => targets.map(field => api.textStyleAt(document, field.range));
+  const expected = read(baseline);
+  assert.deepEqual(expected.map(style => style.link.url), targets.map(field => field.linkUrl));
+  assert.deepEqual(read(candidate), expected);
+  const variants = { baseline, candidate };
+  const samples = { baseline: [], candidate: [] };
+  const cpuSamples = { baseline: [], candidate: [] };
+  for (let round = -2; round < 9; round++) {
+    for (const name of round % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']) {
+      const result = times(() => read(variants[name]), cycles);
+      if (round < 0) continue;
+      samples[name].push(result.ms);
+      cpuSamples[name].push(result.cpuMs);
+    }
+  }
+  return {
+    lookups: targets.length, cycles, samples, cpuSamples,
+    medianMs: { baseline: median(samples.baseline), candidate: median(samples.candidate) },
+    cpuMedianMs: { baseline: median(cpuSamples.baseline), candidate: median(cpuSamples.candidate) },
+  };
+}
+
 const results=[];
 for(const config of [{name:'realistic',runCount:3000,fieldCount:73,cycles:15},{name:'large',runCount:20000,fieldCount:1000,cycles:1},{name:'tabs_tables',tabCount:4,runCount:4000,fieldCount:200,tables:true,cycles:3}]) {
  const doc=fixture(config); const fields=baseline.listActiveFields(doc);
@@ -56,7 +83,7 @@ for(const config of [{name:'realistic',runCount:3000,fieldCount:73,cycles:15},{n
   const module=label==='baseline'?baseline:candidate; const fresh=structuredClone(doc);
   const result=times(()=>module.listActiveFields(fresh).map(field=>module.fieldText(fresh,field)),1); full[label].push(result.ms); fullCpu[label].push(result.cpuMs);
  }
- results.push({name:config.name,fields:fields.length,runs:config.runCount*(config.tabCount??1),samples,cpuSamples,cpuMedianMs:{baseline:median(cpuSamples.baseline),candidate:median(cpuSamples.candidate)},coldCpuMedianMs:{baseline:median(fullCpu.baseline),candidate:median(fullCpu.candidate)},medianMs:{baseline:median(samples.baseline),candidate:median(samples.candidate)},fullReadColdMedianMs:{baseline:median(full.baseline),candidate:median(full.candidate)},outputDigest:createHash('sha256').update(JSON.stringify(read(baseline))).digest('hex')});
+ results.push({name:config.name,styleLookups:measureStyleLookups(doc,fields,config.cycles),fields:fields.length,runs:config.runCount*(config.tabCount??1),samples,cpuSamples,cpuMedianMs:{baseline:median(cpuSamples.baseline),candidate:median(cpuSamples.candidate)},coldCpuMedianMs:{baseline:median(fullCpu.baseline),candidate:median(fullCpu.candidate)},medianMs:{baseline:median(samples.baseline),candidate:median(samples.candidate)},fullReadColdMedianMs:{baseline:median(full.baseline),candidate:median(full.candidate)},outputDigest:createHash('sha256').update(JSON.stringify(read(baseline))).digest('hex')});
 }
 // Differential coverage: clipping, gaps, equal boundaries, overlap, out-of-order,
 // body/header/footnote isolation, malformed query geometry, UTF-16 split points.

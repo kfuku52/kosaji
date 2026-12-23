@@ -30,18 +30,13 @@
       try { return Boolean(node.querySelector('input[role="combobox"]')); } catch { return false; }
     }
 
-    /** @param {Element} node @param {Element} scope */
-    function isPending(node, scope) {
-      /** @type {Element | null} */
-      let current = node;
-      for (let depth = 0; current && depth < 16; current = current.parentElement, depth += 1) {
-        if (/^(?:input|textarea)$/i.test(current.tagName)
-          || attribute(current, "contenteditable") === "true"
-          || attribute(current, "role") === "combobox"
-          || (attribute(current, "role") === "listbox" && !isSelectedRecipientList(current))) return true;
-        if (current === scope) return false;
-      }
-      return true;
+    /** @param {Element} node */
+    function isPending(node) {
+      const role = attribute(node, "role");
+      return /^(?:input|textarea)$/i.test(node.tagName)
+        || attribute(node, "contenteditable") === "true"
+        || role === "combobox"
+        || (role === "listbox" && !isSelectedRecipientList(node));
     }
 
     /** @param {Element} scope @param {string} email */
@@ -49,54 +44,56 @@
       const target = emailApi.emailComparisonKey(email);
       if (!target || !emailApi.uniqueEmailCandidates(email).length) return false;
       let nodes;
-      try { nodes = [scope, ...Array.from(scope.querySelectorAll(CANDIDATES))]; } catch { return false; }
-      if (nodes.length > MAX_NODES) return false;
-      // Nested labels share chip ancestors. Reuse their parsing only within this
-      // read so Gmail edits are observed on the next recipient check.
-      /** @type {WeakMap<Element, {explicit: boolean, invalid: boolean, addresses: string[]}>} */
-      const addressStates = new WeakMap();
-      return nodes.some((node) => {
-        if (isPending(node, scope)) return false;
-        // A nested label belongs to its enclosing chip. It cannot establish a
-        // second recipient, even when its text looks like an email address.
-        const addresses = [];
-        let explicit = false;
-        let invalid = false;
-        /** @type {Element | null} */
-        let owner = node;
-        while (owner) {
-          let state = addressStates.get(owner);
-          if (!state) {
-            state = { explicit: false, invalid: false, addresses: [] };
-            for (const name of ADDRESS_ATTRIBUTES) {
-              const value = attribute(owner, name);
-              if (!value) continue;
-              state.explicit = true;
-              const candidates = emailApi.uniqueEmailCandidates(value);
-              if (candidates.length !== 1) state.invalid = true;
-              state.addresses.push(...candidates);
-            }
-            addressStates.set(owner, state);
+      try { nodes = scope.querySelectorAll(CANDIDATES); } catch { return false; }
+      if (nodes.length + 1 > MAX_NODES) return false;
+
+      // A pending, ambiguous or different chip rules out all its nested labels.
+      // Cache only for this read and count the entire path, including the scope.
+      /** @typedef {{depth: number, explicit: boolean}} State */
+      /** @type {WeakMap<Element, State | null>} */
+      const states = new WeakMap();
+      /** @param {Element | null} node @param {number} budget @returns {State | null} */
+      function recipientState(node, budget) {
+        if (!node || !budget) return null;
+        const cached = states.get(node);
+        if (cached !== undefined) return cached && cached.depth <= budget ? cached : null;
+        const parent = node === scope ? { depth: 0, explicit: false }
+          : recipientState(node.parentElement, budget - 1);
+        if (!parent) return null;
+        if (isPending(node)) {
+          states.set(node, null);
+          return null;
+        }
+        let explicit = parent.explicit;
+        for (const name of ADDRESS_ATTRIBUTES) {
+          const value = attribute(node, name);
+          if (!value) continue;
+          const candidates = emailApi.uniqueEmailCandidates(value);
+          if (candidates.length !== 1 || emailApi.emailComparisonKey(candidates[0]) !== target) {
+            states.set(node, null);
+            return null;
           }
-          explicit ||= state.explicit;
-          invalid ||= state.invalid;
-          addresses.push(...state.addresses);
-          if (owner === scope) break;
-          owner = owner.parentElement;
+          explicit = true;
         }
-        if (explicit) {
-          if (invalid) return false;
-          const identities = new Set(addresses.map(emailApi.emailComparisonKey));
-          return identities.size === 1 && identities.has(target);
-        }
+        const state = { depth: parent.depth + 1, explicit };
+        states.set(node, state);
+        return state;
+      }
+
+      for (let index = 0; index <= nodes.length; index += 1) {
+        const node = index === 0 ? scope : nodes[index - 1];
+        const state = recipientState(node, 16);
+        if (!state) continue;
+        if (state.explicit) return true;
         // A row's aggregated text can contain a pending input or suggestions.
         // Only a non-editable leaf label is usable as address evidence.
-        if (node.children?.length) return false;
+        if (node.children?.length) continue;
         const identities = new Set([...LABEL_ATTRIBUTES.map((name) => attribute(node, name)), text(node)]
           .flatMap(emailApi.uniqueEmailCandidates)
           .map(emailApi.emailComparisonKey));
-        return identities.size === 1 && identities.has(target);
-      });
+        if (identities.size === 1 && identities.has(target)) return true;
+      }
+      return false;
     }
 
     return Object.freeze({ hasCommittedRecipient });

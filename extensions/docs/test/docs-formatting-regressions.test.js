@@ -163,6 +163,21 @@ test("removing field code removes the active link while preserving each text run
   assert.equal(requests.some(request => request.deleteContentRange || request.insertText), false);
 });
 
+test("style lookup stops at the first matching run inside nested tables", () => {
+  const part = { startIndex: 1, endIndex: 3, textRun: { content: "AB", textStyle: sourceStyle } };
+  const content = [
+    { table: { tableRows: [{ tableCells: [{ content: [
+      { tableOfContents: { content: [{ paragraph: { elements: [part] } }] } }
+    ] }] }] } },
+    { get paragraph() { throw new Error("read past first match"); } }
+  ];
+  const document = { tabs: [{ tabProperties: { tabId: "t.0" }, documentTab: { body: { content } } }] };
+  const range = { startIndex: 2, endIndex: 3 };
+  assert.deepEqual(textStyleAt(document, range), sourceStyle);
+  delete part.textRun.textStyle;
+  assert.deepEqual(textStyleAt(document, range), {});
+});
+
 test("style preservation selects the exact tab and segment and clips unlink requests", () => {
   const segment = textStyle => ({ content: [{ paragraph: { elements: [
     { startIndex: 1, endIndex: 6, textRun: { content: "ABCDE", textStyle } },

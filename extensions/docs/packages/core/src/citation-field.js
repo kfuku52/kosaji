@@ -83,12 +83,23 @@ export function encodeNamedRanges(prefix, value) {
 }
 
 export function decodeNamedRanges(prefix, names) {
-  const chunks = names
-    .filter((name) => name.startsWith(prefix))
-    .map((name) => ({ index: Number(name.slice(prefix.length, prefix.length + 3)), value: name.slice(prefix.length + 3) }))
-    .sort((left, right) => left.index - right.index);
-  invariant(chunks.every((chunk, index) => chunk.index === index), "INVALID_FIELD_DATA", "Named-range chunks are incomplete.");
-  return chunks.map((chunk) => chunk.value).join("");
+  const chunks = [];
+  let count = 0;
+  const offset = prefix.length + 3;
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue;
+    const index = Number(name.slice(prefix.length, offset));
+    invariant(
+      Number.isInteger(index) && index >= 0 && index < names.length && chunks[index] === undefined,
+      "INVALID_FIELD_DATA",
+      "Named-range chunks are incomplete.",
+    );
+    chunks[index] = name.slice(offset);
+    count++;
+  }
+  // Unique indices fill every slot from zero exactly when there are no gaps.
+  invariant(chunks.length === count, "INVALID_FIELD_DATA", "Named-range chunks are incomplete.");
+  return chunks.join("");
 }
 
 export function stableProcessorId(itemUri) {
@@ -271,17 +282,23 @@ export function existingDocumentData(document) {
 // number spellings and unknown properties. Keep the parsed public reader above
 // for callers that already expect an object for JSON document preferences.
 export function existingDocumentDataString(document) {
-  const names = new Set(Object.keys(document.namedRanges ?? {}));
+  const names = new Set();
+  collectDocumentNames(document.namedRanges, names);
   collectTabNamedRanges(document.tabs ?? [], names);
-  const documentNames = [...names].filter((name) => name.startsWith("Z_D"));
-  if (documentNames.length === 0) return undefined;
-  const encoded = decodeNamedRanges("Z_D", documentNames);
+  if (!names.size) return undefined;
+  const encoded = decodeNamedRanges("Z_D", [...names]);
   return validateDocumentDataString(encoded);
+}
+
+function collectDocumentNames(namedRanges, names) {
+  for (const name of Object.keys(namedRanges ?? {})) {
+    if (name.startsWith("Z_D")) names.add(name);
+  }
 }
 
 function collectTabNamedRanges(tabs, names) {
   for (const tab of tabs) {
-    for (const name of Object.keys(tab.documentTab?.namedRanges ?? {})) names.add(name);
+    collectDocumentNames(tab.documentTab?.namedRanges, names);
     collectTabNamedRanges(tab.childTabs ?? [], names);
   }
 }

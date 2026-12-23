@@ -38,6 +38,8 @@
   let busy = false;
   let countdownTimer = null;
   let timeFormatter = null;
+  const formattedTimes = new Map();
+  const labels = new Map();
 
   elements.connect.addEventListener("click", () => runAction("kosaji.authorize"));
   elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
@@ -75,6 +77,12 @@
     return globalThis.KosajiI18n
       ? KosajiI18n.t(key, substitutions, fallback)
       : fallback;
+  }
+
+  // Only for fixed labels shared by multiple rows in the same render.
+  function rowLabel(key, fallback) {
+    if (!labels.has(key)) labels.set(key, t(key, fallback));
+    return labels.get(key);
   }
 
   function send(type, payload = {}) {
@@ -146,6 +154,8 @@
 
   function render(value) {
     timeFormatter = null;
+    formattedTimes.clear();
+    labels.clear();
     dashboard = value;
     elements.loading.hidden = true;
     elements.disconnected.hidden = Boolean(value.connected);
@@ -190,13 +200,8 @@
         : value.lastSyncError
           ? t("status_using_saved_calendar", "Using saved Calendar data")
           : t("status_calendar_ready", "Calendar ready");
-    elements.syncDetail.textContent = value.lastSyncAt
-      ? t(
-        "last_synced",
-        `Updated ${relativeTime(value.lastSyncAt)}`,
-        [relativeTime(value.lastSyncAt)]
-      )
-      : "";
+    const lastSync = value.lastSyncAt && relativeTime(value.lastSyncAt);
+    elements.syncDetail.textContent = lastSync ? t("last_synced", `Updated ${lastSync}`, [lastSync]) : "";
     elements.pause.textContent = value.paused
       ? t("resume_button", "Resume")
       : t("pause_today_button", "Pause today");
@@ -226,7 +231,6 @@
     elements.nextActions.hidden = !event.meetingUrl;
     elements.skipNext.hidden = !event.autoOpenEligible;
     updateCountdown(event.startMs);
-    countdownTimer = setInterval(() => updateCountdown(event.startMs), 1000);
   }
 
   function renderGuard(alerts, enabled) {
@@ -269,10 +273,10 @@
       title.textContent = event.title;
       const detail = document.createElement("small");
       detail.textContent = event.provider
-        ? t("zoom_meeting_label", "Zoom meeting")
+        ? rowLabel("zoom_meeting_label", "Zoom meeting")
         : event.flags.includes("missing_link")
-          ? t("meeting_link_missing_short", "Meeting link missing")
-          : t("calendar_event_label", "Calendar event");
+          ? rowLabel("meeting_link_missing_short", "Meeting link missing")
+          : rowLabel("calendar_event_label", "Calendar event");
       copy.append(title, detail);
 
       row.append(time, copy);
@@ -282,7 +286,7 @@
         join.className = "join-small";
         join.dataset.eventId = event.id;
         join.dataset.startMs = String(event.startMs);
-        join.textContent = t("join_button", "Join");
+        join.textContent = rowLabel("join_button", "Join");
         row.append(join);
       }
       elements.upcomingList.append(row);
@@ -291,7 +295,7 @@
 
   function renderFlags(container, event) {
     if (event.provider === "zoom") {
-      addChip(container, t("zoom_meeting_label", "Zoom meeting"), "");
+      addChip(container, rowLabel("zoom_meeting_label", "Zoom meeting"), "");
     }
     event.flags.forEach((flag) => {
       addChip(
@@ -310,10 +314,10 @@
   }
 
   const flagLabels = {
-    get missing_link() { return t("flag_missing_link", "Meeting link missing"); },
-    get needs_action() { return t("flag_needs_action", "Response needed"); },
-    get overlap() { return t("flag_overlap", "Overlapping event"); },
-    get tentative() { return t("flag_tentative", "Tentative"); }
+    get missing_link() { return rowLabel("flag_missing_link", "Meeting link missing"); },
+    get needs_action() { return rowLabel("flag_needs_action", "Response needed"); },
+    get overlap() { return rowLabel("flag_overlap", "Overlapping event"); },
+    get tentative() { return rowLabel("flag_tentative", "Tentative"); }
   };
 
   function flagText(flag) {
@@ -323,10 +327,15 @@
   function updateCountdown(startMs) {
     const delta = Number(startMs) - Date.now();
     if (delta <= 0) {
+      countdownTimer = null;
       elements.countdown.textContent = t("starting_now", "Starting now");
       return;
     }
     const minutes = Math.floor(delta / 60_000);
+    // Keep the one-second display cadence but skip ticks that would show
+    // the same whole minute. Recompute from the clock after every wakeup.
+    const secondsToChange = minutes >= 1 ? Math.floor((delta % 60_000) / 1000) + 1 : 1;
+    countdownTimer = setTimeout(() => updateCountdown(startMs), secondsToChange * 1000);
     if (minutes >= 60) {
       const hours = Math.floor(minutes / 60);
       const remainder = minutes % 60;
@@ -354,8 +363,8 @@
   }
 
   function stopCountdown() {
-    if (countdownTimer) {
-      clearInterval(countdownTimer);
+    if (countdownTimer !== null) {
+      clearTimeout(countdownTimer);
       countdownTimer = null;
     }
   }
@@ -376,10 +385,14 @@
   }
 
   function formatTime(value) {
-    return (timeFormatter ||= new Intl.DateTimeFormat(undefined, {
+    if (formattedTimes.has(value)) return formattedTimes.get(value);
+    timeFormatter ||= new Intl.DateTimeFormat(undefined, {
       hour: "2-digit",
       minute: "2-digit"
-    })).format(new Date(value));
+    });
+    const result = timeFormatter.format(new Date(value));
+    formattedTimes.set(value, result);
+    return result;
   }
 
   function relativeTime(value) {

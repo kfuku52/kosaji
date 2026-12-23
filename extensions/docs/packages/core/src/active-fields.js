@@ -5,8 +5,9 @@ import { validateDocsInsertText } from "./validate.js";
 
 export { validateDocumentDataString } from "./citation-field.js";
 
-const FIELD_NAME = /^Z_F([A-Za-z0-9]{6})([0-9]{3})([\s\S]*)$/;
-const DOCUMENT_NAME = /^Z_D([0-9]{3})([\s\S]*)$/;
+// Only the prefix identifies a chunk. The remaining payload is opaque.
+const FIELD_NAME = /^Z_F([A-Za-z0-9]{6})[0-9]{3}/;
+const DOCUMENT_NAME = /^Z_D[0-9]{3}/;
 const ITEM_CODE_PREFIX = "ITEM CSL_CITATION ";
 const EXACT_ITEM_URI = /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/;
 const MAX_FIELD_CODE = 1024 * 1024;
@@ -20,9 +21,9 @@ export function listActiveFields(document) {
     const match = entry.name.match(FIELD_NAME);
     if (!match) continue;
     const [, fieldId] = match;
-    const group = grouped.get(fieldId) ?? [];
-    group.push(entry);
-    grouped.set(fieldId, group);
+    const group = grouped.get(fieldId);
+    if (group) group.push(entry);
+    else grouped.set(fieldId, [entry]);
   }
   return [...grouped]
     .map(([fieldId, group]) => decodeField(fieldId, group))
@@ -316,10 +317,8 @@ export function listCitationPlaceholders(document, requestedIds) {
     "Citation placeholder identities are invalid.",
   );
   const requested = new Set(requestedIds);
-  const runs = [];
-  walkStyledTextRuns(document, undefined, undefined, runs);
   const matches = [];
-  for (const run of runs) {
+  for (const run of styledTextRuns(document)) {
     const placeholderId = placeholderIdFromLink(run.linkUrl);
     if (!placeholderId || !requested.has(placeholderId)) continue;
     const previous = matches[matches.length - 1];
@@ -411,19 +410,18 @@ export function buildRemoveFieldCodeRequests(field, document) {
 
 /** @returns {import("./docs-request.js").DocsTextStyle} */
 export function textStyleAt(document, range) {
-  return styledRunsInRange(document, range)[0]?.textStyle ?? {};
+  return styledTextRuns(document, range).next().value?.textStyle ?? {};
 }
 
 function styledRunsInRange(document, range) {
-  const tabId = range.tabId ?? document.tabs?.[0]?.tabProperties?.tabId;
   const runs = [];
-  walkStyledTextRuns(document, tabId, range.segmentId, runs);
-  return runs.filter(run => run.tabId === tabId && run.segmentId === range.segmentId
-    && run.startIndex < range.endIndex && run.endIndex > range.startIndex)
-    .map(run => ({
+  for (const run of styledTextRuns(document, range)) {
+    runs.push({
       range: { ...range, startIndex: Math.max(range.startIndex, run.startIndex), endIndex: Math.min(range.endIndex, run.endIndex) },
       textStyle: run.textStyle ?? {},
-    }));
+    });
+  }
+  return runs;
 }
 
 export function fieldText(document, field) {
@@ -438,16 +436,16 @@ export function fieldText(document, field) {
       else limit = middle;
     }
   }
-  const text = [];
+  let text = "";
   for (let index = first; index < runs.length; index += 1) {
     const run = runs[index];
     if (searchable && run.startIndex >= field.range.endIndex) break;
     const start = Math.max(run.startIndex, field.range.startIndex);
     const end = Math.min(run.endIndex, field.range.endIndex);
     if (end <= start) continue;
-    text.push(run.content.slice(start - run.startIndex, end - run.startIndex));
+    text += run.content.slice(start - run.startIndex, end - run.startIndex);
   }
-  return text.join("");
+  return text;
 }
 
 function cachedTextRuns(document, tabId, segmentId) {
@@ -573,17 +571,18 @@ export function parseSafeHtml(value) {
 }
 
 function decodeField(fieldId, entries) {
-  const names = [...new Set(entries.map((entry) => entry.name))];
+  const names = entries.length === 1 ? [entries[0].name] : [...new Set(entries.map(entry => entry.name))];
   const code = decodeNamedRanges(`Z_F${fieldId}`, names);
   invariant(code.length <= MAX_FIELD_CODE, "INVALID_FIELD_CODE", "Active field data is too large.");
-  const ranges = entries.flatMap((entry) => entry.ranges);
-  invariant(ranges.length > 0, "INVALID_FIELD_RANGE", "Active field has no document range.");
-  const range = normalizedRange(ranges[0]);
-  invariant(
-    ranges.every((entry) => sameRange(range, normalizedRange(entry))),
-    "INVALID_FIELD_RANGE",
-    "Active field chunks do not share one document range.",
-  );
+  // collectNamedRangeMap already validated and normalized each chunk.
+  let range;
+  for (const entry of entries) {
+    for (const part of entry.ranges) {
+      if (!range) range = { ...part };
+      else invariant(sameRange(range, part), "INVALID_FIELD_RANGE", "Active field chunks do not share one document range.");
+    }
+  }
+  invariant(range, "INVALID_FIELD_RANGE", "Active field has no document range.");
   const field = {
     fieldId,
     code,
@@ -652,61 +651,74 @@ function walkTextRuns(document, requestedTabId, requestedSegmentId, result) {
   walkDocumentText(document, requestedSegmentId, result);
 }
 
-function walkStyledTextRuns(document, requestedTabId, requestedSegmentId, result) {
+// Placeholder discovery visits all containers. A range lookup stays in one
+// tab and segment and can stop as soon as the first matching style is found.
+function* styledTextRuns(document, range) {
+  const tabId = range?.tabId ?? document.tabs?.[0]?.tabProperties?.tabId;
   if (Array.isArray(document.tabs)) {
-    walkStyledTextTabs(document.tabs, requestedTabId, requestedSegmentId, result);
-    return;
+    yield* styledTextTabs(document.tabs, tabId, range);
+  } else if (tabId === undefined) {
+    yield* styledDocumentText(document, undefined, range);
   }
-  walkStyledDocumentText(document, undefined, requestedSegmentId, result);
 }
 
-function walkStyledTextTabs(tabs, requestedTabId, requestedSegmentId, result) {
+function* styledTextTabs(tabs, requestedTabId, range) {
   for (const tab of tabs) {
     const tabId = tab.tabProperties?.tabId;
-    if (!requestedTabId || tabId === requestedTabId) {
-      walkStyledDocumentText(tab.documentTab ?? {}, tabId, requestedSegmentId, result);
+    if (!range || tabId === requestedTabId) {
+      yield* styledDocumentText(tab.documentTab ?? {}, tabId, range);
     }
-    walkStyledTextTabs(tab.childTabs ?? [], requestedTabId, requestedSegmentId, result);
+    if (tab.childTabs) yield* styledTextTabs(tab.childTabs, requestedTabId, range);
   }
 }
 
-function walkStyledDocumentText(document, tabId, requestedSegmentId, result) {
-  if (!requestedSegmentId) {
-    walkStyledStructuralText(document.body?.content ?? [], tabId, undefined, result);
+function* styledDocumentText(document, tabId, range) {
+  if (range?.segmentId === undefined) {
+    yield* styledStructuralText(document.body?.content ?? [], tabId, undefined, range);
+    if (range) return;
   }
   for (const collection of [document.headers, document.footers, document.footnotes]) {
     for (const [segmentId, segment] of Object.entries(collection ?? {})) {
-      if (!requestedSegmentId || segmentId === requestedSegmentId) {
-        walkStyledStructuralText(segment.content ?? [], tabId, segmentId, result);
+      if (!range || segmentId === range.segmentId) {
+        yield* styledStructuralText(segment.content ?? [], tabId, segmentId, range);
       }
     }
   }
 }
 
-function walkStyledStructuralText(elements, tabId, segmentId, result) {
+function* styledStructuralText(elements, tabId, segmentId, range) {
   for (const element of elements) {
-    for (const paragraphElement of element.paragraph?.elements ?? []) {
+    for (const part of element.paragraph?.elements ?? []) {
+      if (range) {
+        if (!(part.startIndex < range.endIndex && part.endIndex > range.startIndex)) continue;
+      } else if (!part.textRun?.textStyle?.link?.url) {
+        continue; // Only links can be citation placeholders.
+      }
       if (
-        typeof paragraphElement.textRun?.content === "string"
-        && Number.isInteger(paragraphElement.startIndex)
-        && Number.isInteger(paragraphElement.endIndex)
+        typeof part.textRun?.content === "string"
+        && Number.isInteger(part.startIndex)
+        && Number.isInteger(part.endIndex)
       ) {
-        result.push({
+        yield {
           tabId,
           segmentId,
-          startIndex: paragraphElement.startIndex,
-          endIndex: paragraphElement.endIndex,
-          linkUrl: paragraphElement.textRun.textStyle?.link?.url,
-          textStyle: paragraphElement.textRun.textStyle,
-        });
+          startIndex: part.startIndex,
+          endIndex: part.endIndex,
+          linkUrl: part.textRun.textStyle?.link?.url,
+          textStyle: part.textRun.textStyle,
+        };
       }
     }
-    for (const row of element.table?.tableRows ?? []) {
-      for (const cell of row.tableCells ?? []) {
-        walkStyledStructuralText(cell.content ?? [], tabId, segmentId, result);
+    if (element.table) {
+      for (const row of element.table.tableRows ?? []) {
+        for (const cell of row.tableCells ?? []) {
+          yield* styledStructuralText(cell.content ?? [], tabId, segmentId, range);
+        }
       }
     }
-    walkStyledStructuralText(element.tableOfContents?.content ?? [], tabId, segmentId, result);
+    if (element.tableOfContents?.content) {
+      yield* styledStructuralText(element.tableOfContents.content, tabId, segmentId, range);
+    }
   }
 }
 
@@ -752,7 +764,7 @@ function walkStructuralText(elements, result) {
     for (const row of element.table?.tableRows ?? []) {
       for (const cell of row.tableCells ?? []) walkStructuralText(cell.content ?? [], result);
     }
-    walkStructuralText(element.tableOfContents?.content ?? [], result);
+    if (element.tableOfContents?.content) walkStructuralText(element.tableOfContents.content, result);
   }
 }
 
@@ -763,13 +775,13 @@ function collectNamedRangeMap(namedRanges, tabId, result) {
       result.push({
         name: namedRange.name,
         namedRangeId: namedRange.namedRangeId,
-        ranges: (namedRange.ranges ?? []).map((range) => normalizedRange({ ...range, ...(tabId ? { tabId } : {}) })),
+        ranges: (namedRange.ranges ?? []).map(range => normalizedRange(range, tabId)),
       });
     }
   }
 }
 
-function normalizedRange(range) {
+function normalizedRange(range, containingTabId) {
   invariant(
     Number.isInteger(range?.startIndex)
       && Number.isInteger(range?.endIndex)
@@ -777,8 +789,9 @@ function normalizedRange(range) {
     "INVALID_FIELD_RANGE",
     "Active field range is invalid.",
   );
+  const tabId = containingTabId || range.tabId;
   return {
-    ...(typeof range.tabId === "string" ? { tabId: range.tabId } : {}),
+    ...(typeof tabId === "string" ? { tabId } : {}),
     ...(typeof range.segmentId === "string" ? { segmentId: range.segmentId } : {}),
     startIndex: range.startIndex,
     endIndex: range.endIndex,

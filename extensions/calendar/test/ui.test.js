@@ -17,7 +17,7 @@ function messageKeys(html) {
   return [...html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/gu)].map((match) => match[1]);
 }
 
-async function pageHarness(page, responder, i18n) {
+async function pageHarness(page, responder, i18n, clock = {}) {
   const nodes = new Map();
   function element(tag = "div") {
     const listeners = {};
@@ -38,7 +38,7 @@ async function pageHarness(page, responder, i18n) {
   }
   const requests = [];
   const context = vm.createContext({
-    Date, Intl, setTimeout, setInterval: () => 1, clearInterval() {},
+    Date, Intl, setTimeout: () => 1, clearTimeout() {}, ...clock,
     KosajiCalendarSettings: Settings,
     document: {
       documentElement: {},
@@ -90,6 +90,49 @@ test("a failed manual refresh also marks the displayed cache as stale", async ()
   assert.equal(nodes.get("disconnected").hidden, true);
   assert.equal(nodes.get("sync-status").textContent, "Using saved Calendar data");
   assert.equal(nodes.get("action-error").textContent, "Refresh failed");
+});
+
+test("countdown skips unchanged minutes, switches to seconds, and stops on refresh or start", async () => {
+  let now = Date.parse("2026-10-23T01:00:00Z");
+  const pending = new Map();
+  const clock = {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
+    clearTimeout(callback) { pending.delete(callback); }
+  };
+  const startMs = now + 3_600_000;
+  const nextEvent = {
+    startMs, start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    flags: [], title: "Planning"
+  };
+  const value = dashboard();
+  value.deck.nextEvent = nextEvent;
+  const { nodes } = await pageHarness("popup", () => value, undefined, clock);
+  const countdown = nodes.get("countdown");
+  assert.equal(countdown.textContent, "in 1h 0m");
+  value.deck.nextEvent = null;
+  await nodes.get("refresh").trigger("click");
+  assert.equal(pending.size, 0);
+  value.deck.nextEvent = nextEvent;
+  await nodes.get("refresh").trigger("click");
+  let ticks = 0;
+  for (let second = 1; second <= 3600; second++) {
+    assert.equal(pending.size, 1);
+    const [[callback, delay]] = pending;
+    now += 1000;
+    if (delay === 1000) {
+      pending.delete(callback);
+      callback();
+      ticks++;
+    } else {
+      pending.set(callback, delay - 1000);
+    }
+    const left = 3600 - second;
+    const expected = left >= 60 ? `in ${Math.floor(left / 60)}m` : left ? `in ${left}s` : "Starting now";
+    assert.equal(countdown.textContent, expected);
+  }
+  assert.equal(ticks, 119);
+  assert.equal(pending.size, 0);
 });
 
 test("popup refreshes flag translations and retains fallback and unknown labels", async () => {

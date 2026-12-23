@@ -203,6 +203,23 @@ test("replaces field text and code with bounded rich-text requests", () => {
   assert.ok(codeRequests.some((request) => request.createNamedRange));
 });
 
+test("duplicate chunks retain all range IDs and require identical normalized geometry", () => {
+  const document = fixtureDocument();
+  const ranges = document.tabs[0].documentTab.namedRanges;
+  const name = Object.keys(ranges).find(key => key.startsWith("Z_F"));
+  const copy = structuredClone(ranges[name].namedRanges[0]);
+  copy.namedRangeId = "duplicate";
+  copy.ranges[0].tabId = "ignored-in-favor-of-container";
+  ranges[name].namedRanges.push(copy);
+  const [field] = listActiveFields(document);
+  assert.ok(field.entries.some(entry => entry.namedRangeId === "duplicate"));
+  assert.equal(field.range.tabId, "t.0");
+  field.range.endIndex++;
+  assert.equal(field.entries[0].ranges[0].endIndex, 9);
+  copy.ranges[0].segmentId = "footnote";
+  assert.throws(() => listActiveFields(document), { code: "INVALID_FIELD_RANGE" });
+});
+
 test("rejects malformed active-field identities and unsafe HTML size", () => {
   const document = fixtureDocument();
   const name = Object.keys(document.tabs[0].documentTab.namedRanges)

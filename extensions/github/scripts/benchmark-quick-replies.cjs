@@ -22,7 +22,12 @@ const coreSource = readFileSync(path.join(root, "src/quick-replies-core.js"), "u
 const warmups = 10;
 const cycles = 100;
 const samples = 7;
-const counts = [1, 20, 200];
+const workloads = [
+  { count: 1, targets: 1 },
+  { count: 20, targets: 1 },
+  { count: 200, targets: 1 },
+  { count: 200, targets: 200 }
+];
 
 function mutationFunctions(source) {
   const helper = source.indexOf("  function someMutationNodes(");
@@ -78,17 +83,21 @@ async function main() {
         if (records.length !== 1) throw new Error("Expected one child-list mutation");
         return records;
       };
-      const batches = new Map();
-      for (const count of ${JSON.stringify(counts)}) {
+      const batches = [];
+      for (const { count, targets } of ${JSON.stringify(workloads)}) {
         const target = document.createElement("div");
+        const parents = targets === 1 ? [target] : Array.from({ length: targets }, () => document.createElement("div"));
+        if (targets > 1) target.append(...parents);
         const observer = new MutationObserver(() => {});
         observer.observe(target, { childList: true, subtree: true });
-        for (let index = 0; index < count; index += 1) target.append(document.createElement("span"));
+        for (let index = 0; index < count; index += 1) parents[index % targets].append(document.createElement("span"));
         const records = observer.takeRecords();
         observer.disconnect();
-        if (records.length !== count) throw new Error("Unexpected mutation batch size");
+        if (records.length !== count || new Set(records.map(record => record.target)).size !== targets) {
+          throw new Error("Unexpected mutation batch size or targets");
+        }
         check(count + " irrelevant records", records, false);
-        batches.set(count, records);
+        batches.push(records);
       }
       for (const index of [199, 200]) {
         const target = document.createElement("div");
@@ -134,10 +143,10 @@ async function main() {
 
     const results = [];
     // One CDP evaluation per workload keeps each call within the 15-second timeout.
-    for (const count of counts) {
+    for (const [index, { count, targets }] of workloads.entries()) {
       results.push(await page.evaluate(`(() => {
         const { variants, batches } = globalThis.__KosajiQuickRepliesBenchmark;
-        const records = batches.get(${count});
+        const records = batches[${index}];
         for (let warmup = 0; warmup < ${warmups}; warmup += 1) {
           variants.baseline(records); variants.candidate(records);
         }
@@ -155,7 +164,7 @@ async function main() {
         }
         const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
         const baselineMs = median(times.baseline), candidateMs = median(times.candidate);
-        return { count: ${count}, baselineMs, candidateMs,
+        return { count: ${count}, targets: ${targets}, baselineMs, candidateMs,
           reductionPercent: (1 - candidateMs / baselineMs) * 100, times };
       })()`));
     }

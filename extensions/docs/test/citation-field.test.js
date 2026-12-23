@@ -55,6 +55,20 @@ test("empty payload still produces a numbered chunk", () => {
   assert.deepEqual(encodeNamedRanges("Z_D", ""), ["Z_D000"]);
 });
 
+test("decoding reorders chunks and rejects duplicates, gaps and invalid indices", () => {
+  const names = ["Z_D002last", "unrelated", "Z_D000first", "Z_D001"];
+  assert.equal(decodeNamedRanges("Z_D", names), "firstlast");
+  for (const invalid of [
+    ["Z_D000", "Z_D000second"],
+    ["Z_D000", "unrelated", "Z_D002last"],
+    ["Z_D001only"],
+    ["Z_Dxxxinvalid"],
+    ["Z_D9e9invalid"]
+  ]) {
+    assert.throws(() => decodeNamedRanges("Z_D", invalid), { code: "INVALID_FIELD_DATA" });
+  }
+});
+
 test("keeps formatted field metadata aligned with non-superscript rendering", () => {
   const field = buildCitationField([item], {
     fieldId: "Ab3xY9",

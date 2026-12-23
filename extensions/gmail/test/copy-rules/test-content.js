@@ -527,6 +527,22 @@ assert.equal(content.recipientExistsForMode(fakeRecipientRoot([toRow, new FakeEl
   "bcc", "alex.taylor@example.com"), false);
 
 const recipientBoundary = sandbox.KosajiRecipientState.createRecipientReader(sandbox.KosajiCopyRules);
+for (const depth of [16, 17]) {
+  let nested = new FakeElement({ tagName: "span", attributes: { email: "deep@example.com" } });
+  for (let level = 1; level < depth; level += 1) {
+    nested = new FakeElement({ tagName: "span", children: [nested] });
+  }
+  assert.equal(recipientBoundary.hasCommittedRecipient(nested, "deep@example.com"), depth === 16,
+    "cached ancestors still count toward the 16-element limit");
+}
+const editableGroup = new FakeElement({
+  attributes: { contenteditable: "true" },
+  children: [new FakeElement({ tagName: "span", attributes: { email: "editing@example.com" } })]
+});
+const editableScope = new FakeElement({ children: [editableGroup] });
+assert.equal(recipientBoundary.hasCommittedRecipient(editableScope, "editing@example.com"), false);
+delete editableGroup.attributes.contenteditable;
+assert.equal(recipientBoundary.hasCommittedRecipient(editableScope, "editing@example.com"), true);
 const changingRecipientChip = new FakeElement({
   attributes: { email: "before@example.com" },
   children: [new FakeElement({ tagName: "span", properties: { textContent: "Same Name" } })]

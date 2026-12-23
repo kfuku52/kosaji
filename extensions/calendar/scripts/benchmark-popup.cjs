@@ -21,7 +21,7 @@ function harness(source) {
   const nodes = new Map();
   function element(tag='div') { return { tag, hidden:false, disabled:false, textContent:'', dataset:{}, children:[], addEventListener(){}, replaceChildren(){ this.children=[]; }, append(...children){ this.children.push(...children); } }; }
   let constructorCount=0;
-  const state = { Date: clock, Intl: { DateTimeFormat: function(unused, options) { constructorCount++; return new Intl.DateTimeFormat(locale, {...options, timeZone:zone}); } }, setInterval:()=>1, clearInterval(){}, KosajiCalendarSettings:Settings,
+  const state = { Date: clock, Intl: { DateTimeFormat: function(unused, options) { constructorCount++; return new Intl.DateTimeFormat(locale, {...options, timeZone:zone}); } }, setInterval:()=>1, clearInterval(){}, setTimeout:()=>1, clearTimeout(){}, KosajiCalendarSettings:Settings,
     document:{getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);},createElement:element,querySelectorAll:()=>[]}, chrome:{runtime:{}} };
   vm.runInNewContext(source.replace('  load();', '  globalThis.renderForBench = render;'),state);
   return { render:state.renderForBench, count:()=>constructorCount, reset(){constructorCount=0}, snapshot:()=>JSON.stringify([...nodes]) };

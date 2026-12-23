@@ -276,13 +276,29 @@ test("an idle scan queries load buttons once and ignores unrelated mutations", (
   timers.shift().callback();
   assert.equal(loadButtonQueries, 1);
   const timerCount = timers.length;
+  let subtreeQueries = 0;
   const unrelated = {
+    nodeType: 1,
     matches() { return false; },
-    querySelector() { return null; }
+    querySelector() { subtreeQueries += 1; return null; }
   };
-  observerCallback([{ target: unrelated, addedNodes: [], removedNodes: [] }]);
+  let childQueries = 0;
+  const child = {
+    parentNode: unrelated,
+    matches() { return false; },
+    querySelector() { childQueries += 1; return null; }
+  };
+  const record = { target: unrelated, addedNodes: [child], removedNodes: [] };
+  observerCallback([record, record]);
+  assert.equal(subtreeQueries, 1);
+  assert.equal(childQueries, 0);
   assert.equal(timers.length, timerCount);
   assert.equal(loadButtonQueries, 1);
+  child.parentNode = null;
+  observerCallback([record, { ...record, removedNodes: [{ matches: () => true }] }]);
+  assert.equal(subtreeQueries, 2);
+  assert.ok(childQueries > 0);
+  assert.equal(timers.length, timerCount + 1);
 });
 
 test("content loader pauses after the configured number of timeline items", () => {

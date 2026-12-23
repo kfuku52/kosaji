@@ -291,12 +291,19 @@
       ? `${quickRepliesApi.COMPOSER_SELECTOR},${issueFormSelector}` : issueFormSelector;
     const contains = selector ? node => quickRepliesApi.containsComposerCandidate(node, selector)
       : quickRepliesApi.containsComposerCandidate;
+    // A batch can contain many edits to one subtree. Query its current DOM
+    // once, including any added children still attached to the target.
+    const checkedTargets = new Set();
     return someMutationNodes(mutations, (mutation) => {
       if (mutationTouchesToolbar(mutation)) return false;
-      if (contains(mutation.target)) return true;
-      return ["addedNodes", "removedNodes"].some((propertyName) => (
-        someMutationNodes(mutation[propertyName], contains, 200)
-      ));
+      const target = mutation.target;
+      if (!checkedTargets.has(target)) {
+        if (contains(target)) return true;
+        checkedTargets.add(target);
+      }
+      return someMutationNodes(mutation.addedNodes, node =>
+        (target?.nodeType !== 1 || node?.parentNode !== target) && contains(node), 200)
+        || someMutationNodes(mutation.removedNodes, contains, 200);
     }, 200);
   }
 

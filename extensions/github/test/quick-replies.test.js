@@ -401,6 +401,31 @@ test("GitHub removing the injected toolbar causes an idempotent remount", () => 
   assert.notEqual(nextToolbar, firstToolbar);
 });
 
+test("a repeated mutation target is searched once per batch without skipping removed composers", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const target = new FakeElement("div");
+  let queries = 0;
+  target.querySelector = () => { queries += 1; return null; };
+  const attached = new FakeElement("span");
+  attached.parentNode = target;
+  let childQueries = 0;
+  attached.querySelector = () => { childQueries += 1; return null; };
+  const record = { target, addedNodes: [attached], removedNodes: [] };
+  const observer = runtime.mutationObservers[0];
+  observer.callback([record, { target: new FakeElement("span"), addedNodes: [], removedNodes: [] }, record]);
+  assert.equal(queries, 1);
+  assert.equal(childQueries, 0);
+
+  runtime.composer.rendered = false;
+  attached.parentNode = null;
+  observer.callback([record, { ...record, removedNodes: [runtime.composer] }]);
+  runtime.runTimers();
+  assert.equal(queries, 2);
+  assert.ok(childQueries > 0);
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+});
+
 test("mutation scans inspect only the first 200 records and added or removed nodes", () => {
   for (const collection of ["records", "addedNodes", "removedNodes"]) {
     for (const composerIndex of [199, 200]) {

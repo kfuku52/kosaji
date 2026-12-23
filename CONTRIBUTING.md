@@ -15,13 +15,18 @@ Keep secrets, build output and private configuration outside the repository. Bef
 
 ## Measure performance
 
-Run these offline benchmarks from a full checkout after setup. For Mail, Repo and Calendar, replace `HEAD` with a trusted baseline commit when comparing committed changes. These scripts execute code from that revision and compare its output with the working tree.
+Run these offline benchmarks from a full checkout after setup. Replace `HEAD` with a trusted baseline commit when comparing committed changes. These scripts execute code from that revision and compare its output with the working tree. The browser benchmarks use temporary profiles.
 
 ```sh
 node extensions/gmail/scripts/benchmark-guard-controller.cjs HEAD
+node extensions/gmail/scripts/benchmark-recipients.cjs HEAD
 node extensions/github/scripts/benchmark-timeline-count.cjs HEAD
+node extensions/github/scripts/benchmark-quick-replies.cjs HEAD
 node extensions/calendar/scripts/benchmark-schedule.cjs HEAD
+node extensions/calendar/scripts/benchmark-popup.cjs HEAD
+node extensions/calendar/scripts/benchmark-popup-labels.cjs HEAD
+node extensions/docs/scripts/benchmark-field-text.js HEAD
 node extensions/docs/scripts/benchmark-google-docs-refresh.js 73 0
 ```
 
-The Cite command runs the current checkout with 73 synthetic citations and zero simulated network delay. Run it on both revisions and compare the final state hashes, request counts and median durations. For all four products, repeat measurements on the same machine with other workloads idle.
+The last command runs only the current checkout with 73 synthetic citations and zero simulated network delay. Run it on both revisions and compare the final state hashes, request counts and median durations. For all four products, repeat measurements on the same machine with other workloads idle.
