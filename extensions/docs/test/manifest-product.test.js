@@ -275,8 +275,9 @@ test("validation artifacts never inherit production credentials", () => {
 });
 
 test("a configured client requires one exact HTTPS Picker URL controlled by the builder", t => {
-  const output = mkdtempSync(join(tmpdir(), "kosaji-picker-origin-"));
-  t.after(() => rmSync(output, { recursive: true, force: true }));
+  const temp = mkdtempSync(join(tmpdir(), "kosaji-picker-origin-"));
+  const output = join(temp, "extension");
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   for (const value of ["", "http://picker.example.org/picker/", "https://user@picker.example.org/picker/",
     "https://picker.example.org/picker/?x", "https://picker.example.org/picker/#fragment", "https://picker.example.invalid/picker/"]) {
     const result = spawnSync(process.execPath, ["scripts/build-extension.js"], {

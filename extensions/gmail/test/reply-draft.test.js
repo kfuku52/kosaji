@@ -594,8 +594,19 @@ test("polishing previews the original text, allows copying after edits and requi
   const polish = controls.querySelector(".kosaji-polish");
   const preview = () => controls.querySelector(".kosaji-polish-preview");
   const apply = () => preview().querySelector("button");
-  dispatch(polish, false); assert.equal(ui.records.length, 0);
-  dispatch(polish); await flush();
+  // Computing the message identity is asynchronous. Wait for the actual
+  // native request before simulating a reply, even on a loaded runner.
+  const requestPolish = async () => {
+    const before = ui.records.length;
+    dispatch(polish);
+    for (let i = 0; i < 200 && ui.records.length === before; i++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.equal(ui.records.length, before + 1);
+    assert.equal(ui.records[before].request.type, "polish");
+  };
+  dispatch(polish, false); await ui.settle(); assert.equal(ui.records.length, 0);
+  await requestPolish();
   assert.equal(ui.records[0].request.draftBody, "元の文章 ［要確認］");
   assert.equal(ui.records[0].request.type, "polish");
   const revised = "推敲済みの文章\n［要確認］";
@@ -634,7 +645,7 @@ test("polishing previews the original text, allows copying after edits and requi
   selected = false;
   dispatch(copy); await flush();
   assert.equal(selected, false);
-  dispatch(polish); await flush();
+  await requestPolish();
   ui.reply({ ok: true, body: "確認済み", polishProtocol: 1 }); await ui.settle();
   ui.doc.createRange = () => ({ setStart() {}, setEnd() {} });
   ui.doc.execCommand = (command, _ui, text) => {
