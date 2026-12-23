@@ -1,0 +1,533 @@
+{
+  "extension_name": {
+    "message": "Kosaji Repo"
+  },
+  "extension_description": {
+    "message": "Improve GitHub timelines, add quick replies, and preserve Unicode attachment filenames."
+  },
+  "action_title": {
+    "message": "Kosaji Repo"
+  },
+  "popup_quick_controls": {
+    "message": "GitHub quick controls"
+  },
+  "modules_navigation_label": {
+    "message": "Kosaji modules"
+  },
+  "module_timeline_loader": {
+    "message": "Timeline Loader"
+  },
+  "module_attachment_filenames": {
+    "message": "Attachment Filenames"
+  },
+  "module_quick_replies": {
+    "message": "Quick Replies"
+  },
+  "module_privacy": {
+    "message": "Privacy"
+  },
+  "module_about": {
+    "message": "About"
+  },
+  "popup_timeline_description": {
+    "message": "Manual controls stay available; automatic expansion is optional."
+  },
+  "popup_auto_scroll_title": {
+    "message": "Latest Comment"
+  },
+  "popup_auto_scroll_description": {
+    "message": "Jumps to the newest comment immediately once loading settles."
+  },
+  "popup_attachment_filename_description": {
+    "message": "For GitHub attachment links. Optional download access is requested only when enabled; non-GitHub downloads are immediately ignored."
+  },
+  "status_loading_settings": {
+    "message": "Loading settings..."
+  },
+  "popup_on": {
+    "message": "On"
+  },
+  "popup_off": {
+    "message": "Off"
+  },
+  "popup_open_settings": {
+    "message": "Open Kosaji settings"
+  },
+  "popup_could_not_open_options": {
+    "message": "Could not open settings."
+  },
+  "status_saving": {
+    "message": "Saving..."
+  },
+  "status_saved": {
+    "message": "Saved."
+  },
+  "status_saved_cleanup_pending": {
+    "message": "Saved, but old synchronized reply data could not be removed. It will be retried on the next save."
+  },
+  "status_settings_changed_elsewhere": {
+    "message": "Settings changed in another tab. Reload this page before editing again."
+  },
+  "status_settings_updated_elsewhere": {
+    "message": "Settings updated from Chrome Sync."
+  },
+  "status_reset": {
+    "message": "Reset to defaults."
+  },
+  "status_settings_unavailable": {
+    "message": "Settings are unavailable."
+  },
+  "status_could_not_load_settings": {
+    "message": "Could not load settings."
+  },
+  "status_could_not_save_settings": {
+    "message": "Could not save settings."
+  },
+  "status_could_not_reset_settings": {
+    "message": "Could not reset settings."
+  },
+  "status_download_permission_requesting": {
+    "message": "Waiting for download permission..."
+  },
+  "status_download_permission_denied": {
+    "message": "Download permission was not granted."
+  },
+  "status_download_permission_remove_failed": {
+    "message": "The feature is off, but Chrome could not remove the download permission."
+  },
+  "options_page_title": {
+    "message": "Kosaji Repo settings"
+  },
+  "options_subtitle": {
+    "message": "Focused workflow improvements for GitHub."
+  },
+  "options_timeline_description": {
+    "message": "Manually or automatically open GitHub's remaining timeline items on issue and pull request pages."
+  },
+  "options_attachment_filename_description": {
+    "message": "Preserves the visible Unicode name of GitHub user-attachments/files links. Inline images without a visible filename are not supported."
+  },
+  "options_enable_attachment_filenames": {
+    "message": "Preserve Unicode attachment filenames"
+  },
+  "options_enable_attachment_filenames_description": {
+    "message": "Chrome's optional download permission exposes metadata for every browser download. Kosaji reads only the URL locally, immediately ignores non-matching downloads, sends nothing externally, and removes the permission when disabled."
+  },
+  "options_enable_timeline_loader": {
+    "message": "Automatically expand timeline items"
+  },
+  "options_enable_timeline_loader_description": {
+    "message": "When enabled, automatically expand items up to the configured limit. Manual controls remain available when disabled."
+  },
+  "options_auto_scroll_to_latest": {
+    "message": "Scroll to the latest comment"
+  },
+  "options_auto_scroll_to_latest_description": {
+    "message": "After loading settles, jump immediately to the newest comment when an issue or pull request opens."
+  },
+  "options_auto_scroll_anchor_note": {
+    "message": "Direct links with a URL anchor keep their requested position and are not auto-scrolled."
+  },
+  "options_load_delay": {
+    "message": "Stalled-load retry"
+  },
+  "options_load_delay_description": {
+    "message": "Normally Kosaji continues as soon as GitHub updates the page. This timeout is used only if that update is missed."
+  },
+  "options_auto_expand_limit": {
+    "message": "Automatic expansion limit"
+  },
+  "options_auto_expand_limit_description": {
+    "message": "After this many items, Kosaji pauses and shows controls in the timeline."
+  },
+  "options_manual_batch_size": {
+    "message": "Default manual batch"
+  },
+  "options_manual_batch_size_description": {
+    "message": "Pre-fills N for the “from top” and “from bottom” actions."
+  },
+  "options_item_limit_note": {
+    "message": "GitHub loads timeline items in batches. Kosaji stops after observing the limit, so the displayed count can exceed it slightly."
+  },
+  "options_quick_replies_description": {
+    "message": "Add one-click reply buttons above the main issue and pull request comment field."
+  },
+  "options_quick_replies_count": {
+    "message": "buttons configured"
+  },
+  "options_add_quick_reply": {
+    "message": "Add reply"
+  },
+  "options_quick_replies_empty": {
+    "message": "No reply buttons configured. The GitHub toolbar will stay hidden."
+  },
+  "options_quick_replies_note": {
+    "message": "Buttons follow this order. Remove every reply to hide the toolbar on GitHub."
+  },
+  "options_quick_replies_storage_note": {
+    "message": "Replies sync through Chrome and are limited to 10 buttons, 40 input characters per label, and 2,000 per comment. Some emoji count as two characters."
+  },
+  "options_quick_reply_heading": {
+    "message": "Reply"
+  },
+  "options_quick_reply_label": {
+    "message": "Button label"
+  },
+  "options_quick_reply_label_placeholder": {
+    "message": "Short button label"
+  },
+  "options_quick_reply_body": {
+    "message": "Comment text"
+  },
+  "options_quick_reply_body_placeholder": {
+    "message": "Markdown inserted into the comment field"
+  },
+  "options_move_quick_reply_up": {
+    "message": "Move up"
+  },
+  "options_move_quick_reply_down": {
+    "message": "Move down"
+  },
+  "options_delete_quick_reply": {
+    "message": "Delete"
+  },
+  "status_quick_reply_complete_new": {
+    "message": "Enter a button label and comment text."
+  },
+  "status_quick_reply_label_required": {
+    "message": "A quick reply needs a button label."
+  },
+  "status_quick_reply_body_required": {
+    "message": "A quick reply needs comment text."
+  },
+  "status_quick_reply_label_too_long": {
+    "message": "A quick reply button label is too long."
+  },
+  "status_quick_reply_body_too_long": {
+    "message": "A quick reply comment is too long."
+  },
+  "status_quick_reply_item_too_large": {
+    "message": "A quick reply is too large to sync through Chrome."
+  },
+  "status_quick_reply_invalid": {
+    "message": "A quick reply is invalid."
+  },
+  "status_quick_reply_too_many": {
+    "message": "Too many quick replies are configured."
+  },
+  "quick_replies_toolbar_aria_label": {
+    "message": "Kosaji quick replies"
+  },
+  "quick_reply_insert_aria_label": {
+    "message": "Insert quick reply"
+  },
+  "quick_replies_settings_button": {
+    "message": "Reply settings"
+  },
+  "unit_items": {
+    "message": "items"
+  },
+  "timeline_control_aria_label": {
+    "message": "Kosaji timeline controls"
+  },
+  "timeline_control_heading": {
+    "message": "Kosaji paused automatic expansion"
+  },
+  "timeline_control_auto_limit": {
+    "message": "Automatic limit"
+  },
+  "timeline_control_remaining": {
+    "message": "Remaining"
+  },
+  "timeline_control_remaining_unknown": {
+    "message": "Remaining count unavailable"
+  },
+  "timeline_control_batch_size": {
+    "message": "Items to expand"
+  },
+  "timeline_control_from_top": {
+    "message": "Expand from top"
+  },
+  "timeline_control_from_bottom": {
+    "message": "Expand from bottom"
+  },
+  "timeline_control_all": {
+    "message": "Expand all remaining"
+  },
+  "timeline_control_batch_note": {
+    "message": "GitHub loads items in batches, so a requested count may be exceeded slightly."
+  },
+  "timeline_control_status_disabled": {
+    "message": "Automatic expansion is off. Manual controls remain available."
+  },
+  "timeline_control_status_limit": {
+    "message": "Automatic expansion limit reached."
+  },
+  "timeline_control_status_loading_top": {
+    "message": "Expanding a batch from the top..."
+  },
+  "timeline_control_status_loading_bottom": {
+    "message": "Expanding a batch from the bottom..."
+  },
+  "timeline_control_status_loading_all": {
+    "message": "Expanding all remaining items..."
+  },
+  "timeline_control_status_batch_complete": {
+    "message": "The requested batch is visible."
+  },
+  "timeline_control_status_all_complete": {
+    "message": "All remaining items are visible."
+  },
+  "timeline_control_status_direction_unavailable": {
+    "message": "GitHub does not offer that direction here."
+  },
+  "timeline_control_status_hard_limit": {
+    "message": "Stopped at Kosaji's emergency safety limit."
+  },
+  "delay_quarter_second": {
+    "message": "0.25 seconds"
+  },
+  "delay_half_second": {
+    "message": "0.5 seconds"
+  },
+  "delay_one_second": {
+    "message": "1 second"
+  },
+  "delay_two_seconds": {
+    "message": "2 seconds"
+  },
+  "button_save": {
+    "message": "Save"
+  },
+  "button_reset_defaults": {
+    "message": "Reset defaults"
+  },
+  "privacy_summary": {
+    "message": "Kosaji's page features run only on github.com; optional browser-wide download access is disclosed below. It has no telemetry, advertising, server component, or remote code."
+  },
+  "privacy_scope_item": {
+    "message": "Page access: https://github.com/* only"
+  },
+  "privacy_data_item": {
+    "message": "Stored data: settings and quick replies, plus URL-to-filename suggestions eligible for one minute and removed on the next worker read or wake, or when the browser session ends"
+  },
+  "privacy_download_item": {
+    "message": "Optional download access: Chrome exposes metadata from every site's downloads; Kosaji reads only URLs locally and immediately ignores non-matches"
+  },
+  "privacy_network_item": {
+    "message": "Network activity: GitHub requests from page actions and, when you use Comment AI, the selected AI service"
+  },
+  "about_version": {
+    "message": "Version"
+  },
+  "about_disclaimer": {
+    "message": "Kosaji is not affiliated with or endorsed by GitHub, Inc."
+  },
+  "comment_ai_title": {
+    "message": "Comment AI"
+  },
+  "comment_ai_setup": {
+    "message": "Sign in to your preferred AI CLI. Replace /path/to/kosaji/extensions/github in the command with the full path to your Kosaji Repo folder, then run it in Terminal. You can run this command from any folder."
+  },
+  "comment_ai_provider": {
+    "message": "AI CLI"
+  },
+  "comment_ai_model": {
+    "message": "Model ID or alias"
+  },
+  "comment_ai_model_help": {
+    "message": "Leave blank to use the CLI default. Available models depend on your CLI and account."
+  },
+  "comment_ai_model_default": {
+    "message": "CLI default"
+  },
+  "comment_ai_model_save": {
+    "message": "Save model"
+  },
+  "comment_ai_model_saved": {
+    "message": "Model saved ($model$).",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "comment_ai_model_save_failed": {
+    "message": "The model could not be saved. Reload Comment AI settings, enter the model again, and choose Save model."
+  },
+  "comment_ai_connect": {
+    "message": "Connect CLI"
+  },
+  "comment_ai_disconnect": {
+    "message": "Disconnect"
+  },
+  "comment_ai_connected": {
+    "message": "CLI found. Comment AI is enabled on Issues."
+  },
+  "comment_ai_disconnected": {
+    "message": "Comment AI is disconnected."
+  },
+  "comment_ai_data": {
+    "message": "Drafting sends the visible Issue title, description, comments with author names, and your guidance to the selected AI service. Polishing sends only your draft comment or Issue body and your guidance. Suggest title sends only the selected Issue body and your guidance."
+  },
+  "comment_ai_guidance": {
+    "message": "Guidance (optional)"
+  },
+  "comment_ai_draft": {
+    "message": "Draft reply"
+  },
+  "comment_ai_polish": {
+    "message": "Polish comment"
+  },
+  "comment_ai_polish_issue": {
+    "message": "Polish issue body"
+  },
+  "comment_ai_suggest_title": {
+    "message": "Suggest title"
+  },
+  "comment_ai_proposed_title": {
+    "message": "Suggested title"
+  },
+  "comment_ai_title_ready": {
+    "message": "Title filled in. Review it before creating the Issue."
+  },
+  "comment_ai_title_too_long": {
+    "message": "The suggested title is too long for this form. Ask for a shorter title in Guidance."
+  },
+  "comment_ai_title_helper_update_required": {
+    "message": "To suggest a title, run the Mac helper install command in Comment AI settings, then try again."
+  },
+  "comment_ai_settings": {
+    "message": "Comment AI settings"
+  },
+  "comment_ai_cancel": {
+    "message": "Cancel"
+  },
+  "comment_ai_apply": {
+    "message": "Apply"
+  },
+  "comment_ai_copy": {
+    "message": "Copy"
+  },
+  "comment_ai_close": {
+    "message": "Close"
+  },
+  "comment_ai_original": {
+    "message": "Original"
+  },
+  "comment_ai_proposal": {
+    "message": "Proposed text"
+  },
+  "comment_ai_generating": {
+    "message": "Generating a draft…"
+  },
+  "comment_ai_draft_ready": {
+    "message": "Draft inserted using the visible Issue content. Review it before posting."
+  },
+  "comment_ai_preview_ready": {
+    "message": "Review the proposed text before applying it."
+  },
+  "comment_ai_applied": {
+    "message": "Proposal applied to the draft."
+  },
+  "comment_ai_copied": {
+    "message": "Proposal copied."
+  },
+  "comment_ai_invalid_request": {
+    "message": "Comment AI rejected the request. Reload this tab and try again. If it still fails, run the install command in Comment AI settings in Terminal to update the Mac helper."
+  },
+  "comment_ai_invalid_model": {
+    "message": "In Comment AI settings, enter a valid model ID or alias, or clear the field to use the CLI default. Then choose Save model."
+  },
+  "comment_ai_helper_update_required": {
+    "message": "To use the selected model, run the install command from Comment AI settings in Terminal to update the Mac helper, then try again."
+  },
+  "comment_ai_invalid_output": {
+    "message": "The response could not be read. Try the action again. If the error returns, run the install command from Comment AI settings in Terminal to update the Mac helper."
+  },
+  "comment_ai_markdown_changed": {
+    "message": "The AI changed code, a link, a mention, a reference, or a confirmation marker. Your draft is unchanged. Try again or edit the draft manually."
+  },
+  "comment_ai_too_large": {
+    "message": "The request is too long. Shorten your draft, or write a reply yourself if the Issue history is too long."
+  },
+  "comment_ai_too_large_draft": {
+    "message": "The visible Issue content is too long to draft from. Write a short reply with the relevant details, then choose Polish comment."
+  },
+  "comment_ai_too_large_polish": {
+    "message": "The draft is too long. Shorten it in the editor, then try again."
+  },
+  "comment_ai_too_large_title": {
+    "message": "The Issue body is too long to suggest a title. Shorten the body or enter a title yourself."
+  },
+  "comment_ai_cli_missing": {
+    "message": "The selected CLI was not found. Install it, then choose Connect CLI. If it is already installed, rerun the Mac helper install command in Terminal with the CLI’s full path."
+  },
+  "comment_ai_cli_failed": {
+    "message": "The AI CLI failed. Open Comment AI settings to identify the selected CLI, then start it in Terminal to check for an error."
+  },
+  "comment_ai_cli_failed_with_command": {
+    "message": "The AI CLI failed. Run “$cli$” in Terminal to check that it starts. If it asks you to sign in, run “$login$”, then try again.",
+    "placeholders": {
+      "cli": {
+        "content": "$1"
+      },
+      "login": {
+        "content": "$2"
+      }
+    }
+  },
+  "comment_ai_not_authenticated": {
+    "message": "Open Comment AI settings to identify the selected CLI. Sign in to that CLI from Terminal, then try again."
+  },
+  "comment_ai_not_authenticated_with_command": {
+    "message": "The CLI needs you to sign in again. Run “$login$” in Terminal, follow the prompts, then retry the Comment AI action.",
+    "placeholders": {
+      "login": {
+        "content": "$1"
+      }
+    }
+  },
+  "comment_ai_model_unavailable": {
+    "message": "The selected model is unavailable. In Comment AI settings, enter a model your CLI supports, or clear the field to use the CLI default. Then choose Save model and try again."
+  },
+  "comment_ai_timeout": {
+    "message": "The request timed out. Try again. If it keeps timing out, select another CLI in Comment AI settings and choose Connect CLI."
+  },
+  "comment_ai_cancelled": {
+    "message": "Request cancelled. Choose a Comment AI action when you’re ready to try again."
+  },
+  "comment_ai_busy": {
+    "message": "Comment AI is already processing a request. Try again in a moment."
+  },
+  "comment_ai_host_not_found": {
+    "message": "The Mac helper was not found. In Comment AI settings, replace the folder placeholder in the install command with your Kosaji Repo folder’s full path. Run the command in Terminal, then choose Connect CLI."
+  },
+  "comment_ai_host_forbidden": {
+    "message": "This extension cannot access the Mac helper. Run the install command from this extension’s Comment AI settings in Terminal to register its extension ID, then choose Connect CLI."
+  },
+  "comment_ai_host_start_failed": {
+    "message": "The Mac helper could not start. Run “node --version” in Terminal to check Node.js. Once it works, rerun the install command from Comment AI settings, then choose Connect CLI."
+  },
+  "comment_ai_host_unavailable": {
+    "message": "Comment AI lost its connection. Reload this tab and try again. If it still fails, open Comment AI settings and choose Connect CLI."
+  },
+  "comment_ai_connect_required": {
+    "message": "Open Comment AI settings, select your AI CLI, and choose Connect CLI."
+  },
+  "comment_ai_history_unavailable": {
+    "message": "The Issue could not be read. Reload the Issue and try again."
+  },
+  "comment_ai_editor_changed": {
+    "message": "The draft changed while preparing this proposal. Choose Copy to keep the proposal, or close it and run Comment AI again with the latest draft."
+  },
+  "comment_ai_copy_failed": {
+    "message": "Copy failed. Select the proposal text and press Command+C."
+  },
+  "comment_ai_permission_denied": {
+    "message": "Choose Connect CLI again and select Allow when Chrome asks for permission to communicate with the Mac helper."
+  },
+  "comment_ai_native_api_unavailable": {
+    "message": "Open chrome://extensions and reload Kosaji Repo. Then open Comment AI settings and choose Connect CLI."
+  }
+}

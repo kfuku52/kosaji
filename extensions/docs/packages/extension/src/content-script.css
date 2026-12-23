@@ -1,0 +1,54 @@
+.kosaji-zotero-alert {
+  background: #fff;
+  border: 1px solid #c8d2e3;
+  border-radius: 12px;
+  box-shadow: 0 18px 60px rgb(15 23 42 / 28%);
+  color: #172033;
+  font: 14px/1.5 system-ui, sans-serif;
+  max-width: min(560px, calc(100vw - 48px));
+  padding: 20px;
+  width: 420px;
+}
+
+.kosaji-zotero-alert::backdrop {
+  background: rgb(15 23 42 / 38%);
+}
+
+.kosaji-zotero-alert h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+.kosaji-zotero-alert p {
+  margin: 0;
+  max-height: min(50vh, 360px);
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.kosaji-zotero-alert-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.kosaji-zotero-alert-actions button {
+  background: #fff;
+  border: 1px solid #c8d2e3;
+  border-radius: 8px;
+  color: #172033;
+  font: inherit;
+  padding: 7px 14px;
+}
+
+.kosaji-zotero-alert-actions button:focus-visible {
+  outline: 3px solid #8bb4f5;
+  outline-offset: 2px;
+}
+
+.kosaji-zotero-alert-actions .kosaji-zotero-alert-primary {
+  background: #2368d8;
+  border-color: #2368d8;
+  color: #fff;
+}

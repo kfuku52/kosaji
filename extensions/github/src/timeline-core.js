@@ -1,0 +1,346 @@
+(function initKosajiGithubTimeline() {
+  "use strict";
+
+  if (readGlobalProperty("KosajiGithubTimeline")) {
+    return;
+  }
+
+  const LOAD_BUTTON_SELECTOR = [
+    'button[data-testid^="issue-timeline-load-more-"]',
+    "button.ajax-pagination-btn:not(.color-fg-muted)",
+    ".ajax-pagination-form button[data-disable-with]"
+  ].join(",");
+  const REMAINING_COUNT_SELECTOR = [
+    '[data-testid^="issue-timeline-load-more-"]',
+    "button.ajax-pagination-btn.color-fg-muted",
+    ".ajax-pagination-form .color-fg-muted"
+  ].join(",");
+  const PAGINATION_SELECTOR = [
+    LOAD_BUTTON_SELECTOR,
+    REMAINING_COUNT_SELECTOR
+  ].join(",");
+  const RENDERED_MARKDOWN_SELECTOR = ".markdown-body";
+  const LATEST_COMMENT_SELECTORS = Object.freeze([
+    '[id^="issuecomment-"]',
+    '[data-testid^="comment-viewer-outer-box-"]',
+    ".timeline-comment",
+    ".js-comment-container"
+  ]);
+  const RELEVANT_MUTATION_SELECTOR = [
+    LOAD_BUTTON_SELECTOR,
+    REMAINING_COUNT_SELECTOR,
+    ...LATEST_COMMENT_SELECTORS
+  ].join(",");
+
+  function readGlobalProperty(propertyName) {
+    try {
+      return globalThis[propertyName];
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  function isConversationPath(pathname) {
+    return /^\/[^/]+\/[^/]+\/(?:issues|pull)\/\d+\/?$/.test(String(pathname || ""));
+  }
+
+  function readAttribute(element, name) {
+    try {
+      return element && typeof element.getAttribute === "function"
+        ? element.getAttribute(name)
+        : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function parseRemainingItemCount(value) {
+    const text = String(value || "").replace(/\u00a0/g, " ").trim();
+    if (!text) return null;
+    const normalized = normalizeDecimalDigits(text);
+    const numberTexts = normalized.match(/\d(?:[\d\s,.'’\u066c\u202f]*\d)?|\d/g) || [];
+    if (numberTexts.length !== 1) return null;
+    const count = Number(numberTexts[0].replace(/[^\d]/g, ""));
+    return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  }
+
+  function normalizeDecimalDigits(text) {
+    // ASCII digits already have the representation the count parser needs.
+    if (!/[^\u0000-\u007f]/.test(text)) return text;
+
+    const decimalZeroCodePoints = [
+      0x0030, 0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66,
+      0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6,
+      0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810,
+      0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40,
+      0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50,
+      0xabf0, 0xff10, 0x104a0, 0x10d30, 0x11066, 0x110f0, 0x11136,
+      0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0,
+      0x11730, 0x118e0, 0x11950, 0x11c50, 0x11d50, 0x11da0,
+      0x16a60, 0x16ac0, 0x16b50, 0x1d7ce, 0x1e140, 0x1e2f0,
+      0x1e950
+    ];
+    let normalized = "";
+    for (const character of text) {
+      const codePoint = character.codePointAt(0);
+      let digit = null;
+      for (const zero of decimalZeroCodePoints) {
+        if (codePoint >= zero && codePoint <= zero + 9) {
+          digit = String(codePoint - zero);
+          break;
+        }
+      }
+      normalized += digit === null ? character : digit;
+    }
+    return normalized;
+  }
+
+  function remainingItemCountForElement(element) {
+    const candidates = [
+      readAttribute(element, "data-remaining-count"),
+      readAttribute(element, "data-count"),
+      readAttribute(element, "aria-label"),
+      readAttribute(element, "title"),
+      element && element.textContent
+    ];
+    for (const candidate of candidates) {
+      const count = parseRemainingItemCount(candidate);
+      if (count !== null) return count;
+    }
+    return null;
+  }
+
+  function findPaginationElements(documentObject) {
+    let elements = [];
+
+    try {
+      elements = Array.from(documentObject.querySelectorAll(PAGINATION_SELECTOR));
+    } catch (_error) {
+      return [];
+    }
+
+    return elements;
+  }
+
+  function readRemainingItemCountFrom(elements) {
+    let counts = [];
+
+    try {
+      counts = Array.from(elements || []).map((element) => {
+        try {
+          if (
+            typeof element.closest === "function" &&
+            element.closest(RENDERED_MARKDOWN_SELECTOR)
+          ) {
+            return null;
+          }
+          return remainingItemCountForElement(element);
+        } catch (_error) {
+          return null;
+        }
+      }).filter((count) => count !== null);
+    } catch (_error) {
+      return null;
+    }
+
+    return counts.length ? Math.max(...counts) : null;
+  }
+
+  function readRemainingItemCount(documentObject) {
+    let elements = [];
+
+    try {
+      elements = Array.from(documentObject.querySelectorAll(REMAINING_COUNT_SELECTOR));
+    } catch (_error) {
+      return null;
+    }
+
+    return readRemainingItemCountFrom(elements);
+  }
+
+  function isLoadButton(button) {
+    if (!button || typeof button.matches !== "function") {
+      return false;
+    }
+
+    try {
+      return button.matches(LOAD_BUTTON_SELECTOR);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function filterLoadButtons(buttons, direction = "any") {
+    try {
+      return Array.from(buttons || []).filter((button) =>
+        isLoadButton(button) && matchesDirection(button, direction)
+      );
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function findLoadButtons(documentObject, direction = "any") {
+    let buttons = [];
+
+    try {
+      buttons = Array.from(documentObject.querySelectorAll(LOAD_BUTTON_SELECTOR));
+    } catch (_error) {
+      return [];
+    }
+
+    return filterLoadButtons(buttons, direction);
+  }
+
+  function findLatestComment(documentObject) {
+    for (const selector of LATEST_COMMENT_SELECTORS) {
+      try {
+        const comments = Array.from(documentObject.querySelectorAll(selector));
+        if (comments.length) {
+          return comments[comments.length - 1];
+        }
+      } catch (_error) {
+        // Try the next GitHub UI generation.
+      }
+    }
+    return null;
+  }
+
+  function buttonDirection(button) {
+    const hint = [
+      readAttribute(button, "data-testid"),
+      readAttribute(button, "data-direction"),
+      readAttribute(button, "aria-label")
+    ].filter(Boolean).join(" ").toLowerCase();
+
+    if (/(?:load[- ]top|\bfront\b|\btop\b)/.test(hint)) {
+      return "top";
+    }
+    if (/(?:load[- ]bottom|\bback\b|\bbottom\b)/.test(hint)) {
+      return "bottom";
+    }
+    return "any";
+  }
+
+  function matchesDirection(button, direction) {
+    return direction === "any" || buttonDirection(button) === direction;
+  }
+
+  function isLoadButtonAvailable(button) {
+    if (!button || typeof button.matches !== "function" || typeof button.click !== "function") {
+      return false;
+    }
+
+    try {
+      if (!button.matches(LOAD_BUTTON_SELECTOR) || button.disabled) {
+        return false;
+      }
+    } catch (_error) {
+      return false;
+    }
+
+    return readAttribute(button, "aria-disabled") !== "true";
+  }
+
+  function wasClickedRecently(clickHistory, button, nowMs, retryDelayMs) {
+    try {
+      if (!clickHistory.has(button)) {
+        return false;
+      }
+
+      return nowMs - clickHistory.get(button) < retryDelayMs;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function hasLoadButtonIn(buttons, direction = "any") {
+    return filterLoadButtons(buttons, direction).length > 0;
+  }
+
+  function hasLoadButton(documentObject, direction = "any") {
+    return hasLoadButtonIn(findLoadButtons(documentObject), direction);
+  }
+
+  function findNextLoadButtonFrom(
+    buttons,
+    clickHistory,
+    nowMs = Date.now(),
+    retryDelayMs = 500,
+    direction = "any"
+  ) {
+    return filterLoadButtons(buttons, direction).find((button) => {
+      try {
+        return isLoadButtonAvailable(button) &&
+          !wasClickedRecently(clickHistory, button, nowMs, retryDelayMs);
+      } catch (_error) {
+        return false;
+      }
+    }) || null;
+  }
+
+  function findNextLoadButton(
+    documentObject,
+    clickHistory,
+    nowMs = Date.now(),
+    retryDelayMs = 500,
+    direction = "any"
+  ) {
+    return findNextLoadButtonFrom(
+      findLoadButtons(documentObject),
+      clickHistory,
+      nowMs,
+      retryDelayMs,
+      direction
+    );
+  }
+
+  function containsRelevantTimelineNode(node) {
+    const element = node && typeof node.matches === "function"
+      ? node
+      : node && node.parentElement;
+    if (!element) return false;
+    try {
+      if (element.matches(RELEVANT_MUTATION_SELECTOR)) return true;
+    } catch (_error) {
+      // A descendant query can still identify a relevant replacement subtree.
+    }
+    try {
+      return typeof element.querySelector === "function" &&
+        Boolean(element.querySelector(RELEVANT_MUTATION_SELECTOR));
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  const api = Object.freeze({
+    LOAD_BUTTON_SELECTOR,
+    LATEST_COMMENT_SELECTORS,
+    PAGINATION_SELECTOR,
+    RENDERED_MARKDOWN_SELECTOR,
+    RELEVANT_MUTATION_SELECTOR,
+    REMAINING_COUNT_SELECTOR,
+    buttonDirection,
+    containsRelevantTimelineNode,
+    filterLoadButtons,
+    findLoadButtons,
+    findLatestComment,
+    findNextLoadButton,
+    findNextLoadButtonFrom,
+    findPaginationElements,
+    hasLoadButton,
+    hasLoadButtonIn,
+    isConversationPath,
+    isLoadButtonAvailable,
+    parseRemainingItemCount,
+    remainingItemCountForElement,
+    readRemainingItemCount,
+    readRemainingItemCountFrom
+  });
+
+  try {
+    globalThis.KosajiGithubTimeline = api;
+  } catch (_error) {
+    return;
+  }
+})();

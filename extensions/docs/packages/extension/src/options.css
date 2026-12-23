@@ -1,0 +1,109 @@
+:root {
+  color-scheme: light;
+  font: 15px/1.55 system-ui, sans-serif;
+  color: #172033;
+  background: #f6f8fc;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  margin: 0 auto;
+  max-width: 760px;
+  padding: 32px 20px 56px;
+}
+
+header {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+header img {
+  height: 52px;
+  width: 52px;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 2px;
+}
+
+header p,
+section > p {
+  color: #596579;
+}
+
+section {
+  background: white;
+  border: 1px solid #dbe2ee;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(28 45 76 / 6%);
+  margin-top: 16px;
+  padding: 20px;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 2fr;
+  margin: 16px 0;
+}
+
+dt,
+dd {
+  border-bottom: 1px solid #edf0f5;
+  margin: 0;
+  padding: 7px 0;
+}
+
+dt {
+  color: #596579;
+}
+
+dd {
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+button {
+  background: white;
+  border: 1px solid #c8d2e3;
+  border-radius: 8px;
+  color: #172033;
+  font: inherit;
+  padding: 8px 12px;
+}
+
+button.primary {
+  background: #2368d8;
+  border-color: #2368d8;
+  color: white;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
+
+#diagnostics-status {
+  margin-left: 10px;
+}
+
+textarea {
+  box-sizing: border-box;
+  font: 12px/1.5 ui-monospace, monospace;
+  margin-top: 12px;
+  resize: vertical;
+  width: 100%;
+}

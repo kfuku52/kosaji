@@ -1,0 +1,157 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { bridgeRequest as sendBridgeRequest } from "../packages/bridge/src/client.js";
+import { PRODUCT_VERSION, BRIDGE_PROTOCOL_VERSION, BRIDGE_CAPABILITIES, DOCUMENT_ITEM_REUSE_CAPABILITY, DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY } from "../packages/core/src/version.js";
+import { install } from "../packages/bridge/src/install.js";
+
+// Replace only credential/config access; exercise production transport code.
+function source(name, runtime) {
+  const url = new URL(`../packages/bridge/src/${name}`, import.meta.url);
+  return readFileSync(url, "utf8").replace(/^#!.*\n/, "")
+    .replace(/import \{[^\n]+\} from "\.\/runtime.js";/, runtime)
+    .replace(/from "(\.[^"]+)"/g, (_, path) => `from ${JSON.stringify(new URL(path, url).href)}`);
+}
+// Exercise the canonical module so lifecycle tests also measure shipped code.
+function bridgeRequest(method, params, options) {
+  return sendBridgeRequest(method, params, { capability: "test", ...options });
+}
+const ready = { type: "ready", productVersion: PRODUCT_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES };
+
+async function serve(t, handler) {
+  const sockets = new Set();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => {});
+    socket.on("close", () => sockets.delete(socket));
+    handler(socket);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  return { host: "127.0.0.1", port: server.address().port };
+}
+
+test("bridge preserves handshake rejection and rejects incompatible ready", async (t) => {
+  for (const message of [
+    { type: "error", error: { code: "VERSION_MISMATCH", message: "Incompatible." } },
+    { ...ready, protocolVersion: -1 },
+  ]) {
+    const socketPath = await serve(t, (socket) => socket.once("data", () => socket.end(`${JSON.stringify(message)}\n`)));
+    await assert.rejects(bridgeRequest("status", {}, { socketPath, timeoutMs: 1000 }), { code: "VERSION_MISMATCH" });
+  }
+});
+
+test("new client refuses default reuse tools before dispatch to an older companion", async (t) => {
+  for (const method of ["previewCitation", "insertCitation", "auditDuplicateItems"]) {
+    let received = false;
+    const socketPath = await serve(t, socket => socket.once("data", () => {
+      socket.on("data", () => { received = true; });
+      socket.write(JSON.stringify({ ...ready, capabilities: BRIDGE_CAPABILITIES.filter(c => c !== DOCUMENT_ITEM_REUSE_CAPABILITY) }) + "\n");
+    }));
+    await assert.rejects(bridgeRequest(method, {}, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_UPDATE_REQUIRED" });
+    assert.equal(received, false);
+  }
+});
+
+test("bridge reports premature close promptly", async (t) => {
+  const socketPath = await serve(t, (socket) => socket.once("data", () => socket.end()));
+  await assert.rejects(bridgeRequest("status", {}, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_DISCONNECTED" });
+});
+
+test("bibliography markers refuse an older companion before dispatch", async (t) => {
+  let received = false;
+  const socketPath = await serve(t, socket => socket.once("data", () => {
+    socket.on("data", () => { received = true; });
+    socket.write(JSON.stringify({ ...ready, capabilities: BRIDGE_CAPABILITIES.filter(c => c !== BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY) }) + "\n");
+  }));
+  await assert.rejects(bridgeRequest("insertBibliography", { anchorText: "[Fixture bibliography]" }, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_UPDATE_REQUIRED" });
+  assert.equal(received, false);
+});
+
+test("document discovery refuses an older companion before dispatch with an actionable update error", async (t) => {
+  let received = false;
+  const socketPath = await serve(t, socket => socket.once("data", () => {
+    socket.on("data", () => { received = true; });
+    socket.write(JSON.stringify({ ...ready, capabilities: BRIDGE_CAPABILITIES.filter(c => c !== DOCUMENT_DISCOVERY_CAPABILITY) }) + "\n");
+  }));
+  await assert.rejects(bridgeRequest("listDocuments", {}, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_UPDATE_REQUIRED" });
+  assert.equal(received, false);
+});
+
+test("document metadata inspection refuses an older companion before a read is dispatched", async (t) => {
+  let received = false;
+  const socketPath = await serve(t, socket => socket.once("data", () => {
+    socket.on("data", () => { received = true; });
+    socket.write(JSON.stringify({ ...ready, capabilities: BRIDGE_CAPABILITIES.filter(c => c !== DOCUMENT_METADATA_CAPABILITY) }) + "\n");
+  }));
+  await assert.rejects(bridgeRequest("inspectDocument", {}, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_UPDATE_REQUIRED" });
+  assert.equal(received, false);
+});
+
+test("submitted mutation timeout has unknown outcome, never ordinary failure", async (t) => {
+  const socketPath = await serve(t, (socket) => socket.once("data", () => socket.write(`${JSON.stringify(ready)}\n`)));
+  await assert.rejects(bridgeRequest("refreshCitations", { idempotencyKey: "test" }, { socketPath, timeoutMs: 100 }), { code: "OPERATION_OUTCOME_UNKNOWN" });
+});
+
+test("bridge completes a response and sends a request only once", async (t) => {
+  let requests = 0;
+  const socketPath = await serve(t, (socket) => {
+    socket.once("data", () => {
+      socket.on("data", (data) => {
+        for (const line of data.toString().trim().split("\n")) {
+          const request = JSON.parse(line);
+          requests += 1;
+          socket.write(`${JSON.stringify({ id: request.id, ok: true, result: { done: true } })}\n`);
+        }
+      });
+      socket.write(`${JSON.stringify(ready)}\n${JSON.stringify(ready)}\n`);
+    });
+  });
+  assert.deepEqual(await bridgeRequest("status", {}, { socketPath }), { done: true });
+  assert.equal(requests, 1);
+});
+
+test("daemon-reported transport loss has the same mutation outcome as local timeout", async (t) => {
+  for (const code of ["EXTENSION_TIMEOUT", "EXTENSION_DISCONNECTED"]) {
+    for (const method of ["insertCitation", "status"]) {
+      const socketPath = await serve(t, (socket) => {
+        socket.once("data", () => {
+          socket.on("data", data => {
+            for (const line of data.toString().trim().split("\n")) {
+              const request = JSON.parse(line);
+              socket.write(JSON.stringify({ id: request.id, ok: false, error: { code, message: "Transport ended." } }) + "\n");
+            }
+          });
+          socket.write(JSON.stringify(ready) + "\n");
+        });
+      });
+      await assert.rejects(bridgeRequest(method, {}, { socketPath, timeoutMs: 1000 }), {
+        code: method === "insertCitation" ? "OPERATION_OUTCOME_UNKNOWN" : code,
+      });
+    }
+  }
+});
+
+test("native host exits after daemon close even while Chrome stdin stays open", async (t) => {
+  const socketPath = await serve(t, (socket) => socket.once("data", () => socket.end(`${JSON.stringify(ready)}\n`)));
+  const code = source("native-host.js", `const getCapability = () => "test"; const readConfig = () => ({allowedOrigins:[undefined]}); const runtimePaths = () => ({socket:${JSON.stringify(socketPath)}});`);
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `${code}\nstartNativeHost();`], { stdio: ["pipe", "pipe", "pipe"] });
+  t.after(() => child.kill());
+  child.stdout.resume();
+  child.stderr.resume();
+  const [status] = await once(child, "exit", { signal: AbortSignal.timeout(3000) });
+  assert.equal(status, 0);
+});
+
+test("installer rejects invalid IDs before touching runtime or files", () => {
+  for (const id of [undefined, "INVALID", "a".repeat(31), "q".repeat(32)]) {
+    assert.throws(() => install(id), /valid Chrome extension ID/);
+  }
+});

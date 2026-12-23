@@ -1,0 +1,339 @@
+(function initCommentAiContent() {
+  "use strict";
+
+  const api = globalThis.KosajiGithubCommentAiProtocol;
+  const { t, errorText, request } = globalThis.KosajiGithubCommentAiClient;
+  const composers = globalThis.KosajiGithubQuickRepliesCore;
+  const markdown = '[data-testid="markdown-body"], .markdown-body';
+  const issueForm = ':is([data-testid="issue-create-pane-container"], [class*="IssueCreatePageContainer__"], [class*="CreateIssueFormWrapper__"])';
+  const reactIssueBody = `${issueForm} :is([class*="commentBox__"], [class*="formElementsContainer__"]) textarea`;
+  const legacyIssueBody = 'textarea#issue_body, textarea[name="issue[body]"]';
+  const titleSelector = 'input:is(#issue-title, #issue-title-input, #issue_title, [name="issue[title]"], [name="title"], ' +
+    '[data-testid="issue-title-input"], [data-testid="issue-title"], [aria-label="Add a title"], [placeholder="Title"], [placeholder="タイトル"])';
+  const unavailable = '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert]';
+  let mounted;
+  let provider = "";
+  let localRevision = 0;
+
+  function readDisplayedText(node) {
+    if (!node || node.closest('[hidden], [aria-hidden="true"]')) return "";
+    const visible = node.checkVisibility
+      ? node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+      : node.getClientRects().length > 0 && getComputedStyle(node).visibility === "visible";
+    return visible ? (node.innerText ?? node.textContent ?? "").trim() : "";
+  }
+
+  function issueContext() {
+    const title = readDisplayedText(document.querySelector('[data-testid="issue-title"]'));
+    const viewer = document.querySelector('[data-testid="issue-body-viewer"]');
+    if (!title || !viewer) return { error: "history_unavailable" };
+    const body = readDisplayedText(viewer.querySelector(markdown));
+    if (body.length > api.MAX_TEXT) return { error: "too_large" };
+    const list = document.querySelector('[data-testid="issue-timeline-container"], #issue-timeline');
+    const comments = [];
+    let units = title.length + body.length;
+    for (const comment of list?.querySelectorAll('[data-testid^="comment-viewer-outer-box-"]') ?? []) {
+      const text = readDisplayedText(comment.querySelector(markdown));
+      if (!text) continue;
+      if (comments.length === api.MAX_COMMENTS || text.length > api.MAX_TEXT) return { error: "too_large" };
+      const author = readDisplayedText(comment.querySelector('[data-testid="comment-header-left-side-items"] a'));
+      units += author.length + text.length;
+      if (units > api.MAX_BYTES) return { error: "too_large" };
+      comments.push({ author, body: text });
+    }
+    return { issue: { title, body, comments } };
+  }
+
+  function node(tag, label) {
+    const element = document.createElement(tag);
+    if (label) element.textContent = t(label);
+    return element;
+  }
+
+  function button(label, action) {
+    const element = node("button", label);
+    element.type = "button";
+    element.className = "kosaji-quick-replies__button";
+    element.addEventListener("click", event => {
+      if (event.isTrusted) action();
+    });
+    return element;
+  }
+
+  function issueFormSelector(watchTitle = false) {
+    const path = api.issueCreationPath(location.pathname);
+    if (!path) return "";
+    const body = path.endsWith("/new") ? `${reactIssueBody}, ${legacyIssueBody}` : reactIssueBody;
+    return watchTitle ? `${body}, ${titleSelector}` : body;
+  }
+
+  function findIssueTitle(composer) {
+    const form = composer.closest("form") || composer.closest(issueForm);
+    let title = null;
+    for (const field of form?.querySelectorAll?.(titleSelector) ?? []) {
+      if (!composers.isEditableTitle(field) || field.closest(unavailable)) continue;
+      if (title) return null;
+      title = field;
+    }
+    return title;
+  }
+
+  function findIssueBody(selector) {
+    if (!selector) return null;
+    let preferred = null;
+    for (const editor of document.querySelectorAll(selector)) {
+      if (!composers.isEditableTextarea(editor) || editor.closest(unavailable)) continue;
+      if (editor === document.activeElement) return editor;
+      if (!preferred || editor === mounted?.composer) preferred = editor;
+    }
+    return preferred;
+  }
+
+  function pageKey(isIssueForm) {
+    return isIssueForm ? location.href.split("#")[0] : api.issuePath(location.pathname);
+  }
+
+  function create(composer, page, isIssueForm, title) {
+    const root = node("section");
+    root.id = "kosaji-comment-ai";
+    root.setAttribute("aria-label", t("title"));
+    const controls = node("div");
+    controls.className = "kosaji-comment-ai__actions";
+    const guide = node("input");
+    guide.type = "text";
+    guide.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+      event.stopPropagation();
+    });
+    guide.maxLength = api.MAX_INSTRUCTIONS;
+    guide.id = "kosaji-comment-ai-guidance";
+    const label = node("label", "guidance");
+    label.htmlFor = guide.id;
+    label.append(guide);
+    const status = node("p");
+    status.className = "kosaji-comment-ai__status";
+    status.setAttribute("role", "status");
+    const draft = isIssueForm ? null : button("draft", () => start("draft"));
+    const polish = button(isIssueForm ? "polish_issue" : "polish", () => start("polish"));
+    const suggest = title && button("suggest_title", () => start("title"));
+    const cancel = button("cancel", () => {
+      stop();
+      status.textContent = t("cancelled");
+      render();
+    });
+    const settings = button("settings", () => {
+      try {
+        chrome.runtime.sendMessage({ type: "kosaji-open-comment-ai-settings" }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch { status.textContent = errorText("host_unavailable"); }
+    });
+    if (draft) controls.append(draft);
+    controls.append(polish);
+    if (suggest) controls.append(suggest);
+    controls.append(cancel, settings);
+    root.append(controls, label, status);
+    let revision = 0;
+    let composing = false;
+    let titleRevision = 0;
+    let titleComposing = false;
+    let running;
+    let preview;
+
+    function current() {
+      return root.isConnected && pageKey(isIssueForm) === page && composer === (isIssueForm
+        ? findIssueBody(issueFormSelector()) : composers.findCommentComposer(document));
+    }
+
+    function unchanged(snapshot) {
+      return !composing && snapshot.revision === revision && snapshot.body === composer.value && current() &&
+        (!snapshot.isTitle || (!titleComposing && snapshot.titleRevision === titleRevision &&
+          title.value === snapshot.original && title === findIssueTitle(composer)));
+    }
+
+    function titleTooLong(value) {
+      return title.maxLength >= 0 && value.length > title.maxLength;
+    }
+
+    function replace(snapshot, proposal) {
+      const guard = () => unchanged(snapshot) && !(snapshot.isTitle && titleTooLong(proposal));
+      return snapshot.isTitle ? composers.replaceIssueTitle(title, proposal, guard)
+        : composers.replaceCommentDraft(composer, proposal, guard);
+    }
+
+    function render() {
+      const connected = Boolean(provider);
+      polish.hidden = label.hidden = !connected;
+      if (suggest) suggest.hidden = !connected;
+      if (draft) draft.hidden = !connected;
+      cancel.hidden = !running;
+      guide.disabled = Boolean(running);
+      updateActions();
+    }
+
+    function updateActions() {
+      const busy = Boolean(running) || composing;
+      const hasText = /\S/.test(composer.value);
+      if (draft) draft.disabled = busy || hasText;
+      polish.disabled = busy || !hasText;
+      if (suggest) suggest.disabled = busy || !hasText || titleComposing;
+      if (preview) preview.apply.disabled = !unchanged(preview.snapshot);
+    }
+
+    function stop() {
+      running?.cancel();
+      running = null;
+    }
+
+    function dismiss() {
+      preview?.root.remove();
+      preview = null;
+    }
+
+    function showPreview(snapshot, proposal, canApply) {
+      const panel = node("div");
+      panel.className = "kosaji-comment-ai__preview";
+      if (snapshot.original) {
+        panel.append(node("h4", "original"));
+        const original = node("pre");
+        original.textContent = snapshot.original;
+        panel.append(original);
+      }
+      const text = node("pre");
+      text.textContent = proposal;
+      panel.append(node("h4", snapshot.isTitle ? "proposed_title" : "proposal"), text);
+      const actions = node("div");
+      actions.className = "kosaji-comment-ai__actions";
+      const apply = button("apply", () => {
+        if (!unchanged(snapshot)) { render(); return; }
+        if (replace(snapshot, proposal)) {
+          dismiss();
+          status.textContent = t("applied");
+          render();
+        }
+      });
+      apply.hidden = !canApply;
+      const copy = button("copy", async () => {
+        if (!current()) return;
+        try { await navigator.clipboard.writeText(proposal); }
+        catch { status.textContent = errorText("copy_failed"); return; }
+        if (current()) status.textContent = t("copied");
+      });
+      const close = button("close", () => { dismiss(); status.textContent = ""; render(); });
+      actions.append(apply, copy, close);
+      panel.append(actions);
+      root.append(panel);
+      preview = { root: panel, apply, snapshot };
+      render();
+    }
+
+    async function start(type) {
+      if (!current() || running || !provider || composing) return;
+      const isTitle = type === "title";
+      if (isTitle && (!title || titleComposing || title !== findIssueTitle(composer))) return;
+      const bodyText = composer.value;
+      const snapshot = { body: bodyText, revision, isTitle, titleRevision, original: isTitle ? title.value : bodyText };
+      const hasText = /\S/.test(bodyText);
+      if (type === "draft" ? hasText : !hasText) return;
+      const context = { type, provider };
+      const content = type === "draft" ? issueContext() : { body: snapshot.body };
+      if (content.error) { status.textContent = errorText(content.error, context); return; }
+      const value = { ...context, instructions: guide.value.trim(), ...content };
+      const error = api.validate({ version: 1, ...value });
+      if (error) { status.textContent = errorText(error, context); return; }
+
+      dismiss();
+      const job = request(value);
+      running = job;
+      status.textContent = t("generating");
+      render();
+      const response = await job.result;
+      if (running !== job) return;
+      running = null;
+      if (!current()) return;
+      render();
+      if (!response.ok) { status.textContent = errorText(response.error, context); return; }
+      const body = response.body;
+      if (isTitle && titleTooLong(body)) {
+        status.textContent = t("title_too_long");
+        return;
+      }
+      if (type !== "polish" && !snapshot.original.trim() && unchanged(snapshot) && replace(snapshot, body)) {
+        status.textContent = t(isTitle ? "title_ready" : "draft_ready");
+        return;
+      }
+      const canApply = unchanged(snapshot);
+      status.textContent = canApply ? t("preview_ready") : errorText("editor_changed");
+      showPreview(snapshot, body, canApply);
+    }
+
+    function edited(event) {
+      if (event.currentTarget === title) {
+        if (event.type !== "input") titleComposing = event.type === "compositionstart";
+        titleRevision++;
+        if (!preview?.snapshot.isTitle) { updateActions(); return; }
+      } else {
+        if (event.type !== "input") composing = event.type === "compositionstart";
+        revision++;
+      }
+      if (preview) status.textContent = errorText("editor_changed");
+      updateActions();
+    }
+
+    const events = ["input", "compositionstart", "compositionend"];
+    for (const event of events) {
+      composer.addEventListener(event, edited);
+      title?.addEventListener(event, edited);
+    }
+    composers.findToolbarAnchor(composer).before(root);
+    render();
+
+    return {
+      root, composer, page, isIssueForm, title,
+      refresh() { stop(); dismiss(); status.textContent = ""; render(); },
+      dispose() {
+        stop();
+        for (const event of events) {
+          composer.removeEventListener(event, edited);
+          title?.removeEventListener(event, edited);
+        }
+        root.remove();
+      }
+    };
+  }
+
+  function mount(composer, isIssueForm = false) {
+    const page = pageKey(isIssueForm);
+    const title = isIssueForm ? findIssueTitle(composer) : null;
+    if (mounted?.root.isConnected && mounted.composer === composer && mounted.page === page &&
+        mounted.isIssueForm === isIssueForm && mounted.title === title) return;
+    mounted?.dispose();
+    mounted = composer && page ? create(composer, page, isIssueForm, title) : null;
+  }
+
+  function scan(composer) {
+    const body = findIssueBody(issueFormSelector());
+    mount(body || composer, Boolean(body));
+  }
+
+  function setProvider(value) {
+    const next = api.PROVIDERS.includes(value) ? value : "";
+    if (next === provider) return;
+    provider = next;
+    mounted?.refresh();
+  }
+
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes[api.KEY]) {
+        localRevision++;
+        setProvider(changes[api.KEY].newValue);
+      }
+    });
+    chrome.storage.local.get(api.KEY).then(value => {
+      if (!localRevision) setProvider(value[api.KEY]);
+    }).catch(() => {});
+  } catch { /* A reloaded extension requires a page reload. */ }
+
+  globalThis.KosajiGithubCommentAi = { mount, scan, issueFormSelector };
+})();

@@ -1,0 +1,229 @@
+const { runSource } = require("../../../packages/shared/vm-source.cjs");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const vm = require("node:vm");
+
+function loadContent({
+  response = { ok: true },
+  enabled = true,
+  readSetting,
+  newContextAvailable = true
+} = {}) {
+  const listeners = {};
+  const messages = [];
+  const navigations = [];
+  const openedContexts = [];
+  const context = {
+    URL,
+    document: {
+      addEventListener(type, listener, capture) {
+        assert.equal(capture, true);
+        listeners[type] = listener;
+      }
+    },
+    location: {
+      assign(url) {
+        navigations.push(url);
+      }
+    },
+    open(url, target) {
+      const opened = {
+        closed: false,
+        location: { href: url },
+        opener: context,
+        close() {
+          this.closed = true;
+        }
+      };
+      openedContexts.push({ opened, target, url });
+      return newContextAvailable ? opened : null;
+    },
+    chrome: null
+  };
+  context.chrome = {
+    runtime: {
+      lastError: null,
+      sendMessage(value, callback) {
+        messages.push(value);
+        callback(response);
+      }
+    },
+    storage: {
+      onChanged: {
+        addListener(listener) {
+          listeners.storageChanged = listener;
+        }
+      },
+      local: {
+        get(key, callback) {
+          if (readSetting) readSetting(() => callback({ [key]: enabled }));
+          else callback({ [key]: enabled });
+        }
+      }
+    }
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/attachment-core.js", context);
+  runSource("src/attachment-content.js", context);
+  return { context, listeners, messages, navigations, openedContexts };
+}
+
+function clickEvent(anchor, overrides = {}) {
+  return {
+    altKey: false,
+    button: 0,
+    ctrlKey: false,
+    defaultPrevented: false,
+    isTrusted: true,
+    metaKey: false,
+    prevented: false,
+    shiftKey: false,
+    stopped: false,
+    composedPath() {
+      return [{ closest: () => anchor }];
+    },
+    preventDefault() {
+      this.prevented = true;
+    },
+    stopImmediatePropagation() {
+      this.stopped = true;
+    },
+    ...overrides
+  };
+}
+
+test("plain attachment clicks request a download with the visible Unicode filename", () => {
+  const runtime = loadContent();
+  const anchor = {
+    href: "https://github.com/user-attachments/files/31362785/2026_.txt",
+    textContent: "2026_福島.txt"
+  };
+  const event = clickEvent(anchor);
+
+  runtime.listeners.click(event);
+
+  assert.equal(event.prevented, true);
+  assert.equal(event.stopped, true);
+  assert.equal(runtime.messages[0].filename, "2026_福島.txt");
+  assert.equal(runtime.navigations.length, 0);
+});
+
+test("modified primary and middle clicks preserve filenames while synthetic clicks are ignored", () => {
+  const runtime = loadContent();
+  const anchor = {
+    href: "https://github.com/user-attachments/files/1/report.txt",
+    textContent: "日本語report.txt"
+  };
+
+  const modifiedClick = clickEvent(anchor, { metaKey: true });
+  runtime.listeners.click(modifiedClick);
+  const middleClick = clickEvent(anchor, { button: 1 });
+  runtime.listeners.auxclick(middleClick);
+  const syntheticClick = clickEvent(anchor, { isTrusted: false });
+  runtime.listeners.click(syntheticClick);
+
+  assert.equal(modifiedClick.prevented, true);
+  assert.equal(middleClick.prevented, true);
+  assert.equal(syntheticClick.prevented, false);
+  assert.equal(runtime.messages.length, 2);
+  assert.equal(runtime.openedContexts.length, 2);
+  assert.equal(runtime.openedContexts[0].opened.opener, null);
+  assert.equal(runtime.openedContexts[0].opened.closed, true);
+  assert.equal(runtime.openedContexts[1].opened.closed, true);
+});
+
+test("right-click remembers a filename for Chrome's Save Link As flow", () => {
+  const runtime = loadContent();
+  const event = clickEvent({
+    href: "https://github.com/user-attachments/files/1/2026_.txt",
+    textContent: "2026_福島.txt"
+  }, { button: 2 });
+
+  runtime.listeners.contextmenu(event);
+
+  assert.equal(event.prevented, false);
+  assert.equal(runtime.messages.length, 1);
+  assert.equal(runtime.messages[0].type, "kosaji-remember-github-attachment-filename");
+});
+
+test("disabled filename preservation leaves every attachment gesture untouched", () => {
+  const runtime = loadContent({ enabled: false });
+  const anchor = {
+    href: "https://github.com/user-attachments/files/1/report.txt",
+    textContent: "報告書report.txt"
+  };
+  const click = clickEvent(anchor);
+
+  runtime.listeners.click(click);
+  runtime.listeners.contextmenu(clickEvent(anchor, { button: 2 }));
+
+  assert.equal(click.prevented, false);
+  assert.equal(runtime.messages.length, 0);
+});
+
+test("a failed extension download resumes GitHub's normal navigation", () => {
+  const runtime = loadContent({ response: { ok: false } });
+  const url = "https://github.com/user-attachments/files/1/report.txt";
+  const event = clickEvent({ href: url, textContent: "報告書report.txt" });
+
+  runtime.listeners.click(event);
+
+  assert.deepEqual(runtime.navigations, [url]);
+});
+
+test("a failed modified or middle download preserves the new-context intent", () => {
+  const runtime = loadContent({ response: { ok: false } });
+  const url = "https://github.com/user-attachments/files/1/report.txt";
+  const anchor = { href: url, textContent: "報告書report.txt" };
+
+  runtime.listeners.click(clickEvent(anchor, { metaKey: true }));
+  runtime.listeners.auxclick(clickEvent(anchor, { button: 1 }));
+
+  assert.equal(runtime.openedContexts.length, 2);
+  assert.equal(runtime.openedContexts[0].url, "");
+  assert.equal(runtime.openedContexts[0].target, "_blank");
+  assert.equal(runtime.openedContexts[0].opened.opener, null);
+  assert.equal(runtime.openedContexts[0].opened.location.href, url);
+  assert.equal(runtime.openedContexts[0].opened.closed, false);
+  assert.equal(runtime.openedContexts[1].opened.location.href, url);
+  assert.deepEqual(runtime.navigations, []);
+});
+
+test("a blocked new context falls back to navigation in the current tab", () => {
+  const runtime = loadContent({
+    newContextAvailable: false,
+    response: { ok: false }
+  });
+  const url = "https://github.com/user-attachments/files/1/report.txt";
+
+  runtime.listeners.click(clickEvent({
+    href: url,
+    textContent: "報告書report.txt"
+  }, { metaKey: true }));
+
+  assert.equal(runtime.openedContexts.length, 1);
+  assert.deepEqual(runtime.navigations, [url]);
+});
+
+test("local storage changes enable and disable filename preservation immediately", () => {
+  let finishRead;
+  const runtime = loadContent({ enabled: false, readSetting: callback => { finishRead = callback; } });
+  const anchor = {
+    href: "https://github.com/user-attachments/files/1/report.txt",
+    textContent: "報告書report.txt"
+  };
+
+  runtime.listeners.storageChanged({
+    kosajiGithubAttachmentFilenamePreservationEnabled: { newValue: true }
+  }, "local");
+  finishRead();
+  runtime.listeners.click(clickEvent(anchor));
+  runtime.listeners.storageChanged({
+    kosajiGithubAttachmentFilenamePreservationEnabled: { newValue: false }
+  }, "local");
+  runtime.listeners.click(clickEvent(anchor));
+
+  assert.equal(runtime.messages.length, 1);
+});

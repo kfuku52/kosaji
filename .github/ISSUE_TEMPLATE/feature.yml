@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest an improvement to a product or shared tooling.
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What workflow would this improve, and for which product?
+      description: Use illustrative data only. Exclude private links, account identifiers, credentials, real messages and documents.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: What permissions, storage or third-party access would this require?

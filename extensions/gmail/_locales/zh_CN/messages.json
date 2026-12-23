@@ -1,0 +1,2248 @@
+{
+  "extension_name": {
+    "message": "Kosaji Mail",
+    "description": "Extension name"
+  },
+  "extension_description": {
+    "message": "通过更安全的收件箱操作、抄送/密送规则和清晰的回复视图，提高 Gmail 工作效率。",
+    "description": "Extension description shown by Chrome"
+  },
+  "action_title": {
+    "message": "Kosaji Mail",
+    "description": "Toolbar action title"
+  },
+  "brand_tagline": {
+    "message": "让收件箱、邮件撰写和回复流程更加顺畅。"
+  },
+  "diagnostics_heading": {
+    "message": "诊断信息"
+  },
+  "diagnostics_description": {
+    "message": "创建包含 Kosaji 版本、已启用模块和 Gmail 运行状态的支持报告。报告绝不会包含电子邮件地址、邮件内容、主题、标签页 URL 或规则值。"
+  },
+  "diagnostics_copy_button": {
+    "message": "复制诊断信息"
+  },
+  "diagnostics_output_label": {
+    "message": "诊断信息"
+  },
+  "diagnostics_collecting": {
+    "message": "正在收集诊断信息..."
+  },
+  "diagnostics_copied": {
+    "message": "已复制诊断信息。"
+  },
+  "diagnostics_copy_failed": {
+    "message": "无法自动复制。请检查下方文本并手动复制。"
+  },
+  "modules_navigation_label": {
+    "message": "Kosaji 功能"
+  },
+  "module_inbox_guard": {
+    "message": "收件箱保护"
+  },
+  "module_reply_view": {
+    "message": "回复视图"
+  },
+  "module_copy_rules": {
+    "message": "抄送/密送规则"
+  },
+  "options_page_title": {
+    "message": "Kosaji Mail 设置"
+  },
+  "options_enable_inbox_guard": {
+    "message": "启用 收件箱保护"
+  },
+  "options_enable_inbox_guard_description": {
+    "message": "打开或关闭所有 Gmail 行删除和归档保护。"
+  },
+  "options_auto_edit_reply_subject": {
+    "message": "回复时自动显示主题栏"
+  },
+  "options_auto_edit_reply_subject_description": {
+    "message": "在回复和回复全部的草稿中打开 Gmail 的“修改主题”界面，但不更改主题。自行更改主题可能会开始新的会话。"
+  },
+  "options_auto_expand_quoted_text": {
+    "message": "自动扩展引用的文本"
+  },
+  "options_auto_expand_quoted_text_description": {
+    "message": "当出现回复草稿时，打开 Gmail 修剪的上一条消息内容。"
+  },
+  "options_core_guard_heading": {
+    "message": "基础保护"
+  },
+  "options_block_row_shift_actions": {
+    "message": "块行移位操作"
+  },
+  "options_block_row_shift_actions_description": {
+    "message": "如果收件箱更新或目标行在单击过程中移动，请停止删除和存档操作。"
+  },
+  "options_guard_until_pointer_moves": {
+    "message": "新邮件到达后，在指针移动前持续防护"
+  },
+  "options_guard_until_pointer_moves_description": {
+    "message": "收件箱出现新行后，即使等待时间已结束，也会阻止删除和归档，直到您移动指针。"
+  },
+  "options_hold_new_rows": {
+    "message": "保留新的收件箱行直至加载"
+  },
+  "options_hold_new_rows_description": {
+    "message": "隐藏新插入的顶行，直到按下 Kosaji 加载按钮。"
+  },
+  "options_new_row_cooldown": {
+    "message": "在新行后等待 (ms)"
+  },
+  "options_new_row_cooldown_description": {
+    "message": "在 Gmail 插入新收件箱消息后短暂暂停行操作。默认值为 600 ms。"
+  },
+  "options_removed_row_cooldown": {
+    "message": "删除行后等待 (ms)"
+  },
+  "options_removed_row_cooldown_description": {
+    "message": "删除或归档行后暂停。对于不间断的连续操作，请保留 0。"
+  },
+  "options_confirm_actions_heading": {
+    "message": "行动确认"
+  },
+  "options_confirm_list_actions": {
+    "message": "确认列表行操作"
+  },
+  "options_confirm_list_actions_description": {
+    "message": "直接从收件箱列表中删除或存档邮件之前发出警告。"
+  },
+  "options_confirm_unread_actions": {
+    "message": "确认未读操作"
+  },
+  "options_confirm_unread_actions_description": {
+    "message": "当该行显示为未读时发出警告。"
+  },
+  "options_confirm_starred_important_actions": {
+    "message": "确认已加星标或重要的操作"
+  },
+  "options_confirm_starred_important_actions_description": {
+    "message": "当行出现加星号或标记为重要时发出警告。"
+  },
+  "options_confirm_attachment_actions": {
+    "message": "确认附件操作"
+  },
+  "options_confirm_attachment_actions_description": {
+    "message": "当该行似乎包含附件时发出警告。"
+  },
+  "options_speed_bumps_heading": {
+    "message": "安全确认"
+  },
+  "options_require_second_click": {
+    "message": "需要第二次点击"
+  },
+  "options_require_second_click_description": {
+    "message": "第一次删除或存档单击将行武装起来；下一次匹配的点击将确认这一点。"
+  },
+  "options_second_click_window": {
+    "message": "第二次点击时间限制 (ms)"
+  },
+  "options_confirm_rapid_actions": {
+    "message": "确认快速连续动作"
+  },
+  "options_confirm_rapid_actions_description": {
+    "message": "在配置的窗口内发生多个受保护的行操作后发出警告。"
+  },
+  "options_actions_before_warning": {
+    "message": "警告前的操作次数"
+  },
+  "options_rapid_action_window": {
+    "message": "快速反应时间窗口 (ms)"
+  },
+  "options_sender_rules_heading": {
+    "message": "发件人规则"
+  },
+  "options_use_sender_rules": {
+    "message": "使用受信任且受保护的发件人规则"
+  },
+  "options_use_sender_rules_description": {
+    "message": "受保护的规则强制确认。可信规则会跳过可选确认，但行移位阻止仍然适用。"
+  },
+  "options_trusted_senders": {
+    "message": "受信任的发件人或域"
+  },
+  "options_protected_senders": {
+    "message": "受保护的发件人或域"
+  },
+  "button_save": {
+    "message": "保存"
+  },
+  "button_reset_defaults": {
+    "message": "恢复默认设置"
+  },
+  "button_export": {
+    "message": "导出设置"
+  },
+  "button_import": {
+    "message": "导入设置"
+  },
+  "button_reset": {
+    "message": "重置设置"
+  },
+  "button_load": {
+    "message": "加载新消息"
+  },
+  "button_confirm_save": {
+    "message": "确认覆盖"
+  },
+  "button_confirm_import": {
+    "message": "确认导入并覆盖"
+  },
+  "button_confirm_reset": {
+    "message": "确认重置"
+  },
+  "status_loading_settings": {
+    "message": "正在加载设置..."
+  },
+  "status_could_not_load_settings": {
+    "message": "无法加载设置。"
+  },
+  "status_could_not_load_settings_short": {
+    "message": "无法加载设置"
+  },
+  "status_settings_unavailable": {
+    "message": "设置不可用。"
+  },
+  "status_settings_changed_elsewhere": {
+    "message": "设置已在其他标签页中更改。再次编辑前请重新加载此页面。"
+  },
+  "status_settings_updated_elsewhere": {
+    "message": "已从 Chrome 同步更新设置。"
+  },
+  "status_settings_unavailable_short": {
+    "message": "设置不可用"
+  },
+  "status_saving_settings": {
+    "message": "正在保存设置..."
+  },
+  "status_saving": {
+    "message": "正在保存设置..."
+  },
+  "status_saved": {
+    "message": "已保存。"
+  },
+  "status_could_not_save_settings": {
+    "message": "无法保存设置。"
+  },
+  "status_could_not_save_settings_short": {
+    "message": "无法保存设置"
+  },
+  "status_could_not_apply_saved_settings": {
+    "message": "无法应用保存的设置。"
+  },
+  "status_restoring_defaults": {
+    "message": "正在恢复默认值..."
+  },
+  "status_defaults_restored": {
+    "message": "恢复默认值。"
+  },
+  "status_could_not_reset_settings": {
+    "message": "无法重置设置。"
+  },
+  "status_could_not_apply_reset_settings": {
+    "message": "无法应用重置设置。"
+  },
+  "error_unknown": {
+    "message": "未知错误"
+  },
+  "popup_description": {
+    "message": "用于 Gmail 收件箱、邮件撰写和回复的工作流工具。"
+  },
+  "popup_quick_controls": {
+    "message": "快捷控制"
+  },
+  "popup_on": {
+    "message": "开启"
+  },
+  "popup_off": {
+    "message": "关闭"
+  },
+  "popup_copy_rules_settings": {
+    "message": "管理抄送/密送规则"
+  },
+  "popup_open_settings": {
+    "message": "打开 Kosaji 设置"
+  },
+  "popup_protections_on": {
+    "message": "保护措施已开启"
+  },
+  "popup_protections_off": {
+    "message": "保护已关闭"
+  },
+  "popup_could_not_open_options": {
+    "message": "无法打开选项"
+  },
+  "action_delete": {
+    "message": "删除"
+  },
+  "action_archive": {
+    "message": "归档"
+  },
+  "inbox_notice_pointer_not_moved": {
+    "message": "Kosaji：新邮件到达后指针尚未移动，因此已取消$ACTION$。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "删除"
+      }
+    }
+  },
+  "inbox_notice_recent_update": {
+    "message": "Kosaji：收件箱刚刚更新，因此“$ACTION$”操作被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_changed_during_click": {
+    "message": "Kosaji：收件箱在点击过程中发生变化，因此“$ACTION$”操作被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_target_moved": {
+    "message": "Kosaji：目标行移动，因此“$ACTION$”操作被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_missing_click": {
+    "message": "Kosaji：“$ACTION$”操作与最近的点击不匹配，因此被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_stale_click": {
+    "message": "Kosaji：“$ACTION$”操作的点击时间太旧，因此被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_second_click": {
+    "message": "Kosaji：再次单击“$ACTION$”以确认此行。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_confirmation_error": {
+    "message": "Kosaji：无法完成确认，因此“$ACTION$”操作被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_guard_error": {
+    "message": "Kosaji：发生内部防护错误，因此“$ACTION$”操作被取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_cancelled": {
+    "message": "Kosaji：“$ACTION$”操作已取消。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_wait_after_block": {
+    "message": "Kosaji：在阻止“$ACTION$”操作后短暂等待。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_cancelled_for_safety": {
+    "message": "Kosaji：为了安全起见，取消了“$ACTION$”操作。",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_confirm_prompt": {
+    "message": "确认 Gmail 中该行的“$ACTION$”操作？",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_confirm_reason": {
+    "message": "原因："
+  },
+  "inbox_confirm_reasons": {
+    "message": "理由："
+  },
+  "inbox_confirm_sender": {
+    "message": "发件人"
+  },
+  "inbox_confirm_subject": {
+    "message": "主题"
+  },
+  "inbox_confirm_row": {
+    "message": "行：$ROW$",
+    "placeholders": {
+      "row": {
+        "content": "$1",
+        "example": "sender@example.com Example subject"
+      }
+    }
+  },
+  "inbox_reason_archive_from_list": {
+    "message": "从邮件列表归档，无需打开电子邮件"
+  },
+  "inbox_reason_delete_from_list": {
+    "message": "在不打开电子邮件的情况下从消息列表中删除"
+  },
+  "inbox_reason_unread": {
+    "message": "该电子邮件似乎未读"
+  },
+  "inbox_reason_starred": {
+    "message": "该电子邮件似乎已加星标"
+  },
+  "inbox_reason_important": {
+    "message": "该电子邮件似乎被标记为重要"
+  },
+  "inbox_reason_starred_important": {
+    "message": "该电子邮件似乎已加星标并标记为重要"
+  },
+  "inbox_reason_attachment": {
+    "message": "该电子邮件似乎有一个附件"
+  },
+  "inbox_reason_rapid_archive": {
+    "message": "短时间内发生了多个受保护的行操作"
+  },
+  "inbox_reason_rapid_delete": {
+    "message": "短时间内删除了多封电子邮件"
+  },
+  "inbox_reason_protected_sender": {
+    "message": "发件人符合受保护的发件人规则"
+  },
+  "inbox_indicator_active_title": {
+    "message": "Kosaji 对于删除和归档操作处于活动状态"
+  },
+  "inbox_indicator_limited_title": {
+    "message": "Gmail 行监控不可用，因此 Kosaji 的删除和归档保护受到限制。"
+  },
+  "inbox_indicator_disabled_title": {
+    "message": "Kosaji 已禁用"
+  },
+  "inbox_indicator_on": {
+    "message": "收件箱保护已开启"
+  },
+  "inbox_indicator_limited": {
+    "message": "收件箱保护有限"
+  },
+  "inbox_indicator_off": {
+    "message": "收件箱保护已关闭"
+  },
+  "inbox_one_new_message_hidden": {
+    "message": "1 条新消息已隐藏"
+  },
+  "inbox_new_messages_hidden": {
+    "message": "$COUNT$ 隐藏新消息",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "copy_rules_page_title": {
+    "message": "Kosaji Mail – 抄送/密送规则"
+  },
+  "copy_rules_description": {
+    "message": "自动将 抄送 或 密送 收件人添加到 Gmail 草稿中。"
+  },
+  "copy_rules_enabled": {
+    "message": "启用"
+  },
+  "copy_rules_rules_heading": {
+    "message": "规则"
+  },
+  "copy_rules_add_rule": {
+    "message": "添加规则"
+  },
+  "copy_rules_empty_state": {
+    "message": "还没有规则。添加 抄送 或 密送 收件人即可开始。"
+  },
+  "copy_rules_behavior_heading": {
+    "message": "行为"
+  },
+  "copy_rules_verify_before_send": {
+    "message": "发送前验证 抄送/密送 规则"
+  },
+  "copy_rules_show_status": {
+    "message": "添加收件人后显示一条小状态消息"
+  },
+  "copy_rules_type": {
+    "message": "类型"
+  },
+  "copy_rules_mode_bcc": {
+    "message": "密送"
+  },
+  "copy_rules_mode_cc": {
+    "message": "抄送"
+  },
+  "copy_rules_recipient": {
+    "message": "收件人"
+  },
+  "copy_rules_recipient_email": {
+    "message": "电子邮件地址"
+  },
+  "copy_rules_recipient_self": {
+    "message": "自己（当前 Gmail 账号）"
+  },
+  "copy_rules_current_account": {
+    "message": "当前 Gmail 账号"
+  },
+  "copy_rules_gmail_account": {
+    "message": "Gmail 账号（留空 = 全部）"
+  },
+  "copy_rules_all_accounts": {
+    "message": "所有账号"
+  },
+  "copy_rules_rule_on": {
+    "message": "启用"
+  },
+  "copy_rules_remove": {
+    "message": "删除"
+  },
+  "copy_rules_remove_aria_label": {
+    "message": "删除规则"
+  },
+  "copy_rules_limit_status": {
+    "message": "$COUNT$ / $LIMIT$ 规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      },
+      "limit": {
+        "content": "$2",
+        "example": "50"
+      }
+    }
+  },
+  "copy_rules_limit_reached": {
+    "message": "已达到规则限制。保留 $LIMIT$ 或更少的规则。",
+    "placeholders": {
+      "limit": {
+        "content": "$1",
+        "example": "50"
+      }
+    }
+  },
+  "copy_rules_remove_for_recipient": {
+    "message": "删除 $RECIPIENT$ 的规则",
+    "placeholders": {
+      "recipient": {
+        "content": "$1",
+        "example": "person@example.com"
+      }
+    }
+  },
+  "copy_rules_remove_empty": {
+    "message": "删除空规则"
+  },
+  "copy_rules_remove_self": {
+    "message": "删除自己的规则"
+  },
+  "copy_rules_unsaved_changes": {
+    "message": "未保存的更改"
+  },
+  "copy_rules_unsaved_external_change": {
+    "message": "未保存的更改 - 保存的设置在其他地方更改"
+  },
+  "copy_rules_save_conflict_changed_again": {
+    "message": "保存的设置再次更改。单击保存并再次确认保存。"
+  },
+  "copy_rules_import_changed_before_selection": {
+    "message": "在选择文件之前保存的设置已更改。再次单击“导入”。"
+  },
+  "copy_rules_import_conflict_changed_again": {
+    "message": "保存的设置再次更改。单击导入并再次确认导入。"
+  },
+  "copy_rules_reset_conflict_changed_again": {
+    "message": "保存的设置再次更改。单击重置并再次确认重置。"
+  },
+  "copy_rules_confirm_reset_instruction": {
+    "message": "单击“确认重置”可清除所有规则并恢复默认值。"
+  },
+  "copy_rules_confirm_save_instruction": {
+    "message": "保存的设置在另一个窗口中更改。单击确认保存以覆盖它们。"
+  },
+  "copy_rules_confirm_import_instruction": {
+    "message": "保存的设置在另一个窗口中更改。单击“确认导入”选择一个文件并覆盖它们。"
+  },
+  "copy_rules_save_failed": {
+    "message": "无法保存设置：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_export_failed_prefix": {
+    "message": "无法导出设置。"
+  },
+  "copy_rules_import_failed_prefix": {
+    "message": "导入失败。"
+  },
+  "copy_rules_import_file_too_large": {
+    "message": "导入失败。设置文件太大（$BYTES$ / $LIMIT$ 字节）。",
+    "placeholders": {
+      "bytes": {
+        "content": "$1",
+        "example": "70000"
+      },
+      "limit": {
+        "content": "$2",
+        "example": "65536"
+      }
+    }
+  },
+  "copy_rules_import_failed": {
+    "message": "导入失败：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid JSON"
+      }
+    }
+  },
+  "copy_rules_reset_complete": {
+    "message": "设置已重置。"
+  },
+  "copy_rules_reset_failed": {
+    "message": "无法重置设置：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_storage_not_serializable": {
+    "message": "$PREFIX$ Chrome 同步无法保存设置中的某些值。",
+    "placeholders": {
+      "prefix": {
+        "content": "$1",
+        "example": "Could not save settings."
+      }
+    }
+  },
+  "copy_rules_storage_too_large": {
+    "message": "$PREFIX$ 设置超出 Chrome 同步大小限制（$BYTES$ / $LIMIT$ 字节）。",
+    "placeholders": {
+      "prefix": {
+        "content": "$1",
+        "example": "Could not save settings."
+      },
+      "bytes": {
+        "content": "$2",
+        "example": "8000"
+      },
+      "limit": {
+        "content": "$3",
+        "example": "7600"
+      }
+    }
+  },
+  "copy_rules_saved": {
+    "message": "已保存。"
+  },
+  "copy_rules_saved_removed": {
+    "message": "已保存。删除了 $CLEANUP$。",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "2 duplicate rules"
+      }
+    }
+  },
+  "copy_rules_imported_settings": {
+    "message": "设置已导入。"
+  },
+  "copy_rules_imported_removed": {
+    "message": "设置已导入。删除了 $CLEANUP$。",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "1 empty rule"
+      }
+    }
+  },
+  "copy_rules_exported_settings": {
+    "message": "设置已导出。"
+  },
+  "copy_rules_exported_omitted": {
+    "message": "设置已导出。从文件中省略 $CLEANUP$。",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "1 empty rule"
+      }
+    }
+  },
+  "copy_rules_one_invalid_email": {
+    "message": "$COUNT$ 电子邮件地址无效",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_invalid_emails": {
+    "message": "$COUNT$ 电子邮件地址无效",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_fix_invalid": {
+    "message": "请修复 $INVALID$。",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "2 invalid email addresses"
+      }
+    }
+  },
+  "copy_rules_fix_invalid_before_export": {
+    "message": "导出前修复 $INVALID$。",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "1 invalid email address"
+      }
+    }
+  },
+  "copy_rules_import_invalid": {
+    "message": "导入失败。该文件包含 $INVALID$。",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "2 invalid email addresses"
+      }
+    }
+  },
+  "copy_rules_import_picker_failed": {
+    "message": "无法打开导入选择器：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Permission denied"
+      }
+    }
+  },
+  "copy_rules_load_failed": {
+    "message": "无法加载设置：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_export_failed": {
+    "message": "无法导出设置：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Download unavailable"
+      }
+    }
+  },
+  "copy_rules_cleanup_empty_one": {
+    "message": "$COUNT$ 空规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_empty_other": {
+    "message": "$COUNT$ 空规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_cleanup_duplicate_one": {
+    "message": "$COUNT$ 重复规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_duplicate_other": {
+    "message": "$COUNT$ 重复规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_cleanup_extra_one": {
+    "message": "$COUNT$ 额外规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_extra_other": {
+    "message": "$COUNT$ 额外规则",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_updated_from_another_window": {
+    "message": "设置已从另一个窗口更新。"
+  },
+  "copy_rules_external_change_review": {
+    "message": "保存在另一个窗口中的设置已更改。保存前查看它们。"
+  },
+  "copy_rules_file_read_cancelled": {
+    "message": "文件读取被取消。"
+  },
+  "copy_rules_could_not_read_file": {
+    "message": "无法读取文件。"
+  },
+  "copy_rules_settings_file_empty": {
+    "message": "设置文件为空。"
+  },
+  "copy_rules_settings_file_invalid_json": {
+    "message": "设置文件必须包含有效的 JSON。"
+  },
+  "copy_rules_settings_file_not_object": {
+    "message": "设置文件必须包含 JSON 对象。"
+  },
+  "copy_rules_enter_valid_email": {
+    "message": "输入有效的电子邮件地址。"
+  },
+  "copy_rules_enter_valid_account_email": {
+    "message": "请输入有效的 Gmail 账号地址，或将此字段留空。"
+  },
+  "copy_rules_account_detection_failed": {
+    "message": "无法识别当前 Gmail 账号，已跳过账号专用规则。"
+  },
+  "copy_rules_account_detection_blocked_send": {
+    "message": "由于无法识别当前 Gmail 账号，已阻止发送。"
+  },
+  "copy_rules_added_recipients": {
+    "message": "Kosaji：使用 抄送/密送 规则添加 $RECIPIENTS$",
+    "placeholders": {
+      "recipients": {
+        "content": "$1",
+        "example": "person@example.com"
+      }
+    }
+  },
+  "copy_rules_still_checking_before_send": {
+    "message": "Kosaji 在发送之前仍在检查 抄送/密送..."
+  },
+  "copy_rules_checking_before_send": {
+    "message": "Kosaji 正在发送前检查 抄送/密送..."
+  },
+  "copy_rules_send_button_could_not_be_clicked": {
+    "message": "由于无法单击发送按钮，发送被 Kosaji 阻止。"
+  },
+  "copy_rules_send_button_not_found": {
+    "message": "由于找不到发送按钮，发送被 Kosaji 阻止。"
+  },
+  "copy_rules_settings_changed_before_verification": {
+    "message": "发送被 Kosaji 阻止，因为在验证 抄送/密送 之前设置已更改。"
+  },
+  "copy_rules_could_not_verify": {
+    "message": "由于无法验证 抄送/密送，发送被 Kosaji 阻止。"
+  },
+  "copy_rules_verified_sending": {
+    "message": "Kosaji 已验证 抄送/密送。正在发送..."
+  },
+  "copy_rules_could_not_add_recipients": {
+    "message": "由于无法添加 $RECIPIENTS$，发送被 Kosaji 阻止。",
+    "placeholders": {
+      "recipients": {
+        "content": "$1",
+        "example": "BCC person@example.com"
+      }
+    }
+  },
+  "calendar_could_not_save_the_panel_visibility": {
+    "message": "无法保存面板可见度设置。"
+  },
+  "calendar_panel_title": {
+    "message": "Kosaji 日程登记"
+  },
+  "calendar_panel_drag": {
+    "message": "拖动可移动，点击可展开或收起。"
+  },
+  "calendar_panel_hide": {
+    "message": "隐藏日程登记面板"
+  },
+  "calendar_panel_hide_hint": {
+    "message": "可以在设置中重新显示。"
+  },
+  "calendar_calendar_registration_for_email_labeled_calendar": {
+    "message": "登记带有「Calendar」标签的邮件中的日程"
+  },
+  "calendar_run": {
+    "message": "立即处理或重试"
+  },
+  "calendar_preview": {
+    "message": "预览而不写入"
+  },
+  "calendar_refresh": {
+    "message": "刷新状态"
+  },
+  "calendar_settings": {
+    "message": "设置"
+  },
+  "calendar_all_day": {
+    "message": "$VALUE1$$VALUE2$（全天）",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "calendar_untitled_event": {
+    "message": "(无标题事件)"
+  },
+  "calendar_location": {
+    "message": "地点 $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_open_in_calendar": {
+    "message": "在日历中打开"
+  },
+  "calendar_could_not_load_event_details": {
+    "message": "无法装入事件细节。 $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_details_for_more_events_are_omitted": {
+    "message": "由于显示限制,另外$VALUE1$事件的细节被省略.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_never": {
+    "message": "从不"
+  },
+  "calendar_last_check_last_success": {
+    "message": "$VALUE1$ → $VALUE2$ · $VALUE3$ · $VALUE4$\\n上次检查：$VALUE5$ · 上次成功：$VALUE6$$VALUE7$$VALUE8$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      },
+      "value4": {
+        "content": "$4"
+      },
+      "value5": {
+        "content": "$5"
+      },
+      "value6": {
+        "content": "$6"
+      },
+      "value7": {
+        "content": "$7"
+      },
+      "value8": {
+        "content": "$8"
+      }
+    }
+  },
+  "calendar_not_set": {
+    "message": "未设置"
+  },
+  "calendar_enabled": {
+    "message": "已启用"
+  },
+  "calendar_disabled": {
+    "message": "已禁用"
+  },
+  "calendar_running": {
+    "message": "处理中"
+  },
+  "calendar_idle": {
+    "message": "等待中"
+  },
+  "calendar_showing_the_first_of_results_refresh": {
+    "message": "\n显示$VALUE1$中第一个$VALUE2$的成绩. 刷新状态以查看保存的记录, 首先是最新记录。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "calendar_open_original_email": {
+    "message": "打开原始邮件"
+  },
+  "calendar_events": {
+    "message": "（$VALUE1$ 项日程）",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_registered": {
+    "message": "登记和标签得到核实"
+  },
+  "calendar_checked_and_awaiting_registration": {
+    "message": "检查和等待登记"
+  },
+  "calendar_no_thread_records": {
+    "message": "目前还没有这封电子邮件的日历登记记录。"
+  },
+  "calendar_kosaji_could_not_identify_the_gmail": {
+    "message": "Kosaji 无法在此标签中识别 Gmail 账户。"
+  },
+  "calendar_open_the_email_whose_calendar_events": {
+    "message": "打开您要检查的日历事件。"
+  },
+  "calendar_allow_the_google_connection_in_your": {
+    "message": "允许您浏览器中的 Google 连接..."
+  },
+  "calendar_checking_calendar_registration_on_your_mac": {
+    "message": "正在检查您的 Mac 上的日历注册..."
+  },
+  "calendar_reason_auth_required": {
+    "message": "连接或重新授权谷歌."
+  },
+  "calendar_reason_access_denied": {
+    "message": "请检查access-date=中的日期值 (帮助) 需要的Google权限和日历所有权."
+  },
+  "calendar_reason_account_mismatch": {
+    "message": "连接的账户不匹配此标签中配置的账户或 Gmail 账户。"
+  },
+  "calendar_reason_unavailable": {
+    "message": "无法连接到 Google。 Kosaji将在下一次运行时再次检查."
+  },
+  "calendar_reason_account_locked": {
+    "message": "该账户和日历有登记记录。 迁移到不同的账户或日历需要单独的迁移."
+  },
+  "calendar_reason_disabled": {
+    "message": "日历注册已禁用。"
+  },
+  "calendar_reason_busy": {
+    "message": "日历注册已运行。"
+  },
+  "calendar_reason_settings_conflict": {
+    "message": "设置在另一个窗口中更改。 重新装入此页面。"
+  },
+  "calendar_reason_storage_failed": {
+    "message": "检查Mac存储位置和键链."
+  },
+  "calendar_reason_helper_update_required": {
+    "message": "更新 Mac 帮助器并重新装入 Kosaji。"
+  },
+  "calendar_reason_helper_unavailable": {
+    "message": "请检查access-date=中的日期值 (帮助) Mac 帮助和日历注册服务安装完毕。"
+  },
+  "calendar_reason_invalid_request": {
+    "message": "检查您的设置和 Mac 帮助版本。"
+  },
+  "calendar_reason_ambiguous": {
+    "message": "时间表模糊不清。"
+  },
+  "calendar_reason_past_only": {
+    "message": "仅发现过去的事件或已完成的事件。 该请求被搁置。"
+  },
+  "calendar_reason_no_events": {
+    "message": "没有任何事件需要登记。"
+  },
+  "calendar_reason_not_requested": {
+    "message": "此邮件尚无 Calendar 标签。选择“立即处理或重试”以请求登记。"
+  },
+  "calendar_reason_already_registered": {
+    "message": "此邮件已有 Calendared 标签，未创建新日程。"
+  },
+  "calendar_reason_changed_or_cancelled": {
+    "message": "手动审查同一事件的更改或取消."
+  },
+  "calendar_reason_likely_duplicate": {
+    "message": "检查这是否匹配已有的事件。"
+  },
+  "calendar_reason_multiple_matches": {
+    "message": "现有几个事件相匹配."
+  },
+  "calendar_reason_source_changed": {
+    "message": "邮件处理开始后更改。"
+  },
+  "calendar_reason_authorization_revoked": {
+    "message": "「Calendar」标签已移除，或邮件已移动或删除。"
+  },
+  "calendar_reason_plan_changed": {
+    "message": "提取的事件与之前准备的事件不同."
+  },
+  "calendar_reason_event_changed": {
+    "message": "记录的事件被更改或删除."
+  },
+  "calendar_reason_verification_failed": {
+    "message": "保存的事件尚未被读回和校验。"
+  },
+  "calendar_reason_label_pending": {
+    "message": "日历事件已保存。 再次运行以完成 Gmail 标签的更新和验证。"
+  },
+  "calendar_reason_too_large": {
+    "message": "电子邮件历史太大或请求超过20项活动限制。"
+  },
+  "calendar_reason_invalid_plan": {
+    "message": "人工智能输出或其佐证证据无法核实。"
+  },
+  "calendar_reason_invalid_output": {
+    "message": "无法校验 AI CLI 输出。 检查模型和Mac帮助。"
+  },
+  "calendar_reason_model_unavailable": {
+    "message": "所选的AI模型无法使用. 在回复草稿中更改它, 然后再次保存日历注册设置。"
+  },
+  "calendar_reason_cli_missing": {
+    "message": "找不到选中的 AI CLI。"
+  },
+  "calendar_reason_cli_failed": {
+    "message": "请检查date=中的日期值 (帮助) 请检查access-date=中的日期值 (帮助) AI CLI运行."
+  },
+  "calendar_reason_not_authenticated": {
+    "message": "回签用于日历注册的AI CLI,然后重试."
+  },
+  "calendar_reason_timeout": {
+    "message": "手术超时了。 在恢复前检查登记记录。"
+  },
+  "calendar_reason_migration_required": {
+    "message": "在启用此功能之前, 使用 Mac 帮助调节已有的注册记录。"
+  },
+  "calendar_reason_legacy_busy": {
+    "message": "较早的登记工作有积极或未完成的写作或核对。 问该工作的主人审查."
+  },
+  "calendar_reason_migration_unavailable": {
+    "message": "无法验证前一个服务的写锁或停止状态。"
+  },
+  "calendar_reason_legacy_event_changed": {
+    "message": "以往的登记记录与日历中的事件不同."
+  },
+  "calendar_reason_stopped": {
+    "message": "日历登记服务被停止."
+  },
+  "calendar_reason_unknown": {
+    "message": "无法完成。 请检查access-date=中的日期值 (帮助) Mac Helper."
+  },
+  "reply_draft_drafting_reply_you_can_open_another": {
+    "message": "起草答复。 您可以在运行时打开另一个邮件。"
+  },
+  "reply_draft_error_extension_reloaded": {
+    "message": "Kosaji 已更新或重新加载，导致与 Gmail 断开连接。请保存草稿，复制回复指示，然后刷新当前 Gmail 标签页（⌘R）。"
+  },
+  "reply_draft_error_background_unavailable": {
+    "message": "Kosaji失去了与回复过程的联系. 在 Gmail 中保存回复, 然后重新装入 Kosaji 和这个 Gmail 标签。"
+  },
+  "reply_draft_error_native_permission_missing": {
+    "message": "在回复草稿设置中选择“连接 Mac 帮助”。"
+  },
+  "reply_draft_error_native_api_unavailable": {
+    "message": "Mac 连接权限获得授权. 重新装入 Kosaji 并重新打开 Gmail。"
+  },
+  "reply_draft_error_permission_check_failed": {
+    "message": "无法验证 Mac 连接权限。 重新装入流程Deck."
+  },
+  "reply_draft_error_host_not_found": {
+    "message": "找不到 Mac 帮助注册。 检查回复草稿设置中的安装指令。"
+  },
+  "reply_draft_error_host_forbidden": {
+    "message": "此扩展名ID未获得Mac 帮助的授权. 在设置中显示扩展名ID的帮助者注册。"
+  },
+  "reply_draft_error_host_start_failed": {
+    "message": "无法启动 Mac 帮助。 检查设置中的安装指令。"
+  },
+  "reply_draft_error_host_exited": {
+    "message": "Mac 助手在处理回复时停止了(host_exited). 检查回复草稿设置中的连接。"
+  },
+  "reply_draft_error_host_io_error": {
+    "message": "与Mac帮助器的通讯停止(host_io_error). 检查回复草稿设置中的连接。"
+  },
+  "reply_draft_error_host_unavailable": {
+    "message": "无法连接到 Mac 帮助。 检查设置中的连接和安装指令。"
+  },
+  "reply_draft_error_cli_missing": {
+    "message": "未找到选中的 CLI。 在您的 Mac 上安装并检查设置。"
+  },
+  "reply_draft_error_not_authenticated": {
+    "message": "请登录 Claude Code。在终端中运行“claude auth login”，然后重试。"
+  },
+  "reply_draft_error_cli_failed": {
+    "message": "CLI 无法生成回复。 请检查date=中的日期值 (帮助) Explain."
+  },
+  "reply_draft_error_zoom_auth_required": {
+    "message": "在回复草稿设置中连接到Zoom。"
+  },
+  "reply_draft_error_zoom_access_denied": {
+    "message": "检查用于创建和读取会话的 Zoom 权限。"
+  },
+  "reply_draft_error_zoom_api_rejected": {
+    "message": "Zoom拒绝了会议设置。 请检查date=中的日期值 (帮助)。"
+  },
+  "reply_draft_error_zoom_unavailable": {
+    "message": "无法连接到 Zoom。 检查连接。"
+  },
+  "reply_draft_error_zoom_invalid_plan": {
+    "message": "无法确定Zoom日期和时间。 在您的指示中添加标题、日期、开始时间和持续时间。 指定是否想要没有固定时间的链接。"
+  },
+  "reply_draft_error_zoom_creation_uncertain": {
+    "message": "无法确认 Zoom 是否创建了会议。 检查您的Zoom会话, 如果会议已经到齐, 将添加到您的指令中。"
+  },
+  "reply_draft_error_zoom_meeting_changed": {
+    "message": "Zoom会议被更改或删除. 请检查date=中的日期值 (帮助)"
+  },
+  "reply_draft_error_zoom_storage_failed": {
+    "message": "无法在您的 Mac 上保存 Zoom 连接或会议记录。 检查一下键链和Mac助手"
+  },
+  "reply_draft_error_zoom_busy": {
+    "message": "另一个Zoom行动正在进行中。 等它完成再试一次"
+  },
+  "reply_draft_error_model_unavailable": {
+    "message": "GitHub 副驾驶中无法使用所选模式。 在回复草稿设置中选择“ CLI 默认” 或“ 自动”。"
+  },
+  "reply_draft_error_helper_update_required": {
+    "message": "更新 Mac 帮助器和 Kosaji,然后重新装入 Kosaji 和 Gmail. 参见回复草稿设置中的更新指令。"
+  },
+  "reply_draft_error_gmail_cli_missing": {
+    "message": "找不到 Google 工作空间 CLI。 检查回复草稿设置中的 Gmail 附加连接。"
+  },
+  "reply_draft_error_gmail_auth_required": {
+    "message": "连接 Gmail 以搜索其他信件中的附件。 参见回复草稿设置中的 Gmail 附件设置。"
+  },
+  "reply_draft_error_gmail_access_denied": {
+    "message": "无法校验读 Gmail 附件的权限。 检查回复草稿设置中的 Gmail 附加连接。"
+  },
+  "reply_draft_error_gmail_unavailable": {
+    "message": "无法获取 Gmail 附件。 检查连接并重试。"
+  },
+  "reply_draft_error_gmail_account_unknown": {
+    "message": "无法识别此 Gmail 账户, 因此附件搜索已停止。 重新打开 Gmail。"
+  },
+  "reply_draft_error_gmail_account_mismatch": {
+    "message": "在Mac上连接的Gmail账户与本标签中的账户不同. 使用同一账户连接。"
+  },
+  "reply_draft_error_attachment_not_found": {
+    "message": "找不到请求的附件。 在回复指令和重试中添加名称、发送者或大致日期。"
+  },
+  "reply_draft_error_attachment_missing": {
+    "message": "无法在原始邮件中找到附件。 检查信件是否被删除。"
+  },
+  "reply_draft_error_attachment_changed": {
+    "message": "附加选择或内容有变化。 复寻之."
+  },
+  "reply_draft_error_attachment_too_large": {
+    "message": "附件限制为5个文件和20 MB 总计. 缩小你的要求,重新尝试。"
+  },
+  "reply_draft_error_attachment_already_present": {
+    "message": "草案中已载有同名附件。 检查附件列表。"
+  },
+  "reply_draft_error_attachment_editor_changed": {
+    "message": "无法识别附件的回复编辑器。 请打开一个回复编辑器并重试。"
+  },
+  "reply_draft_error_attachment_upload_failed": {
+    "message": "无法在 Gmail 中验证上传, 因此没有插入回复正文。 请检查草稿的附件列表。"
+  },
+  "reply_draft_error_cancelled": {
+    "message": "回复编辑器变了. 重试前检查草稿。"
+  },
+  "reply_draft_error_invalid_output": {
+    "message": "无法获取回复文本。 再试一次。"
+  },
+  "reply_draft_error_timeout": {
+    "message": "世代超时. 再试一次。"
+  },
+  "reply_draft_error_too_large": {
+    "message": "这次谈话超过100条信息或6万个字符. 起草工作停止,以避免忽略历史。"
+  },
+  "reply_draft_error_polish_too_large": {
+    "message": "最多可以打磨2万个字符."
+  },
+  "reply_draft_error_instructions_too_large": {
+    "message": "将共享和每个消息的指令缩短到大约4000个字符加起来."
+  },
+  "reply_draft_error_history_incomplete": {
+    "message": "无法装入早先的消息。 在 Gmail 对话中扩展所有信件并再次尝试。"
+  },
+  "reply_draft_error_settings_changed": {
+    "message": "设置已更改。 再试一次。"
+  },
+  "reply_draft_error_busy": {
+    "message": "正在起草另一份答复。 等它完成再试一次"
+  },
+  "reply_draft_loading_earlier_messages": {
+    "message": "正在装入早先的消息..."
+  },
+  "reply_draft_zoom_may_already_have_created_the": {
+    "message": " Zoom可能已经创建了会议。 用同样的指令进行重试将会重新使用它."
+  },
+  "reply_draft_the_email_changed_or_different_email": {
+    "message": "电子邮件已更改或打开了不同的电子邮件。 起草工作停止。"
+  },
+  "reply_draft_the_draft_was_edited_you_can": {
+    "message": "草案经过编辑。 你可以抄袭建议。"
+  },
+  "reply_draft_drafting_stopped_because_the_reply_was": {
+    "message": "起草工作因答复经过编辑而停止。 您的编辑内容仍在草案中。"
+  },
+  "reply_draft_drafting_stopped_because_another_action_started": {
+    "message": "起草工作因另一动作开始而停止。"
+  },
+  "reply_draft_drafting_stopped_after_keyboard_input_your": {
+    "message": "键盘输入后起草工作停止。 您的编辑内容仍在草案中。"
+  },
+  "reply_draft_drafting_stopped_because_different_email_opened": {
+    "message": "由于打开了不同的电子邮件, 起草工作停止。"
+  },
+  "reply_draft_drafting_stopped_because_you_left_the": {
+    "message": "起草工作因为你离开了页面而停止。"
+  },
+  "reply_draft_another_draft_is_open_close_it": {
+    "message": "另有一份草案已开放。 关上再试一次"
+  },
+  "reply_draft_could_not_find_the_reply_button": {
+    "message": "找不到回复按钮。 打开 Gmail 回复并重试。"
+  },
+  "reply_draft_the_reply_editor_did_not_open": {
+    "message": "回复编辑器没有打开。 检查 Gmail 回复框并再次尝试。"
+  },
+  "reply_draft_the_reply_editor_changed_so_the": {
+    "message": "回复编辑器更改了,因此草稿没有自动插入."
+  },
+  "reply_draft_you_can_review_and_copy_the": {
+    "message": "您可以审查并复制生成的文本。"
+  },
+  "reply_draft_generated_reply": {
+    "message": "生成回复"
+  },
+  "reply_draft_the_original_email_changed_the_generated": {
+    "message": "原邮件更改. 生成的回复被隐藏。"
+  },
+  "reply_draft_drafting": {
+    "message": "正在起草..."
+  },
+  "reply_draft_action": {
+    "message": "撰写回复草稿"
+  },
+  "reply_draft_polishing": {
+    "message": "正在润色回复…"
+  },
+  "reply_draft_polish_action": {
+    "message": "润色回复"
+  },
+  "reply_draft_polishing_your_reply_you_can_open": {
+    "message": "把你的回答抹掉。 您可以在运行时打开另一个邮件。"
+  },
+  "reply_draft_confirmation_markers_changed_review_the_suggestion": {
+    "message": "确认了标记改变。 在复制前先审查建议."
+  },
+  "reply_draft_numbers_such_as_dates_or_amounts": {
+    "message": "日期或金额等数字已更改。 在复制前先审查建议."
+  },
+  "reply_draft_could_not_verify_the_email_and": {
+    "message": "无法校验电子邮件和此回复的帐号。 你可以抄袭建议。"
+  },
+  "reply_draft_copy_the_suggestion_to_preserve_the": {
+    "message": "复制保留草案格式的建议。"
+  },
+  "reply_draft_the_original_reply_editor_changed_you": {
+    "message": "原回复编辑器变更. 你可以抄袭建议。"
+  },
+  "reply_draft_could_not_apply_the_suggestion_you": {
+    "message": "无法应用该建议。 汝可抄录."
+  },
+  "reply_draft_suggestion_applied_use_or_ctrl_to": {
+    "message": "已应用建议。按 ⌘Z 或 Ctrl+Z 撤销。"
+  },
+  "reply_draft_suggested_revision_is_ready": {
+    "message": "建议的修订工作已经完成。"
+  },
+  "reply_draft_the_suggestion_was_hidden_because_the": {
+    "message": "这项建议被隐藏起来,因为无法核实原始电子邮件。"
+  },
+  "reply_draft_suggested_reply_revision": {
+    "message": "建议的修订答复"
+  },
+  "reply_draft_original_text": {
+    "message": "原文"
+  },
+  "reply_draft_suggested_revision": {
+    "message": "建议的修订"
+  },
+  "reply_draft_apply_to_draft": {
+    "message": "应用到草稿"
+  },
+  "reply_draft_polish_copy": {
+    "message": "复制修改建议"
+  },
+  "reply_draft_close_suggestion": {
+    "message": "贴近建议"
+  },
+  "reply_draft_polish_copied": {
+    "message": "已复制修改建议。"
+  },
+  "reply_draft_suggestion_selected_press_or_ctrl_to": {
+    "message": "已选中建议。按 ⌘C 或 Ctrl+C 复制。"
+  },
+  "reply_draft_review_the_suggestion_then_select_apply": {
+    "message": "审查该建议,然后选择“拟订建议”。"
+  },
+  "reply_draft_select_files_to_attach": {
+    "message": "选择要附加的文件"
+  },
+  "reply_draft_the_attachment_selection_changed_retry_with": {
+    "message": "附件选择更改。 用新选择重试。"
+  },
+  "reply_draft_the_ai_could_not_identify_the": {
+    "message": "大赦国际无法识别所要求的文件。 在您的指示中添加年份或组织等细节,或者选择文件并选择“答复草案”。"
+  },
+  "reply_draft_could_not_identify_the_reply_to": {
+    "message": "无法识别对抛光的回复。 打开回复编辑器以获取正确的电子邮件。"
+  },
+  "reply_draft_finish_typing_before_polishing": {
+    "message": "在打磨前完成打字."
+  },
+  "reply_draft_enter_some_text_in_the_reply": {
+    "message": "在擦亮前在回复编辑器中输入一些文本。"
+  },
+  "reply_draft_polishing_the_reply": {
+    "message": "正在润色回复…"
+  },
+  "reply_draft_you_can_open_another_email_while": {
+    "message": " 您可以在运行时打开另一个邮件。"
+  },
+  "reply_draft_polishing_stopped_because_the_original_email": {
+    "message": "原邮件更改后, Polishing停止了。"
+  },
+  "reply_draft_opening_the_reply_editor": {
+    "message": "打开回复编辑器..."
+  },
+  "reply_draft_select_the_files_to_attach_update": {
+    "message": "选择要附加的文件。 如果您不需要附件, 请更新您的指令。"
+  },
+  "reply_draft_the_reply_editor_already_contains_text": {
+    "message": "回复编辑器已经包含文本。 以空回覆体开始。 签名和引文保留。"
+  },
+  "reply_draft_drafting_with_using_messages": {
+    "message": "与$VALUE1$一起使用$VALUE2$信息起草..",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_checking_the_email_and_instructions_for": {
+    "message": "检查Zoom时间表的电子邮件和指示,并编写带有会议链接的草稿..."
+  },
+  "reply_draft_searching_for_attachments_and_comparing_matches": {
+    "message": "正在搜索附件并比较匹配..."
+  },
+  "reply_draft_you_can_open_another_email_while_2": {
+    "message": " 您可以在运行时打开另一个邮件。"
+  },
+  "reply_draft_the_reply_is_ready_review_the": {
+    "message": "答复已经准备好了。 查看 Gmail 地址栏中推荐的收件人。"
+  },
+  "reply_draft_the_reply_is_ready": {
+    "message": "答复已经准备好了。"
+  },
+  "reply_draft_could_not_draft_reply": {
+    "message": "无法起草答复。"
+  },
+  "reply_draft_meeting_title": {
+    "message": "会议名称"
+  },
+  "reply_draft_date": {
+    "message": "日期"
+  },
+  "reply_draft_start_time": {
+    "message": "开始时间"
+  },
+  "reply_draft_duration": {
+    "message": "会期"
+  },
+  "reply_draft_time_zone": {
+    "message": "时区"
+  },
+  "reply_draft_zoom_needs_more_information_add_it": {
+    "message": "Zoom需要更多信息($VALUE1$). 添加到您的指令和重试中。 未创建会议。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_could_not_identify_the_recipients_add": {
+    "message": "无法识别收件人。 在回复指令中添加他们的电子邮件地址并重试。"
+  },
+  "reply_draft_adding_recipients_in_gmail": {
+    "message": "在 Gmail 中添加收件人..."
+  },
+  "reply_draft_could_not_confirm_in_the_field": {
+    "message": "无法在 $VALUE2$ 字段中确认 $VALUE1$。请检查 Gmail 中的收件人，必要时使用电子邮件地址重试。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_attaching_files_to_the_gmail_draft": {
+    "message": "将$VALUE1$文件附在Gmail草稿中...",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_preparing_the_reply_body": {
+    "message": "准备回复机体..."
+  },
+  "reply_draft_inserted_the_zoom_link": {
+    "message": "插入了Zoom链接($VALUE1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_no_fixed_time": {
+    "message": "无固定时间"
+  },
+  "reply_draft_attached": {
+    "message": "附图$VALUE1$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_draft_inserted_fill_in_the_red": {
+    "message": "草案插入。 填写$VALUE1$红印,送信前审查答复.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_draft_inserted_review_the_reply_before": {
+    "message": "草案插入。 在发送前审查答复。"
+  },
+  "reply_draft_guidance": {
+    "message": "回复要求（可选）"
+  },
+  "reply_draft_for_example_thank_them_and_politely": {
+    "message": "例如,感谢他们,礼貌地拒绝。 答言简意."
+  },
+  "reply_draft_stop": {
+    "message": "停下来"
+  },
+  "reply_draft_reply_draft_settings": {
+    "message": "回复 草稿设置"
+  },
+  "reply_draft_the_reply_instructions_changed_run_again": {
+    "message": "答复指示有所改变。 带着新指令再跑一次"
+  },
+  "reply_draft_reply_drafting_stopped": {
+    "message": "答复起草工作停止。"
+  },
+  "reply_draft_could_not_open_reply_draft_settings": {
+    "message": "无法打开回复草稿设置。 重新装入 Kosaji 和 Gmail, 然后再试一次。"
+  },
+  "reply_draft_generation_stopped_because_the_settings_changed": {
+    "message": "世代停止, 因为设置有变化。"
+  },
+  "reply_draft_enter_the_zoom_public_client_id": {
+    "message": "输入Zoom公共客户端标识。 不需要客户端机密。"
+  },
+  "reply_draft_authorize_the_zoom_connection_in_your": {
+    "message": "在三分钟内授权浏览器中的Zoom连接..."
+  },
+  "reply_draft_checking_the_zoom_connection": {
+    "message": "正在检查Zoom连接..."
+  },
+  "reply_draft_connected_as_meetings_will_be_created": {
+    "message": "已连接到 $VALUE1$。 将在这个Zoom账户中创建会议。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_credentials_were_removed_from_your_mac": {
+    "message": "证书从你的Mac上被删除了 用于防止会议重复的会议和记录仍存。 在添加的 Apps 下撤消Zoom访问。"
+  },
+  "reply_draft_disconnected_enter_the_public_client_id": {
+    "message": "断开. 输入公共客户端ID并连接到Zoom."
+  },
+  "reply_draft_reconnect_to_zoom": {
+    "message": "请重新连接 Zoom。"
+  },
+  "reply_draft_check_the_three_required_zoom_app": {
+    "message": "请检查date=中的日期值 (帮助) Zoom app权限和访问权限。"
+  },
+  "reply_draft_check_your_mac_keychain_and_storage": {
+    "message": "检查你的Mac键链和存储位置。"
+  },
+  "reply_draft_wait_for_the_other_zoom_action": {
+    "message": "等待另一个Zoom动作完成."
+  },
+  "reply_draft_allow_the_mac_helper_connection": {
+    "message": "允许 Mac 帮助连接。"
+  },
+  "reply_draft_the_connection_timed_out_try_again": {
+    "message": "连接超时。 再试一次。"
+  },
+  "reply_draft_could_not_connect_to_zoom_check": {
+    "message": "无法连接到 Zoom。 检查下面的设置和助手更新指令,然后重新装入Kosaji."
+  },
+  "reply_draft_checking_the_gmail_attachment_connection": {
+    "message": "正在检查 Gmail 附件连接..."
+  },
+  "reply_draft_connected_as_you_can_search_attachments": {
+    "message": "已连接 $VALUE1$。可在此账号的其他邮件中搜索附件。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_install_google_workspace_cli": {
+    "message": "安装 Google 工作空间 CLI."
+  },
+  "reply_draft_set_up_read_only_gmail_access": {
+    "message": "设置只读的 Gmail 访问。"
+  },
+  "reply_draft_check_that_the_gmail_api_is": {
+    "message": "请检查access-date=中的日期值 (帮助) Gmail API 已启用,并获得读取权限。"
+  },
+  "reply_draft_update_kosaji_and_the_mac_helper": {
+    "message": "更新 Kosaji 和 Mac 帮助器,然后重新装入."
+  },
+  "reply_draft_disconnected": {
+    "message": "已断线 $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_check_the_mac_helper_and_gmail": {
+    "message": "检查 Mac 帮助器和 Gmail 连接设置。"
+  },
+  "reply_draft_gmail_connection_setup": {
+    "message": "Gmail 连接设置"
+  },
+  "reply_draft_settings_changed_on_another_page_copy": {
+    "message": "在另一页面上设置已更改。 在打开此页面前复制您的输入。"
+  },
+  "reply_draft_could_not_save_try_again": {
+    "message": "无法保存。 再试一次。"
+  },
+  "reply_draft_saved_the_gmail_buttons_will_update": {
+    "message": "救过. Gmail 按钮将更新。"
+  },
+  "reply_draft_access_unknown": {
+    "message": "未检查"
+  },
+  "reply_draft_available": {
+    "message": "可用"
+  },
+  "reply_draft_unavailable": {
+    "message": "无法获取"
+  },
+  "reply_draft_previously_selected_model": {
+    "message": "以前选的型号 $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_cli_default": {
+    "message": "CLI 默认值"
+  },
+  "reply_draft_selected_model": {
+    "message": "选型号 $VALUE1$ $VALUE2$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_unavailable_for_this_account_and_cli": {
+    "message": " (本账户和CLI不详)"
+  },
+  "reply_draft_cli_default_lets_the_cli_choose": {
+    "message": "CLI 默认让 CLI 选择模型."
+  },
+  "reply_draft_see_the_official_model_list": {
+    "message": "参见官方型号列表"
+  },
+  "reply_draft_auto_lets_the_cli_choose_the": {
+    "message": "自动让CLI选择模型和推理努力."
+  },
+  "reply_draft_the_saved_model_is_not_on": {
+    "message": "保存的模型不在列表中。 支持的推理级别参见 CLI 设置。"
+  },
+  "reply_draft_this_model_does_not_support_setting": {
+    "message": "这种模式不支持设定推理工作。"
+  },
+  "reply_draft_checking_which_copilot_models_are_available": {
+    "message": "正在检查可用的副驾驶模型..."
+  },
+  "reply_draft_sign_in_to_copilot_cli_and": {
+    "message": "签到副驾驶CLI,再检查一遍."
+  },
+  "reply_draft_install_copilot_cli_and_check_again": {
+    "message": "安装副驾驶 CLI 并再次检查。"
+  },
+  "reply_draft_install_the_mac_helper_and_check": {
+    "message": "安装 Mac 助手并再次检查。"
+  },
+  "reply_draft_register_this_extension_id_with_the": {
+    "message": "使用下面的指令在 Mac 帮助下注册此扩展名 ID。"
+  },
+  "reply_draft_reload_kosaji_reopen_settings_and_check": {
+    "message": "重新装入 Kosaji, 重新打开设置并再次检查。"
+  },
+  "reply_draft_grant_permission_to_connect_to_the": {
+    "message": "授权连接到 Mac 帮助器并再次检查。"
+  },
+  "reply_draft_reload_kosaji_reopen_settings_and_check_2": {
+    "message": "重新装入 Kosaji, 重新打开设置并再次检查。 如果问题继续存在,请更新Mac帮助器."
+  },
+  "reply_draft_could_not_read_the_model_list": {
+    "message": "无法读取模型列表。 更新 Mac 帮助器, 重新装入 Kosaji 并再次检查。"
+  },
+  "reply_draft_another_reply_or_model_check_is": {
+    "message": "另一个答复或模型检查正在进行中。 等待它完成和重试。"
+  },
+  "reply_draft_the_check_timed_out_check_your": {
+    "message": "检查超时了。 检查一下你的连接 再试一次"
+  },
+  "reply_draft_unchecked": {
+    "message": "未检查的 $VALUE1$($VALUE2$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_update_copilot_cli_and_the_mac": {
+    "message": "更新副驾驶 CLI 和 Mac 帮助器,然后再次检查."
+  },
+  "reply_draft_update_the_mac_helper": {
+    "message": "更新 Mac 帮助"
+  },
+  "reply_draft_checked_models_are_available_for_this": {
+    "message": "已核对。 该账户有$VALUE1$型号。 再次检查您的账户或计划是否更改。",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_could_not_load_settings_reopen_this": {
+    "message": "无法装入设置。 重新打开此页面。"
+  },
+  "reply_draft_settings_are_saved_in_chrome_on": {
+    "message": "设置在此 Mac 上以 Chrome 保存。"
+  },
+  "reply_draft_settings_changed_on_another_page_copy_2": {
+    "message": "在另一页面上设置已更改。 在打开此页面前复制您的输入。"
+  },
+  "reply_draft_check_the_model_name": {
+    "message": "请检查date=中的日期值 (帮助) 模特名."
+  },
+  "reply_draft_permission_to_connect_to_the_mac": {
+    "message": "与 Mac 助手连接的许可未获准。 BCC和其他Gmail功能可供使用."
+  },
+  "reply_draft_checking": {
+    "message": "检查中..."
+  },
+  "reply_draft_permission_was_granted_reload_kosaji_at": {
+    "message": "已授予权限。请在 chrome://extensions 重新加载 Kosaji，再次打开设置并重新连接。"
+  },
+  "reply_draft_permission_to_connect_to_the_mac_2": {
+    "message": "与 Mac 助手连接的许可未获准。 再次选择连接。"
+  },
+  "reply_draft_the_mac_helper_registration_was_not": {
+    "message": "找不到 Mac 帮助注册。 使用以下指令注册此扩展名。"
+  },
+  "reply_draft_this_extension_id_is_not_authorized": {
+    "message": "此扩展名未授权。 使用下列说明注册。"
+  },
+  "reply_draft_could_not_start_the_mac_helper": {
+    "message": "无法启动 Mac 帮助。 检查下面的安装指令。"
+  },
+  "reply_draft_the_mac_helper_stopped_before_responding": {
+    "message": "麦克助手在回应前就停止了. 使用以下说明更新。"
+  },
+  "reply_draft_communication_with_the_mac_helper_stopped": {
+    "message": "和Mac帮手的通讯停止了. 使用以下说明更新。"
+  },
+  "reply_draft_could_not_start_kosajis_connection_check": {
+    "message": "无法启动 Kosaji 的连接检查。 重新打开设置。"
+  },
+  "reply_draft_could_not_connect_to_the_mac": {
+    "message": "无法连接到 Mac 帮助。 检查连接错误。"
+  },
+  "reply_draft_found": {
+    "message": "找到了。。"
+  },
+  "reply_draft_not_installed": {
+    "message": "未安装"
+  },
+  "reply_draft_check_sign_in_separately_in_each": {
+    "message": "(在每个CLI中分别检查登录)."
+  },
+  "reply_draft_effort_low": {
+    "message": "低(低)"
+  },
+  "reply_draft_effort_medium": {
+    "message": "中型(中型)"
+  },
+  "reply_draft_effort_high": {
+    "message": "高(高)"
+  },
+  "reply_draft_effort_xhigh": {
+    "message": "非常高(x高)"
+  },
+  "reply_draft_effort_max": {
+    "message": "最大(最大)"
+  },
+  "reply_draft_model_sonnet": {
+    "message": "声纳(最新)"
+  },
+  "reply_draft_model_opus": {
+    "message": "视窗(最新)"
+  },
+  "reply_draft_model_haiku": {
+    "message": "海库(最新)"
+  },
+  "reply_draft_model_fable": {
+    "message": "寓言(最晚)"
+  },
+  "reply_draft_model_auto": {
+    "message": "自动(自动)"
+  },
+  "reply_draft_all_plans": {
+    "message": "所有计划"
+  },
+  "reply_draft_annual_plans": {
+    "message": "仅是年度Pro或Pro+计划"
+  },
+  "module_reply_draft": {
+    "message": "回复草稿"
+  },
+  "module_calendar_registration": {
+    "message": "日程登记"
+  },
+  "reply_draft_draft_reply_sends_the_message_bodies": {
+    "message": "点击「起草回复」后，Kosaji 会通过 Mac 上的 CLI 将截至所选邮件的正文、发件人和主题以及你的指示发送给所选的 AI 服务。Kosaji 也会载入之前折叠的邮件。搜索其他邮件中的附件时，也会发送候选邮件的主题、发件人、日期和文件名。文件内容不会发送给 AI。Kosaji 会把生成的文本和所选文件加入回复草稿，供你检查并发送。"
+  },
+  "reply_draft_show_reply_buttons": {
+    "message": "显示回复按钮"
+  },
+  "reply_draft_ai_service_for_replies": {
+    "message": "AI 答复服务"
+  },
+  "reply_draft_model_and_reasoning_effort_are_saved": {
+    "message": "为每项服务节省了模型和推理努力。 “ CLI 默认” 使用 CLI 的默认设置。"
+  },
+  "reply_draft_model": {
+    "message": "型号"
+  },
+  "reply_draft_reasoning_effort": {
+    "message": "作出合理努力"
+  },
+  "reply_draft_models_check": {
+    "message": "检查副驾驶可用性"
+  },
+  "reply_draft_models_status": {
+    "message": "签到副驾驶CLI并检查可用性."
+  },
+  "reply_draft_the_check_reflects_your_signed_in": {
+    "message": "检查反映了您在注册的副驾驶账户,组织设置和CLI支持. 可用性也出现在模型采样器中."
+  },
+  "reply_draft_models_and_eligible_plans": {
+    "message": "模式和合格计划"
+  },
+  "reply_draft_current_account": {
+    "message": "经常账户"
+  },
+  "reply_draft_official_eligible_plans": {
+    "message": "正式合格计划"
+  },
+  "reply_draft_plan_eligibility_is_based_on_official": {
+    "message": "计划资格依据截至2026年10月18日的官方信息. 您的组织或国家行动倡议甚至可以限制符合资格的计划的进入。"
+  },
+  "reply_draft_models_docs": {
+    "message": "官方 GitHub 计划表"
+  },
+  "reply_draft_model_note": {
+    "message": "模型列表反映了2026年10月14日. 可用的模型取决于您的计划,组织和CLI版本. 如果 Copilot 显示一个模型无法使用, 请选择“ CLI 默认” 或 “ Auto ”。 Claude的“最新”使用其CLI所支持的最新模式。"
+  },
+  "reply_draft_effort_note": {
+    "message": "更高的推理努力可以增加生成时间和使用. 每个模型只显示支持的级别。 不支持的选项返回“ CLI 默认值 ”。"
+  },
+  "reply_draft_shared_reply_instructions": {
+    "message": "共享回复指令"
+  },
+  "reply_draft_for_specific_email_enter_instructions_in": {
+    "message": "对于特定的电子邮件,请在Gmail“答复草案”上“回复指示(可选)”中输入指示。"
+  },
+  "reply_draft_save": {
+    "message": "保存"
+  },
+  "reply_draft_status": {
+    "message": "正在装入设置..."
+  },
+  "reply_draft_mac_helper_connection": {
+    "message": "Mac 帮助连接"
+  },
+  "reply_draft_sign_in_to_the_cli_before": {
+    "message": "连接前先签到CLI. Chrome 选择按钮时请求许可。"
+  },
+  "reply_draft_check": {
+    "message": "连接 Mac 帮助"
+  },
+  "reply_draft_after_updating_or_reloading_kosaji_reload": {
+    "message": "更新或重新加载 Kosaji 后，请刷新所有打开的 Gmail 标签页（⌘R）。"
+  },
+  "reply_draft_attachments_from_other_email": {
+    "message": "其他电子邮件的附件"
+  },
+  "reply_draft_with_read_only_gmail_access_you": {
+    "message": "在只读 Gmail 访问时, 您可以要求 Kosaji 在另一个电子邮件中找到附件。 它只有在您连接的 Gmail 账户符合您正在查看的账户时才会搜索。 如果有几种匹配,请在 Gmail 中选择文件。 最多5个文件和20 MB 总计."
+  },
+  "reply_draft_gmail_check": {
+    "message": "检查 Gmail 附件连接"
+  },
+  "reply_draft_gmail_status": {
+    "message": "首次设置时,要遵循下面的Gmail连接指令进行签名."
+  },
+  "reply_draft_gmail_attachment_setup": {
+    "message": "Gmail 附加设置"
+  },
+  "reply_draft_install_google_workspace_cli_gws_on": {
+    "message": "在您的 Mac 上安装 Google 工作空间 CLI(gws)。"
+  },
+  "reply_draft_gmail_docs": {
+    "message": "安装和 OAuth 设置"
+  },
+  "reply_draft_enable_the_gmail_api_in_google": {
+    "message": "在 Google Cloud 中启用 Gmail API, 并配置 gws 与 Kosaji 桌面 OAuth 客户端。"
+  },
+  "reply_draft_allow_read_only_access_for_the": {
+    "message": "允许您在 Gmail 中使用的同一 Google 账户只读访问。"
+  },
+  "reply_draft_update_the_mac_helper_reload_kosaji": {
+    "message": "更新 Mac 帮助器, 重新装入 Kosaji 和 Gmail, 然后选择“ 检查 Gmail 附件连接 ”。"
+  },
+  "reply_draft_gws_manages_google_credentials_kosaji_uses": {
+    "message": "gws 管理 Google 证书. Kosaji使用Gmail API搜索和获取附件,并通过Gmail回复编辑器添加文件."
+  },
+  "reply_draft_for_ongoing_use_set_the_dedicated": {
+    "message": "如需长期使用，请在 Google Auth Platform 的「Audience」中将专用应用设为「In production」，然后使用上方命令重新登录。这样可移除「Testing」授权的七天有效期，并允许 gws 续期。访问权限被撤销或政策发生变化后，可能需要重新登录。"
+  },
+  "reply_draft_extension_id": {
+    "message": "扩展 ID −"
+  },
+  "reply_draft_replies_with_zoom_links": {
+    "message": "使用Zoom链接的回复"
+  },
+  "reply_draft_use_reply_instructions_such_as_create": {
+    "message": "使用诸如“10月23日下午3时创建30分钟的Zoom会议,并包含链接 ” 等回复指令。 Kosaji 使用线程和您的指示在连接的Zoom账户中安排一个会议。 如果需要, 请求不固定时间的 Zoom 链接。 审查草稿,从Gmail寄来."
+  },
+  "reply_draft_zoom_connect": {
+    "message": "连接 Zoom"
+  },
+  "reply_draft_zoom_check": {
+    "message": "检查Zoom连接"
+  },
+  "reply_draft_zoom_disconnect": {
+    "message": "从 Mac 中删除Zoom证书"
+  },
+  "reply_draft_zoom_status": {
+    "message": "在连接前输入您的Zoom应用程序的公共客户端 ID。"
+  },
+  "reply_draft_zoom_connection_setup": {
+    "message": "Zoom连接设置"
+  },
+  "reply_draft_create_user_managed_general_app_for": {
+    "message": "在 Zoom App Marketplace 中为 Kosaji 创建由用户管理的 General App。启用「Use Public Client OAuth」，并在上方「Public Client ID」字段中输入开发或生产环境的 ID。"
+  },
+  "reply_draft_add_the_url_below_to_pkce": {
+    "message": "将下方网址添加到「PKCE OAuth Redirect URL」和「OAuth allow lists」。PKCE 字段支持使用可变端口的环回连接。"
+  },
+  "reply_draft_add_these_user_level_scopes_only": {
+    "message": "只添加这些用户级范围。"
+  },
+  "reply_draft_update_the_mac_helper_and_reload": {
+    "message": "更新 Mac 帮助器并重新装入 Kosaji。 选择“ 连接到Zoom” 并授权您的Zoom账户。 连接结果显示将创建会话的账户。"
+  },
+  "reply_draft_zoom_credentials_and_records_used_to": {
+    "message": "用于防止重复会议的Zoom证书和记录在您的Mac上用密钥加密。 AI接收参与者的URL和加入所需的任何密码. Zoom接收会议标题、时间和持续时间。 证书和主机启动 URL 留在Mac 上. 电子邮件机构和接收者名单不包含在Zoom请求中。"
+  },
+  "reply_draft_retries_check_for_and_reuse_the": {
+    "message": "检查并重新使用现有会议。 如果在创建过程中出现连接中断, 请在重试前检查 Zoom 是否为会话。 从 Mac 中删除证书后, 现有会议将保留在 Zoom 中。 在“添加的应用程序”下在“市场”下撤消“Zoom”访问。"
+  },
+  "reply_draft_install_or_update_the_mac_helper": {
+    "message": "安装或更新 Mac 帮助"
+  },
+  "reply_draft_open_this_kosaji_source_folder_in": {
+    "message": "在终端打开此 Kosaji 源文件夹, 并有节点和 npm 可用, 然后在下面运行命令。"
+  },
+  "reply_draft_reload_kosaji_at_chrome_extensions_and": {
+    "message": "请在 chrome://extensions 重新加载 Kosaji，然后刷新已打开的 Gmail 标签页（⌘R）。"
+  },
+  "reply_draft_reopen_these_settings_and_select_connect": {
+    "message": "重新打开这些设置并选择“ 连接 Mac 帮助 ”。 如果您使用 GitHub 副驾驶, 请选择“ 检查副驾驶可用性 ”。"
+  },
+  "reply_draft_updating_preserves_registered_extension_ids_cli": {
+    "message": "更新保存注册扩展名ID, CLI 路径和保存的设置。 如果CLI需要更新,则遵循官方的副驾驶CLI安装指南."
+  },
+  "reply_draft_the_mac_helper_does_not_save": {
+    "message": "Mac 帮助器不保存电子邮件文本, 生成回复或检索附件。 您的 CLI 和 AI 服务的保留设置和条件。 文件内容不包含在AI请求中。"
+  },
+  "calendar_heading": {
+    "message": "根据「Calendar」标签登记日程"
+  },
+  "calendar_panel_show": {
+    "message": "在 Gmail 中显示日程登记面板"
+  },
+  "calendar_the_mac_checks_mail_periodically_while": {
+    "message": "登录且 Mac 处于唤醒状态时，即使 Chrome 已关闭，Mac 也会定期检查邮件。验证所有日程后，Kosaji 添加 Calendared，移除 Calendar 并复核标签。对于含有模糊、已过期、已变更或已取消日程的邮件，保留 Calendar 以便审核。"
+  },
+  "calendar_enable_calendar_registration": {
+    "message": "启用日历注册"
+  },
+  "calendar_google_account_for_reading_email": {
+    "message": "读取电子邮件的谷歌账户"
+  },
+  "calendar_google_account_that_owns_the_calendar": {
+    "message": "拥有日历的谷歌账户"
+  },
+  "calendar_target_calendar_id": {
+    "message": "目标日历 ID"
+  },
+  "calendar_default_time_zone": {
+    "message": "默认时区"
+  },
+  "calendar_check_interval_minutes": {
+    "message": "检查间隔(分钟)"
+  },
+  "calendar_save": {
+    "message": "保存并应用当前 AI 设置"
+  },
+  "calendar_save_with_calendar_registration_disabled_first": {
+    "message": "先以日历注册禁用保存。 连接Google并在启用前运行一个预览. 日历登记使用答复草稿中节省的服务、模型和推理。 更改这些首选项后再保存这些设置。"
+  },
+  "calendar_google_connection": {
+    "message": "谷歌连接"
+  },
+  "calendar_enable_the_gmail_and_calendar_apis": {
+    "message": "在Kosaji Google Cloud项目中启用Gmail和日历 API,并创建桌面 OAuth 客户端. 附加读取连接有单独的授权. OAuth 证书保存在 Mac Keychain 中。"
+  },
+  "calendar_connect": {
+    "message": "连接 Gmail 的谷歌"
+  },
+  "calendar_connect_calendar": {
+    "message": "连接日历的 Google"
+  },
+  "calendar_check": {
+    "message": "验证账户和日历所有权"
+  },
+  "calendar_disconnect": {
+    "message": "断开账户和禁用注册"
+  },
+  "calendar_gmail_and_calendar_can_use_different": {
+    "message": "Gmail和Calendar可以使用不同的Google账户. 选择每个连接的保存账户。 两者都可以使用相同的OAuth客户端. 对于第二个连接,同一客户端ID可以重用所保存的客户端机密."
+  },
+  "calendar_the_connection_allows_gmail_label_changes": {
+    "message": "连接允许 Gmail 标签更改, 活动操作在自有日历上, 并读取日历列表。 注册会创建符合条件的事件,并留下邀请函,会合链接,事件编辑和删除给您."
+  },
+  "calendar_status": {
+    "message": "连接您的 Mac 上的日历注册服务。"
+  },
+  "reply_draft_set_model_reasoning_effort_and_mac": {
+    "message": "设置模型、 推理和 Mac 连接"
+  },
+  "reply_draft_default_instructions": {
+    "message": "请用收件人的语言写一封简洁、礼貌的回复。用 ［要確認］ 标记尚未确认的日期、金额和承诺。"
+  },
+  "reply_draft_could_not_polish_the_reply": {
+    "message": "无法润色回复。"
+  },
+  "calendar_timed_event": {
+    "message": "$VALUE1$ – $VALUE2$ ($VALUE3$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "calendar_all_day_range_end": {
+    "message": " – $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "module_github_reactions": {
+    "message": "GitHub 表态"
+  },
+  "github_setup": {
+    "message": "更新 Mac 助手并使用 gh auth login 登录。启用前请验证 GitHub 账号。此 Chrome 个人资料中的所有 Gmail 标签页都将使用该账号。"
+  },
+  "github_check": {
+    "message": "检查 GitHub CLI 连接"
+  },
+  "github_enable": {
+    "message": "在 GitHub 评论通知中显示表态按钮"
+  },
+  "github_auto": {
+    "message": "打开邮件时自动获取我的表态"
+  },
+  "github_counts": {
+    "message": "显示表态数量"
+  },
+  "github_verified": {
+    "message": "已验证 GitHub 账号。"
+  },
+  "github_open": {
+    "message": "在 GitHub 上打开"
+  },
+  "github_up": {
+    "message": "赞"
+  },
+  "github_down": {
+    "message": "踩"
+  },
+  "github_laugh": {
+    "message": "大笑"
+  },
+  "github_hooray": {
+    "message": "庆祝"
+  },
+  "github_confused": {
+    "message": "困惑"
+  },
+  "github_heart": {
+    "message": "爱心"
+  },
+  "github_rocket": {
+    "message": "火箭"
+  },
+  "github_eyes": {
+    "message": "关注"
+  },
+  "github_cli_missing": {
+    "message": "请安装 GitHub CLI 并更新 Mac 助手。"
+  },
+  "github_auth": {
+    "message": "请使用 gh auth login 登录并检查连接。"
+  },
+  "github_mismatch": {
+    "message": "GitHub 账号已更改。请切回原账号，或先停用并保存，再重新连接。"
+  },
+  "github_unavailable": {
+    "message": "无法确认 GitHub 操作结果，请刷新表态。"
+  },
+  "github_access": {
+    "message": "请检查仓库访问权限和评论是否仍然存在。"
+  },
+  "github_target": {
+    "message": "GitHub 评论与通知不匹配。"
+  }
+}

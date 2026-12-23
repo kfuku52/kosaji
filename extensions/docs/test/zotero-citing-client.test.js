@@ -1,0 +1,615 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runZoteroCitingCommand } from "../packages/core/src/zotero-citing-client.js";
+
+const documentId = "1Abcdefghijklmnop";
+
+function response(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+test("completes the documented Zotero citing command loop", async () => {
+  const commands = [
+    { command: "Application.getActiveDocument", arguments: [] },
+    { command: "Document.getFields", arguments: ["Http"] },
+    { command: "Document.complete", arguments: [] },
+  ];
+  const requests = [];
+  const adapterCalls = [];
+  const result = await runZoteroCitingCommand(
+    "refresh",
+    documentId,
+    async (command, args) => {
+      adapterCalls.push({ command, args });
+      if (command === "Application.getActiveDocument") {
+        return { documentID: documentId, outputFormat: "html", supportedNotes: [] };
+      }
+      if (command === "Document.getFields") return [];
+      return null;
+    },
+    {
+      fetch: async (url, init) => {
+        requests.push({ url, body: JSON.parse(init.body) });
+        return response(commands.shift());
+      },
+    },
+  );
+  assert.deepEqual(result, { completed: true, steps: 3 });
+  assert.equal(adapterCalls.length, 3);
+  assert.deepEqual(requests[0].body, { command: "refresh", docId: documentId });
+  assert.deepEqual(requests[1].body, {
+    documentID: documentId,
+    outputFormat: "html",
+    supportedNotes: [],
+  });
+  assert.deepEqual(requests[2].body, []);
+});
+
+test("allows only the documented preferences command for explicit reapplication", async () => {
+  const requests = [];
+  const result = await runZoteroCitingCommand("setDocPrefs", documentId, async () => null, {
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(init.body));
+      return response({ command: "Document.complete", arguments: [] });
+    },
+  });
+  assert.deepEqual(requests, [{ command: "setDocPrefs", docId: documentId }]);
+  assert.equal(result.completed, false);
+  assert.equal(result.outcome, "regenerationNotConfirmed");
+  await assert.rejects(runZoteroCitingCommand("removeCodes", documentId, async () => null), { code: "UNKNOWN_ZOTERO_COMMAND" });
+});
+
+test("reports an adapter failure after Zotero cleanly completes cancellation", async () => {
+  const commands = [
+    { command: "Document.getFields", arguments: ["Http"] },
+    { command: "Document.displayAlert", arguments: ["Failed", 0, 0] },
+    { command: "Document.complete", arguments: [] },
+  ];
+  const responses = [];
+  await assert.rejects(
+    runZoteroCitingCommand(
+      "addEditBibliography",
+      documentId,
+      async (command) => {
+        if (command === "Document.getFields") {
+          const error = new Error("Adapter mutation failed.");
+          error.code = "ADAPTER_FAILED";
+          throw error;
+        }
+        return command === "Document.displayAlert" ? 1 : null;
+      },
+      {
+        fetch: async (_url, init) => {
+          responses.push(JSON.parse(init.body));
+          return response(commands.shift());
+        },
+      },
+    ),
+    { code: "ADAPTER_FAILED", message: "Document.getFields: Adapter mutation failed." },
+  );
+  assert.deepEqual(responses[1], {
+    error: "ADAPTER_FAILED",
+    message: "Adapter mutation failed.",
+  });
+});
+
+test("preserves the first mutation failure when fallback alert display also fails", async () => {
+  const commands = [
+    { command: "Document.getFields", arguments: ["Http"] },
+    { command: "Document.displayAlert", arguments: ["Failed", 0, 0] },
+    { command: "Document.complete", arguments: [] },
+  ];
+  await assert.rejects(
+    runZoteroCitingCommand(
+      "refresh",
+      documentId,
+      async (command) => {
+        if (command === "Document.complete") return null;
+        const error = new Error(
+          command === "Document.getFields" ? "Original mutation failed." : "Alert failed.",
+        );
+        error.code = command === "Document.getFields" ? "ORIGINAL_FAILURE" : "ALERT_FAILURE";
+        throw error;
+      },
+      {
+        fetch: async () => response(commands.shift()),
+      },
+    ),
+    { code: "ORIGINAL_FAILURE", message: "Document.getFields: Original mutation failed." },
+  );
+});
+
+test("a failed STOP-dialog display sends No instead of trapping native recovery in another alert", async () => {
+  let phase = 0, requests = 0, busy = false;
+  const calls = [];
+  await assert.rejects(runZoteroCitingCommand("addEditBibliography", documentId, async command => {
+    calls.push(command);
+    if (command === "Document.insertField") throw Object.assign(new Error("Synthetic insertion failure"), { code: "CURSOR_UNAVAILABLE" });
+    if (command === "Document.displayAlert") throw Object.assign(new Error("Synthetic dialog unavailable"), { code: "ALERT_UNAVAILABLE" });
+    return null;
+  }, { fetch: async (url, init) => {
+    requests += 1;
+    const body = JSON.parse(init.body);
+    if (url.endsWith("/execCommand")) {
+      busy = true;
+      return response({ command: "Document.insertField", arguments: [documentId, "Http", 0] });
+    }
+    if (phase === 0) {
+      assert.equal(body.error, "CURSOR_UNAVAILABLE"); phase = 1;
+    } else if (body === 0) {
+      busy = false;
+      return response({ command: "Document.complete", arguments: [documentId] });
+    }
+    return response({ command: "Document.displayAlert", arguments: [documentId, "Synthetic STOP troubleshooting", 0, 2] });
+  } }), { code: "CURSOR_UNAVAILABLE", message: "Document.insertField: Synthetic insertion failure" });
+  assert.equal(busy, false);
+  assert.equal(requests, 3);
+  assert.deepEqual(calls, ["Document.insertField", "Document.displayAlert", "Document.complete"]);
+});
+
+test("a Zotero STOP alert fails after cleanup even when the adapter succeeds", async () => {
+  for (const prefixed of [false, true]) {
+    for (const choice of [0, 1]) {
+      const alertArgs = ["Synthetic update error. View troubleshooting?", 0, 2];
+      const commands = [
+        { command: "Document.displayAlert", arguments: prefixed ? [documentId, ...alertArgs] : alertArgs },
+        { command: "Document.complete", arguments: [documentId] },
+      ];
+      const responses = [];
+      let cleanedUp = false;
+      await assert.rejects(runZoteroCitingCommand("refresh", documentId, async (command) => {
+        if (command === "Document.displayAlert") return choice;
+        cleanedUp = true;
+        return null;
+      }, {
+        fetch: async (_url, init) => {
+          responses.push(JSON.parse(init.body));
+          return response(commands.shift());
+        },
+      }), { code: "ZOTERO_UPDATE_FAILED", message: "Zotero reported that the document update failed." });
+      assert.equal(cleanedUp, true);
+      assert.equal(responses.length, 2, "cleanup does not POST another protocol response");
+      assert.equal(responses[1], choice, "the user's troubleshooting choice is still sent to Zotero");
+    }
+  }
+});
+
+test("Zotero NOTICE and CAUTION confirmations can still complete successfully", async () => {
+  for (const icon of [1, 2]) {
+    const commands = [
+      { command: "Document.displayAlert", arguments: [documentId, "Synthetic confirmation", icon, 1] },
+      { command: "Document.complete", arguments: [documentId] },
+    ];
+    const result = await runZoteroCitingCommand("refresh", documentId,
+      async (command) => command === "Document.displayAlert" ? 1 : null,
+      { fetch: async () => response(commands.shift()) });
+    assert.deepEqual(result, { completed: true, steps: 2 });
+  }
+});
+
+test("explicit Cancel is a terminal non-success, but No and unchanged refresh are not Cancel", async () => {
+  for (const [buttons, choice, cancelled] of [[1, 0, true], [3, 0, true], [2, 0, false], [3, 1, false]]) {
+    const commands = [{ command: "Document.displayAlert", arguments: [documentId, "Synthetic", 2, buttons] },
+      { command: "Document.complete", arguments: [documentId] }];
+    const result = await runZoteroCitingCommand("refresh", documentId, async c => c === "Document.displayAlert" ? choice : null,
+      { fetch: async () => response(commands.shift()) });
+    assert.equal(result.completed, !cancelled);
+    assert.equal(result.outcome, cancelled ? "cancelled" : undefined);
+  }
+  const commands = [{ command: "Field.setText", arguments: [documentId, "Ab3xY9", "X", true] },
+    { command: "Document.complete", arguments: [documentId] }];
+  assert.equal((await runZoteroCitingCommand("setDocPrefs", documentId, async () => null,
+    { fetch: async () => response(commands.shift()) })).completed, true);
+});
+
+test("unsupported commands drain without writes while an unidentifiable command leaves cleanup explicitly uncertain", async () => {
+  for (const bad of [{ command: "Document.unknownCommand", arguments: [] }, { invalid: true }]) {
+    const commands = [bad, { command: "Field.delete", arguments: [documentId, "Ab3xY9"] },
+      { command: "Document.complete", arguments: [documentId] }];
+    const requests = [];
+    const calls = [];
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async c => { calls.push(c); return null; }, {
+      fetch: async (url, init) => { requests.push({ url, body: JSON.parse(init.body) }); return response(commands.shift()); },
+    }), { code: bad.command ? "UNSUPPORTED_ZOTERO_COMMAND" : "INVALID_ZOTERO_PROTOCOL" });
+    assert.deepEqual(calls, bad.command ? ["Document.complete"] : []);
+    assert.equal(requests.length, bad.command ? 3 : 1);
+    assert.ok(requests.slice(1).every(r => r.url.endsWith("/respond") && r.body.error));
+  }
+});
+
+test("timeout at a known STOP alert sends the documented bounded choice and releases BUSY without writes", async () => {
+  for (const buttons of [0, 1, 2, 3]) {
+    const controller = new AbortController();
+    const alert = { command: "Document.displayAlert", arguments: [documentId, "Synthetic update failure", 0, buttons] };
+    const bodies = [], calls = [];
+    let busy = false, execs = 0;
+    const fetch = async (url, init) => {
+      const body = JSON.parse(init.body); bodies.push(body);
+      assert.equal(init.signal.aborted, false, "cleanup uses an independent live signal");
+      if (url.endsWith("/execCommand")) {
+        if (busy) return response({}, 503);
+        execs += 1;
+        if (execs > 1) return response({ command: "Document.complete", arguments: [documentId] });
+        busy = true;
+        return response(alert);
+      }
+      if (body === (buttons === 0 ? 1 : 0)) {
+        busy = false;
+        return response({ command: "Document.complete", arguments: [documentId] });
+      }
+      return response(alert);
+    };
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      if (command === "Document.displayAlert") { controller.abort(); throw new Error("expired confirmation"); }
+      return null;
+    }, { signal: controller.signal, fetch }), error => {
+      assert.equal(error.code, "ZOTERO_TIMEOUT");
+      assert.equal(error.details?.zoteroCleanupIncomplete, undefined);
+      return true;
+    });
+    assert.equal(busy, false);
+    assert.deepEqual(calls, ["Document.displayAlert", "Document.complete"]);
+    assert.equal(bodies.length, 2, "no HTTP response follows Document.complete");
+    assert.equal(bodies[1], buttons === 0 ? 1 : 0);
+    assert.equal((await runZoteroCitingCommand("refresh", documentId, async () => null, { fetch })).completed, true);
+  }
+});
+
+test("expired STOP recovery acknowledges the native-shaped final activation and allows the next transaction", async () => {
+  for (const activationArgs of [[], [documentId]]) {
+    const controller = new AbortController();
+    const calls = [], bodies = [];
+    let busy = false, phase = 0, executions = 0;
+    const fetch = async (url, init) => {
+      const body = JSON.parse(init.body); bodies.push(body);
+      assert.equal(init.signal.aborted, false);
+      if (url.endsWith("/execCommand")) {
+        if (busy) return response({}, 503);
+        executions += 1;
+        if (executions > 1) return response({ command: "Document.complete", arguments: [documentId] });
+        busy = true;
+        return response({ command: "Document.getFields", arguments: [documentId, "Http"] });
+      }
+      if (phase === 0) {
+        assert.deepEqual(body, []); phase = 1;
+        return response({ command: "Document.displayAlert", arguments: [documentId, "Synthetic STOP", 0, 0] });
+      }
+      if (phase === 1) {
+        assert.equal(body, 1); phase = 2;
+        return response({ command: "Document.activate", arguments: activationArgs });
+      }
+      assert.equal(body, null, "native final activation must not trigger another error dialog");
+      busy = false;
+      return response({ command: "Document.complete", arguments: [documentId] });
+    };
+    await assert.rejects(runZoteroCitingCommand("addEditBibliography", documentId, async command => {
+      calls.push(command);
+      if (command === "Document.displayAlert") { controller.abort(); return new Promise(() => {}); }
+      return command === "Document.getFields" ? [] : null;
+    }, { signal: controller.signal, fetch }), error => {
+      assert.equal(error.code, "ZOTERO_TIMEOUT");
+      assert.equal(error.details?.zoteroCleanupIncomplete, undefined);
+      return true;
+    });
+    assert.deepEqual(calls, ["Document.getFields", "Document.displayAlert", "Document.complete"]);
+    assert.equal(busy, false);
+    assert.equal(bodies.length, 4, "complete is not answered");
+    assert.deepEqual(await runZoteroCitingCommand("refresh", documentId, async () => null, { fetch }), { completed: true, steps: 1 });
+  }
+});
+
+test("only a failed transaction's matching activation bypasses the adapter", async () => {
+  for (const activationArgs of [[], [documentId], ["2OtherDocumentId"], [documentId, "extra"]]) {
+    const valid = activationArgs.length <= 1 && activationArgs[0] !== "2OtherDocumentId";
+    const commands = [{ command: "Document.insertField", arguments: [documentId, "Http", 0] },
+      { command: "Document.activate", arguments: activationArgs },
+      { command: "Document.complete", arguments: [documentId] }];
+    const calls = [], bodies = [];
+    await assert.rejects(runZoteroCitingCommand("addEditBibliography", documentId, async command => {
+      calls.push(command);
+      if (command === "Document.insertField") throw Object.assign(new Error("Synthetic cursor failure"), { code: "CURSOR_UNAVAILABLE" });
+      return null;
+    }, { fetch: async (_url, init) => { bodies.push(JSON.parse(init.body)); return response(commands.shift()); } }), error => {
+      assert.equal(error.code, "CURSOR_UNAVAILABLE");
+      assert.equal(error.message.startsWith("Document.insertField: Synthetic cursor failure"), true);
+      assert.equal(error.details?.zoteroCleanupIncomplete, valid ? undefined : true);
+      return true;
+    });
+    assert.deepEqual(calls, valid ? ["Document.insertField", "Document.complete"] : ["Document.insertField"]);
+    assert.equal(bodies.length, valid ? 3 : 2);
+    if (valid) assert.equal(bodies[2], null);
+  }
+  const calls = [];
+  const commands = [{ command: "Document.activate", arguments: [documentId] }, { command: "Document.complete", arguments: [documentId] }];
+  await runZoteroCitingCommand("refresh", documentId, async command => { calls.push(command); return null; }, {
+    fetch: async () => response(commands.shift()),
+  });
+  assert.deepEqual(calls, ["Document.activate", "Document.complete"], "normal activation still validates the live adapter context");
+});
+
+test("lost cleanup activation reply cannot answer a new native transaction", async () => {
+  const controller = new AbortController();
+  let requests = 0, newOwner = false;
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+    assert.equal(command, "Document.displayAlert"); controller.abort(); return new Promise(() => {});
+  }, { signal: controller.signal, fetch: async (_url, init) => {
+    assert.equal(newOwner, false, "cleanup must not redispatch after losing its next-command reply");
+    requests += 1;
+    if (requests === 1) return response({ command: "Document.displayAlert", arguments: [documentId, "Synthetic STOP", 0, 0] });
+    if (requests === 2) {
+      assert.equal(JSON.parse(init.body), 1);
+      return response({ command: "Document.activate", arguments: [documentId] });
+    }
+    assert.equal(JSON.parse(init.body), null);
+    newOwner = true;
+    throw new Error("Synthetic activation reply loss");
+  } }), error => error.code === "ZOTERO_TIMEOUT" && error.details.zoteroCleanupIncomplete === true);
+  assert.equal(requests, 3);
+});
+
+test("a failed adapter suppresses later document writes while preserving the first failure", async () => {
+  const commands = [
+    { command: "Document.insertField", arguments: [documentId, "Http", 0] },
+    { command: "Field.delete", arguments: [documentId, "Ab3xY9"] },
+    { command: "Document.setDocumentData", arguments: [documentId, "{}"] },
+    { command: "Document.displayAlert", arguments: [documentId, "Synthetic failure", 0, 0] },
+    { command: "Document.complete", arguments: [documentId] },
+  ];
+  const calls = [], bodies = [];
+  await assert.rejects(runZoteroCitingCommand("addEditBibliography", documentId, async command => {
+    calls.push(command);
+    if (command === "Document.insertField") throw Object.assign(new Error("Synthetic cursor failure"), { code: "CURSOR_UNAVAILABLE" });
+    return command === "Document.displayAlert" ? 1 : null;
+  }, { fetch: async (_url, init) => { bodies.push(JSON.parse(init.body)); return response(commands.shift()); } }), {
+    code: "CURSOR_UNAVAILABLE", message: "Document.insertField: Synthetic cursor failure",
+  });
+  assert.deepEqual(calls, ["Document.insertField", "Document.displayAlert", "Document.complete"]);
+  assert.equal(bodies[2].error, "CURSOR_UNAVAILABLE");
+  assert.equal(bodies[3].error, "CURSOR_UNAVAILABLE");
+});
+
+test("lost initial dispatch or response cannot answer or cancel a newly owned native transaction", async () => {
+  for (const stage of ["dispatch", "response", "response-json"]) {
+    const requests = [], calls = [];
+    let newOwner = false;
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command); return [];
+    }, { fetch: async (url, init) => {
+      requests.push({ url, body: JSON.parse(init.body) });
+      if (url.endsWith("/execCommand") && stage !== "dispatch") {
+        return response({ command: "Document.getFields", arguments: [documentId, "Http"] });
+      }
+      if (newOwner) assert.fail("an extra response would steal another native transaction");
+      newOwner = true;
+      if (stage === "response-json") return new Response("incomplete JSON", { status: 200 });
+      throw new Error("synthetic response loss");
+    } }), error => {
+      assert.equal(error.code, stage === "response-json" ? "INVALID_ZOTERO_PROTOCOL" : "ZOTERO_UNAVAILABLE");
+      assert.equal(error.details.zoteroCleanupIncomplete, true);
+      assert.equal(error.details.zoteroTransactionStarted, undefined);
+      assert.match(error.message, /cleanup could not be confirmed/);
+      return true;
+    });
+    assert.equal(requests.length, stage === "dispatch" ? 1 : 2);
+    assert.deepEqual(calls, stage === "dispatch" ? [] : ["Document.getFields"]);
+  }
+});
+
+test("deadline bounds an unresponsive adapter and drains only its known pending command", { timeout: 1000 }, async () => {
+  const calls = [], requests = [];
+  let finishOriginal;
+  // AbortSignal.timeout is unref'd. Keep this isolated synthetic test alive
+  // until its deadline, as a real socket/browser request would do.
+  const keepAlive = setTimeout(() => {}, 1000);
+  try { await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+    calls.push(command);
+    return command === "Document.getFields" ? new Promise(resolve => { finishOriginal = resolve; }) : null;
+  }, { timeoutMs: 5, fetch: async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) });
+    return response({ command: requests.length === 1 ? "Document.getFields" : "Document.complete", arguments: [documentId] });
+  } }), { code: "ZOTERO_TIMEOUT" }); }
+  finally { clearTimeout(keepAlive); }
+  assert.deepEqual(calls, ["Document.getFields", "Document.complete"]);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].body.error, "ZOTERO_TIMEOUT");
+  finishOriginal([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2, "a late browser callback cannot answer a later native transaction");
+});
+
+test("cleanup refuses malformed and foreign alerts without selecting actions in another document", async () => {
+  for (const next of [
+    { invalid: true },
+    { command: "Document.displayAlert", arguments: [documentId, "Synthetic", 0, 4] },
+    { command: "Document.displayAlert", arguments: ["2OtherDocumentId", "Synthetic", 0, 2] },
+    { command: "Document.complete", arguments: ["2OtherDocumentId"] },
+    { command: "Document.complete", arguments: [documentId, "unexpected"] },
+    { command: "Document.activate", arguments: ["2OtherDocumentId"] },
+    { command: "Document.activate", arguments: [documentId, "unexpected"] },
+    { command: "Field.delete", arguments: ["2OtherDocumentId", "Ab3xY9"] },
+  ]) {
+    const commands = [{ command: "Document.unsupported", arguments: [documentId] }, next];
+    let posts = 0;
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => assert.fail("cleanup must not access a document"), {
+      fetch: async () => { posts += 1; return response(commands.shift()); },
+    }), error => error.code === "UNSUPPORTED_ZOTERO_COMMAND" && error.details.zoteroCleanupIncomplete === true);
+    assert.equal(posts, 2);
+  }
+});
+
+test("cleanup is bounded to 64 responses and never executes repeated mutation commands", async () => {
+  let responses = 0;
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => assert.fail("failed workflow must not mutate a document"), {
+    fetch: async url => {
+      if (url.endsWith("/respond")) responses += 1;
+      return response({ command: url.endsWith("/respond") ? "Field.delete" : "Document.unsupported", arguments: [documentId, "Ab3xY9"] });
+    },
+  }), error => error.code === "UNSUPPORTED_ZOTERO_COMMAND" && error.details.zoteroCleanupIncomplete === true);
+  assert.equal(responses, 64);
+});
+
+test("native completion cannot be responded to even when local cleanup fails", async () => {
+  const commands = [{ command: "Document.unsupported", arguments: [documentId] },
+    { command: "Document.complete", arguments: [documentId] }];
+  let requests = 0;
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => { throw new Error("local cleanup unavailable"); }, {
+    fetch: async () => { requests += 1; return response(commands.shift()); },
+  }), error => {
+    assert.equal(error.code, "UNSUPPORTED_ZOTERO_COMMAND");
+    assert.equal(error.details.zoteroLocalCleanupIncomplete, true);
+    assert.equal(error.details.zoteroCleanupIncomplete, undefined);
+    return true;
+  });
+  assert.equal(requests, 2);
+});
+
+test("an aborted response stream is cancelled without an ambiguous cleanup response", { timeout: 1000 }, async () => {
+  let cancelled = false, requests = 0;
+  const controller = new AbortController();
+  const body = new ReadableStream({
+    pull() { controller.abort(); },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => assert.fail("incomplete response cannot dispatch a command"), {
+    signal: controller.signal, fetch: async () => { requests += 1; return new Response(body, { status: 200 }); },
+  }), error => error.code === "ZOTERO_TIMEOUT" && error.details.zoteroCleanupIncomplete === true);
+  assert.equal(cancelled, true);
+  assert.equal(requests, 1);
+});
+
+test("an aborted stream preserves timeout when its asynchronous cancellation fails", async () => {
+  const controller = new AbortController();
+  let requests = 0, cancellations = 0;
+  const body = new ReadableStream({
+    pull() { controller.abort(); },
+    cancel() { cancellations += 1; return Promise.reject(new Error("Synthetic cancellation failure")); },
+  }, { highWaterMark: 0 });
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId,
+    async () => assert.fail("an incomplete reply cannot dispatch a document command"), {
+      signal: controller.signal,
+      fetch: async () => { requests += 1; return new Response(body); },
+    }), error => error.code === "ZOTERO_TIMEOUT" && error.details.zoteroCleanupIncomplete === true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(cancellations, 1);
+  assert.equal(requests, 1, "failed cancellation cannot trigger an ownership-ambiguous response");
+});
+
+test("non-stream response bodies obey JSON, byte and deadline bounds without extra native responses", async () => {
+  const complete = JSON.stringify({ command: "Document.complete", arguments: [documentId] });
+  for (const mode of ["complete", "invalid-command", "oversized", "read-failure", "timeout"]) {
+    const controller = new AbortController();
+    let requests = 0, completions = 0;
+    const operation = runZoteroCitingCommand("refresh", documentId, async command => {
+      assert.equal(command, "Document.complete"); completions += 1; return null;
+    }, { signal: controller.signal, fetch: async () => {
+      requests += 1;
+      return { ok: true, status: 200, headers: new Headers(), body: null, text: async () => {
+        if (mode === "oversized") return " ".repeat(2 * 1024 * 1024 + 1);
+        if (mode === "read-failure") throw new Error("Synthetic private response data must not escape.");
+        if (mode === "timeout") { controller.abort(); return new Promise(() => {}); }
+        return mode === "invalid-command" ? JSON.stringify("invalid nested JSON command") : complete;
+      } };
+    } });
+    if (mode === "complete") assert.deepEqual(await operation, { completed: true, steps: 1 });
+    else await assert.rejects(operation, error => {
+      assert.equal(error.code, mode === "read-failure" ? "ZOTERO_PROTOCOL_ERROR" : mode === "timeout" ? "ZOTERO_TIMEOUT" : "INVALID_ZOTERO_PROTOCOL");
+      assert.equal(error.details.zoteroCleanupIncomplete, true);
+      assert.doesNotMatch(error.message, /private response data/);
+      return true;
+    });
+    assert.equal(completions, mode === "complete" ? 1 : 0);
+    assert.equal(requests, 1, "completion and unknown replies must not be answered again");
+  }
+});
+
+test("pre-dispatch cancellation has no native ownership and complete callback failure never posts again", async () => {
+  const controller = new AbortController(); controller.abort();
+  let requests = 0;
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId,
+    async () => assert.fail("pre-dispatch cancellation cannot access a document"), {
+      signal: controller.signal,
+      fetch: async () => { requests += 1; assert.fail("a cancelled request cannot be dispatched"); },
+    }), error => error.code === "ZOTERO_TIMEOUT" && error.details?.zoteroCleanupIncomplete === undefined);
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => {
+    throw Object.assign(new Error("Synthetic local completion failure"), { code: "LOCAL_COMPLETE_FAILED" });
+  }, { fetch: async () => { requests += 1; return response({ command: "Document.complete", arguments: [documentId] }); } }), {
+    code: "LOCAL_COMPLETE_FAILED", message: "Synthetic local completion failure",
+  });
+  assert.equal(requests, 1, "a failed completion callback cannot reply to a later native transaction");
+});
+
+test("fails closed for busy, unknown, or malformed Zotero protocol responses", async () => {
+  await assert.rejects(
+    runZoteroCitingCommand("refresh", documentId, async () => null, {
+      fetch: async () => response({ error: true }, 503),
+    }),
+    { code: "ZOTERO_BUSY" },
+  );
+  await assert.rejects(
+    runZoteroCitingCommand("removeCodes", documentId, async () => null),
+    { code: "UNKNOWN_ZOTERO_COMMAND" },
+  );
+  await assert.rejects(
+    runZoteroCitingCommand("refresh", documentId, async () => null, {
+      fetch: async () => response({ command: "Shell.execute", arguments: [] }),
+    }),
+    { code: "UNSUPPORTED_ZOTERO_COMMAND" },
+  );
+});
+
+test("cancels a streamed citing response as soon as it exceeds the byte limit", async () => {
+  const chunk = new Uint8Array(128 * 1024).fill(0x20);
+  let produced = 0;
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) {
+      produced += 1;
+      controller.enqueue(chunk);
+    },
+    cancel() {
+      cancelled = true;
+      return Promise.reject(new Error("test cancellation failure"));
+    },
+  }, { highWaterMark: 0 });
+
+  await assert.rejects(
+    runZoteroCitingCommand("refresh", documentId, async () => null, {
+      fetch: async () => new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    }),
+    { code: "INVALID_ZOTERO_PROTOCOL" },
+  );
+  assert.equal(cancelled, true);
+  assert.ok(produced <= 17, `stream produced ${produced} chunks before cancellation`);
+});
+
+test("a 100-citation refresh completes its read/text/code round trip", async () => {
+  const commands = [{ command: "Document.getFields", arguments: ["Http"] }];
+  for (let index = 0; index < 100; index++) {
+    const id = String(index).padStart(6, "0");
+    commands.push({ command: "Field.getText", arguments: [id] },
+      { command: "Field.setText", arguments: [id, "<i>Fixture</i> plain"] },
+      { command: "Field.setCode", arguments: [id, "ITEM CSL_CITATION {}"] });
+  }
+  commands.push({ command: "Document.complete", arguments: [] });
+  const visited = [];
+  const result = await runZoteroCitingCommand("refresh", documentId,
+    async (command, args) => { visited.push([command, args]); return null; },
+    { fetch: async () => response(commands.shift()) });
+  assert.equal(result.steps, 302);
+  assert.equal(visited.filter(([command]) => command === "Field.setText").length, 100);
+});
+
+test("large command budgets still stop infinite protocols and cancellation", async () => {
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => null,
+    { fetch: async () => response({ command: "Document.getFields", arguments: [] }) }), { code: "ZOTERO_PROTOCOL_LIMIT" });
+  const controller = new AbortController();
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => { controller.abort(); return null; },
+    { signal: controller.signal, fetch: async () => response({ command: "Document.getFields", arguments: [] }) }), { code: "ZOTERO_TIMEOUT" });
+});

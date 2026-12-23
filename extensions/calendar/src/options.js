@@ -1,0 +1,212 @@
+(function initOptions() {
+  "use strict";
+
+  const controls = Object.freeze({
+    accountStatus: document.getElementById("account-status"),
+    connect: document.getElementById("connect"),
+    disconnect: document.getElementById("disconnect"),
+    exportDiagnostics: document.getElementById("export-diagnostics"),
+    freeBlockMinimum: document.getElementById("free-block-minimum"),
+    includeTentative: document.getElementById("include-tentative"),
+    lateLimit: document.getElementById("late-limit"),
+    leadTime: document.getElementById("lead-time"),
+    meetingGuardEnabled: document.getElementById("meeting-guard-enabled"),
+    meetingLaunchEnabled: document.getElementById("meeting-launch-enabled"),
+    saveStatus: document.getElementById("save-status"),
+    settingsForm: document.getElementById("settings-form"),
+    testZoom: document.getElementById("test-zoom"),
+    todayDeckEnabled: document.getElementById("today-deck-enabled"),
+    workEnd: document.getElementById("work-end"),
+    workStart: document.getElementById("work-start")
+  });
+
+  let busy = false;
+
+  controls.settingsForm.addEventListener("submit", save);
+  controls.connect.addEventListener("click", () => accountAction("kosaji.authorize"));
+  controls.disconnect.addEventListener("click", () => accountAction("kosaji.disconnect"));
+  controls.testZoom.addEventListener("click", () => simpleAction("kosaji.testZoom"));
+  controls.exportDiagnostics.addEventListener("click", exportDiagnostics);
+  for (const control of [controls.leadTime, controls.lateLimit, controls.meetingLaunchEnabled, controls.workStart, controls.workEnd]) {
+    control.addEventListener("input", validateSettings);
+  }
+
+  load();
+
+  function t(key, fallback, substitutions) {
+    return globalThis.KosajiI18n
+      ? KosajiI18n.t(key, substitutions, fallback)
+      : fallback;
+  }
+
+  function send(type, payload = {}) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage({ type, ...payload }, (response) => {
+        const runtimeError = chrome.runtime.lastError;
+        if (runtimeError) {
+          reject(new Error(runtimeError.message));
+          return;
+        }
+        if (!response || !response.ok) {
+          reject(new Error(response && response.message ? response.message : t("generic_error", "Request failed.")));
+          return;
+        }
+        resolve(response);
+      });
+    });
+  }
+
+  async function load() {
+    setBusy(true);
+    try {
+      const response = await send("kosaji.getSettings");
+      applySettings(response.settings);
+      renderAccount(response.state);
+    } catch (error) {
+      showStatus(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applySettings(settings) {
+    controls.todayDeckEnabled.checked = Boolean(settings.todayDeckEnabled);
+    controls.meetingGuardEnabled.checked = Boolean(settings.meetingGuardEnabled);
+    controls.meetingLaunchEnabled.checked = Boolean(settings.meetingLaunchEnabled);
+    controls.leadTime.value = String(settings.leadTimeMinutes);
+    controls.lateLimit.value = String(settings.maximumLateMinutes);
+    controls.includeTentative.checked = Boolean(settings.includeTentative);
+    controls.workStart.value = settings.workingDayStart;
+    controls.workEnd.value = settings.workingDayEnd;
+    controls.freeBlockMinimum.value = String(settings.minimumFreeBlockMinutes);
+    validateSettings();
+  }
+
+  function validateSettings() {
+    const workingDayValid = KosajiCalendarSettings.isWorkingDayValid(controls.workStart.value, controls.workEnd.value);
+    controls.workEnd.setCustomValidity(workingDayValid ? "" : t(
+      "invalid_working_hours", "Enter a start time and a later end time."
+    ));
+    const valid = KosajiCalendarSettings.isLaunchTimingValid({
+      meetingLaunchEnabled: controls.meetingLaunchEnabled.checked,
+      leadTimeMinutes: Number(controls.leadTime.value),
+      maximumLateMinutes: Number(controls.lateLimit.value)
+    });
+    controls.lateLimit.setCustomValidity(valid ? "" : t(
+      "invalid_launch_timing",
+      "When Meeting Launch is enabled, the lead time and late allowance cannot both be zero."
+    ));
+  }
+
+  function renderAccount(state) {
+    controls.accountStatus.textContent = state.connected
+      ? t("account_connected", "Connected to the primary calendar.")
+      : t("account_disconnected", "Google Calendar is not connected.");
+    controls.connect.hidden = Boolean(state.connected);
+    controls.disconnect.hidden = !state.connected;
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
+    validateSettings();
+    if (!controls.settingsForm.reportValidity()) return;
+    setBusy(true);
+    showStatus(t("status_saving", "Saving…"));
+    try {
+      const response = await send("kosaji.updateSettings", {
+        settings: {
+          todayDeckEnabled: controls.todayDeckEnabled.checked,
+          meetingGuardEnabled: controls.meetingGuardEnabled.checked,
+          meetingLaunchEnabled: controls.meetingLaunchEnabled.checked,
+          leadTimeMinutes: Number(controls.leadTime.value),
+          maximumLateMinutes: Number(controls.lateLimit.value),
+          includeTentative: controls.includeTentative.checked,
+          workingDayStart: controls.workStart.value,
+          workingDayEnd: controls.workEnd.value,
+          minimumFreeBlockMinutes: Number(controls.freeBlockMinimum.value)
+        }
+      });
+      applySettings(response.settings);
+      showStatus(t("status_saved", "Saved."));
+    } catch (error) {
+      showStatus(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function accountAction(type) {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    showStatus("");
+    try {
+      await send(type);
+      const response = await send("kosaji.getSettings");
+      renderAccount(response.state);
+      showStatus(
+        type === "kosaji.disconnect"
+          ? t("status_disconnected", "Disconnected.")
+          : t("status_connected", "Connected.")
+      );
+    } catch (error) {
+      showStatus(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function simpleAction(type) {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await send(type);
+    } catch (error) {
+      showStatus(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportDiagnostics() {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await send("kosaji.exportDiagnostics");
+      const blob = new Blob([`${JSON.stringify(response.report, null, 2)}\n`], {
+        type: "application/json"
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `kosaji-calendar-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showStatus(t("diagnostics_exported", "Diagnostics exported."));
+    } catch (error) {
+      showStatus(error.message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function setBusy(value) {
+    busy = value;
+    document.querySelectorAll("button, input").forEach((element) => {
+      element.disabled = value;
+    });
+  }
+
+  function showStatus(message, error = false) {
+    controls.saveStatus.textContent = message;
+    controls.saveStatus.classList.toggle("error", error);
+  }
+})();

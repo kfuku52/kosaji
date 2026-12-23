@@ -1,0 +1,28 @@
+#kosaji-calendar-panel { position: fixed; right: 18px; bottom: 18px; z-index: 1000; width: max-content; max-width: min(440px, calc(100% - 44px)); max-height: min(55vh, calc(100% - 44px)); overflow: auto; padding: 12px; border: 1px solid #dadce0; border-radius: 12px; background: #fff; color: #202124; box-shadow: 0 2px 8px #0002; font: 13px/1.5 Arial,sans-serif; }
+#kosaji-calendar-panel summary { position: relative; padding-right: 30px; line-height: 24px; cursor: grab; font-weight: 600; touch-action: none; user-select: none; }
+#kosaji-calendar-panel summary:active { cursor: grabbing; }
+#kosaji-calendar-panel button { margin: 4px; padding: 6px 10px; cursor: pointer; }
+#kosaji-calendar-panel #calendar-hide-panel {
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: 20px/1 Arial, sans-serif;
+}
+#kosaji-calendar-panel #calendar-hide-panel:hover { background: #20212412; }
+#kosaji-calendar-panel #calendar-hide-panel:focus-visible { outline: 2px solid #1a73e8; outline-offset: 1px; }
+#calendar-status { white-space: pre-wrap; }
+#calendar-registration label { display: block; margin: 12px 0; }
+#calendar-registration input:not([type=checkbox]) { display: block; width: min(100%,540px); box-sizing: border-box; padding: 8px; }
+#calendar-requests { padding-left: 20px; }
+#calendar-requests > li { margin: 10px 0; overflow-wrap: anywhere; }
+.calendar-event-list { padding-left: 18px; margin: 6px 0; }
+.calendar-event-list > li { margin: 8px 0; }
+.calendar-event-note { margin-top: 4px; color: #5f6368; }
+#calendar-registration button { margin: 4px 8px 4px 0; }

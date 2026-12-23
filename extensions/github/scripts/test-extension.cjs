@@ -1,0 +1,111 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { resolve } = require("node:path");
+const { launchExtension, waitFor } = require("../../../packages/shared/extension-browser.cjs");
+
+async function main() {
+  const browser = await launchExtension(resolve(__dirname, ".."));
+  try {
+    const options = await browser.page(`${browser.extensionUrl}/src/options.html`);
+    await waitFor(() => options.evaluate("!!document.querySelector('#quick-replies-list input')"), "stored quick replies");
+    await options.evaluate(`document.querySelector('#load-delay').value = '500'; document.querySelector('#load-delay').dispatchEvent(new Event('change', {bubbles:true})); document.querySelector('#save').click()`);
+    await waitFor(() => options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.loadDelayMs').then(value => value['kosajiGithubSettings.loadDelayMs'] === 500)"), "settings save");
+    await options.reload();
+    await waitFor(() => options.evaluate("document.querySelector('#load-delay').value === '500'"), "settings persisted across reload");
+    // Exercise the permission-denied path without opening a browser permission prompt.
+    await options.evaluate(`(() => {
+      const request = chrome.permissions.request;
+      chrome.permissions.request = (_details, callback) => callback(false);
+      const field = document.querySelector('#auto-expand-item-limit');
+      field.value = '321';
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      document.querySelector('#attachment-filename-preservation-enabled').click();
+      chrome.permissions.request = request;
+    })()`);
+    assert.equal(await options.evaluate("document.querySelector('#auto-expand-item-limit').value"), "321");
+    await waitFor(() => options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.autoExpandItemLimit').then(value => value['kosajiGithubSettings.autoExpandItemLimit'] === 321)"), "draft saved after permission denial");
+    await waitFor(() => options.evaluate("!document.querySelector('#save').disabled"), "draft save completion");
+
+    const otherOptions = await browser.page(`${browser.extensionUrl}/src/options.html`);
+    await waitFor(() => otherOptions.evaluate("!!document.querySelector('#quick-replies-list input')"), "second options page");
+    // Hold a real storage snapshot while the user edits, then deliver that older snapshot.
+    await options.evaluate(`(() => {
+      const get = chrome.storage.sync.get.bind(chrome.storage.sync);
+      chrome.storage.sync.get = (keys, callback) => {
+        if (!callback) return get(keys);
+        return get(keys, result => {
+          window.releaseSettingsRead = () => {
+            chrome.storage.sync.get = get;
+            callback(result);
+          };
+        });
+      };
+    })()`);
+    await otherOptions.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.manualBatchSize':75})");
+    await waitFor(() => options.evaluate("typeof window.releaseSettingsRead === 'function'"), "external settings snapshot");
+    await options.evaluate(`(() => {
+      const field = document.querySelector('#auto-expand-item-limit');
+      field.value = '777';
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      window.releaseSettingsRead();
+    })()`);
+    await waitFor(() => options.evaluate("document.querySelector('#status').classList.contains('is-error') && document.querySelector('#save').disabled"), "external settings conflict");
+    assert.equal(await options.evaluate("document.querySelector('#auto-expand-item-limit').value"), "777");
+    assert.equal(await options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.autoExpandItemLimit').then(value => value['kosajiGithubSettings.autoExpandItemLimit'])"), 321);
+    const url = "https://github.com/kosaji-synthetic/review/issues/1";
+    const html = '<!doctype html><html><body><form class="js-new-comment-form"><textarea id="new_comment_field" name="comment[body]" aria-label="Comment body"></textarea></form></body></html>';
+    const issue = await browser.page(url, { [url]: html });
+    await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "manifest content-script toolbar");
+    const text = await issue.evaluate(`document.querySelector('#kosaji-quick-replies button').click(); document.querySelector('textarea').value`);
+    assert.ok(text.length > 0, "real extension button inserts a stored reply");
+    await issue.evaluate(`document.querySelector('textarea').replaceWith(Object.assign(document.createElement('textarea'), { id: 'new_comment_field', name: 'comment[body]' }))`);
+    await waitFor(() => issue.evaluate("document.querySelectorAll('#kosaji-quick-replies').length === 1"), "composer remount");
+    await issue.evaluate("document.querySelector('#kosaji-quick-replies button').click()");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
+    const { targetInfos } = await browser.cdp.send("Target.getTargets");
+    const worker = targetInfos.find((target) => target.type === "service_worker" && target.url.startsWith(browser.extensionUrl));
+    assert.ok(worker, "manifest service worker is loaded");
+    const { sessionId } = await browser.cdp.send("Target.attachToTarget", { targetId: worker.targetId, flatten: true });
+    assert.equal(await browser.cdp.evaluate("chrome.runtime.onMessage.hasListeners()", sessionId), true);
+    await browser.cdp.send("Target.detachFromTarget", { sessionId });
+    // Stop the actual worker and wake it from the GitHub toolbar.
+    await browser.cdp.send("ServiceWorker.enable", {}, options.sessionId);
+    const workers = [];
+    browser.cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => workers.push(...versions), options.sessionId);
+    await browser.cdp.send("ServiceWorker.disable", {}, options.sessionId);
+    await browser.cdp.send("ServiceWorker.enable", {}, options.sessionId);
+    await waitFor(() => workers.some((entry) => entry.scriptURL === worker.url), "worker version");
+    const version = workers.findLast((entry) => entry.scriptURL === worker.url);
+    await browser.cdp.send("ServiceWorker.stopWorker", { versionId: version.versionId }, options.sessionId);
+    await waitFor(() => workers.findLast((entry) => entry.scriptURL === worker.url)?.runningStatus === "stopped", "service worker stop");
+    const settingsButton = await issue.evaluate(`(() => {
+      const button = document.querySelector('#kosaji-quick-replies button:last-child');
+      button.scrollIntoView();
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await browser.cdp.send("Input.dispatchMouseEvent", { ...settingsButton, type, button: "left", clickCount: 1 }, issue.sessionId);
+    }
+    const settingsUrl = `${browser.extensionUrl}/src/options.html#quick-replies`;
+    let settingsTarget;
+    await waitFor(async () => {
+      const { targetInfos } = await browser.cdp.send("Target.getTargets");
+      settingsTarget = targetInfos.find((target) => target.type === "page" && target.url === settingsUrl);
+      return Boolean(settingsTarget);
+    }, "Quick Replies settings tab");
+    const settingsTab = await browser.cdp.send("Target.attachToTarget", { targetId: settingsTarget.targetId, flatten: true });
+    await waitFor(() => browser.cdp.evaluate(`Boolean(
+      document.querySelector('#quick-replies:target #add-quick-reply:enabled') &&
+      document.querySelector('#quick-replies:target #quick-replies-list textarea:enabled')
+    )`, settingsTab.sessionId), "Quick Replies add and edit controls");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
+    await waitFor(() => workers.findLast((entry) => entry.scriptURL === worker.url)?.runningStatus === "running", "service worker restart");
+    const restarted = (await browser.cdp.send("Target.getTargets")).targetInfos.find((entry) => entry.type === "service_worker" && entry.url === worker.url);
+    const restartedSession = await browser.cdp.send("Target.attachToTarget", { targetId: restarted.targetId, flatten: true });
+    assert.equal(await browser.cdp.evaluate("chrome.runtime.onMessage.hasListeners()", restartedSession.sessionId), true);
+    assert.equal(browser.fixtureErrors.length, 0);
+    process.stdout.write("Loaded extension passed: options persistence and draft races, isolated GitHub content script, composer replacement, and opening Quick Replies settings after service worker restart.\n");
+  } finally { await browser.close(); }
+}
+main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

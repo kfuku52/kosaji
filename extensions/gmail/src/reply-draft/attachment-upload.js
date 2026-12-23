@@ -1,0 +1,82 @@
+(function (root, factory) {
+  "use strict";
+  const api = factory(typeof module === "object" && module.exports ? require("../gmail-compose-body.js") : root.KosajiGmailComposeBodySelector);
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.KosajiReplyAttachmentUpload = api;
+})(globalThis, function (editorSelector) {
+  "use strict";
+  function compose(editor) {
+    const root = editor.closest('form, [role="dialog"], .M9, .AD, .h7') || editor.parentElement;
+    if (!root?.isConnected) throw new Error("attachment_editor_changed");
+    const editors = [...root.querySelectorAll(editorSelector)].filter(candidate => !candidate.closest(".a3s"));
+    if (editors.length !== 1 || editors[0] !== editor) throw new Error("attachment_editor_changed");
+    return root;
+  }
+  function rows(root, editor) {
+    return [...root.querySelectorAll('a[download_url], .dL, .a1V, [data-attachment-id]')].filter(row => !editor.contains(row) && !row.closest(".a3s"));
+  }
+  function matches(row, filename) {
+    if (row.getAttribute("data-filename") === filename || row.getAttribute("title") === filename || row.textContent.trim() === filename) return true;
+    const download = row.getAttribute("download_url");
+    if (download && download.slice(download.indexOf(":") + 1).startsWith(`${filename}:`)) return true;
+    // Gmail's compose link includes the size; its .vI child holds only the name.
+    return [...row.querySelectorAll("a, .vI, [data-filename], [title]")].some(child => child.textContent.trim() === filename || child.getAttribute("data-filename") === filename || child.getAttribute("title") === filename);
+  }
+  function ready(row) {
+    if (row.getAttribute("role") === "progressbar" || row.querySelector('[role="progressbar"], progress, [aria-busy="true"]') || row.getAttribute("aria-busy") === "true") return false;
+    return Boolean(row.getAttribute("download_url") || row.getAttribute("data-attachment-id") || row.querySelector('a[download_url]')?.getAttribute("download_url") || row.querySelector('input[name="attach"]')?.value);
+  }
+  function identity(row) {
+    return row.getAttribute("download_url") || row.getAttribute("data-attachment-id") || row.querySelector('a[download_url]')?.getAttribute("download_url") || row.querySelector('input[name="attach"]')?.value || "";
+  }
+  async function decode(file, environment = globalThis) {
+    const data = environment.atob(file.data), bytes = new Uint8Array(data.length);
+    if (data.length !== file.size) throw new Error("attachment_changed");
+    for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
+    const digest = await environment.crypto.subtle.digest("SHA-256", bytes);
+    if ([...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("") !== file.sha256) throw new Error("attachment_changed");
+    return new environment.File([bytes], file.filename, { type: file.mimeType });
+  }
+  async function attach(editor, files, context, environment = globalThis) {
+    const root = compose(editor), completed = [];
+    for (const item of files) {
+      if (!context.current() || compose(editor) !== root) throw new Error("cancelled");
+      const previous = rows(root, editor).find(row => matches(row, item.filename));
+      if (previous) {
+        const known = context.uploaded.get(item.sha256 + ":" + item.filename);
+        if (known?.row?.isConnected && root.contains(known.row) && identity(known.row) === known.identity && matches(known.row, item.filename) && ready(known.row)) { completed.push(item.filename); continue; }
+        throw new Error("attachment_already_present");
+      }
+      const file = await decode(item, environment);
+      if (!context.current()) throw new Error("cancelled");
+      const transfer = new environment.DataTransfer(); transfer.items.add(file);
+      transfer.effectAllowed = "copy"; transfer.dropEffect = "copy";
+      // Never follow controls inside an email body. Prefer an existing native
+      // file input; otherwise use Gmail's normal file-drop event in this compose.
+      const inputs = [...root.querySelectorAll('input[type="file"]')].filter(input => !input.closest(".a3s") && !editor.contains(input));
+      if (inputs.length > 1) throw new Error("attachment_editor_changed");
+      context.dispatch(() => {
+        if (inputs.length === 1) {
+          inputs[0].files = transfer.files;
+          inputs[0].dispatchEvent(new environment.Event("change", { bubbles: true }));
+        } else {
+          const target = root;
+          const bounds = target.getBoundingClientRect();
+          for (const type of ["dragenter", "dragover", "drop"]) target.dispatchEvent(new environment.DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2 }));
+        }
+      });
+      const deadline = (context.now || Date.now)() + (context.timeoutMs || 45000);
+      let uploaded;
+      while ((context.now || Date.now)() < deadline) {
+        if (!context.current() || compose(editor) !== root) throw new Error("cancelled");
+        uploaded = rows(root, editor).find(row => matches(row, item.filename) && ready(row));
+        if (uploaded) break;
+        await (context.delay || (ms => new Promise(resolve => setTimeout(resolve, ms))))(100);
+      }
+      if (!uploaded) throw new Error("attachment_upload_failed");
+      context.uploaded.set(item.sha256 + ":" + item.filename, { row: uploaded, identity: identity(uploaded) }); completed.push(item.filename);
+    }
+    return completed;
+  }
+  return Object.freeze({ compose, matches, ready, decode, attach });
+});

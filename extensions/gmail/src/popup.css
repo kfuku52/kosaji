@@ -1,0 +1,233 @@
+:root {
+  color-scheme: light;
+  --surface: #ffffff;
+  --surface-subtle: #f7f9fc;
+  --text: #202124;
+  --muted: #5f6368;
+  --line: #d9dee7;
+  --accent: #146c94;
+  --accent-dark: #0b4f6c;
+  --focus: rgba(20, 108, 148, 0.22);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: 304px;
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+main {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+.popup-header {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.popup-header img {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+}
+
+h1 {
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.popup-header p {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.module-list {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.module-row {
+  padding: 12px;
+}
+
+.module-row + .module-row {
+  border-top: 1px solid var(--line);
+}
+
+.module-heading {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.module-toggle + .module-toggle {
+  margin-top: 12px;
+}
+
+.module-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.module-copy {
+  min-width: 0;
+}
+
+.module-copy strong,
+.module-copy small {
+  display: block;
+}
+
+.module-copy strong {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.module-copy small {
+  margin-top: 2px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  flex: 0 0 38px;
+}
+
+.switch input {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #b8bec8;
+  transition: background 120ms ease;
+}
+
+.switch-track::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(32, 33, 36, 0.28);
+  content: "";
+  transition: transform 120ms ease;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--accent);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(16px);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.switch input:disabled {
+  cursor: wait;
+}
+
+.switch input:disabled + .switch-track {
+  opacity: 0.58;
+}
+
+.module-detail {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.module-detail::after {
+  content: "›";
+  font-size: 16px;
+  line-height: 0.8;
+}
+
+.module-detail:hover {
+  text-decoration: underline;
+}
+
+.popup-actions {
+  display: grid;
+  gap: 8px;
+}
+
+button {
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: 650 13px/1.2 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+button.primary:hover {
+  background: var(--accent-dark);
+}
+
+button.secondary:hover {
+  background: var(--surface-subtle);
+  color: var(--accent-dark);
+}
+
+button:focus-visible,
+.module-detail:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
+}

@@ -1,0 +1,2248 @@
+{
+  "extension_name": {
+    "message": "Kosaji Mail",
+    "description": "Extension name"
+  },
+  "extension_description": {
+    "message": "더 안전한 받은편지함 작업, 참조/숨은참조 규칙, 읽기 쉬운 답장 보기로 Gmail 작업을 효율적으로 관리합니다.",
+    "description": "Extension description shown by Chrome"
+  },
+  "action_title": {
+    "message": "Kosaji Mail",
+    "description": "Toolbar action title"
+  },
+  "brand_tagline": {
+    "message": "받은편지함, 메일 작성, 답장 작업을 원활하게 이어가세요."
+  },
+  "diagnostics_heading": {
+    "message": "진단 정보"
+  },
+  "diagnostics_description": {
+    "message": "Kosaji 버전, 활성화된 모듈, Gmail 실행 상태가 포함된 지원 보고서를 만듭니다. 이메일 주소, 메시지 내용, 제목, 탭 URL, 규칙 값은 포함되지 않습니다."
+  },
+  "diagnostics_copy_button": {
+    "message": "진단 정보 복사"
+  },
+  "diagnostics_output_label": {
+    "message": "진단 정보"
+  },
+  "diagnostics_collecting": {
+    "message": "진단 정보를 수집하는 중..."
+  },
+  "diagnostics_copied": {
+    "message": "진단 정보를 복사했습니다."
+  },
+  "diagnostics_copy_failed": {
+    "message": "자동으로 복사하지 못했습니다. 아래 내용을 확인하고 직접 복사하세요."
+  },
+  "modules_navigation_label": {
+    "message": "Kosaji 기능"
+  },
+  "module_inbox_guard": {
+    "message": "받은편지함 보호"
+  },
+  "module_reply_view": {
+    "message": "답장 보기"
+  },
+  "module_copy_rules": {
+    "message": "참조/숨은참조 규칙"
+  },
+  "options_page_title": {
+    "message": "Kosaji Mail 설정"
+  },
+  "options_enable_inbox_guard": {
+    "message": "받은편지함 보호 활성화"
+  },
+  "options_enable_inbox_guard_description": {
+    "message": "모든 Gmail 행 삭제 및 보관 보호를 켜거나 끕니다."
+  },
+  "options_auto_edit_reply_subject": {
+    "message": "답장 시 제목 필드 자동 표시"
+  },
+  "options_auto_edit_reply_subject_description": {
+    "message": "제목을 변경하지 않고 답장 및 전체답장 초안에서 Gmail의 제목 수정 화면을 엽니다. 제목을 직접 변경하면 새 대화가 시작될 수 있습니다."
+  },
+  "options_auto_expand_quoted_text": {
+    "message": "인용된 텍스트 자동 확장"
+  },
+  "options_auto_expand_quoted_text_description": {
+    "message": "답장 초안이 나타나면 Gmail의 잘린 이전 메시지 내용을 엽니다."
+  },
+  "options_core_guard_heading": {
+    "message": "기본 보호"
+  },
+  "options_block_row_shift_actions": {
+    "message": "행 이동 작업 차단"
+  },
+  "options_block_row_shift_actions_description": {
+    "message": "클릭하는 동안 받은 편지함이 업데이트되거나 대상 행이 이동하면 삭제 및 보관 작업을 중지합니다."
+  },
+  "options_guard_until_pointer_moves": {
+    "message": "새 메일 수신 후 포인터를 움직일 때까지 보호 유지"
+  },
+  "options_guard_until_pointer_moves_description": {
+    "message": "받은편지함에 새 행이 나타나면 대기 시간이 지나도 포인터를 움직일 때까지 행 삭제 및 보관을 차단합니다."
+  },
+  "options_hold_new_rows": {
+    "message": "로드될 때까지 새 받은편지함 행을 보관합니다."
+  },
+  "options_hold_new_rows_description": {
+    "message": "Kosaji 로드 버튼을 누를 때까지 새로 삽입된 맨 위 행을 숨깁니다."
+  },
+  "options_new_row_cooldown": {
+    "message": "새 행(ms) 이후 대기"
+  },
+  "options_new_row_cooldown_description": {
+    "message": "Gmail이 새 받은 편지함 메시지를 삽입한 후 잠시 행 작업을 일시 중지합니다. 기본값은 600 ms입니다."
+  },
+  "options_removed_row_cooldown": {
+    "message": "행 제거 후 대기(ms)"
+  },
+  "options_removed_row_cooldown_description": {
+    "message": "행이 삭제되거나 보관된 후 일시 중지됩니다. 중단 없이 연속적인 작업을 수행하려면 0을 유지하세요."
+  },
+  "options_confirm_actions_heading": {
+    "message": "조치 확인"
+  },
+  "options_confirm_list_actions": {
+    "message": "목록 행 작업 확인"
+  },
+  "options_confirm_list_actions_description": {
+    "message": "받은 편지함 목록에서 직접 메시지를 삭제하거나 보관하기 전에 경고합니다."
+  },
+  "options_confirm_unread_actions": {
+    "message": "읽지 않은 작업 확인"
+  },
+  "options_confirm_unread_actions_description": {
+    "message": "행이 읽지 않은 것으로 나타나면 경고합니다."
+  },
+  "options_confirm_starred_important_actions": {
+    "message": "별표표시된 작업이나 중요한 작업 확인"
+  },
+  "options_confirm_starred_important_actions_description": {
+    "message": "행이 별표 표시되거나 중요 표시로 표시되면 경고합니다."
+  },
+  "options_confirm_attachment_actions": {
+    "message": "첨부파일 작업 확인"
+  },
+  "options_confirm_attachment_actions_description": {
+    "message": "행에 첨부 파일이 포함된 것으로 나타나면 경고합니다."
+  },
+  "options_speed_bumps_heading": {
+    "message": "안전 확인"
+  },
+  "options_require_second_click": {
+    "message": "두 번째 클릭 필요"
+  },
+  "options_require_second_click_description": {
+    "message": "첫 번째 삭제 또는 보관 클릭은 행을 준비합니다. 다음 일치하는 클릭이 이를 확인합니다."
+  },
+  "options_second_click_window": {
+    "message": "두 번째 클릭 시간 제한(ms)"
+  },
+  "options_confirm_rapid_actions": {
+    "message": "빠른 연속동작 확인"
+  },
+  "options_confirm_rapid_actions_description": {
+    "message": "구성된 창 내에서 여러 보호 행 작업이 발생한 후 경고합니다."
+  },
+  "options_actions_before_warning": {
+    "message": "경고 전 조치 횟수"
+  },
+  "options_rapid_action_window": {
+    "message": "신속한 조치 시간 창(ms)"
+  },
+  "options_sender_rules_heading": {
+    "message": "발신자 규칙"
+  },
+  "options_use_sender_rules": {
+    "message": "신뢰할 수 있고 보호되는 보낸 사람 규칙 사용"
+  },
+  "options_use_sender_rules_description": {
+    "message": "보호된 규칙은 확인을 강제합니다. 신뢰할 수 있는 규칙은 선택적 확인을 건너뛰지만 행 이동 차단은 계속 적용됩니다."
+  },
+  "options_trusted_senders": {
+    "message": "신뢰할 수 있는 발신자 또는 도메인"
+  },
+  "options_protected_senders": {
+    "message": "보호된 발신자 또는 도메인"
+  },
+  "button_save": {
+    "message": "저장"
+  },
+  "button_reset_defaults": {
+    "message": "기본 설정 복원"
+  },
+  "button_export": {
+    "message": "설정 내보내기"
+  },
+  "button_import": {
+    "message": "설정 가져오기"
+  },
+  "button_reset": {
+    "message": "설정 재설정"
+  },
+  "button_load": {
+    "message": "새 메시지 로드"
+  },
+  "button_confirm_save": {
+    "message": "덮어쓰기 확인"
+  },
+  "button_confirm_import": {
+    "message": "가져오기 확인 및 덮어쓰기"
+  },
+  "button_confirm_reset": {
+    "message": "재설정 확인"
+  },
+  "status_loading_settings": {
+    "message": "설정 로드 중..."
+  },
+  "status_could_not_load_settings": {
+    "message": "설정을 로드할 수 없습니다."
+  },
+  "status_could_not_load_settings_short": {
+    "message": "설정을 로드할 수 없습니다."
+  },
+  "status_settings_unavailable": {
+    "message": "설정을 사용할 수 없습니다."
+  },
+  "status_settings_changed_elsewhere": {
+    "message": "다른 탭에서 설정이 변경되었습니다. 다시 편집하기 전에 이 페이지를 새로고침하세요."
+  },
+  "status_settings_updated_elsewhere": {
+    "message": "Chrome 동기화에서 설정을 업데이트했습니다."
+  },
+  "status_settings_unavailable_short": {
+    "message": "설정을 사용할 수 없음"
+  },
+  "status_saving_settings": {
+    "message": "설정 저장 중..."
+  },
+  "status_saving": {
+    "message": "설정 저장 중..."
+  },
+  "status_saved": {
+    "message": "저장되었습니다."
+  },
+  "status_could_not_save_settings": {
+    "message": "설정을 저장할 수 없습니다."
+  },
+  "status_could_not_save_settings_short": {
+    "message": "설정을 저장할 수 없습니다."
+  },
+  "status_could_not_apply_saved_settings": {
+    "message": "저장된 설정을 적용할 수 없습니다."
+  },
+  "status_restoring_defaults": {
+    "message": "기본값을 복원하는 중..."
+  },
+  "status_defaults_restored": {
+    "message": "기본값이 복원되었습니다."
+  },
+  "status_could_not_reset_settings": {
+    "message": "설정을 재설정할 수 없습니다."
+  },
+  "status_could_not_apply_reset_settings": {
+    "message": "재설정 설정을 적용할 수 없습니다."
+  },
+  "error_unknown": {
+    "message": "알 수 없는 오류"
+  },
+  "popup_description": {
+    "message": "Gmail 받은편지함, 메일 작성, 답장을 위한 워크플로 도구입니다."
+  },
+  "popup_quick_controls": {
+    "message": "빠른 제어"
+  },
+  "popup_on": {
+    "message": "켜짐"
+  },
+  "popup_off": {
+    "message": "꺼짐"
+  },
+  "popup_copy_rules_settings": {
+    "message": "참조/숨은참조 규칙 관리"
+  },
+  "popup_open_settings": {
+    "message": "Kosaji 설정 열기"
+  },
+  "popup_protections_on": {
+    "message": "보호 기능이 켜져 있습니다."
+  },
+  "popup_protections_off": {
+    "message": "보호 기능이 꺼져 있습니다"
+  },
+  "popup_could_not_open_options": {
+    "message": "옵션을 열 수 없습니다."
+  },
+  "action_delete": {
+    "message": "삭제"
+  },
+  "action_archive": {
+    "message": "보관"
+  },
+  "inbox_notice_pointer_not_moved": {
+    "message": "Kosaji: 새 메일이 도착한 후 포인터가 움직이지 않아 $ACTION$ 작업을 취소했습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "삭제"
+      }
+    }
+  },
+  "inbox_notice_recent_update": {
+    "message": "Kosaji: 받은편지함이 방금 업데이트되었으므로 '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_changed_during_click": {
+    "message": "Kosaji: 클릭 중에 받은편지함이 변경되어 '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_target_moved": {
+    "message": "Kosaji: 대상 행이 이동되었으므로 '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_missing_click": {
+    "message": "Kosaji: '$ACTION$' 작업이 최근 클릭과 일치하지 않아 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_stale_click": {
+    "message": "Kosaji: '$ACTION$' 작업에 대한 클릭이 너무 오래되어 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_second_click": {
+    "message": "Kosaji: '$ACTION$'을 다시 클릭하여 이 행을 확인하세요.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_confirmation_error": {
+    "message": "Kosaji: 확인을 완료할 수 없어 '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_guard_error": {
+    "message": "Kosaji: 내부 가드 오류가 발생하여 '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_cancelled": {
+    "message": "Kosaji: '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_wait_after_block": {
+    "message": "Kosaji: '$ACTION$' 작업을 차단한 후 잠시 기다립니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_cancelled_for_safety": {
+    "message": "Kosaji: 안전을 위해 '$ACTION$' 작업이 취소되었습니다.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_confirm_prompt": {
+    "message": "Gmail에서 이 행에 대한 '$ACTION$' 작업을 확인하시겠습니까?",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_confirm_reason": {
+    "message": "이유:"
+  },
+  "inbox_confirm_reasons": {
+    "message": "이유:"
+  },
+  "inbox_confirm_sender": {
+    "message": "보낸 사람"
+  },
+  "inbox_confirm_subject": {
+    "message": "주제"
+  },
+  "inbox_confirm_row": {
+    "message": "행: $ROW$",
+    "placeholders": {
+      "row": {
+        "content": "$1",
+        "example": "sender@example.com Example subject"
+      }
+    }
+  },
+  "inbox_reason_archive_from_list": {
+    "message": "이메일을 열지 않고 메시지 목록에서 보관"
+  },
+  "inbox_reason_delete_from_list": {
+    "message": "이메일을 열지 않고 메시지 목록에서 삭제"
+  },
+  "inbox_reason_unread": {
+    "message": "이메일을 읽지 않은 것 같습니다."
+  },
+  "inbox_reason_starred": {
+    "message": "이메일에 별표가 표시된 것 같습니다."
+  },
+  "inbox_reason_important": {
+    "message": "이메일이 중요로 표시되어 있는 것 같습니다."
+  },
+  "inbox_reason_starred_important": {
+    "message": "이메일에 별표가 표시되고 중요하다고 표시된 것 같습니다."
+  },
+  "inbox_reason_attachment": {
+    "message": "이메일에 첨부파일이 있는 것 같습니다."
+  },
+  "inbox_reason_rapid_archive": {
+    "message": "짧은 시간 내에 여러 개의 보호된 행 작업이 발생했습니다."
+  },
+  "inbox_reason_rapid_delete": {
+    "message": "짧은 시간에 여러 개의 이메일이 삭제되었습니다"
+  },
+  "inbox_reason_protected_sender": {
+    "message": "보낸 사람이 보호된 보낸 사람 규칙과 일치합니다."
+  },
+  "inbox_indicator_active_title": {
+    "message": "Kosaji은(는) 삭제 및 보관 작업에 대해 활성화되어 있습니다."
+  },
+  "inbox_indicator_limited_title": {
+    "message": "Gmail 행 모니터링을 사용할 수 없으므로 Kosaji의 삭제 및 아카이브 보호가 제한됩니다."
+  },
+  "inbox_indicator_disabled_title": {
+    "message": "Kosaji이 비활성화되었습니다."
+  },
+  "inbox_indicator_on": {
+    "message": "받은 편지함 보호가 켜져 있습니다"
+  },
+  "inbox_indicator_limited": {
+    "message": "받은 편지함 보호가 제한됩니다."
+  },
+  "inbox_indicator_off": {
+    "message": "받은 편지함 보호가 꺼져 있습니다"
+  },
+  "inbox_one_new_message_hidden": {
+    "message": "새 메시지 1개가 숨겨졌습니다."
+  },
+  "inbox_new_messages_hidden": {
+    "message": "$COUNT$ 새 메시지가 숨겨졌습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "copy_rules_page_title": {
+    "message": "Kosaji Mail – 참조/숨은참조 규칙"
+  },
+  "copy_rules_description": {
+    "message": "Gmail 초안에 참조 또는 숨은참조 수신자를 자동으로 추가합니다."
+  },
+  "copy_rules_enabled": {
+    "message": "활성화됨"
+  },
+  "copy_rules_rules_heading": {
+    "message": "규칙"
+  },
+  "copy_rules_add_rule": {
+    "message": "규칙 추가"
+  },
+  "copy_rules_empty_state": {
+    "message": "아직 규칙이 없습니다. 시작하려면 참조 또는 숨은참조 수신자를 추가하세요."
+  },
+  "copy_rules_behavior_heading": {
+    "message": "행동"
+  },
+  "copy_rules_verify_before_send": {
+    "message": "보내기 전에 참조/숨은참조 규칙을 확인하세요."
+  },
+  "copy_rules_show_status": {
+    "message": "수신자가 추가된 후 작은 상태 메시지 표시"
+  },
+  "copy_rules_type": {
+    "message": "유형"
+  },
+  "copy_rules_mode_bcc": {
+    "message": "숨은참조"
+  },
+  "copy_rules_mode_cc": {
+    "message": "참조"
+  },
+  "copy_rules_recipient": {
+    "message": "수신자"
+  },
+  "copy_rules_recipient_email": {
+    "message": "이메일 주소"
+  },
+  "copy_rules_recipient_self": {
+    "message": "나 자신(현재 Gmail 계정)"
+  },
+  "copy_rules_current_account": {
+    "message": "현재 Gmail 계정"
+  },
+  "copy_rules_gmail_account": {
+    "message": "Gmail 계정(비워 두면 모두)"
+  },
+  "copy_rules_all_accounts": {
+    "message": "모든 계정"
+  },
+  "copy_rules_rule_on": {
+    "message": "활성화됨"
+  },
+  "copy_rules_remove": {
+    "message": "제거"
+  },
+  "copy_rules_remove_aria_label": {
+    "message": "규칙 삭제"
+  },
+  "copy_rules_limit_status": {
+    "message": "$COUNT$ / $LIMIT$ 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      },
+      "limit": {
+        "content": "$2",
+        "example": "50"
+      }
+    }
+  },
+  "copy_rules_limit_reached": {
+    "message": "규칙 한도에 도달했습니다. $LIMIT$ 이하의 규칙을 유지하세요.",
+    "placeholders": {
+      "limit": {
+        "content": "$1",
+        "example": "50"
+      }
+    }
+  },
+  "copy_rules_remove_for_recipient": {
+    "message": "$RECIPIENT$에 대한 규칙 제거",
+    "placeholders": {
+      "recipient": {
+        "content": "$1",
+        "example": "person@example.com"
+      }
+    }
+  },
+  "copy_rules_remove_empty": {
+    "message": "빈 규칙 제거"
+  },
+  "copy_rules_remove_self": {
+    "message": "나 자신 규칙 제거"
+  },
+  "copy_rules_unsaved_changes": {
+    "message": "저장되지 않은 변경사항"
+  },
+  "copy_rules_unsaved_external_change": {
+    "message": "저장되지 않은 변경사항 - 저장된 설정이 다른 곳에서 변경됨"
+  },
+  "copy_rules_save_conflict_changed_again": {
+    "message": "저장된 설정이 다시 변경되었습니다. 저장을 클릭하고 저장을 다시 확인하세요."
+  },
+  "copy_rules_import_changed_before_selection": {
+    "message": "파일을 선택하기 전에 저장된 설정이 변경되었습니다. 가져오기를 다시 클릭하세요."
+  },
+  "copy_rules_import_conflict_changed_again": {
+    "message": "저장된 설정이 다시 변경되었습니다. 가져오기를 클릭하고 가져오기 확인을 다시 클릭하세요."
+  },
+  "copy_rules_reset_conflict_changed_again": {
+    "message": "저장된 설정이 다시 변경되었습니다. 재설정을 클릭하고 재설정 확인을 다시 클릭하세요."
+  },
+  "copy_rules_confirm_reset_instruction": {
+    "message": "모든 규칙을 지우고 기본값을 복원하려면 재설정 확인을 클릭하세요."
+  },
+  "copy_rules_confirm_save_instruction": {
+    "message": "저장된 설정이 다른 창에서 변경되었습니다. 덮어쓰려면 저장 확인을 클릭하세요."
+  },
+  "copy_rules_confirm_import_instruction": {
+    "message": "저장된 설정이 다른 창에서 변경되었습니다. 가져오기 확인을 클릭하여 파일을 선택하고 덮어씁니다."
+  },
+  "copy_rules_save_failed": {
+    "message": "설정을 저장할 수 없습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_export_failed_prefix": {
+    "message": "설정을 내보낼 수 없습니다."
+  },
+  "copy_rules_import_failed_prefix": {
+    "message": "가져오기에 실패했습니다."
+  },
+  "copy_rules_import_file_too_large": {
+    "message": "가져오기에 실패했습니다. 설정 파일이 너무 큽니다($BYTES$ / $LIMIT$바이트).",
+    "placeholders": {
+      "bytes": {
+        "content": "$1",
+        "example": "70000"
+      },
+      "limit": {
+        "content": "$2",
+        "example": "65536"
+      }
+    }
+  },
+  "copy_rules_import_failed": {
+    "message": "가져오기 실패: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid JSON"
+      }
+    }
+  },
+  "copy_rules_reset_complete": {
+    "message": "설정이 재설정되었습니다."
+  },
+  "copy_rules_reset_failed": {
+    "message": "설정을 재설정할 수 없습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_storage_not_serializable": {
+    "message": "$PREFIX$ Chrome 동기화가 설정의 일부 값을 저장할 수 없습니다.",
+    "placeholders": {
+      "prefix": {
+        "content": "$1",
+        "example": "Could not save settings."
+      }
+    }
+  },
+  "copy_rules_storage_too_large": {
+    "message": "$PREFIX$ 설정이 Chrome 동기화 크기 제한($BYTES$ / $LIMIT$ 바이트)을 초과했습니다.",
+    "placeholders": {
+      "prefix": {
+        "content": "$1",
+        "example": "Could not save settings."
+      },
+      "bytes": {
+        "content": "$2",
+        "example": "8000"
+      },
+      "limit": {
+        "content": "$3",
+        "example": "7600"
+      }
+    }
+  },
+  "copy_rules_saved": {
+    "message": "저장되었습니다."
+  },
+  "copy_rules_saved_removed": {
+    "message": "저장되었습니다. $CLEANUP$을(를) 제거했습니다.",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "2 duplicate rules"
+      }
+    }
+  },
+  "copy_rules_imported_settings": {
+    "message": "설정을 가져왔습니다."
+  },
+  "copy_rules_imported_removed": {
+    "message": "설정을 가져왔습니다. $CLEANUP$을(를) 제거했습니다.",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "1 empty rule"
+      }
+    }
+  },
+  "copy_rules_exported_settings": {
+    "message": "설정을 내보냈습니다."
+  },
+  "copy_rules_exported_omitted": {
+    "message": "설정을 내보냈습니다. 파일에서 $CLEANUP$이 생략되었습니다.",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "1 empty rule"
+      }
+    }
+  },
+  "copy_rules_one_invalid_email": {
+    "message": "$COUNT$ 잘못된 이메일 주소",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_invalid_emails": {
+    "message": "$COUNT$ 잘못된 이메일 주소",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_fix_invalid": {
+    "message": "$INVALID$을(를) 수정하세요.",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "2 invalid email addresses"
+      }
+    }
+  },
+  "copy_rules_fix_invalid_before_export": {
+    "message": "내보내기 전에 $INVALID$을 수정하세요.",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "1 invalid email address"
+      }
+    }
+  },
+  "copy_rules_import_invalid": {
+    "message": "가져오기에 실패했습니다. 파일에 $INVALID$이 포함되어 있습니다.",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "2 invalid email addresses"
+      }
+    }
+  },
+  "copy_rules_import_picker_failed": {
+    "message": "가져오기 선택기를 열 수 없습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Permission denied"
+      }
+    }
+  },
+  "copy_rules_load_failed": {
+    "message": "설정을 로드할 수 없습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_export_failed": {
+    "message": "설정을 내보낼 수 없습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Download unavailable"
+      }
+    }
+  },
+  "copy_rules_cleanup_empty_one": {
+    "message": "$COUNT$ 빈 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_empty_other": {
+    "message": "$COUNT$ 빈 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_cleanup_duplicate_one": {
+    "message": "$COUNT$ 중복 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_duplicate_other": {
+    "message": "$COUNT$ 중복 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_cleanup_extra_one": {
+    "message": "$COUNT$ 추가 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_extra_other": {
+    "message": "$COUNT$ 추가 규칙",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_updated_from_another_window": {
+    "message": "다른 창에서 설정이 업데이트되었습니다."
+  },
+  "copy_rules_external_change_review": {
+    "message": "다른 창에 저장된 설정이 변경되었습니다. 저장하기 전에 검토하세요."
+  },
+  "copy_rules_file_read_cancelled": {
+    "message": "파일 읽기가 취소되었습니다."
+  },
+  "copy_rules_could_not_read_file": {
+    "message": "파일을 읽을 수 없습니다."
+  },
+  "copy_rules_settings_file_empty": {
+    "message": "설정 파일이 비어 있습니다."
+  },
+  "copy_rules_settings_file_invalid_json": {
+    "message": "설정 파일에는 유효한 JSON이 포함되어야 합니다."
+  },
+  "copy_rules_settings_file_not_object": {
+    "message": "설정 파일에는 JSON 개체가 포함되어야 합니다."
+  },
+  "copy_rules_enter_valid_email": {
+    "message": "유효한 이메일 주소를 입력하세요."
+  },
+  "copy_rules_enter_valid_account_email": {
+    "message": "유효한 Gmail 계정 주소를 입력하거나 비워 두세요."
+  },
+  "copy_rules_account_detection_failed": {
+    "message": "현재 Gmail 계정을 확인할 수 없어 계정별 규칙을 건너뛰었습니다."
+  },
+  "copy_rules_account_detection_blocked_send": {
+    "message": "현재 Gmail 계정을 확인할 수 없어 전송을 차단했습니다."
+  },
+  "copy_rules_added_recipients": {
+    "message": "Kosaji: 참조/숨은참조 규칙을 사용하여 $RECIPIENTS$을 추가했습니다.",
+    "placeholders": {
+      "recipients": {
+        "content": "$1",
+        "example": "person@example.com"
+      }
+    }
+  },
+  "copy_rules_still_checking_before_send": {
+    "message": "Kosaji이(가) 보내기 전에 참조/숨은참조을(를) 확인하는 중입니다..."
+  },
+  "copy_rules_checking_before_send": {
+    "message": "Kosaji이(가) 보내기 전에 참조/숨은참조을(를) 확인 중입니다..."
+  },
+  "copy_rules_send_button_could_not_be_clicked": {
+    "message": "보내기 버튼을 클릭할 수 없기 때문에 Kosaji에 의해 보내기가 차단되었습니다."
+  },
+  "copy_rules_send_button_not_found": {
+    "message": "전송 버튼을 찾을 수 없어 Kosaji에 의해 전송이 차단되었습니다."
+  },
+  "copy_rules_settings_changed_before_verification": {
+    "message": "참조/숨은참조를 확인하기 전에 설정이 변경되어 Kosaji이 전송을 차단했습니다."
+  },
+  "copy_rules_could_not_verify": {
+    "message": "참조/숨은참조를 확인할 수 없어 Kosaji이 전송을 차단했습니다."
+  },
+  "copy_rules_verified_sending": {
+    "message": "Kosaji이(가) 참조/숨은참조을(를) 확인했습니다. 보내는 중..."
+  },
+  "copy_rules_could_not_add_recipients": {
+    "message": "$RECIPIENTS$을(를) 추가할 수 없어 Kosaji에 의해 전송이 차단되었습니다.",
+    "placeholders": {
+      "recipients": {
+        "content": "$1",
+        "example": "BCC person@example.com"
+      }
+    }
+  },
+  "calendar_could_not_save_the_panel_visibility": {
+    "message": "패널 가시 설정을 저장할 수 없습니다."
+  },
+  "calendar_panel_title": {
+    "message": "Kosaji 일정 등록"
+  },
+  "calendar_panel_drag": {
+    "message": "드래그하여 이동하고 클릭하여 펼치거나 접습니다."
+  },
+  "calendar_panel_hide": {
+    "message": "일정 등록 패널 숨기기"
+  },
+  "calendar_panel_hide_hint": {
+    "message": "설정에서 다시 표시할 수 있습니다."
+  },
+  "calendar_calendar_registration_for_email_labeled_calendar": {
+    "message": "‘Calendar’ 라벨이 있는 메일의 일정 등록"
+  },
+  "calendar_run": {
+    "message": "지금 실행 또는 재시도"
+  },
+  "calendar_preview": {
+    "message": "저장하지 않고 미리 보기"
+  },
+  "calendar_refresh": {
+    "message": "상태 새로고침"
+  },
+  "calendar_settings": {
+    "message": "설정"
+  },
+  "calendar_all_day": {
+    "message": "$VALUE1$$VALUE2$ (종일)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "calendar_untitled_event": {
+    "message": "(제한 행사)"
+  },
+  "calendar_location": {
+    "message": "위치 · $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_open_in_calendar": {
+    "message": "자주 묻는 질문"
+  },
+  "calendar_could_not_load_event_details": {
+    "message": "이벤트 세부 사항을로드 할 수 없습니다. $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_details_for_more_events_are_omitted": {
+    "message": "$VALUE1$에 대한 자세한 내용은 디스플레이 제한으로 인해 발생합니다.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_never": {
+    "message": "이름 *"
+  },
+  "calendar_last_check_last_success": {
+    "message": "$VALUE1$ → $VALUE2$ · $VALUE3$ · $VALUE4$\\n마지막 확인: $VALUE5$ · 마지막 성공: $VALUE6$$VALUE7$$VALUE8$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      },
+      "value4": {
+        "content": "$4"
+      },
+      "value5": {
+        "content": "$5"
+      },
+      "value6": {
+        "content": "$6"
+      },
+      "value7": {
+        "content": "$7"
+      },
+      "value8": {
+        "content": "$8"
+      }
+    }
+  },
+  "calendar_not_set": {
+    "message": "설정하기"
+  },
+  "calendar_enabled": {
+    "message": "지원하다"
+  },
+  "calendar_disabled": {
+    "message": "지원하다"
+  },
+  "calendar_running": {
+    "message": "처리 중"
+  },
+  "calendar_idle": {
+    "message": "대기 중"
+  },
+  "calendar_showing_the_first_of_results_refresh": {
+    "message": "\n$VALUE1$의 첫 번째 $VALUE2$ 결과를 표시합니다. 저장된 레코드를 보려면 상태를 새로 고침, 첫 번째.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "calendar_open_original_email": {
+    "message": "자주 묻는 질문"
+  },
+  "calendar_events": {
+    "message": " ($VALUE1$개 일정)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_registered": {
+    "message": "등록 및 라벨 확인"
+  },
+  "calendar_checked_and_awaiting_registration": {
+    "message": "자주 묻는 질문"
+  },
+  "calendar_no_thread_records": {
+    "message": "이 이메일에는 달력 등록 기록이 없습니다."
+  },
+  "calendar_kosaji_could_not_identify_the_gmail": {
+    "message": "Kosaji은이 탭에서 Gmail 계정을 식별 할 수 없습니다."
+  },
+  "calendar_open_the_email_whose_calendar_events": {
+    "message": "체크인을 원하시는 캘린더 이벤트를 열어 주십시오."
+  },
+  "calendar_allow_the_google_connection_in_your": {
+    "message": "브라우저에서 Google 연결을 허용..."
+  },
+  "calendar_checking_calendar_registration_on_your_mac": {
+    "message": "Mac에서 캘린더 등록을 확인..."
+  },
+  "calendar_reason_auth_required": {
+    "message": "Google을 연결하거나 재조합합니다."
+  },
+  "calendar_reason_access_denied": {
+    "message": "필수 Google 권한 및 달력 소유권 확인."
+  },
+  "calendar_reason_account_mismatch": {
+    "message": "연결된 계정은 구성된 계정 또는 Gmail 계정과 일치하지 않습니다."
+  },
+  "calendar_reason_unavailable": {
+    "message": "Google에 연결할 수 없습니다. Kosaji은 다음 실행에 다시 체크합니다."
+  },
+  "calendar_reason_account_locked": {
+    "message": "등록 기록은 이 계정과 달력에 존재합니다. 다른 계정 또는 달력에 마이그레이션은 별도의 마이그레이션을 요구합니다."
+  },
+  "calendar_reason_disabled": {
+    "message": "달력 등록은 비활성화됩니다."
+  },
+  "calendar_reason_busy": {
+    "message": "달력 등록은 이미 실행됩니다."
+  },
+  "calendar_reason_settings_conflict": {
+    "message": "설정은 다른 창에서 변경됩니다. 이 페이지를 다시로드합니다."
+  },
+  "calendar_reason_storage_failed": {
+    "message": "Mac 저장 위치 및 키 체인을 확인하십시오."
+  },
+  "calendar_reason_helper_update_required": {
+    "message": "Mac 헬퍼 및 리로드 Kosaji을 업데이트하십시오."
+  },
+  "calendar_reason_helper_unavailable": {
+    "message": "Mac 돕기 및 달력 등록 서비스는 설치됩니다."
+  },
+  "calendar_reason_invalid_request": {
+    "message": "설정과 Mac 헬퍼 버전 확인."
+  },
+  "calendar_reason_ambiguous": {
+    "message": "일정은 주변입니다."
+  },
+  "calendar_reason_past_only": {
+    "message": "과거 또는 완료된 이벤트가 발견되었습니다. 요청은 보류에 넣었습니다."
+  },
+  "calendar_reason_no_events": {
+    "message": "등록된 이벤트는 없습니다."
+  },
+  "calendar_reason_not_requested": {
+    "message": "이 이메일에는 아직 Calendar 라벨이 없습니다. 등록하려면 ‘지금 실행 또는 재시도’를 선택하세요."
+  },
+  "calendar_reason_already_registered": {
+    "message": "이 이메일에는 이미 Calendared 라벨이 있습니다. 새 일정이 생성되지 않았습니다."
+  },
+  "calendar_reason_changed_or_cancelled": {
+    "message": "동일한 이벤트에 대한 변경 또는 취소를 수동으로 검토하십시오."
+  },
+  "calendar_reason_likely_duplicate": {
+    "message": "이 이벤트에 대해 알아보세요."
+  },
+  "calendar_reason_multiple_matches": {
+    "message": "몇몇 기존의 사건 경기."
+  },
+  "calendar_reason_source_changed": {
+    "message": "처리 시작 후 이메일 변경."
+  },
+  "calendar_reason_authorization_revoked": {
+    "message": "‘Calendar’ 라벨이 제거되었거나 메일이 이동 또는 삭제되었습니다."
+  },
+  "calendar_reason_plan_changed": {
+    "message": "추출 된 이벤트는 이전 준비 된 이벤트와 다릅니다."
+  },
+  "calendar_reason_event_changed": {
+    "message": "기록된 사건은 변경되거나 삭제되었습니다."
+  },
+  "calendar_reason_verification_failed": {
+    "message": "저장 된 이벤트는 아직 다시 읽고 확인해야합니다."
+  },
+  "calendar_reason_label_pending": {
+    "message": "달력 이벤트가 저장되었습니다. Gmail 라벨을 업데이트하고 검증하기 위해 다시 실행하십시오."
+  },
+  "calendar_reason_too_large": {
+    "message": "이메일 기록은 너무 크거나 요청은 20-event 제한을 초과합니다."
+  },
+  "calendar_reason_invalid_plan": {
+    "message": "AI 산출 또는 그것의 지원 증거는 확인되지 않을 수 있었습니다."
+  },
+  "calendar_reason_invalid_output": {
+    "message": "AI CLI 출력을 확인할 수 없습니다. 모델과 Mac 헬퍼를 확인하십시오."
+  },
+  "calendar_reason_model_unavailable": {
+    "message": "선택한 AI 모델은 사용할 수 없습니다. 응답 Draft에서 변경, 다음 다시 캘린더 등록 설정을 저장."
+  },
+  "calendar_reason_cli_missing": {
+    "message": "선택한 AI CLI는 찾을 수 없습니다."
+  },
+  "calendar_reason_cli_failed": {
+    "message": "로그인하여 AI CLI를 실행할 수 있습니다."
+  },
+  "calendar_reason_not_authenticated": {
+    "message": "AI CLI에 로그인하여 캘린더 등록을 위해 사용한 다음 재발행을 합니다."
+  },
+  "calendar_reason_timeout": {
+    "message": "가동은 밖으로 중단했습니다. 재입력하기 전에 등록 기록을 확인합니다."
+  },
+  "calendar_reason_migration_required": {
+    "message": "이 기능을 활성화하기 전에 기존 등록 레코드를 재구성하는 Mac 헬퍼를 사용합니다."
+  },
+  "calendar_reason_legacy_busy": {
+    "message": "이전 등록 작업은 활성 또는 unfinished 쓰기 또는 재구성을 가지고 있습니다. 그 작업의 소유자에게 그것을 검토합니다."
+  },
+  "calendar_reason_migration_unavailable": {
+    "message": "이전 서비스의 쓰기 잠금을 확인하거나 상태를 중지 할 수 없습니다."
+  },
+  "calendar_reason_legacy_event_changed": {
+    "message": "이전 등록 기록은 달력의 이벤트와 다릅니다."
+  },
+  "calendar_reason_stopped": {
+    "message": "달력 등록 서비스는 중지되었습니다."
+  },
+  "calendar_reason_unknown": {
+    "message": "완료할 수 없습니다. 연결 및 Mac 헬퍼를 확인하십시오."
+  },
+  "reply_draft_drafting_reply_you_can_open_another": {
+    "message": "답을 초래합니다. 실행 중에 다른 이메일을 열 수 있습니다."
+  },
+  "reply_draft_error_extension_reloaded": {
+    "message": "Kosaji이 업데이트되거나 새로고침되어 Gmail과 연결이 끊어졌습니다. 초안을 저장하고 답장 지침을 복사한 뒤 이 Gmail 탭을 새로고침하세요(⌘R)."
+  },
+  "reply_draft_error_background_unavailable": {
+    "message": "Kosaji는 응답 과정에 그것의 연결을 잃었습니다. Gmail의 답변을 저장하고 Kosaji과이 Gmail 탭을 다시로드하십시오."
+  },
+  "reply_draft_error_native_permission_missing": {
+    "message": "응답 Draft 설정에서 \"Connect Mac helper\"를 선택하십시오."
+  },
+  "reply_draft_error_native_api_unavailable": {
+    "message": "Mac 연결 권한이 부여됩니다. Kosaji 및 재개축 Gmail."
+  },
+  "reply_draft_error_permission_check_failed": {
+    "message": "Mac 연결 권한을 확인 할 수 없습니다. Kosaji를 다시로드하십시오."
+  },
+  "reply_draft_error_host_not_found": {
+    "message": "Mac 헬퍼 등록이 발견되지 않았습니다. 답변 Draft 설정에서 설치 지침을 확인하십시오."
+  },
+  "reply_draft_error_host_forbidden": {
+    "message": "이 확장 ID는 Mac 헬퍼에 의해 허가되지 않습니다. 설정에서 표시된 확장 ID와 돕기를 등록하십시오."
+  },
+  "reply_draft_error_host_start_failed": {
+    "message": "Mac 헬퍼를 시작할 수 없습니다. 설정에서 설치 지침을 확인합니다."
+  },
+  "reply_draft_error_host_exited": {
+    "message": "맥 헬퍼는 응답 처리 (host_exited) 동안 중단됩니다. 응답 Draft 설정에서 연결을 확인합니다."
+  },
+  "reply_draft_error_host_io_error": {
+    "message": "Mac 헬퍼와 통신 (host_io_error). 응답 Draft 설정에서 연결을 확인합니다."
+  },
+  "reply_draft_error_host_unavailable": {
+    "message": "Mac 헬퍼에 연결할 수 없습니다. 설정에서 연결 및 설치 지침을 확인합니다."
+  },
+  "reply_draft_error_cli_missing": {
+    "message": "선택한 CLI가 발견되지 않았습니다. Mac에서 설치하고 설정을 확인합니다."
+  },
+  "reply_draft_error_not_authenticated": {
+    "message": "Claude Code에 로그인하세요. 터미널에서 ‘claude auth login’을 실행한 후 다시 시도하세요."
+  },
+  "reply_draft_error_cli_failed": {
+    "message": "CLI는 응답을 생성 할 수 없습니다. 로그인하고 터미널에서 실행할 수 있습니다."
+  },
+  "reply_draft_error_zoom_auth_required": {
+    "message": "답변 Draft 설정에서 Zoom에 연결하십시오."
+  },
+  "reply_draft_error_zoom_access_denied": {
+    "message": "작성 및 독서 회의를 위한 Zoom 권한을 확인하십시오."
+  },
+  "reply_draft_error_zoom_api_rejected": {
+    "message": "Zoom는 회의 설정을 거부했습니다. 귀하의 패스코드 요구 사항 또는 조직의 회의 제한을 확인하십시오."
+  },
+  "reply_draft_error_zoom_unavailable": {
+    "message": "Zoom에 연결할 수 없습니다. 연결 확인."
+  },
+  "reply_draft_error_zoom_invalid_plan": {
+    "message": "Zoom 날짜와 시간을 결정할 수 없습니다. 제목을 추가, 날짜, 시작 시간 및 당신의 지시에 기간. 고정 시간없이 링크를 원하는 경우 지정하십시오."
+  },
+  "reply_draft_error_zoom_creation_uncertain": {
+    "message": "Zoom이 회의를 만들지 여부를 확인 할 수 없습니다. Zoom 회의를 확인하고 회의가 이미 있는지에 대한 지침에 기존의 링크를 추가하십시오."
+  },
+  "reply_draft_error_zoom_meeting_changed": {
+    "message": "Zoom 회의가 변경되거나 삭제되었습니다. Zoom 회의를 확인하십시오."
+  },
+  "reply_draft_error_zoom_storage_failed": {
+    "message": "Mac에서 Zoom 연결 또는 회의 기록을 저장할 수 없습니다. 키 체인과 Mac 헬퍼를 확인하십시오."
+  },
+  "reply_draft_error_zoom_busy": {
+    "message": "또 다른 Zoom 활동은 진행 중입니다. 그것을 끝내고 다시 시도하십시오."
+  },
+  "reply_draft_error_model_unavailable": {
+    "message": "선택한 모델은 GitHub Copilot에서 사용할 수 없습니다. “CLI default” 또는 “Auto” 를 응답 초안 설정에서 선택합니다."
+  },
+  "reply_draft_error_helper_update_required": {
+    "message": "Mac 헬퍼 및 Kosaji을 업데이트 한 다음 Kosaji 및 Gmail을 다시로드하십시오. 답변 Draft 설정에서 업데이트 지침을 참조하십시오."
+  },
+  "reply_draft_error_gmail_cli_missing": {
+    "message": "Google Workspace CLI가 발견되지 않았습니다. 응답 Draft 설정에서 Gmail 첨부 파일을 확인합니다."
+  },
+  "reply_draft_error_gmail_auth_required": {
+    "message": "Gmail을 연결하여 다른 메시지에서 첨부 파일을 검색합니다. 응답 Draft 설정에서 Gmail 첨부 파일을 참조하십시오."
+  },
+  "reply_draft_error_gmail_access_denied": {
+    "message": "Gmail 첨부 파일을 읽는 권한이 검증되지 않을 수 있습니다. 응답 Draft 설정에서 Gmail 첨부 파일을 확인합니다."
+  },
+  "reply_draft_error_gmail_unavailable": {
+    "message": "Gmail 첨부 파일을 검색 할 수 없습니다. 연결과 재시동을 확인합니다."
+  },
+  "reply_draft_error_gmail_account_unknown": {
+    "message": "이 Gmail 계정을 식별 할 수 없으므로 첨부 파일 검색이 중지되었습니다. Gmail을 엽니다."
+  },
+  "reply_draft_error_gmail_account_mismatch": {
+    "message": "Mac에 연결된 Gmail 계정은 이 탭의 계정과 다릅니다. 동일한 계정을 사용하여 연결하십시오."
+  },
+  "reply_draft_error_attachment_not_found": {
+    "message": "요청된 첨부 파일을 찾을 수 없습니다. 답변 지침 및 재량에 이름, 우편 또는 대략적인 날짜를 추가하십시오."
+  },
+  "reply_draft_error_attachment_missing": {
+    "message": "원래 이메일에 첨부 파일을 찾을 수 없습니다. 메시지가 삭제되었는지 확인하십시오."
+  },
+  "reply_draft_error_attachment_changed": {
+    "message": "첨부파일 선택 또는 내용 변경. 다시 검색합니다."
+  },
+  "reply_draft_error_attachment_too_large": {
+    "message": "첨부파일은 5개의 파일과 20MB의 합계로 제한됩니다. 당신의 요구와 retry를 좁은."
+  },
+  "reply_draft_error_attachment_already_present": {
+    "message": "같은 이름으로 첨부 파일이 이미 초안에 있습니다. 첨부파일 목록 확인"
+  },
+  "reply_draft_error_attachment_editor_changed": {
+    "message": "첨부 파일에 대한 응답 편집기를 식별 할 수 없습니다. 1개의 대답 편집기를 열고 retry를 남겨두십시오."
+  },
+  "reply_draft_error_attachment_upload_failed": {
+    "message": "Gmail에서 업로드를 확인할 수 없으므로 응답 몸이 삽입되지 않았습니다. 초안의 첨부 목록 확인."
+  },
+  "reply_draft_error_cancelled": {
+    "message": "응답 편집기가 변경되었습니다. 재발송하기 전에 초안을 확인하십시오."
+  },
+  "reply_draft_error_invalid_output": {
+    "message": "응답 텍스트를 얻을 수 없습니다. 다시 시도하십시오."
+  },
+  "reply_draft_error_timeout": {
+    "message": "초기화. 다시 시도하십시오."
+  },
+  "reply_draft_error_too_large": {
+    "message": "이 대화는 100 메시지 또는 60,000 문자를 초과합니다. 그라프팅은 omitting 역사를 피하기 위해 중단되었습니다."
+  },
+  "reply_draft_error_polish_too_large": {
+    "message": "20,000 문자까지 광택 할 수 있습니다."
+  },
+  "reply_draft_error_instructions_too_large": {
+    "message": "약 4,000자에 대한 공유 및 음량 지침을 결합했습니다."
+  },
+  "reply_draft_error_history_incomplete": {
+    "message": "이전 메시지를로드 할 수 없습니다. Gmail 대화에서 모든 메시지를 확장하고 다시 시도하십시오."
+  },
+  "reply_draft_error_settings_changed": {
+    "message": "설정 변경. 다시 시도하십시오."
+  },
+  "reply_draft_error_busy": {
+    "message": "또 다른 대답은 초안되고있다. 그것을 끝내고 다시 시도하십시오."
+  },
+  "reply_draft_loading_earlier_messages": {
+    "message": "이전 메시지 로딩..."
+  },
+  "reply_draft_zoom_may_already_have_created_the": {
+    "message": " Zoom은 이미 회의를 만들 수 있습니다. 동일한 지시와 재발행은 그것을 재사용합니다."
+  },
+  "reply_draft_the_email_changed_or_different_email": {
+    "message": "이메일 변경 또는 다른 이메일이 열었습니다. 멈춤."
+  },
+  "reply_draft_the_draft_was_edited_you_can": {
+    "message": "초안이 편집되었습니다. 제안을 복사 할 수 있습니다."
+  },
+  "reply_draft_drafting_stopped_because_the_reply_was": {
+    "message": "답변이 편집되었기 때문에 Drafting이 중지되었습니다. 당신의 편집은 여전히 초안에서."
+  },
+  "reply_draft_drafting_stopped_because_another_action_started": {
+    "message": "다른 행동이 시작되기 때문에 멈춤."
+  },
+  "reply_draft_drafting_stopped_after_keyboard_input_your": {
+    "message": "키보드 입력 후 멈춤. 당신의 편집은 여전히 초안에서."
+  },
+  "reply_draft_drafting_stopped_because_different_email_opened": {
+    "message": "다른 이메일이 열리기 때문에 Drafting 중지."
+  },
+  "reply_draft_drafting_stopped_because_you_left_the": {
+    "message": "페이지를 왼쪽으로 멈출 수 있습니다."
+  },
+  "reply_draft_another_draft_is_open_close_it": {
+    "message": "또 다른 초안이 열려 있습니다. 그것을 닫고 다시 시도하십시오."
+  },
+  "reply_draft_could_not_find_the_reply_button": {
+    "message": "응답 버튼을 찾을 수 없습니다. Gmail 응답 및 재 발송을 엽니 다."
+  },
+  "reply_draft_the_reply_editor_did_not_open": {
+    "message": "응답 편집기가 열지 않았습니다. Gmail 응답 상자를 확인하고 다시 시도하십시오."
+  },
+  "reply_draft_the_reply_editor_changed_so_the": {
+    "message": "응답 편집기가 변경되었으므로 초안이 자동으로 삽입되지 않았습니다."
+  },
+  "reply_draft_you_can_review_and_copy_the": {
+    "message": "생성 된 텍스트를 검토하고 복사 할 수 있습니다."
+  },
+  "reply_draft_generated_reply": {
+    "message": "관련 기사"
+  },
+  "reply_draft_the_original_email_changed_the_generated": {
+    "message": "원래 이메일 변경. 생성 된 응답은 숨겨졌습니다."
+  },
+  "reply_draft_drafting": {
+    "message": "Drafting...에"
+  },
+  "reply_draft_action": {
+    "message": "답장 초안 작성"
+  },
+  "reply_draft_polishing": {
+    "message": "답변 다듬는 중…"
+  },
+  "reply_draft_polish_action": {
+    "message": "답장 다듬기"
+  },
+  "reply_draft_polishing_your_reply_you_can_open": {
+    "message": "당신의 대답을 닦기. 실행 중에 다른 이메일을 열 수 있습니다."
+  },
+  "reply_draft_confirmation_markers_changed_review_the_suggestion": {
+    "message": "확인 표시가 변경되었습니다. 복사하기 전에 제안을 검토하십시오."
+  },
+  "reply_draft_numbers_such_as_dates_or_amounts": {
+    "message": "날짜 또는 금액과 같은 번호 변경. 복사하기 전에 제안을 검토하십시오."
+  },
+  "reply_draft_could_not_verify_the_email_and": {
+    "message": "이 대답을 위해 이메일과 계정을 확인할 수 없습니다. 제안을 복사 할 수 있습니다."
+  },
+  "reply_draft_copy_the_suggestion_to_preserve_the": {
+    "message": "당신의 초안의 형식을 보존하기 위해 제안을 복사합니다."
+  },
+  "reply_draft_the_original_reply_editor_changed_you": {
+    "message": "원래의 응답 편집기가 변경되었습니다. 제안을 복사 할 수 있습니다."
+  },
+  "reply_draft_could_not_apply_the_suggestion_you": {
+    "message": "제안을 적용할 수 없습니다. 복사 할 수 있습니다."
+  },
+  "reply_draft_suggestion_applied_use_or_ctrl_to": {
+    "message": "제안을 적용했습니다. 실행을 취소하려면 ⌘Z 또는 Ctrl+Z를 누르세요."
+  },
+  "reply_draft_suggested_revision_is_ready": {
+    "message": "제안된 개정은 준비되어 있습니다."
+  },
+  "reply_draft_the_suggestion_was_hidden_because_the": {
+    "message": "제안은 원본 이메일이 확인되지 않았기 때문에 숨겨졌습니다."
+  },
+  "reply_draft_suggested_reply_revision": {
+    "message": "제안된 대답 개정"
+  },
+  "reply_draft_original_text": {
+    "message": "원문보기"
+  },
+  "reply_draft_suggested_revision": {
+    "message": "제안된 개정"
+  },
+  "reply_draft_apply_to_draft": {
+    "message": "초안에 적용"
+  },
+  "reply_draft_polish_copy": {
+    "message": "제안 복사"
+  },
+  "reply_draft_close_suggestion": {
+    "message": "자주 묻는 질문"
+  },
+  "reply_draft_polish_copied": {
+    "message": "제안을 복사했습니다."
+  },
+  "reply_draft_suggestion_selected_press_or_ctrl_to": {
+    "message": "제안을 선택했습니다. 복사하려면 ⌘C 또는 Ctrl+C를 누르세요."
+  },
+  "reply_draft_review_the_suggestion_then_select_apply": {
+    "message": "제안을 검토 한 다음 \"Apply to draft\"를 선택하십시오."
+  },
+  "reply_draft_select_files_to_attach": {
+    "message": "첨부 파일 선택"
+  },
+  "reply_draft_the_attachment_selection_changed_retry_with": {
+    "message": "첨부 파일 선택 변경. 새로운 선택과 재량."
+  },
+  "reply_draft_the_ai_could_not_identify_the": {
+    "message": "AI는 요청한 파일을 식별할 수 없습니다. 귀하의 지침에 대한 년 또는 조직과 같은 세부 사항 추가, 또는 파일을 선택하고 \"Draft 대답\"을 선택하십시오."
+  },
+  "reply_draft_could_not_identify_the_reply_to": {
+    "message": "광택에 대한 답을 식별 할 수 없습니다. 올바른 이메일에 대한 답변 편집기를 엽니 다."
+  },
+  "reply_draft_finish_typing_before_polishing": {
+    "message": "닦는의 앞에 태우는 끝."
+  },
+  "reply_draft_enter_some_text_in_the_reply": {
+    "message": "연마하기 전에 답변 편집기에서 일부 텍스트를 입력하십시오."
+  },
+  "reply_draft_polishing_the_reply": {
+    "message": "답변 다듬는 중…"
+  },
+  "reply_draft_you_can_open_another_email_while": {
+    "message": " 실행 중에 다른 이메일을 열 수 있습니다."
+  },
+  "reply_draft_polishing_stopped_because_the_original_email": {
+    "message": "연마는 원래 이메일이 변경되었기 때문에 중지."
+  },
+  "reply_draft_opening_the_reply_editor": {
+    "message": "응답 편집기 열기..."
+  },
+  "reply_draft_select_the_files_to_attach_update": {
+    "message": "첨부파일을 선택합니다. 첨부 파일을 필요로하지 않는 경우 지침을 업데이트하십시오."
+  },
+  "reply_draft_the_reply_editor_already_contains_text": {
+    "message": "답변 편집기는 이미 텍스트를 포함합니다. 빈 응답 몸으로 시작하십시오. 서명 및 인용 된 메시지는 보존됩니다."
+  },
+  "reply_draft_drafting_with_using_messages": {
+    "message": "$VALUE2$ 메시지를 사용하여 $VALUE1$로 뗏목...",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_checking_the_email_and_instructions_for": {
+    "message": "Zoom 일정에 대한 이메일 및 지침을 확인하고 회의 링크로 초안 준비..."
+  },
+  "reply_draft_searching_for_attachments_and_comparing_matches": {
+    "message": "첨부 파일 및 비교 일치 검색..."
+  },
+  "reply_draft_you_can_open_another_email_while_2": {
+    "message": " 실행 중에 다른 이메일을 열 수 있습니다."
+  },
+  "reply_draft_the_reply_is_ready_review_the": {
+    "message": "답변이 준비되어 있습니다. Gmail의 주소 필드에 제안 된 수령인을 검토하십시오."
+  },
+  "reply_draft_the_reply_is_ready": {
+    "message": "답변이 준비되어 있습니다."
+  },
+  "reply_draft_could_not_draft_reply": {
+    "message": "대답을 초안할 수 없습니다."
+  },
+  "reply_draft_meeting_title": {
+    "message": "회의 제목"
+  },
+  "reply_draft_date": {
+    "message": "의 의"
+  },
+  "reply_draft_start_time": {
+    "message": "시작 시간"
+  },
+  "reply_draft_duration": {
+    "message": "ᄋᄋᄋ"
+  },
+  "reply_draft_time_zone": {
+    "message": "시간 영역"
+  },
+  "reply_draft_zoom_needs_more_information_add_it": {
+    "message": "급상승은 더 많은 정보를 필요로 합니다 ($VALUE1$). 당신의 지시와 재발에 그것을 추가하십시오. 회의가 생성되지 않았습니다.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_could_not_identify_the_recipients_add": {
+    "message": "수신자를 식별 할 수 없습니다. 답변 지침 및 재량에 대한 그들의 이메일 주소를 추가하십시오."
+  },
+  "reply_draft_adding_recipients_in_gmail": {
+    "message": "Gmail에서 수신자 추가..."
+  },
+  "reply_draft_could_not_confirm_in_the_field": {
+    "message": "$VALUE2$ 필드에 $VALUE1$을(를) 추가하지 못했습니다. Gmail에서 수신자를 확인하고 필요한 경우 이메일 주소로 다시 시도하세요.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_attaching_files_to_the_gmail_draft": {
+    "message": "첨부 $VALUE1$ Gmail 초안에 파일...",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_preparing_the_reply_body": {
+    "message": "응답 몸을 준비..."
+  },
+  "reply_draft_inserted_the_zoom_link": {
+    "message": "Zoom 링크 삽입 ($VALUE1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_no_fixed_time": {
+    "message": "고정 시간 없음"
+  },
+  "reply_draft_attached": {
+    "message": "첨부 파일 $VALUE1$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_draft_inserted_fill_in_the_red": {
+    "message": "Draft 삽입. $VALUE1$ 빨간 표에 채우고 보내기 전에 대답을 검토하십시오.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_draft_inserted_review_the_reply_before": {
+    "message": "Draft 삽입. 전송하기 전에 대답을 검토하십시오."
+  },
+  "reply_draft_guidance": {
+    "message": "답장 지침(선택 사항)"
+  },
+  "reply_draft_for_example_thank_them_and_politely": {
+    "message": "예를 들어, 그들에게 감사하고 politely 쇠퇴. 응답을 짧게 유지하십시오."
+  },
+  "reply_draft_stop": {
+    "message": "뚱 베어"
+  },
+  "reply_draft_reply_draft_settings": {
+    "message": "대답 초안 설정"
+  },
+  "reply_draft_the_reply_instructions_changed_run_again": {
+    "message": "응답 지침이 변경되었습니다. 새로운 지침을 다시 실행하십시오."
+  },
+  "reply_draft_reply_drafting_stopped": {
+    "message": "응답 초안 중지."
+  },
+  "reply_draft_could_not_open_reply_draft_settings": {
+    "message": "답장을 열 수 없습니다. Kosaji 및 Gmail을 다시로드하십시오."
+  },
+  "reply_draft_generation_stopped_because_the_settings_changed": {
+    "message": "설정이 변경되기 때문에 발생했습니다."
+  },
+  "reply_draft_enter_the_zoom_public_client_id": {
+    "message": "Zoom Public Client ID를 입력합니다. 클라이언트 비밀은 필요하지 않습니다."
+  },
+  "reply_draft_authorize_the_zoom_connection_in_your": {
+    "message": "3 분 이내에 브라우저에서 Zoom 연결을 승인..."
+  },
+  "reply_draft_checking_the_zoom_connection": {
+    "message": "Zoom 연결 확인..."
+  },
+  "reply_draft_connected_as_meetings_will_be_created": {
+    "message": "$VALUE1$로 연결되는. 회의는 이 Zoom 계정에서 생성됩니다.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_credentials_were_removed_from_your_mac": {
+    "message": "Credentials는 Mac에서 제거되었습니다. 회의 및 기록은 중복 회의를 방지하기 위해 사용됩니다. Revoke Zoom 액세스 추가 응용 프로그램."
+  },
+  "reply_draft_disconnected_enter_the_public_client_id": {
+    "message": "연결하기. Public Client ID를 입력하고 Zoom에 연결하십시오."
+  },
+  "reply_draft_reconnect_to_zoom": {
+    "message": "Zoom에 다시 연결하세요."
+  },
+  "reply_draft_check_the_three_required_zoom_app": {
+    "message": "3가지 필수 Zoom 앱 권한 및 액세스 확인."
+  },
+  "reply_draft_check_your_mac_keychain_and_storage": {
+    "message": "Mac 키 체인 및 저장 위치를 확인하십시오."
+  },
+  "reply_draft_wait_for_the_other_zoom_action": {
+    "message": "다른 Zoom 작업을 완료합니다."
+  },
+  "reply_draft_allow_the_mac_helper_connection": {
+    "message": "Mac 헬퍼 연결을 허용한다."
+  },
+  "reply_draft_the_connection_timed_out_try_again": {
+    "message": "연결이 종료되었습니다. 다시 시도하십시오."
+  },
+  "reply_draft_could_not_connect_to_zoom_check": {
+    "message": "Zoom에 연결할 수 없습니다. 아래 설정 및 헬퍼 업데이트 지침을 확인, 다음 Kosaji을 다시로드합니다."
+  },
+  "reply_draft_checking_the_gmail_attachment_connection": {
+    "message": "Gmail 첨부 파일 연결 확인..."
+  },
+  "reply_draft_connected_as_you_can_search_attachments": {
+    "message": "$VALUE1$ 계정으로 연결되었습니다. 이 계정의 다른 메일에서 첨부파일을 검색할 수 있습니다.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_install_google_workspace_cli": {
+    "message": "Google Workspace CLI 설치."
+  },
+  "reply_draft_set_up_read_only_gmail_access": {
+    "message": "읽기 전용 Gmail 액세스 설정."
+  },
+  "reply_draft_check_that_the_gmail_api_is": {
+    "message": "Gmail API가 활성화되고 읽은 권한이 부여됩니다."
+  },
+  "reply_draft_update_kosaji_and_the_mac_helper": {
+    "message": "Kosaji 및 Mac 헬퍼를 업데이트 한 다음 다시로드하십시오."
+  },
+  "reply_draft_disconnected": {
+    "message": "· $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_check_the_mac_helper_and_gmail": {
+    "message": "Mac 헬퍼 및 Gmail 연결 설정을 확인하십시오."
+  },
+  "reply_draft_gmail_connection_setup": {
+    "message": "Gmail 연결 설정"
+  },
+  "reply_draft_settings_changed_on_another_page_copy": {
+    "message": "설정은 다른 페이지에 변경됩니다. 이 페이지를 재개하기 전에 입력을 복사합니다."
+  },
+  "reply_draft_could_not_save_try_again": {
+    "message": "저장할 수 없습니다. 다시 시도하십시오."
+  },
+  "reply_draft_saved_the_gmail_buttons_will_update": {
+    "message": "저장합니다. Gmail 버튼이 업데이트됩니다."
+  },
+  "reply_draft_access_unknown": {
+    "message": "기타 제품"
+  },
+  "reply_draft_available": {
+    "message": "을 얻"
+  },
+  "reply_draft_unavailable": {
+    "message": "이용안내"
+  },
+  "reply_draft_previously_selected_model": {
+    "message": "이전 모델 · $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_cli_default": {
+    "message": "CLI 기본값"
+  },
+  "reply_draft_selected_model": {
+    "message": "모델 · $VALUE1$ $VALUE2$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_unavailable_for_this_account_and_cli": {
+    "message": " (이 계정과 CLI를 사용할 수 없음)"
+  },
+  "reply_draft_cli_default_lets_the_cli_choose": {
+    "message": "CLI 기본값은 CLI가 모델을 선택합니다."
+  },
+  "reply_draft_see_the_official_model_list": {
+    "message": "공식 모델 리스트 보기"
+  },
+  "reply_draft_auto_lets_the_cli_choose_the": {
+    "message": "Auto는 CLI가 모델과 소싱을 선택합니다."
+  },
+  "reply_draft_the_saved_model_is_not_on": {
+    "message": "저장된 모델은 목록에 없습니다. 지원되는 이유 수준에 대한 CLI 설정을 참조하십시오."
+  },
+  "reply_draft_this_model_does_not_support_setting": {
+    "message": "이 모델은 소감을 설정하지 않습니다."
+  },
+  "reply_draft_checking_which_copilot_models_are_available": {
+    "message": "Copilot 모델이 사용할 수 있는지 확인..."
+  },
+  "reply_draft_sign_in_to_copilot_cli_and": {
+    "message": "Copilot CLI에 로그인하고 다시 확인하십시오."
+  },
+  "reply_draft_install_copilot_cli_and_check_again": {
+    "message": "Copilot CLI를 설치하고 다시 확인하십시오."
+  },
+  "reply_draft_install_the_mac_helper_and_check": {
+    "message": "Mac 헬퍼를 설치하고 다시 확인하십시오."
+  },
+  "reply_draft_register_this_extension_id_with_the": {
+    "message": "아래 지침을 사용하여 Mac 헬퍼와이 확장 ID를 등록하십시오."
+  },
+  "reply_draft_reload_kosaji_reopen_settings_and_check": {
+    "message": "Kosaji, 다시 설정 및 다시 확인을 다시로드하십시오."
+  },
+  "reply_draft_grant_permission_to_connect_to_the": {
+    "message": "Mac 헬퍼에 연결하고 다시 확인하는 권한을 부여합니다."
+  },
+  "reply_draft_reload_kosaji_reopen_settings_and_check_2": {
+    "message": "Kosaji, 다시 설정 및 다시 확인을 다시로드하십시오. 문제가 발생하면 Mac 헬퍼를 업데이트하십시오."
+  },
+  "reply_draft_could_not_read_the_model_list": {
+    "message": "모델 목록을 읽을 수 없습니다. Mac 헬퍼를 업데이트, Kosaji을 다시로드하고 다시 확인하십시오."
+  },
+  "reply_draft_another_reply_or_model_check_is": {
+    "message": "또 다른 대답 또는 모델 체크는 진행 중입니다. 끝내고 재기 위하여 그것을 기다리십시오."
+  },
+  "reply_draft_the_check_timed_out_check_your": {
+    "message": "체크 아웃. 연결 확인 및 다시 시도."
+  },
+  "reply_draft_unchecked": {
+    "message": "검사 · $VALUE1$ ($VALUE2$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_update_copilot_cli_and_the_mac": {
+    "message": "Copilot CLI 및 Mac 돕기 업데이트, 다음 다시 확인."
+  },
+  "reply_draft_update_the_mac_helper": {
+    "message": "Mac 헬퍼 업데이트"
+  },
+  "reply_draft_checked_models_are_available_for_this": {
+    "message": "확인. $VALUE1$ 모델은이 계정에 사용할 수 있습니다. 계정이나 플랜 변경 사항이 있으면 다시 확인해주세요.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_could_not_load_settings_reopen_this": {
+    "message": "설정을로드 할 수 없습니다. 이 페이지를 엽니다."
+  },
+  "reply_draft_settings_are_saved_in_chrome_on": {
+    "message": "설정은이 Mac에서 Chrome에서 저장됩니다."
+  },
+  "reply_draft_settings_changed_on_another_page_copy_2": {
+    "message": "설정은 다른 페이지에 변경됩니다. 이 페이지를 재개하기 전에 입력을 복사합니다."
+  },
+  "reply_draft_check_the_model_name": {
+    "message": "모델명 확인."
+  },
+  "reply_draft_permission_to_connect_to_the_mac": {
+    "message": "Mac 헬퍼에 연결할 권한이 부여되지 않았습니다. BCC 및 기타 Gmail 기능은 사용할 수 있습니다."
+  },
+  "reply_draft_checking": {
+    "message": "기타..."
+  },
+  "reply_draft_permission_was_granted_reload_kosaji_at": {
+    "message": "권한이 부여되었습니다. chrome://extensions에서 Kosaji을 새로고침하고 설정을 다시 연 뒤 연결하세요."
+  },
+  "reply_draft_permission_to_connect_to_the_mac_2": {
+    "message": "Mac 헬퍼에 연결할 권한이 부여되지 않았습니다. 다시 연결하십시오."
+  },
+  "reply_draft_the_mac_helper_registration_was_not": {
+    "message": "Mac 헬퍼 등록이 발견되지 않았습니다. 아래 지침을 사용하여이 확장 ID를 등록하십시오."
+  },
+  "reply_draft_this_extension_id_is_not_authorized": {
+    "message": "이 확장 ID는 허가되지 않습니다. 아래 지침을 사용하여 등록하십시오."
+  },
+  "reply_draft_could_not_start_the_mac_helper": {
+    "message": "Mac 헬퍼를 시작할 수 없습니다. 아래 설치 지침을 확인하십시오."
+  },
+  "reply_draft_the_mac_helper_stopped_before_responding": {
+    "message": "Mac 헬퍼가 응답하기 전에 중단되었습니다. 아래 지침을 사용하여 업데이트하십시오."
+  },
+  "reply_draft_communication_with_the_mac_helper_stopped": {
+    "message": "Mac 헬퍼와 통신이 중단되었습니다. 아래 지침을 사용하여 업데이트하십시오."
+  },
+  "reply_draft_could_not_start_kosajis_connection_check": {
+    "message": "Kosaji의 연결 체크를 시작할 수 없습니다. 수정된 설정."
+  },
+  "reply_draft_could_not_connect_to_the_mac": {
+    "message": "Mac 헬퍼에 연결할 수 없습니다. 연결 오류를 확인합니다."
+  },
+  "reply_draft_found": {
+    "message": "- 연혁"
+  },
+  "reply_draft_not_installed": {
+    "message": "설치하기"
+  },
+  "reply_draft_check_sign_in_separately_in_each": {
+    "message": "(각 CLI에서 별도의 로그인 확인)"
+  },
+  "reply_draft_effort_low": {
+    "message": "낮은 (낮은)"
+  },
+  "reply_draft_effort_medium": {
+    "message": "중간 (medium)"
+  },
+  "reply_draft_effort_high": {
+    "message": "높은 (높은)"
+  },
+  "reply_draft_effort_xhigh": {
+    "message": "아주 높은 (xhigh)"
+  },
+  "reply_draft_effort_max": {
+    "message": "최대 (최대)"
+  },
+  "reply_draft_model_sonnet": {
+    "message": "Sonnet (최신)"
+  },
+  "reply_draft_model_opus": {
+    "message": "Opus (최신)"
+  },
+  "reply_draft_model_haiku": {
+    "message": "하이쿠 (latest)"
+  },
+  "reply_draft_model_fable": {
+    "message": "(최신)"
+  },
+  "reply_draft_model_auto": {
+    "message": "자동 (자동)"
+  },
+  "reply_draft_all_plans": {
+    "message": "모든 계획"
+  },
+  "reply_draft_annual_plans": {
+    "message": "연간 Pro 또는 Pro + 계획 만"
+  },
+  "module_reply_draft": {
+    "message": "답장 초안"
+  },
+  "module_calendar_registration": {
+    "message": "일정 등록"
+  },
+  "reply_draft_draft_reply_sends_the_message_bodies": {
+    "message": "‘답장 초안 작성’을 누르면 선택한 메일까지의 본문, 발신자, 제목과 입력한 지침이 Mac의 CLI를 통해 선택한 AI 서비스로 전송됩니다. Kosaji은 접혀 있는 이전 메일도 불러옵니다. 다른 메일에서 첨부 파일을 찾을 때는 후보의 메일 제목, 발신자, 날짜와 파일 이름도 전송됩니다. 파일 내용은 AI에 보내지 않습니다. 생성된 텍스트와 선택한 파일을 답장 초안에 넣으며, 검토한 뒤 직접 보낼 수 있습니다."
+  },
+  "reply_draft_show_reply_buttons": {
+    "message": "쇼 대답 단추"
+  },
+  "reply_draft_ai_service_for_replies": {
+    "message": "답변을 위한 AI 서비스"
+  },
+  "reply_draft_model_and_reasoning_effort_are_saved": {
+    "message": "모형과 이유 노력은 각 서비스를 위해 저장됩니다. \"CLI default\"는 CLI의 기본 설정을 사용합니다."
+  },
+  "reply_draft_model": {
+    "message": "모형 아니오"
+  },
+  "reply_draft_reasoning_effort": {
+    "message": "회사연혁"
+  },
+  "reply_draft_models_check": {
+    "message": "Copilot 사용 가능"
+  },
+  "reply_draft_models_status": {
+    "message": "Copilot CLI에 로그인하고 가용성 확인."
+  },
+  "reply_draft_the_check_reflects_your_signed_in": {
+    "message": "체크는 서명된 Copilot 계정, 조직 설정 및 CLI 지원을 반영합니다. Availability는 또한 모형 피커에서 나타납니다."
+  },
+  "reply_draft_models_and_eligible_plans": {
+    "message": "모델 및 자격 계획"
+  },
+  "reply_draft_current_account": {
+    "message": "현재 계정"
+  },
+  "reply_draft_official_eligible_plans": {
+    "message": "공식 대상 계획"
+  },
+  "reply_draft_plan_eligibility_is_based_on_official": {
+    "message": "계획 자격은 10 월 18, 2026의 공식 정보를 기반으로합니다. 조직 또는 CLI는 해당 플랜에 액세스 할 수 있습니다."
+  },
+  "reply_draft_models_docs": {
+    "message": "공식 GitHub 계획 테이블"
+  },
+  "reply_draft_model_note": {
+    "message": "모델 목록은 10 월 14, 2026을 반영합니다. 유효한 모형은 당신의 계획, 조직 및 CLI 버전에 달려 있습니다. Copilot이 사용할 수 없는 모델을 보여 주는 경우, “CLI default” 또는 “Auto”를 선택하십시오. Claude의 “latest”는 CLI가 지원하는 최신 모델을 사용합니다."
+  },
+  "reply_draft_effort_note": {
+    "message": "높은 이유 노력은 세대 시간과 사용법을 증가시킬 수 있습니다. 지원되는 수준은 각 모형을 위해 나타납니다. 지원되지 않은 선택은 \"CLI default\"로 반전합니다."
+  },
+  "reply_draft_shared_reply_instructions": {
+    "message": "자주 묻는 질문"
+  },
+  "reply_draft_for_specific_email_enter_instructions_in": {
+    "message": "특정 이메일의 경우, Gmail의 \"Draft Answer\"의 \"Reply Instruction (optional)\"에 대한 지침을 입력하십시오."
+  },
+  "reply_draft_save": {
+    "message": "은밀한"
+  },
+  "reply_draft_status": {
+    "message": "로딩..."
+  },
+  "reply_draft_mac_helper_connection": {
+    "message": "Mac 헬퍼 연결"
+  },
+  "reply_draft_sign_in_to_the_cli_before": {
+    "message": "연결하기 전에 CLI에 로그인하십시오. Chrome은 버튼을 선택할 때 권한을 요청합니다."
+  },
+  "reply_draft_check": {
+    "message": "Mac 헬퍼를 연결"
+  },
+  "reply_draft_after_updating_or_reloading_kosaji_reload": {
+    "message": "Kosaji을 업데이트하거나 새로고침한 뒤 브라우저에서 열린 Gmail 탭을 새로고침하세요(⌘R)."
+  },
+  "reply_draft_attachments_from_other_email": {
+    "message": "다른 이메일에서 첨부"
+  },
+  "reply_draft_with_read_only_gmail_access_you": {
+    "message": "읽기 전용 Gmail 액세스로 Kosaji에게 다른 이메일에 첨부 파일을 찾을 수 있습니다. 연결 Gmail 계정이 하나만 볼 때만 검색합니다. 몇몇 경기가 있는 경우, Gmail에 있는 파일을 선택하십시오. 최대 5개의 파일 및 20MB 총."
+  },
+  "reply_draft_gmail_check": {
+    "message": "Gmail 첨부파일 연결 확인"
+  },
+  "reply_draft_gmail_status": {
+    "message": "처음 설정의 경우 아래에 Gmail 연결 지침을 따르십시오."
+  },
+  "reply_draft_gmail_attachment_setup": {
+    "message": "Gmail 첨부 파일 설정"
+  },
+  "reply_draft_install_google_workspace_cli_gws_on": {
+    "message": "Mac에서 Google Workspace CLI (gws)를 설치하십시오."
+  },
+  "reply_draft_gmail_docs": {
+    "message": "설치 및 OAuth 설정"
+  },
+  "reply_draft_enable_the_gmail_api_in_google": {
+    "message": "Google Cloud에서 Gmail API를 활성화하고 Kosaji 데스크톱 OAuth 클라이언트와 gws를 구성합니다."
+  },
+  "reply_draft_allow_read_only_access_for_the": {
+    "message": "Gmail에서 사용하는 동일한 Google 계정에 대한 읽기 전용 액세스 권한을 허용하십시오."
+  },
+  "reply_draft_update_the_mac_helper_reload_kosaji": {
+    "message": "Mac 헬퍼 업데이트, Kosaji 및 Gmail을 다시로드 한 다음 \"Check Gmail 첨부\"을 선택하십시오."
+  },
+  "reply_draft_gws_manages_google_credentials_kosaji_uses": {
+    "message": "gws는 Google 자격 증명을 관리합니다. Kosaji은 Gmail API를 사용하여 검색 및 fetch 첨부 파일을 추가하고 Gmail 응답 편집기를 통해 파일을 추가합니다."
+  },
+  "reply_draft_for_ongoing_use_set_the_dedicated": {
+    "message": "계속 사용하려면 Google Auth Platform의 ‘Audience’에서 전용 앱을 ‘In production’으로 전환한 뒤 위 명령으로 다시 로그인하세요. 그러면 ‘Testing’에서 발급된 승인에 적용되던 7일 제한이 없어지고 gws가 이를 갱신할 수 있습니다. 액세스가 취소되거나 정책이 바뀌면 다시 로그인해야 할 수 있습니다."
+  },
+  "reply_draft_extension_id": {
+    "message": "연장 ID ·"
+  },
+  "reply_draft_replies_with_zoom_links": {
+    "message": "Zoom 링크에 답글"
+  },
+  "reply_draft_use_reply_instructions_such_as_create": {
+    "message": "“10월 23일 줌 회의를 10월 23일 오후 3시에 개최하고 링크가 포함됨”와 같은 응답 지침을 사용하십시오. Kosaji은 연결되는 Zoom 계정에서 회의를 계획하기 위해 스레드와 지시를 사용합니다. 필요한 경우 고정 시간없이 Zoom 링크를 요청하십시오. 초안을 검토하고 Gmail에서 보내."
+  },
+  "reply_draft_zoom_connect": {
+    "message": "Zoom에 연결"
+  },
+  "reply_draft_zoom_check": {
+    "message": "Zoom 연결 확인"
+  },
+  "reply_draft_zoom_disconnect": {
+    "message": "Mac에서 Zoom 자격 제거"
+  },
+  "reply_draft_zoom_status": {
+    "message": "연결하기 전에 Zoom 앱의 Public Client ID를 입력하십시오."
+  },
+  "reply_draft_zoom_connection_setup": {
+    "message": "Zoom 연결 설정"
+  },
+  "reply_draft_create_user_managed_general_app_for": {
+    "message": "Zoom App Marketplace에서 Kosaji용 사용자 관리 General App을 만드세요. ‘Use Public Client OAuth’를 켜고 위의 ‘Public Client ID’ 필드에 개발용 또는 프로덕션용 ID를 입력하세요."
+  },
+  "reply_draft_add_the_url_below_to_pkce": {
+    "message": "아래 URL을 ‘PKCE OAuth Redirect URL’과 ‘OAuth allow lists’에 추가하세요. PKCE 필드는 가변 포트를 사용하는 루프백 연결을 지원합니다."
+  },
+  "reply_draft_add_these_user_level_scopes_only": {
+    "message": "이 사용자 수준의 범위를 추가합니다."
+  },
+  "reply_draft_update_the_mac_helper_and_reload": {
+    "message": "Mac 헬퍼 및 리로드 Kosaji을 업데이트하십시오. \" Zoom에 연결\"을 선택하고 Zoom 계정을 승인하십시오. 연결 결과는 회의를 만들 수있는 계정을 보여줍니다."
+  },
+  "reply_draft_zoom_credentials_and_records_used_to": {
+    "message": "Zoom credentials 및 기록은 중복 회의를 방지하기 위해 사용 된 키 체인 키로 Mac에서 암호화됩니다. AI는 참가자 URL과 참여해야 할 모든 암호를받습니다. Zoom은 회의 제목, 시간 및 기간을받습니다. Credentials 및 호스트 시작 URL은 Mac에서 유지됩니다. 이메일 기관 및 수신자 목록은 Zoom 요청에서 유지됩니다."
+  },
+  "reply_draft_retries_check_for_and_reuse_the": {
+    "message": "기존 회의를 재사용하고 재이용할 수 있습니다. 생성 중에 연결이 끊어지면 재발송하기 전에 회의를 위해 Zoom를 확인하십시오. Mac에서 자격 제거는 Zoom에서 기존 회의를 나타낸다. Marketplace에서 \"Added Apps\" 아래의 Zoom 액세스를 공개합니다."
+  },
+  "reply_draft_install_or_update_the_mac_helper": {
+    "message": "Mac 헬퍼 설치 또는 업데이트"
+  },
+  "reply_draft_open_this_kosaji_source_folder_in": {
+    "message": "이 Kosaji 소스 폴더를 Node와 npm을 사용할 수 있는 터미널에서 열고, 아래 명령어를 실행합니다."
+  },
+  "reply_draft_reload_kosaji_at_chrome_extensions_and": {
+    "message": "chrome://extensions에서 Kosaji을 새로고침하고 브라우저에 열린 Gmail 탭을 새로고침하세요(⌘R)."
+  },
+  "reply_draft_reopen_these_settings_and_select_connect": {
+    "message": "이 설정을 다시 열고 “Connect Mac Helper”를 선택합니다. GitHub Copilot을 사용하는 경우, \"Check Copilot 가용성\"을 선택하십시오."
+  },
+  "reply_draft_updating_preserves_registered_extension_ids_cli": {
+    "message": "등록 된 확장 ID, CLI 경로 및 저장된 설정을 보존합니다. CLI가 업데이트되면 공식 Copilot CLI 설치 가이드를 따르십시오."
+  },
+  "reply_draft_the_mac_helper_does_not_save": {
+    "message": "Mac 헬퍼는 이메일 텍스트를 저장하지 않습니다, 생성 된 답변 또는 검색 된 첨부 파일을 재생합니다. CLI 및 AI 서비스 보유 설정 및 이용 약관이 적용됩니다. 파일 내용은 AI 요청에서 유지됩니다."
+  },
+  "calendar_heading": {
+    "message": "‘Calendar’ 라벨에서 일정 등록"
+  },
+  "calendar_panel_show": {
+    "message": "Gmail에 일정 등록 패널 표시"
+  },
+  "calendar_the_mac_checks_mail_periodically_while": {
+    "message": "Mac에 로그인되어 있고 Mac이 깨어 있으면 Chrome을 닫아도 메일을 주기적으로 확인합니다. Kosaji은 모든 일정을 검증한 후 Calendared를 추가하고 Calendar를 제거한 뒤 라벨을 확인합니다. 불명확하거나 지난 일정, 변경 또는 취소된 일정이 있는 메일은 검토를 위해 Calendar를 유지합니다."
+  },
+  "calendar_enable_calendar_registration": {
+    "message": "계정 관리"
+  },
+  "calendar_google_account_for_reading_email": {
+    "message": "Google 계정 읽기 이메일"
+  },
+  "calendar_google_account_that_owns_the_calendar": {
+    "message": "캘린더를 소유하는 Google 계정"
+  },
+  "calendar_target_calendar_id": {
+    "message": "대상 달력 ID"
+  },
+  "calendar_default_time_zone": {
+    "message": "기본 시간대"
+  },
+  "calendar_check_interval_minutes": {
+    "message": "체크 간격 (분)"
+  },
+  "calendar_save": {
+    "message": "현재 AI 설정을 저장하고 적용"
+  },
+  "calendar_save_with_calendar_registration_disabled_first": {
+    "message": "달력 등록을 취소하려면 먼저. Google을 연결하고 미리 미리보기를 실행하십시오. 캘린더 등록은 응답 Draft에서 저장된 서비스, 모델 및 이유를 사용합니다. 이러한 설정을 다시 저장 한 후 이러한 설정을 변경."
+  },
+  "calendar_google_connection": {
+    "message": "Google 연결"
+  },
+  "calendar_enable_the_gmail_and_calendar_apis": {
+    "message": "Kosaji Google Cloud 프로젝트에서 Gmail 및 캘린더 API를 활성화하고 데스크톱 OAuth 클라이언트를 만듭니다. 첨부 파일 연결은 별도의 권한이 있습니다. OAuth 자격은 Mac 키 체인에 저장됩니다."
+  },
+  "calendar_connect": {
+    "message": "Gmail에 대한 Google을 연결"
+  },
+  "calendar_connect_calendar": {
+    "message": "Google을 캘린더에 연결"
+  },
+  "calendar_check": {
+    "message": "계정과 달력 소유권 모두를 검증"
+  },
+  "calendar_disconnect": {
+    "message": "계정 및 비활성화 등록"
+  },
+  "calendar_gmail_and_calendar_can_use_different": {
+    "message": "Gmail 및 캘린더는 다른 Google 계정을 사용할 수 있습니다. 각 연결에 대한 저장된 계정을 선택하십시오. 둘 다 동일한 OAuth 클라이언트를 사용할 수 있습니다. 두 번째 연결을 위해 동일한 Client ID는 저장된 Client Secret를 재사용할 수 있습니다."
+  },
+  "calendar_the_connection_allows_gmail_label_changes": {
+    "message": "연결은 Gmail 라벨 변경, 소유 달력의 이벤트 운영 및 달력 목록을 읽을 수 있습니다. 등록은 자격이 된 이벤트를 만들고 초대를 남길 수 있습니다, 대회 링크, 이벤트 편집 및 삭제."
+  },
+  "calendar_status": {
+    "message": "Mac에서 캘린더 등록 서비스에 연결."
+  },
+  "reply_draft_set_model_reasoning_effort_and_mac": {
+    "message": "모델 설정, 노력과 맥 연결"
+  },
+  "reply_draft_default_instructions": {
+    "message": "상대방의 언어에 맞춰 간결하고 정중하게 답장하세요. 확인되지 않은 일정, 금액, 약속에는 ［要確認］을 표시하세요."
+  },
+  "reply_draft_could_not_polish_the_reply": {
+    "message": "답장을 다듬을 수 없습니다."
+  },
+  "calendar_timed_event": {
+    "message": "$VALUE1$ – $VALUE2$ ($VALUE3$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "calendar_all_day_range_end": {
+    "message": " – $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "module_github_reactions": {
+    "message": "GitHub 반응"
+  },
+  "github_setup": {
+    "message": "Mac 도우미를 업데이트하고 gh auth login으로 로그인하세요. 활성화 전에 GitHub 계정을 확인하세요. 이 Chrome 프로필의 모든 Gmail 탭에서 같은 계정을 사용합니다."
+  },
+  "github_check": {
+    "message": "GitHub CLI 연결 확인"
+  },
+  "github_enable": {
+    "message": "GitHub 댓글 알림에 반응 버튼 표시"
+  },
+  "github_auto": {
+    "message": "메일을 열 때 내 반응 자동으로 가져오기"
+  },
+  "github_counts": {
+    "message": "반응 수 표시"
+  },
+  "github_verified": {
+    "message": "GitHub 계정을 확인했습니다."
+  },
+  "github_open": {
+    "message": "GitHub에서 열기"
+  },
+  "github_up": {
+    "message": "좋아요"
+  },
+  "github_down": {
+    "message": "싫어요"
+  },
+  "github_laugh": {
+    "message": "웃음"
+  },
+  "github_hooray": {
+    "message": "축하"
+  },
+  "github_confused": {
+    "message": "혼란"
+  },
+  "github_heart": {
+    "message": "하트"
+  },
+  "github_rocket": {
+    "message": "로켓"
+  },
+  "github_eyes": {
+    "message": "눈"
+  },
+  "github_cli_missing": {
+    "message": "GitHub CLI를 설치하고 Mac 도우미를 업데이트하세요."
+  },
+  "github_auth": {
+    "message": "gh auth login으로 로그인한 후 연결을 확인하세요."
+  },
+  "github_mismatch": {
+    "message": "GitHub 계정이 변경되었습니다. 이전 계정으로 돌아가거나 기능을 끄고 저장한 후 다시 연결하세요."
+  },
+  "github_unavailable": {
+    "message": "GitHub 결과를 확인할 수 없습니다. 반응을 새로고침하세요."
+  },
+  "github_access": {
+    "message": "저장소 접근 권한과 댓글이 아직 있는지 확인하세요."
+  },
+  "github_target": {
+    "message": "GitHub 댓글이 알림과 일치하지 않습니다."
+  }
+}

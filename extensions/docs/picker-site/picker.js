@@ -1,0 +1,202 @@
+(() => {
+  "use strict";
+
+  const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,256}$/;
+  const STATE = /^[A-Za-z0-9_-]{32,128}$/;
+  const MIME_TYPE = "application/vnd.google-apps.document";
+  const MAX_DOCUMENTS = 32;
+  const PICKER_TIMEOUT_MS = 15_000;
+  const RECOVERY_HINT_MS = 30_000;
+  const status = document.querySelector("#status");
+  const recovery = document.querySelector("#picker-recovery");
+  let request;
+  let completed = false;
+  let recoveryTimeout;
+
+  recovery.addEventListener("click", () => finish({ error: "unavailable" }));
+
+  try {
+    request = readRequest();
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    validateConfiguration(globalThis.kosajiPickerConfig);
+  } catch {
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    showError("This Picker request is invalid. Close this window and try again.");
+    return;
+  }
+
+  const timeout = setTimeout(() => {
+    finish({ error: "unavailable" });
+  }, PICKER_TIMEOUT_MS);
+
+  loadGooglePickerApi();
+
+  function loadGooglePickerApi() {
+    const script = document.createElement("script");
+    script.src = "https://apis.google.com/js/api.js";
+    script.async = true;
+    script.referrerPolicy = "strict-origin";
+    script.addEventListener("load", () => {
+      if (!globalThis.gapi?.load) {
+        pickerUnavailable();
+        return;
+      }
+      try {
+        globalThis.gapi.load("picker", { callback: showPicker, onerror: pickerUnavailable });
+      } catch {
+        pickerUnavailable();
+      }
+    }, { once: true });
+    script.addEventListener("error", pickerUnavailable, { once: true });
+    document.head.append(script);
+  }
+
+  function showPicker() {
+    if (completed) return;
+    const pickerApi = globalThis.google?.picker;
+    if (!pickerApi) {
+      pickerUnavailable();
+      return;
+    }
+    try {
+      const view = new pickerApi.DocsView()
+        .setMimeTypes(MIME_TYPE)
+        .setMode(pickerApi.DocsViewMode.LIST);
+      const builder = new pickerApi.PickerBuilder()
+        .addView(view)
+        .setOAuthToken(request.oauthToken)
+        .setDeveloperKey(globalThis.kosajiPickerConfig.developerKey)
+        .setAppId(globalThis.kosajiPickerConfig.appId)
+        .setOrigin(location.origin)
+        .setLocale(request.locale)
+        .setSelectableMimeTypes(MIME_TYPE)
+        .setCallback(pickerCallback)
+        .setSize(Math.min(1000, innerWidth), Math.min(650, innerHeight));
+      if (request.multiselect) builder.enableFeature(pickerApi.Feature.MULTISELECT_ENABLED).setMaxItems(MAX_DOCUMENTS);
+      const picker = builder.build();
+      clearTimeout(timeout);
+      status.textContent = request.multiselect
+        ? "Choose up to 32 Google Docs. Kosaji keeps access to previously selected documents."
+        : "Choose one Google Doc. Kosaji will receive access only to that file.";
+      picker.setVisible(true);
+      if (!completed) {
+        recoveryTimeout = setTimeout(() => {
+          if (!completed) recovery.hidden = false;
+        }, RECOVERY_HINT_MS);
+      }
+    } catch {
+      pickerUnavailable();
+    }
+  }
+
+  function pickerCallback(data) {
+    const pickerApi = globalThis.google?.picker;
+    if (!pickerApi || completed) return;
+    if (data?.action === pickerApi.Action.CANCEL) {
+      finish({ error: "cancelled" });
+      return;
+    }
+    if (data?.action === pickerApi.Action.ERROR) {
+      finish({ error: "unavailable" });
+      return;
+    }
+    if (data?.action !== pickerApi.Action.PICKED) return;
+    const documents = Array.isArray(data.docs) ? data.docs : [];
+    const documentIds = documents.map((selected) => selected?.id);
+    if (
+      documents.length < 1 || documents.length > (request.multiselect ? MAX_DOCUMENTS : 1)
+      || new Set(documentIds).size !== documents.length
+      || documents.some((selected) => typeof selected?.id !== "string" || !DOCUMENT_ID.test(selected.id)
+        || (selected.mimeType ?? selected[pickerApi.Document.MIME_TYPE]) !== MIME_TYPE)
+    ) {
+      finish({ error: "invalid_selection" });
+      return;
+    }
+    finish({ documentIds });
+  }
+
+  function pickerUnavailable() {
+    finish({ error: "unavailable" });
+  }
+
+  function finish(result) {
+    if (completed) return;
+    completed = true;
+    clearTimeout(timeout);
+    clearTimeout(recoveryTimeout);
+    const callback = new URL(request.redirectUri);
+    callback.searchParams.set("state", request.state);
+    if (result.documentIds) {
+      for (const documentId of result.documentIds) callback.searchParams.append("document_id", documentId);
+      status.textContent = result.documentIds.length === 1
+        ? "Opening the selected Google Doc…" : "Opening the selected Google Docs…";
+    } else {
+      callback.searchParams.set("error", result.error ?? "unavailable");
+      status.textContent = result.error === "cancelled"
+        ? "No document was selected."
+        : "Google Drive Picker could not complete the selection.";
+    }
+    location.replace(callback.toString());
+  }
+
+  function readRequest() {
+    const parameters = new URLSearchParams(location.hash.slice(1));
+    const allowed = new Set(["access_token", "redirect_uri", "state", "hl", "multiselect"]);
+    if ([...parameters.keys()].some((key) => !allowed.has(key))) throw new Error("unexpected");
+    for (const key of ["access_token", "redirect_uri", "state", "hl"]) {
+      if (parameters.getAll(key).length !== 1) throw new Error("missing-or-duplicate");
+    }
+    const oauthToken = parameters.get("access_token");
+    const redirectUri = parameters.get("redirect_uri");
+    const state = parameters.get("state");
+    const localeValue = parameters.get("hl");
+    const multiValues = parameters.getAll("multiselect");
+    if (multiValues.length > 1 || (multiValues.length === 1 && multiValues[0] !== "1")) throw new Error("multiselect");
+    if (typeof oauthToken !== "string" || oauthToken.length < 16 || oauthToken.length > 4096) {
+      throw new Error("token");
+    }
+    if (typeof redirectUri !== "string" || !allowedCallback(redirectUri)) {
+      throw new Error("redirect");
+    }
+    if (typeof state !== "string" || !STATE.test(state)) throw new Error("state");
+    const locale = typeof localeValue === "string"
+      && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(localeValue)
+      ? localeValue.split("-")[0].toLowerCase()
+      : "en";
+    return { oauthToken, redirectUri, state, locale, multiselect: multiValues.length === 1 };
+  }
+
+  function allowedCallback(value) {
+    try {
+      const callback = new URL(value);
+      return globalThis.kosajiPickerConfig?.callbackUrls?.includes(callback.toString())
+        && callback.protocol === "https:"
+        && callback.username === ""
+        && callback.password === ""
+        && callback.search === ""
+        && callback.hash === "";
+    } catch {
+      return false;
+    }
+  }
+
+  function validateConfiguration(value) {
+    if (
+      !value
+      || typeof value.developerKey !== "string"
+      || !/^AIza[A-Za-z0-9_-]{35}$/.test(value.developerKey)
+      || typeof value.appId !== "string"
+      || !/^[1-9][0-9]{5,30}$/.test(value.appId)
+      || !Array.isArray(value.callbackUrls)
+      || value.callbackUrls.length !== 1
+      || !/^https:\/\/[a-p]{32}\.chromiumapp\.org\/picker$/.test(value.callbackUrls[0])
+    ) {
+      throw new Error("configuration");
+    }
+  }
+
+  function showError(message) {
+    completed = true;
+    status.textContent = message;
+  }
+})();

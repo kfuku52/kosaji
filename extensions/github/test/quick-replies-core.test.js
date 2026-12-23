@@ -1,0 +1,208 @@
+const { runSource } = require("../../../packages/shared/vm-source.cjs");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const vm = require("node:vm");
+
+function loadApi() {
+  const context = {};
+  vm.createContext(context);
+  runSource("src/quick-replies-core.js", context);
+  return context.KosajiGithubQuickRepliesCore;
+}
+
+function textarea(options = {}) {
+  const form = options.form || null;
+  const existingComment = options.existingComment || null;
+  const reactComposer = options.reactComposer || null;
+  const dataTestComposer = options.dataTestComposer || reactComposer;
+  const fieldset = options.fieldset || null;
+  return {
+    tagName: "TEXTAREA",
+    id: options.id || "",
+    name: options.name || "comment[body]",
+    disabled: Boolean(options.disabled),
+    readOnly: Boolean(options.readOnly),
+    hidden: Boolean(options.hidden),
+    getClientRects() {
+      return options.rendered === false ? [] : [{}];
+    },
+    getAttribute(name) {
+      if (name === "id") return this.id || null;
+      if (name === "name") return this.name || null;
+      if (name === "aria-hidden") return options.ariaHidden || null;
+      return null;
+    },
+    closest(selector) {
+      if (selector === "form") return form;
+      if (selector === "fieldset") return fieldset;
+      if (selector.includes("data-testid") && selector.includes("comment-composer")) {
+        return dataTestComposer;
+      }
+      if (selector.includes("react-issue-comment-composer")) {
+        return reactComposer;
+      }
+      if (selector.includes("issuecomment") || selector.includes("comment-viewer")) {
+        return existingComment;
+      }
+      return null;
+    }
+  };
+}
+
+test("quick replies activate only on issue and pull request conversation paths", () => {
+  const api = loadApi();
+
+  assert.equal(api.isConversationPath("/owner/repo/issues/12"), true);
+  assert.equal(api.isConversationPath("/owner/repo/issues/12/"), true);
+  assert.equal(api.isConversationPath("/owner/repo/pull/34"), true);
+  assert.equal(api.isConversationPath("/owner/repo/pull/34/changes"), false);
+  assert.equal(api.isConversationPath("/owner/repo/pull/34/files"), false);
+  assert.equal(api.isConversationPath("/owner/repo/pull/34/commits"), false);
+  assert.equal(api.isConversationPath("/owner/repo/pull/34/checks"), false);
+  assert.equal(api.isConversationPath("/owner/repo/issues/new"), false);
+  assert.equal(api.isConversationPath("/owner/repo/discussions/12"), false);
+});
+
+test("the main new-comment composer wins over existing and inline comment editors", () => {
+  const api = loadApi();
+  const inlineEditor = textarea({
+    form: { action: "https://github.com/owner/repo/pulls/1/comments" },
+    existingComment: {}
+  });
+  const generic = textarea({
+    form: { action: "https://github.com/owner/repo/issues/1/comments" }
+  });
+  const main = textarea({
+    id: "new_comment_field",
+    existingComment: {},
+    form: {
+      id: "new_comment_form",
+      className: "js-new-comment-form",
+      action: "/owner/repo/pull/1/comment?sticky=true"
+    }
+  });
+  const documentObject = {
+    querySelectorAll() {
+      return [inlineEditor, generic, main];
+    }
+  };
+
+  assert.equal(api.findCommentComposer(documentObject), main);
+  assert.equal(api.findCommentComposer({ querySelectorAll: () => [inlineEditor] }), null);
+});
+
+test("the current React comment composer is detected and mounts outside its fieldset", () => {
+  const api = loadApi();
+  const reactComposer = {};
+  const fieldset = {};
+  const currentGitHubTextarea = textarea({
+    id: "_r_1d_",
+    name: "",
+    reactComposer,
+    fieldset
+  });
+
+  assert.equal(api.findCommentComposer({
+    querySelectorAll() {
+      return [currentGitHubTextarea];
+    }
+  }), currentGitHubTextarea);
+  assert.equal(api.findToolbarAnchor(currentGitHubTextarea), fieldset);
+});
+
+test("disabled, readonly, hidden, and existing-comment textareas are rejected", () => {
+  const api = loadApi();
+  const candidates = [
+    textarea({ disabled: true }),
+    textarea({ fieldset: { disabled: true } }),
+    textarea({ readOnly: true }),
+    textarea({ hidden: true }),
+    textarea({ ariaHidden: "true" }),
+    textarea({ rendered: false }),
+    textarea({ existingComment: {} }),
+    textarea({ dataTestComposer: {}, existingComment: {} })
+  ];
+
+  assert.equal(api.findCommentComposer({ querySelectorAll: () => candidates }), null);
+});
+
+test("insertion replaces the selection, preserves surrounding draft text, and emits input", () => {
+  const api = loadApi();
+  const events = [];
+  let focusCalls = 0;
+  class TestEvent {
+    constructor(type, init) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+  }
+  const field = {
+    tagName: "TEXTAREA",
+    value: "before SELECTED after",
+    selectionStart: 7,
+    selectionEnd: 15,
+    ownerDocument: {
+      defaultView: {
+        Event: TestEvent,
+        InputEvent: TestEvent
+      }
+    },
+    getAttribute() {
+      return null;
+    },
+    focus() {
+      focusCalls += 1;
+    },
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    },
+    dispatchEvent(event) {
+      events.push(event);
+      return true;
+    }
+  };
+
+  assert.equal(api.insertQuickReply(field, "reply"), true);
+  assert.equal(field.value, "before reply after");
+  assert.equal(field.selectionStart, 12);
+  assert.equal(field.selectionEnd, 12);
+  assert.equal(focusCalls, 1);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "input");
+  assert.equal(events[0].bubbles, true);
+  assert.equal(events[0].inputType, "insertText");
+});
+
+test("title writes use the native text input setter and recheck the draft after focus", () => {
+  const api = loadApi();
+  class Input {
+    set value(value) { this.written = value; }
+  }
+  const input = Object.assign(new Input(), {
+    tagName: "INPUT", type: "text", ownerDocument: { defaultView: { HTMLInputElement: Input } },
+    focus() { this.changed = true; }
+  });
+  Object.defineProperty(input, "value", { set() { throw new Error("React setter"); } });
+  assert.equal(api.replaceIssueTitle(input, "Ignored", () => !input.changed), false);
+  assert.equal(input.written, undefined);
+  assert.equal(api.replaceIssueTitle(input, "A title", () => true), true);
+  assert.equal(input.written, "A title");
+  assert.equal(input.selectionStart, 7);
+  assert.equal(api.insertQuickReply(input, "Comment"), false);
+  for (const type of ["password", "hidden", "submit"]) {
+    input.type = type;
+    assert.equal(api.replaceIssueTitle(input, "Ignored", () => true), false);
+  }
+});
+
+test("empty replies and non-editable targets never change the field", () => {
+  const api = loadApi();
+  const field = textarea({ disabled: true });
+  field.value = "draft";
+
+  assert.equal(api.insertQuickReply(field, "reply"), false);
+  field.disabled = false;
+  assert.equal(api.insertQuickReply(field, ""), false);
+  assert.equal(field.value, "draft");
+});

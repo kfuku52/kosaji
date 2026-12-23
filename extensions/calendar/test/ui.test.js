@@ -1,0 +1,229 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const Settings = require("../src/settings.js");
+
+const root = path.resolve(__dirname, "..");
+
+function read(relativePath) {
+  return fs.readFileSync(path.join(root, relativePath), "utf8");
+}
+
+function messageKeys(html) {
+  return [...html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/gu)].map((match) => match[1]);
+}
+
+async function pageHarness(page, responder, i18n) {
+  const nodes = new Map();
+  function element(tag = "div") {
+    const listeners = {};
+    return {
+      tag, hidden: false, disabled: false, textContent: "", value: "", checked: false, children: [],
+      classList: { toggle() {} },
+      addEventListener(type, listener) { listeners[type] = listener; },
+      async trigger(type) { await listeners[type]({ preventDefault() {} }); },
+      replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children.push(...children); },
+      setCustomValidity(value) { this.validationMessage = value; }
+    };
+  }
+  for (const match of read(`src/${page}.html`).matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid="([^"]+)"[^>]*>/gu)) {
+    const node = element(match[1]);
+    node.hidden = /\bhidden\b/u.test(match[0]);
+    nodes.set(match[2], node);
+  }
+  const requests = [];
+  const context = vm.createContext({
+    Date, Intl, setTimeout, setInterval: () => 1, clearInterval() {},
+    KosajiCalendarSettings: Settings,
+    document: {
+      documentElement: {},
+      getElementById: id => nodes.get(id),
+      createElement: element,
+      querySelectorAll: selector => selector.startsWith("[data-i18n]")
+        ? []
+        : [...nodes.values()].filter(node => node.tag === "button" || node.tag === "input")
+    },
+    chrome: { i18n, runtime: {
+      lastError: null,
+      sendMessage(request, callback) { requests.push(request); callback(responder(request)); },
+      openOptionsPage() {}
+    } }
+  });
+  if (nodes.has("settings-form")) {
+    nodes.get("settings-form").reportValidity = () => [...nodes.values()].every(node => !node.validationMessage);
+  }
+  if (i18n) vm.runInContext(read("src/i18n.js"), context);
+  vm.runInContext(read(`src/${page}.js`), context);
+  await new Promise(resolve => setImmediate(resolve));
+  return { nodes, requests };
+}
+
+function dashboard(overrides = {}) {
+  return {
+    ok: true, connected: true, settings: Settings.DEFAULT_SETTINGS, paused: false,
+    lastSyncAt: new Date().toISOString(), lastSyncError: null,
+    deck: { events: [], eventCount: 0, totalMinutes: 0, freeBlocks: [], alerts: [], alertCount: 0 },
+    ...overrides
+  };
+}
+
+test("popup shows cached sync failure instead of ready or disconnected", async () => {
+  const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(nodes.get("disconnected").hidden, true);
+  assert.equal(nodes.get("sync-status").textContent, "Using saved Calendar data");
+  assert.equal(nodes.get("action-error").hidden, false);
+  assert.match(nodes.get("action-error").textContent, /Could not refresh/u);
+});
+
+test("a failed manual refresh also marks the displayed cache as stale", async () => {
+  const { nodes } = await pageHarness("popup", request => request.type === "kosaji.getDashboard"
+    ? dashboard()
+    : { ok: false, code: "CALENDAR_REQUEST_FAILED", message: "Refresh failed" });
+  await nodes.get("refresh").trigger("click");
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(nodes.get("disconnected").hidden, true);
+  assert.equal(nodes.get("sync-status").textContent, "Using saved Calendar data");
+  assert.equal(nodes.get("action-error").textContent, "Refresh failed");
+});
+
+test("popup refreshes flag translations and retains fallback and unknown labels", async () => {
+  let language = "en";
+  let fallback = false;
+  const messages = {
+    en: { flag_overlap: "Overlapping meeting", flag_tentative: "Unconfirmed meeting" },
+    ja: { flag_overlap: "予定が重複しています", flag_tentative: "仮承諾の予定" }
+  };
+  const startMs = Date.now() + 3_600_000;
+  const event = {
+    id: "planning", title: "Planning", startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 1_800_000).toISOString(),
+    flags: ["overlap", "tentative", "unknown_flag"]
+  };
+  const value = dashboard({ deck: {
+    events: [event], nextEvent: event, eventCount: 1, totalMinutes: 30,
+    freeBlocks: [], alerts: [event], alertCount: 3
+  } });
+  const { nodes } = await pageHarness("popup", () => value, {
+    getUILanguage: () => language,
+    getMessage(key) {
+      if (fallback && key === "flag_overlap") return "";
+      if (fallback && key === "flag_tentative") throw new Error("Translations unavailable");
+      return messages[language][key] || "";
+    }
+  });
+  function assertLabels(expected) {
+    assert.deepEqual(nodes.get("next-flags").children.map(chip => chip.textContent), expected);
+    const guardRows = nodes.get("guard-list").children;
+    assert.equal(guardRows.length, expected.length);
+    expected.forEach((label, index) => {
+      assert.equal(guardRows[index].children[0].textContent.endsWith(`: ${label}`), true);
+    });
+  }
+  assertLabels(["Overlapping meeting", "Unconfirmed meeting", "unknown_flag"]);
+  language = "ja";
+  await nodes.get("refresh").trigger("click");
+  assertLabels(["予定が重複しています", "仮承諾の予定", "unknown_flag"]);
+  fallback = true;
+  await nodes.get("refresh").trigger("click");
+  assertLabels(["Overlapping event", "Tentative", "unknown_flag"]);
+  fallback = false;
+  language = "en";
+  await nodes.get("refresh").trigger("click");
+  assertLabels(["Overlapping meeting", "Unconfirmed meeting", "unknown_flag"]);
+});
+
+test("popup distinguishes unknown load errors from authorization and supports retry", async () => {
+  let response = { ok: false, code: "UNEXPECTED_ERROR", message: "Storage unavailable" };
+  const { nodes, requests } = await pageHarness("popup", () => response);
+  assert.equal(nodes.get("disconnected").hidden, true);
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.equal(nodes.get("retry-load").hidden, false);
+  assert.equal(nodes.get("action-error").textContent, "Storage unavailable");
+  response = dashboard();
+  await nodes.get("retry-load").trigger("click");
+  assert.equal(requests.length, 2);
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(nodes.get("retry-load").hidden, true);
+  assert.equal(nodes.get("action-error").hidden, true);
+  const auth = await pageHarness("popup", () => dashboard({ connected: false, lastSyncError: "Reconnect" }));
+  assert.equal(auth.nodes.get("disconnected").hidden, false);
+  assert.equal(auth.nodes.get("connection-error").textContent, "Reconnect");
+});
+
+test("legacy zero-zero timing is visible in popup and cannot be saved until repaired or disabled", async () => {
+  const invalid = { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: 0, maximumLateMinutes: 0 };
+  const popup = await pageHarness("popup", () => dashboard({ settings: invalid }));
+  assert.equal(popup.nodes.get("sync-status").textContent, "Meeting Launch needs valid timing");
+  assert.equal(popup.nodes.get("action-error").hidden, false);
+  const options = await pageHarness("options", request => request.type === "kosaji.getSettings"
+    ? { ok: true, settings: invalid, state: { connected: true } }
+    : { ok: true, settings: { ...invalid, ...request.settings } });
+  assert.match(options.nodes.get("late-limit").validationMessage, /cannot both be zero/u);
+  await options.nodes.get("settings-form").trigger("submit");
+  assert.equal(options.requests.length, 1);
+  options.nodes.get("lead-time").value = "1";
+  await options.nodes.get("lead-time").trigger("input");
+  assert.equal(options.nodes.get("late-limit").validationMessage, "");
+  options.nodes.get("lead-time").value = "0";
+  options.nodes.get("meeting-launch-enabled").checked = false;
+  await options.nodes.get("meeting-launch-enabled").trigger("input");
+  await options.nodes.get("settings-form").trigger("submit");
+  assert.equal(options.requests.at(-1).settings.meetingLaunchEnabled, false);
+  options.nodes.get("work-end").value = options.nodes.get("work-start").value;
+  await options.nodes.get("work-end").trigger("input");
+  assert.match(options.nodes.get("work-end").validationMessage, /later end time/);
+  const count = options.requests.length;
+  await options.nodes.get("settings-form").trigger("submit");
+  assert.equal(options.requests.length, count);
+});
+
+test("all static UI messages exist in English and Japanese", () => {
+  const english = JSON.parse(read("_locales/en/messages.json"));
+  const japanese = JSON.parse(read("_locales/ja/messages.json"));
+  const keys = new Set([
+    ...messageKeys(read("src/popup.html")),
+    ...messageKeys(read("src/options.html")),
+    ...messageKeys(read("src/chooser.html"))
+  ]);
+
+  keys.forEach((key) => {
+    assert.equal(Boolean(english[key] && english[key].message), true, `Missing English ${key}`);
+    assert.equal(Boolean(japanese[key] && japanese[key].message), true, `Missing Japanese ${key}`);
+  });
+});
+
+test("all dynamic UI and notification messages exist in English and Japanese", () => {
+  const english = JSON.parse(read("_locales/en/messages.json"));
+  const japanese = JSON.parse(read("_locales/ja/messages.json"));
+  const sources = [
+    read("src/popup.js"),
+    read("src/options.js"),
+    read("src/chooser.js"),
+    read("src/background.js")
+  ].join("\n");
+  const keys = new Set([
+    ...[...sources.matchAll(/\bt\("([^"]+)"/gu)].map((match) => match[1]),
+    ...[...sources.matchAll(/\bmessage\("([^"]+)"/gu)].map((match) => match[1])
+  ]);
+
+  keys.forEach((key) => {
+    assert.equal(Boolean(english[key] && english[key].message), true, `Missing English ${key}`);
+    assert.equal(Boolean(japanese[key] && japanese[key].message), true, `Missing Japanese ${key}`);
+  });
+});
+
+test("extension pages load only local scripts and styles", () => {
+  for (const file of ["src/popup.html", "src/options.html", "src/chooser.html"]) {
+    const html = read(file);
+    assert.doesNotMatch(html, /<(?:script|link)[^>]+(?:src|href)="https?:/u);
+    const scripts = [...html.matchAll(/<script([^>]*)>[\s\S]*?<\/script>/gu)];
+    assert.equal(scripts.every((match) => /\bsrc="[^"]+"/u.test(match[1])), true);
+    assert.match(html, /i18n\.js/u);
+  }
+});

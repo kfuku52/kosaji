@@ -1,0 +1,207 @@
+// @ts-check
+/**
+ * @typedef {{tabId?: string, segmentId?: string, startIndex: number, endIndex: number}} DocsRange
+ * @typedef {{startIndex?: number, textRun?: {content?: string}}} ParagraphElement
+ * @typedef {{paragraph?: {elements?: ParagraphElement[]}, table?: {tableRows?: {tableCells?: {content?: StructuralElement[]}[]}[]}, tableOfContents?: {content?: StructuralElement[]}}} StructuralElement
+ * @typedef {{content?: StructuralElement[]}} Segment
+ * @typedef {{body?: Segment, headers?: Record<string, Segment>, footers?: Record<string, Segment>, footnotes?: Record<string, Segment>}} DocumentBody
+ * @typedef {{tabProperties?: {tabId?: string}, documentTab?: DocumentBody, childTabs?: DocumentTab[]}} DocumentTab
+ * @typedef {DocumentBody & {tabs?: DocumentTab[]}} DocsDocument
+ * @typedef {{renderedText: string, linkUrl: string, fieldRangeNames: string[], documentRangeNames: string[]}} ActiveField
+ * @typedef {{color?: {rgbColor?: {red?: number, green?: number, blue?: number}}}} DocsColor
+ * @typedef {{link?: {url: string}, foregroundColor?: DocsColor, backgroundColor?: DocsColor, fontSize?: {magnitude?: number, unit?: string}, weightedFontFamily?: {fontFamily?: string, weight?: number}, baselineOffset?: string, bold?: boolean, italic?: boolean, underline?: boolean, strikethrough?: boolean, smallCaps?: boolean}} DocsTextStyle
+ * @typedef {{requiredRevisionId?: string, superscript?: boolean, textStyle?: DocsTextStyle, includeDocumentData?: boolean}} BatchOptions
+ * @typedef {{deleteContentRange: {range: DocsRange}} | {insertText: {location: {index: number, tabId?: string, segmentId?: string}, text: string}} | {updateTextStyle: {range: DocsRange, textStyle: DocsTextStyle, fields: string}} | {createNamedRange: {name: string, range: DocsRange}}} DocsWriteRequest
+ */
+import { invariant } from "./errors.js";
+import { validateDocsInsertText } from "./validate.js";
+
+/** @type {Array<keyof DocsTextStyle>} */
+const PRESERVED_LINK_STYLE_FIELDS = [
+  "bold", "italic", "underline", "strikethrough", "smallCaps", "backgroundColor",
+  "foregroundColor", "fontSize", "weightedFontFamily", "baselineOffset",
+];
+
+/**
+ * Removing a Docs link also resets unspecified styling. Preserve every supported
+ * property, including inheritance (an unset value in the field mask), explicitly.
+ * @param {DocsRange} range @param {DocsTextStyle} [textStyle]
+ */
+export function buildClearTextLinkRequest(range, textStyle = {}) {
+  return { updateTextStyle: {
+    range,
+    textStyle: Object.fromEntries(PRESERVED_LINK_STYLE_FIELDS
+      .filter(key => textStyle[key] !== undefined).map(key => [key, textStyle[key]])),
+    fields: ["link", ...PRESERVED_LINK_STYLE_FIELDS].join(","),
+  } };
+}
+
+/** @param {unknown} revisionId @returns {string} */
+export function requireDocsRevisionId(revisionId) {
+  invariant(typeof revisionId === "string" && revisionId.length > 0, "DOCS_REVISION_UNAVAILABLE",
+    "Google Docs did not provide a revision guard for the selected document.");
+  return revisionId;
+}
+
+/** @param {string | undefined} tabId @param {string | undefined} segmentId @param {number} startIndex @param {number} endIndex @returns {DocsRange} */
+function range(tabId, segmentId, startIndex, endIndex) {
+  return {
+    ...(tabId ? { tabId } : {}),
+    ...(segmentId ? { segmentId } : {}),
+    startIndex,
+    endIndex,
+  };
+}
+
+/** @param {DocsDocument} document @param {string} needle @param {string} [requestedTabId] */
+export function locateUniqueText(document, needle, requestedTabId) {
+  const matches = findTextRanges(document, needle, requestedTabId);
+  invariant(matches.length === 1, "ANCHOR_EXPIRED", "The cursor anchor is missing or ambiguous.");
+  return matches[0];
+}
+
+/** @param {DocsDocument} document @param {string} needle @param {string} [requestedTabId] */
+export function findTextRanges(document, needle, requestedTabId) {
+  invariant(typeof needle === "string" && needle.length > 0, "INVALID_ANCHOR", "A cursor anchor is required.");
+  /** @type {DocsRange[]} */
+  const matches = [];
+  if (Array.isArray(document.tabs)) {
+    walkTabs(document.tabs, requestedTabId, needle, matches);
+  } else {
+    walkDocumentSegments(document, requestedTabId, needle, matches);
+  }
+  return matches;
+}
+
+/** @param {DocumentTab[]} tabs @param {string | undefined} requestedTabId @param {string} needle @param {DocsRange[]} matches */
+function walkTabs(tabs, requestedTabId, needle, matches) {
+  for (const tab of tabs) {
+    const tabId = tab.tabProperties?.tabId;
+    if (!requestedTabId || tabId === requestedTabId) {
+      walkDocumentSegments(tab.documentTab ?? {}, tabId, needle, matches);
+    }
+    walkTabs(tab.childTabs ?? [], requestedTabId, needle, matches);
+  }
+}
+
+/** @param {DocumentBody} documentTab @param {string | undefined} tabId @param {string} needle @param {DocsRange[]} matches */
+function walkDocumentSegments(documentTab, tabId, needle, matches) {
+  walkStructuralElements(documentTab.body?.content ?? [], tabId, undefined, needle, matches);
+  for (const collection of [documentTab.headers, documentTab.footers, documentTab.footnotes]) {
+    for (const [segmentId, segment] of Object.entries(collection ?? {})) {
+      walkStructuralElements(segment.content ?? [], tabId, segmentId, needle, matches);
+    }
+  }
+}
+
+/** @param {StructuralElement[]} elements @param {string | undefined} tabId @param {string | undefined} segmentId @param {string} needle @param {DocsRange[]} matches */
+function walkStructuralElements(elements, tabId, segmentId, needle, matches) {
+  for (const element of elements) {
+    if (element.paragraph) {
+      walkParagraphText(element.paragraph.elements ?? [], tabId, segmentId, needle, matches);
+    }
+    for (const tableRow of element.table?.tableRows ?? []) {
+      for (const tableCell of tableRow.tableCells ?? []) {
+        walkStructuralElements(tableCell.content ?? [], tabId, segmentId, needle, matches);
+      }
+    }
+    walkStructuralElements(element.tableOfContents?.content ?? [], tabId, segmentId, needle, matches);
+  }
+}
+
+/** @param {ParagraphElement[]} elements @param {string | undefined} tabId @param {string | undefined} segmentId @param {string} needle @param {DocsRange[]} matches */
+function walkParagraphText(elements, tabId, segmentId, needle, matches) {
+  let content = "";
+  /** @type {number | undefined} */
+  let startIndex;
+  const flush = () => {
+    if (startIndex === undefined) return;
+    let from = 0;
+    while (true) {
+      const offset = content.indexOf(needle, from);
+      if (offset === -1) break;
+      matches.push({
+        tabId,
+        ...(segmentId ? { segmentId } : {}),
+        startIndex: startIndex + offset,
+        endIndex: startIndex + offset + needle.length,
+      });
+      from = offset + 1;
+    }
+    content = "";
+    startIndex = undefined;
+  };
+  for (const paragraphElement of elements) {
+    const run = paragraphElement.textRun?.content;
+    if (
+      typeof run !== "string"
+      || typeof paragraphElement.startIndex !== "number"
+      || !Number.isInteger(paragraphElement.startIndex)
+    ) {
+      flush();
+      continue;
+    }
+    if (startIndex === undefined) {
+      startIndex = paragraphElement.startIndex;
+    } else if (paragraphElement.startIndex !== startIndex + content.length) {
+      flush();
+      startIndex = paragraphElement.startIndex;
+    }
+    content += run;
+  }
+  flush();
+}
+
+/** @param {DocsRange} anchor @param {ActiveField} field @param {BatchOptions} [options] */
+export function buildActiveFieldBatch(anchor, field, options = {}) {
+  validateDocsInsertText(field.renderedText, "INVALID_RENDERING");
+  const target = range(anchor.tabId, anchor.segmentId, anchor.startIndex, anchor.endIndex);
+  const citationEnd = anchor.startIndex + field.renderedText.length;
+  const citationRange = range(anchor.tabId, anchor.segmentId, anchor.startIndex, citationEnd);
+  /** @type {DocsWriteRequest[]} */
+  const requests = [
+    { deleteContentRange: { range: target } },
+    {
+      insertText: {
+        location: {
+          ...(anchor.tabId ? { tabId: anchor.tabId } : {}),
+          ...(anchor.segmentId ? { segmentId: anchor.segmentId } : {}),
+          index: anchor.startIndex,
+        },
+        text: field.renderedText,
+      },
+    },
+    // Detach inherited links before setting a new URL: Docs otherwise changes
+    // the entire overlapping link, including neighboring text outside this field.
+    buildClearTextLinkRequest(citationRange, options.textStyle),
+    {
+      updateTextStyle: {
+        range: citationRange,
+        textStyle: {
+          link: { url: field.linkUrl },
+          // Override the Docs link color in the same request that sets the link.
+          foregroundColor: { color: { rgbColor: { red: 0, green: 0, blue: 0 } } },
+          bold: false, italic: false, underline: false,
+          baselineOffset: options.superscript === false ? "NONE" : "SUPERSCRIPT",
+        },
+        fields: "link,foregroundColor,bold,italic,underline,baselineOffset",
+      },
+    },
+  ];
+  // A caller preserving existing preferences must leave their named ranges in
+  // place. New documents retain the existing default of including preferences.
+  const documentRangeNames = options.includeDocumentData === false ? [] : field.documentRangeNames;
+  for (const name of [...field.fieldRangeNames, ...documentRangeNames]) {
+    requests.push({ createNamedRange: { name, range: citationRange } });
+  }
+  return {
+    requests,
+    writeControl: options.requiredRevisionId ? { requiredRevisionId: options.requiredRevisionId } : undefined,
+  };
+}
+
+/** @param {DocsDocument} document @param {string | undefined} tabId @param {string} anchorText @param {ActiveField} field @param {BatchOptions} [options] */
+export function buildFeasibilityBatch(document, tabId, anchorText, field, options = {}) {
+  const anchor = locateUniqueText(document, anchorText, tabId);
+  return buildActiveFieldBatch(anchor, field, options);
+}

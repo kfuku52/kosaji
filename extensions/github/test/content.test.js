@@ -1,0 +1,740 @@
+const { runSource } = require("../../../packages/shared/vm-source.cjs");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const vm = require("node:vm");
+
+test("content loader repeats a reused Load more control and ignores the hidden-item label", () => {
+  let now = 1000;
+  let nextTimerId = 1;
+  let loadClicks = 0;
+  let labelClicks = 0;
+  let activeButtons = [];
+  const timers = [];
+  const attributes = new Map();
+
+  const hiddenLabel = {
+    disabled: false,
+    click() {
+      labelClicks += 1;
+    },
+    getAttribute() {
+      return null;
+    },
+    matches() {
+      return false;
+    }
+  };
+  const loadButton = {
+    disabled: false,
+    click() {
+      loadClicks += 1;
+      if (loadClicks >= 2) {
+        activeButtons = [hiddenLabel];
+      }
+    },
+    getAttribute() {
+      return null;
+    },
+    matches(selector) {
+      return selector.includes("ajax-pagination-btn:not(.color-fg-muted)");
+    }
+  };
+  activeButtons = [hiddenLabel, loadButton];
+
+  const context = {
+    Date: { now: () => now },
+    MutationObserver: class {
+      observe() {}
+    },
+    addEventListener() {},
+    chrome: {
+      runtime: { lastError: null },
+      storage: {
+        onChanged: { addListener() {} },
+        sync: {
+          get(_key, callback) {
+            callback({
+              kosajiGithubSettings: {
+                timelineLoaderEnabled: true,
+                loadDelayMs: 250,
+                autoExpandItemLimit: 200,
+                manualBatchSize: 50
+              }
+            });
+          }
+        }
+      }
+    },
+    clearTimeout(timerId) {
+      const timer = timers.find((entry) => entry.id === timerId);
+      if (timer) {
+        timer.cancelled = true;
+      }
+    },
+    document: {
+      documentElement: {
+        setAttribute(name, value) {
+          attributes.set(name, value);
+        }
+      },
+      querySelectorAll(selector) {
+        return activeButtons.filter((button) => button.matches(selector));
+      }
+    },
+    location: {
+      href: "https://github.com/owner/repo/issues/1",
+      pathname: "/owner/repo/issues/1"
+    },
+    setTimeout(callback, delay) {
+      const timer = { callback, cancelled: false, delay, id: nextTimerId };
+      nextTimerId += 1;
+      timers.push(timer);
+      return timer.id;
+    }
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/timeline-core.js", context);
+  runSource("src/content.js", context);
+
+  for (let index = 0; index < 8 && timers.length; index += 1) {
+    const timer = timers.shift();
+    if (!timer.cancelled) {
+      now += timer.delay;
+      timer.callback();
+    }
+  }
+
+  assert.equal(loadClicks, 2);
+  assert.equal(labelClicks, 0);
+  assert.equal(attributes.get("data-kosaji-timeline-loader"), "complete");
+  assert.equal(attributes.get("data-kosaji-timeline-load-count"), "2");
+});
+
+test("GitHub DOM updates preempt the stalled-load retry timer", () => {
+  let now = 1000;
+  let nextTimerId = 1;
+  let observerCallback = null;
+  let observedTarget = null;
+  const clickTimes = [];
+  const timers = [];
+
+  const loadButton = {
+    disabled: false,
+    isConnected: true,
+    click() {
+      clickTimes.push(now);
+    },
+    getAttribute() {
+      return null;
+    },
+    matches(selector) {
+      return selector.includes("ajax-pagination-btn:not(.color-fg-muted)");
+    }
+  };
+
+  const context = {
+    Date: { now: () => now },
+    MutationObserver: class {
+      constructor(callback) {
+        observerCallback = callback;
+      }
+
+      observe(target) {
+        observedTarget = target;
+      }
+    },
+    addEventListener() {},
+    chrome: {
+      runtime: { lastError: null },
+      storage: {
+        onChanged: { addListener() {} },
+        sync: {
+          get(_key, callback) {
+            callback({
+              kosajiGithubSettings: {
+                timelineLoaderEnabled: true,
+                loadDelayMs: 2000,
+                autoExpandItemLimit: 200,
+                manualBatchSize: 50
+              }
+            });
+          }
+        }
+      }
+    },
+    clearTimeout(timerId) {
+      const timer = timers.find((entry) => entry.id === timerId);
+      if (timer) {
+        timer.cancelled = true;
+      }
+    },
+    document: {
+      documentElement: { setAttribute() {} },
+      querySelectorAll(selector) {
+        return loadButton.matches(selector) ? [loadButton] : [];
+      }
+    },
+    location: {
+      href: "https://github.com/owner/repo/issues/9",
+      pathname: "/owner/repo/issues/9"
+    },
+    setTimeout(callback, delay) {
+      const timer = { callback, cancelled: false, delay, id: nextTimerId };
+      nextTimerId += 1;
+      timers.push(timer);
+      return timer.id;
+    }
+  };
+
+  function runNextTimer() {
+    while (timers.length) {
+      const timer = timers.shift();
+      if (!timer.cancelled) {
+        now += timer.delay;
+        timer.callback();
+        return;
+      }
+    }
+  }
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/timeline-core.js", context);
+  runSource("src/content.js", context);
+
+  assert.equal(observedTarget, context.document);
+  runNextTimer();
+  assert.deepEqual(clickTimes, [1000]);
+
+  loadButton.disabled = true;
+  observerCallback([{ target: loadButton }]);
+  runNextTimer();
+
+  loadButton.disabled = false;
+  observerCallback([{ target: loadButton }]);
+  runNextTimer();
+
+  assert.deepEqual(clickTimes, [1000, 1000]);
+});
+
+test("an idle scan queries load buttons once and ignores unrelated mutations", () => {
+  let observerCallback;
+  let loadButtonQueries = 0;
+  let nextTimerId = 1;
+  const timers = [];
+  const context = {
+    MutationObserver: class {
+      constructor(callback) {
+        observerCallback = callback;
+      }
+      observe() {}
+    },
+    addEventListener() {},
+    chrome: {
+      runtime: { lastError: null },
+      storage: {
+        onChanged: { addListener() {} },
+        sync: {
+          get(_key, callback) {
+            callback({
+              kosajiGithubSettings: {
+                timelineLoaderEnabled: false,
+                autoScrollToLatestEnabled: false
+              }
+            });
+          }
+        }
+      }
+    },
+    clearTimeout() {},
+    document: {
+      documentElement: { setAttribute() {} },
+      querySelectorAll(selector) {
+        if (selector.includes("issue-timeline-load-more")) loadButtonQueries += 1;
+        return [];
+      }
+    },
+    location: {
+      hash: "",
+      href: "https://github.com/owner/repo/issues/12",
+      pathname: "/owner/repo/issues/12"
+    },
+    setTimeout(callback, delay) {
+      timers.push({ callback, delay, id: nextTimerId });
+      nextTimerId += 1;
+      return nextTimerId - 1;
+    }
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/timeline-core.js", context);
+  runSource("src/content.js", context);
+
+  timers.shift().callback();
+  assert.equal(loadButtonQueries, 1);
+  const timerCount = timers.length;
+  const unrelated = {
+    matches() { return false; },
+    querySelector() { return null; }
+  };
+  observerCallback([{ target: unrelated, addedNodes: [], removedNodes: [] }]);
+  assert.equal(timers.length, timerCount);
+  assert.equal(loadButtonQueries, 1);
+});
+
+test("content loader pauses after the configured number of timeline items", () => {
+  let now = 1000;
+  let nextTimerId = 1;
+  let loadClicks = 0;
+  let remainingItems = 150;
+  const events = [];
+  const timers = [];
+  const attributes = new Map();
+
+  const remainingLabel = {
+    get textContent() {
+      return `${remainingItems} remaining items`;
+    }
+  };
+  const loadButton = {
+    disabled: false,
+    click() {
+      events.push("expand");
+      loadClicks += 1;
+      remainingItems = Math.max(0, remainingItems - 50);
+    },
+    getAttribute(name) {
+      if (name === "data-testid") {
+        return "issue-timeline-load-more-load-top";
+      }
+      return null;
+    },
+    matches(selector) {
+      return selector.includes('data-testid^="issue-timeline-load-more-"');
+    }
+  };
+  const latestComment = {
+    scrollIntoView(options) {
+      events.push(`scroll:${options.behavior}`);
+    }
+  };
+
+  const context = {
+    Date: { now: () => now },
+    MutationObserver: class {
+      observe() {}
+    },
+    addEventListener() {},
+    chrome: {
+      runtime: { lastError: null },
+      storage: {
+        onChanged: { addListener() {} },
+        sync: {
+          get(_key, callback) {
+            callback({
+              kosajiGithubSettings: {
+                timelineLoaderEnabled: true,
+                autoScrollToLatestEnabled: true,
+                loadDelayMs: 250,
+                autoExpandItemLimit: 100,
+                manualBatchSize: 50
+              }
+            });
+          }
+        }
+      }
+    },
+    clearTimeout(timerId) {
+      const timer = timers.find((entry) => entry.id === timerId);
+      if (timer) {
+        timer.cancelled = true;
+      }
+    },
+    document: {
+      documentElement: {
+        setAttribute(name, value) {
+          attributes.set(name, value);
+        }
+      },
+      querySelectorAll(selector) {
+        if (selector === '[id^="issuecomment-"]') {
+          return [latestComment];
+        }
+        if (selector.includes('[role="heading"]')) {
+          return [remainingLabel];
+        }
+        return [loadButton];
+      }
+    },
+    location: {
+      href: "https://github.com/owner/repo/issues/1000",
+      pathname: "/owner/repo/issues/1000"
+    },
+    setTimeout(callback, delay) {
+      const timer = { callback, cancelled: false, delay, id: nextTimerId };
+      nextTimerId += 1;
+      timers.push(timer);
+      return timer.id;
+    }
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/timeline-core.js", context);
+  runSource("src/content.js", context);
+
+  for (let index = 0; index < 8 && timers.length; index += 1) {
+    const timer = timers.shift();
+    if (!timer.cancelled) {
+      now += timer.delay;
+      timer.callback();
+    }
+  }
+
+  assert.equal(loadClicks, 2);
+  assert.deepEqual(events, ["expand", "expand", "scroll:instant"]);
+  assert.equal(remainingItems, 50);
+  assert.equal(attributes.get("data-kosaji-timeline-loader"), "limit-reached");
+  assert.equal(attributes.get("data-kosaji-timeline-item-count"), "100");
+});
+
+test("disabled automatic loading keeps manual controls working across Load more replacements", () => {
+  let now = 1000;
+  let nextTimerId = 1;
+  let loadClicks = 0;
+  let remainingItems = 100;
+  let insertedPanel = null;
+  let observerCallback = null;
+  let activeLoadButton = null;
+  const attributes = new Map();
+  const createdElements = [];
+  const statusHistory = [];
+  const timers = [];
+
+  function queueTimer(callback, delay) {
+    const timer = {
+      callback,
+      cancelled: false,
+      id: nextTimerId,
+      runAt: now + delay
+    };
+    nextTimerId += 1;
+    timers.push(timer);
+    return timer.id;
+  }
+
+  function createElement(tagName) {
+    const element = {
+      children: [],
+      className: "",
+      disabled: false,
+      isConnected: true,
+      listeners: {},
+      tagName: String(tagName).toUpperCase(),
+      textContent: "",
+      addEventListener(name, callback) {
+        this.listeners[name] = callback;
+      },
+      appendChild(child) {
+        this.children.push(child);
+        child.parentElement = this;
+        return child;
+      },
+      remove() {
+        this.isConnected = false;
+      },
+      setAttribute(name, value) {
+        this[name] = String(value);
+      }
+    };
+    createdElements.push(element);
+    return element;
+  }
+
+  const remainingLabel = {
+    get textContent() {
+      return `${remainingItems} remaining items`;
+    }
+  };
+  const loadButtonParent = {
+    insertAdjacentElement(_position, element) {
+      insertedPanel = element;
+    }
+  };
+
+  function createLoadButton() {
+    return {
+      disabled: false,
+      isConnected: true,
+      parentElement: loadButtonParent,
+      click() {
+        loadClicks += 1;
+        remainingItems = Math.max(0, remainingItems - 50);
+        this.isConnected = false;
+        activeLoadButton = null;
+        queueTimer(() => observerCallback([{ target: loadButtonParent }]), 0);
+        if (remainingItems > 0) {
+          queueTimer(() => {
+            activeLoadButton = createLoadButton();
+            observerCallback([{ target: loadButtonParent }]);
+          }, 100);
+        }
+      },
+      getAttribute(name) {
+        return name === "data-testid" ? "issue-timeline-load-more-load-top" : null;
+      },
+      matches(selector) {
+        return selector.includes('button[data-testid^="issue-timeline-load-more-"]');
+      }
+    };
+  }
+
+  activeLoadButton = createLoadButton();
+
+  const context = {
+    Date: { now: () => now },
+    MutationObserver: class {
+      constructor(callback) {
+        observerCallback = callback;
+      }
+
+      observe() {}
+    },
+    addEventListener() {},
+    chrome: {
+      runtime: { lastError: null },
+      storage: {
+        onChanged: { addListener() {} },
+        sync: {
+          get(_key, callback) {
+            callback({});
+          }
+        }
+      }
+    },
+    clearTimeout(timerId) {
+      const timer = timers.find((entry) => entry.id === timerId);
+      if (timer) {
+        timer.cancelled = true;
+      }
+    },
+    document: {
+      createElement,
+      documentElement: {
+        setAttribute(name, value) {
+          attributes.set(name, value);
+          if (name === "data-kosaji-timeline-loader") {
+            statusHistory.push(value);
+          }
+        }
+      },
+      getElementById(id) {
+        return insertedPanel && insertedPanel.isConnected && insertedPanel.id === id
+          ? insertedPanel
+          : null;
+      },
+      querySelector() {
+        return null;
+      },
+      querySelectorAll(selector) {
+        if (selector.includes('[role="heading"]')) {
+          return remainingItems > 0 ? [remainingLabel] : [];
+        }
+        if (activeLoadButton && activeLoadButton.matches(selector)) {
+          return [activeLoadButton];
+        }
+        return [];
+      }
+    },
+    location: {
+      hash: "",
+      href: "https://github.com/owner/repo/issues/11",
+      pathname: "/owner/repo/issues/11"
+    },
+    setTimeout(callback, delay) {
+      return queueTimer(callback, delay);
+    }
+  };
+
+  function runNextTimer() {
+    const activeTimers = timers.filter((timer) => !timer.cancelled);
+    if (!activeTimers.length) {
+      return false;
+    }
+    activeTimers.sort((left, right) => left.runAt - right.runAt || left.id - right.id);
+    const timer = activeTimers[0];
+    timers.splice(timers.indexOf(timer), 1);
+    now = Math.max(now, timer.runAt);
+    timer.callback();
+    return true;
+  }
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/timeline-core.js", context);
+  runSource("src/content.js", context);
+
+  assert.equal(runNextTimer(), true);
+  assert.equal(loadClicks, 0);
+  assert.ok(insertedPanel);
+  assert.equal(attributes.get("data-kosaji-timeline-loader"), "disabled");
+
+  const expandAllButton = createdElements.find(
+    (element) => element.textContent === "Expand all remaining"
+  );
+  assert.ok(expandAllButton);
+  assert.equal(expandAllButton.disabled, false);
+
+  expandAllButton.listeners.click();
+  for (let index = 0; index < 16 && runNextTimer(); index += 1) {
+    // Run the manual expansion until GitHub has no remaining Load more control.
+  }
+
+  assert.equal(loadClicks, 2);
+  assert.equal(remainingItems, 0);
+  assert.equal(statusHistory.includes("waiting"), true);
+  assert.equal(expandAllButton.disabled, true);
+  assert.equal(attributes.get("data-kosaji-timeline-loader"), "disabled");
+});
+
+function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}) {
+  let nextTimerId = 1;
+  let elapsedMs = 0;
+  let loadClicks = 0;
+  let remainingItems = timelineLoaderEnabled ? 50 : 0;
+  const anchorScrollCalls = [];
+  const attributes = new Map();
+  const scrollCalls = [];
+  const scrollTimes = [];
+  const timers = [];
+  const firstComment = { scrollIntoView() {} };
+  const latestComment = {
+    scrollIntoView(options) {
+      scrollCalls.push(options);
+      scrollTimes.push(elapsedMs);
+    }
+  };
+  const anchorTarget = {
+    scrollIntoView(options) {
+      anchorScrollCalls.push(options);
+    }
+  };
+  const remainingLabel = {
+    get textContent() {
+      return `${remainingItems} remaining items`;
+    }
+  };
+  const loadButton = {
+    disabled: false,
+    click() {
+      loadClicks += 1;
+      remainingItems = 0;
+    },
+    getAttribute(name) {
+      return name === "data-testid" ? "issue-timeline-load-more-load-top" : null;
+    },
+    matches(selector) {
+      return selector.includes('data-testid^="issue-timeline-load-more-"');
+    }
+  };
+
+  const context = {
+    Date: { now: () => elapsedMs },
+    MutationObserver: class {
+      observe() {}
+    },
+    addEventListener() {},
+    chrome: {
+      runtime: { lastError: null },
+      storage: {
+        onChanged: { addListener() {} },
+        sync: {
+          get(_key, callback) {
+            callback({
+              kosajiGithubSettings: {
+                timelineLoaderEnabled,
+                autoScrollToLatestEnabled: true,
+                loadDelayMs: 250,
+                autoExpandItemLimit: 100,
+                manualBatchSize: 50
+              }
+            });
+          }
+        }
+      }
+    },
+    clearTimeout() {},
+    document: {
+      documentElement: {
+        setAttribute(name, value) {
+          attributes.set(name, value);
+        }
+      },
+      getElementById(id) {
+        return hash === `#${id}` ? anchorTarget : null;
+      },
+      querySelectorAll(selector) {
+        if (selector === '[id^="issuecomment-"]') {
+          return [firstComment, latestComment];
+        }
+        if (selector.includes('[role="heading"]')) {
+          return remainingItems > 0 ? [remainingLabel] : [];
+        }
+        if (remainingItems > 0 && loadButton.matches(selector)) {
+          return [loadButton];
+        }
+        return [];
+      }
+    },
+    location: {
+      hash,
+      href: `https://github.com/owner/repo/issues/2${hash}`,
+      pathname: "/owner/repo/issues/2"
+    },
+    setTimeout(callback, delay) {
+      const timer = { callback, delay, id: nextTimerId };
+      nextTimerId += 1;
+      timers.push(timer);
+      return timer.id;
+    }
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/timeline-core.js", context);
+  runSource("src/content.js", context);
+
+  for (let index = 0; index < 8 && timers.length; index += 1) {
+    const timer = timers.shift();
+    elapsedMs += timer.delay;
+    timer.callback();
+  }
+
+  return { anchorScrollCalls, attributes, loadClicks, scrollCalls, scrollTimes };
+}
+
+test("auto-scroll moves to the latest comment once even when Timeline Loader is disabled", () => {
+  const result = runAutoScrollScenario();
+
+  assert.equal(result.scrollCalls.length, 1);
+  assert.equal(result.scrollCalls[0].behavior, "instant");
+  assert.equal(result.scrollCalls[0].block, "center");
+  assert.equal(result.scrollTimes[0], 0);
+  assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "complete");
+});
+
+test("issue comment permalinks skip latest-comment scrolling and keep the linked comment visible", () => {
+  const result = runAutoScrollScenario("#issuecomment-100", { timelineLoaderEnabled: true });
+
+  assert.equal(result.scrollCalls.length, 0);
+  assert.equal(result.loadClicks, 1);
+  assert.equal(result.anchorScrollCalls.length, 3);
+  result.anchorScrollCalls.forEach((options) => {
+    assert.equal(options.behavior, "instant");
+    assert.equal(options.block, "center");
+  });
+  assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "skipped-anchor");
+});

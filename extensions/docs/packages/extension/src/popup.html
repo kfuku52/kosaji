@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kosaji Cite</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="assets/icon-48.png" alt="">
+        <div>
+          <h1>Kosaji Cite</h1>
+          <p class="tagline" data-i18n="brand_tagline"></p>
+        </div>
+      </header>
+      <section class="status-card">
+        <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+        <p id="status" role="status" aria-live="polite" data-i18n="status_checking"></p>
+      </section>
+      <div class="actions">
+        <button id="choose" class="primary" type="button" data-i18n="choose_document"></button>
+        <button id="create" type="button" data-i18n="create_document"></button>
+        <button id="authorize" type="button" data-i18n="authorize_document"></button>
+        <button id="settings" class="link-button" type="button" data-i18n="open_settings"></button>
+      </div>
+      <p id="authorization" role="status"></p>
+      <p class="note" data-i18n="citation_note"></p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,31 @@
+name: Bug report
+description: Report unexpected behavior with synthetic examples.
+body:
+  - type: markdown
+    attributes:
+      value: Use the private security reporting process for vulnerabilities. Remove all email addresses, account IDs, personal paths, tokens, private URLs, messages and document contents.
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      options: [Mail, Repo, Calendar, Cite, Shared tooling]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Product version, Chrome version and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps with synthetic data
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true

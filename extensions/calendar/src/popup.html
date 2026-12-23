@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="extension_name">Kosaji Calendar</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <header class="app-header">
+        <div class="brand">
+          <img src="../assets/icon-48.png" alt="">
+          <div>
+            <h1 data-i18n="extension_name">Kosaji Calendar</h1>
+            <p data-i18n="popup_tagline">See what’s next. Join on time.</p>
+          </div>
+        </div>
+        <button id="open-settings" class="icon-button" type="button" data-i18n-aria-label="open_settings" aria-label="Open settings">
+          <span aria-hidden="true">⚙</span>
+        </button>
+      </header>
+
+      <section id="loading" class="status-card" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span data-i18n="status_loading">Loading Calendar…</span>
+      </section>
+
+      <section id="disconnected" class="empty-state" hidden>
+        <div class="empty-icon" aria-hidden="true">📅</div>
+        <h2 data-i18n="connect_title">Connect Google Calendar</h2>
+        <p data-i18n="connect_description">Kosaji reads upcoming events directly from Google with read-only access.</p>
+        <button id="connect" class="primary wide" type="button" data-i18n="connect_button">Connect Google Calendar</button>
+        <p id="connection-error" class="error-text" role="alert" hidden></p>
+      </section>
+
+      <div id="dashboard" hidden>
+        <section class="control-strip">
+          <div>
+            <strong id="sync-status" data-i18n="status_calendar_ready">Calendar ready</strong>
+            <small id="sync-detail"></small>
+          </div>
+          <div class="compact-actions">
+            <button id="refresh" class="text-button" type="button" data-i18n="refresh_button">Refresh</button>
+            <button id="pause" class="text-button" type="button" data-i18n="pause_today_button">Pause today</button>
+          </div>
+        </section>
+
+        <section id="today-deck" aria-labelledby="today-title">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow" data-i18n="today_deck_label">Today Deck</span>
+              <h2 id="today-title" data-i18n="today_title">Your day at a glance</h2>
+            </div>
+            <span id="today-date" class="date-label"></span>
+          </div>
+
+          <div class="stats" aria-label="Today summary" data-i18n-aria-label="today_summary_label">
+            <div class="stat">
+              <strong id="event-count">0</strong>
+              <span data-i18n="meetings_label">events</span>
+            </div>
+            <div class="stat">
+              <strong id="meeting-time">0m</strong>
+              <span data-i18n="scheduled_time_label">scheduled</span>
+            </div>
+            <div class="stat">
+              <strong id="free-count">0</strong>
+              <span data-i18n="free_blocks_label">free blocks</span>
+            </div>
+          </div>
+          <p class="event-time" data-i18n="free_blocks_scope">Free blocks use timed busy events; all-day events are excluded.</p>
+        </section>
+
+        <section id="next-section" class="next-card" aria-labelledby="next-heading">
+          <div class="next-topline">
+            <span class="eyebrow" data-i18n="next_event_label">Next</span>
+            <strong id="countdown">—</strong>
+          </div>
+          <h2 id="next-heading" data-i18n="no_more_events">No more events today</h2>
+          <p id="next-time" class="event-time"></p>
+          <div id="next-flags" class="chip-row"></div>
+          <div id="next-actions" class="button-row" hidden>
+            <button id="join-next" class="primary" type="button" data-i18n="join_now_button">Join now</button>
+            <button id="skip-next" class="secondary" type="button" data-i18n="skip_once_button">Skip once</button>
+          </div>
+        </section>
+
+        <section id="guard-section" class="guard-card" aria-labelledby="guard-heading" hidden>
+          <div class="section-heading compact">
+            <div>
+              <span class="eyebrow warning" data-i18n="meeting_guard_label">Meeting Guard</span>
+              <h2 id="guard-heading" data-i18n="attention_needed">Attention needed</h2>
+            </div>
+            <span id="alert-count" class="count-badge">0</span>
+          </div>
+          <ul id="guard-list" class="guard-list"></ul>
+        </section>
+
+        <section id="upcoming-section" class="upcoming-section" aria-labelledby="upcoming-heading">
+          <div class="section-heading compact">
+            <h2 id="upcoming-heading" data-i18n="upcoming_heading">Upcoming</h2>
+          </div>
+          <ol id="upcoming-list" class="upcoming-list"></ol>
+          <p id="upcoming-empty" class="muted" data-i18n="upcoming_empty">Nothing else scheduled today.</p>
+        </section>
+      </div>
+
+      <p id="action-error" class="error-text footer-error" role="alert" hidden></p>
+      <button id="retry-load" class="secondary wide" type="button" data-i18n="retry_button" hidden>Retry</button>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="settings.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

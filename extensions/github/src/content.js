@@ -1,0 +1,913 @@
+(function initKosajiGithubContent() {
+  "use strict";
+
+  const INSTALL_KEY = "__KosajiGithubContentInstalled";
+  const STATUS_ATTRIBUTE = "data-kosaji-timeline-loader";
+  const LOAD_COUNT_ATTRIBUTE = "data-kosaji-timeline-load-count";
+  const ITEM_COUNT_ATTRIBUTE = "data-kosaji-timeline-item-count";
+  const SCROLL_STATUS_ATTRIBUTE = "data-kosaji-scroll-to-latest";
+  const CONTROL_ID = "kosaji-timeline-controls";
+  const FALLBACK_ITEMS_PER_LOAD = 50;
+  const HARD_LOAD_LIMIT = 200;
+  const MAX_SCROLL_ATTEMPTS = 8;
+  const PENDING_LOAD_REPLACEMENT_TIMEOUT_MS = 5000;
+  const settingsApi = readGlobalProperty("KosajiGithubSettings");
+  const timelineApi = readGlobalProperty("KosajiGithubTimeline");
+
+  if (
+    readGlobalProperty(INSTALL_KEY) ||
+    !settingsApi ||
+    !timelineApi ||
+    typeof settingsApi.normalizeSettings !== "function" ||
+    typeof settingsApi.syncStorageGetKeys !== "function" ||
+    typeof settingsApi.settingsFromStorage !== "function" ||
+    typeof settingsApi.hasSyncSettingChange !== "function" ||
+    typeof timelineApi.containsRelevantTimelineNode !== "function" ||
+    typeof timelineApi.filterLoadButtons !== "function" ||
+    typeof timelineApi.findLoadButtons !== "function" ||
+    typeof timelineApi.findNextLoadButton !== "function" ||
+    typeof timelineApi.findNextLoadButtonFrom !== "function" ||
+    typeof timelineApi.findPaginationElements !== "function" ||
+    typeof timelineApi.hasLoadButtonIn !== "function" ||
+    typeof timelineApi.findLatestComment !== "function" ||
+    typeof timelineApi.readRemainingItemCountFrom !== "function"
+  ) {
+    return;
+  }
+
+  try {
+    globalThis[INSTALL_KEY] = true;
+  } catch (_error) {
+    return;
+  }
+
+  let settingsRead = 0;
+  let activeSettings = settingsApi.normalizeSettings(null);
+  let anchorAttemptCount = 0;
+  let anchorFollowActive = false;
+  let autoLoadCount = 0;
+  let clickHistory = new WeakMap();
+  let currentUrl = "";
+  let didAlignIssueCommentAnchor = false;
+  let didScrollToLatest = false;
+  let initialRemainingItems = null;
+  let lastPanelStatus = "limit";
+  let lastRemainingItems = null;
+  let loadCount = 0;
+  let loadButtonSnapshot = null;
+  let manualOperation = null;
+  let panelElements = null;
+  let paginationElementSnapshot = null;
+  let pendingLoadButton = null;
+  let pendingLoadStartedAt = null;
+  let scrollAttemptCount = 0;
+  let scrollFollowActive = false;
+  let timer = null;
+  let timerRunAt = null;
+
+  function readGlobalProperty(propertyName) {
+    try {
+      return globalThis[propertyName];
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  function t(messageName, fallback) {
+    try {
+      return chrome.i18n.getMessage(messageName) || fallback;
+    } catch (_error) {
+      return fallback;
+    }
+  }
+
+  function setRootAttribute(name, value) {
+    try {
+      document.documentElement.setAttribute(name, String(value));
+    } catch (_error) {
+      // Runtime status is optional and must not interrupt expansion.
+    }
+  }
+
+  function autoExpandedItemCount() {
+    if (initialRemainingItems !== null && lastRemainingItems !== null) {
+      return Math.max(0, initialRemainingItems - lastRemainingItems);
+    }
+    return autoLoadCount * FALLBACK_ITEMS_PER_LOAD;
+  }
+
+  function setStatus(status) {
+    setRootAttribute(STATUS_ATTRIBUTE, status);
+    setRootAttribute(LOAD_COUNT_ATTRIBUTE, loadCount);
+    setRootAttribute(ITEM_COUNT_ATTRIBUTE, autoExpandedItemCount());
+  }
+
+  function setScrollStatus(status) {
+    setRootAttribute(SCROLL_STATUS_ATTRIBUTE, status);
+  }
+
+  function clearScheduledScan() {
+    if (timer === null) {
+      return;
+    }
+
+    try {
+      clearTimeout(timer);
+    } catch (_error) {
+      // The next mutation or navigation event can schedule another scan.
+    }
+    timer = null;
+    timerRunAt = null;
+  }
+
+  function removeControlPanel() {
+    if (!panelElements) {
+      return;
+    }
+
+    try {
+      panelElements.root.remove();
+    } catch (_error) {
+      // GitHub may already have replaced the surrounding timeline node.
+    }
+    panelElements = null;
+    paginationElementSnapshot = null;
+  }
+
+  function resetForNavigation() {
+    let nextUrl = "";
+
+    try {
+      nextUrl = location.href;
+    } catch (_error) {
+      return;
+    }
+
+    if (nextUrl === currentUrl) {
+      return;
+    }
+
+    currentUrl = nextUrl;
+    anchorAttemptCount = 0;
+    anchorFollowActive = false;
+    autoLoadCount = 0;
+    clickHistory = new WeakMap();
+    didAlignIssueCommentAnchor = false;
+    didScrollToLatest = false;
+    initialRemainingItems = null;
+    lastPanelStatus = "limit";
+    lastRemainingItems = null;
+    loadCount = 0;
+    loadButtonSnapshot = null;
+    manualOperation = null;
+    pendingLoadButton = null;
+    pendingLoadStartedAt = null;
+    scrollAttemptCount = 0;
+    scrollFollowActive = false;
+    clearScheduledScan();
+    removeControlPanel();
+  }
+
+  function isEligiblePage() {
+    try {
+      return timelineApi.isConversationPath(location.pathname);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function scheduleScan(delay = 0) {
+    const safeDelay = Math.max(0, Number(delay) || 0);
+    const runAt = Date.now() + safeDelay;
+    if (timer !== null && timerRunAt !== null && timerRunAt <= runAt) {
+      return;
+    }
+
+    clearScheduledScan();
+    try {
+      const nextTimer = setTimeout(() => {
+        if (timer !== nextTimer) {
+          return;
+        }
+        timer = null;
+        timerRunAt = null;
+        scan();
+      }, safeDelay);
+      timer = nextTimer;
+      timerRunAt = runAt;
+    } catch (_error) {
+      timer = null;
+      timerRunAt = null;
+    }
+  }
+
+  function hasExplicitAnchor() {
+    try {
+      return Boolean(location.hash);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function readIssueCommentAnchorId() {
+    try {
+      const decodedHash = decodeURIComponent(location.hash);
+      const match = /^#(issuecomment-\d+)$/.exec(decodedHash);
+      return match ? match[1] : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function maybeAlignIssueCommentAnchor(anchorId, forceAlignment = false) {
+    setScrollStatus("skipped-anchor");
+    if (didAlignIssueCommentAnchor && !forceAlignment) {
+      return true;
+    }
+
+    let target = null;
+    try {
+      target = document.getElementById(anchorId);
+    } catch (_error) {
+      return false;
+    }
+
+    if (!target || typeof target.scrollIntoView !== "function") {
+      anchorAttemptCount += 1;
+      if (anchorAttemptCount < MAX_SCROLL_ATTEMPTS) {
+        scheduleScan(250);
+      }
+      return false;
+    }
+
+    try {
+      target.scrollIntoView({
+        behavior: "instant",
+        block: "center",
+        inline: "nearest"
+      });
+      didAlignIssueCommentAnchor = true;
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function maybeScrollToLatest(forceAlignment = false) {
+    if (!activeSettings.autoScrollToLatestEnabled) {
+      setScrollStatus("disabled");
+      return false;
+    }
+    if (hasExplicitAnchor()) {
+      didScrollToLatest = true;
+      setScrollStatus("skipped-anchor");
+      return false;
+    }
+    if (didScrollToLatest && !forceAlignment) {
+      return true;
+    }
+    const latestComment = timelineApi.findLatestComment(document);
+    if (!latestComment || typeof latestComment.scrollIntoView !== "function") {
+      scrollAttemptCount += 1;
+      if (scrollAttemptCount < MAX_SCROLL_ATTEMPTS) {
+        setScrollStatus("waiting");
+        scheduleScan(250);
+      } else {
+        setScrollStatus("unavailable");
+      }
+      return false;
+    }
+
+    try {
+      latestComment.scrollIntoView({
+        behavior: "instant",
+        block: "center",
+        inline: "nearest"
+      });
+      didScrollToLatest = true;
+      setScrollStatus("complete");
+      return true;
+    } catch (_error) {
+      setScrollStatus("limited");
+      return false;
+    }
+  }
+
+  function finishScrollFollowing() {
+    const forceAnchorAlignment = anchorFollowActive;
+    const forceLatestAlignment = scrollFollowActive;
+    anchorFollowActive = false;
+    scrollFollowActive = false;
+    const anchorId = readIssueCommentAnchorId();
+    if (anchorId) {
+      maybeAlignIssueCommentAnchor(anchorId, forceAnchorAlignment);
+      return;
+    }
+    maybeScrollToLatest(forceLatestAlignment);
+  }
+
+  function readRemainingItems() {
+    const count = timelineApi.readRemainingItemCountFrom(readPaginationElements());
+    if (count === null) {
+      return null;
+    }
+
+    if (initialRemainingItems === null) {
+      initialRemainingItems = count;
+    }
+    lastRemainingItems = count;
+    return count;
+  }
+
+  function readPaginationElements() {
+    if (!paginationElementSnapshot) {
+      paginationElementSnapshot = timelineApi.findPaginationElements(document);
+    }
+    return paginationElementSnapshot;
+  }
+
+  function readLoadButtons() {
+    if (!loadButtonSnapshot) {
+      loadButtonSnapshot = timelineApi.filterLoadButtons(readPaginationElements());
+    }
+    return loadButtonSnapshot;
+  }
+
+  function hasLoadButton(direction = "any") {
+    return timelineApi.hasLoadButtonIn(readLoadButtons(), direction);
+  }
+
+  function invalidateLoadButtons() {
+    loadButtonSnapshot = null;
+    paginationElementSnapshot = null;
+  }
+
+  function appendChildren(parent, children) {
+    children.forEach((child) => parent.appendChild(child));
+    return parent;
+  }
+
+  function setTextContent(element, value) {
+    if (element.textContent !== value) {
+      element.textContent = value;
+    }
+  }
+
+  function setDisabled(element, disabled) {
+    if (element.disabled !== disabled) {
+      element.disabled = disabled;
+    }
+  }
+
+  function createTextElement(tagName, className, text) {
+    const element = document.createElement(tagName);
+    if (className) {
+      element.className = className;
+    }
+    element.textContent = text;
+    return element;
+  }
+
+  function insertControlPanel(root) {
+    const buttons = readLoadButtons();
+    const anchor = buttons.length ? buttons[0] : null;
+
+    if (anchor && anchor.parentElement && typeof anchor.parentElement.insertAdjacentElement === "function") {
+      anchor.parentElement.insertAdjacentElement("afterend", root);
+      return true;
+    }
+
+    try {
+      const main = document.querySelector("main");
+      if (main && typeof main.appendChild === "function") {
+        main.appendChild(root);
+        return true;
+      }
+    } catch (_error) {
+      return false;
+    }
+
+    return false;
+  }
+
+  function ensureControlPanel() {
+    try {
+      if (panelElements && panelElements.root.isConnected !== false) {
+        return panelElements;
+      }
+
+      const existing = document.getElementById(CONTROL_ID);
+      if (existing) {
+        existing.remove();
+      }
+
+      const root = document.createElement("section");
+      root.id = CONTROL_ID;
+      root.setAttribute("role", "region");
+      root.setAttribute("aria-label", t("timeline_control_aria_label", "Kosaji timeline controls"));
+
+      const heading = createTextElement(
+        "h3",
+        "kosaji-timeline-controls__heading",
+        t("timeline_control_heading", "Kosaji paused automatic expansion")
+      );
+      const summary = createTextElement("p", "kosaji-timeline-controls__summary", "");
+      const status = createTextElement("p", "kosaji-timeline-controls__status", "");
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+
+      const batchLabel = document.createElement("label");
+      batchLabel.className = "kosaji-timeline-controls__batch";
+      const batchLabelText = createTextElement(
+        "span",
+        "",
+        t("timeline_control_batch_size", "Items to expand")
+      );
+      const batchInput = document.createElement("input");
+      batchInput.type = "number";
+      batchInput.min = "1";
+      batchInput.max = "5000";
+      batchInput.step = "1";
+      batchInput.value = String(activeSettings.manualBatchSize);
+      batchInput.setAttribute("inputmode", "numeric");
+      appendChildren(batchLabel, [batchLabelText, batchInput]);
+
+      const topButton = createTextElement(
+        "button",
+        "kosaji-timeline-controls__button",
+        t("timeline_control_from_top", "Expand from top")
+      );
+      const bottomButton = createTextElement(
+        "button",
+        "kosaji-timeline-controls__button",
+        t("timeline_control_from_bottom", "Expand from bottom")
+      );
+      const allButton = createTextElement(
+        "button",
+        "kosaji-timeline-controls__button kosaji-timeline-controls__button--accent",
+        t("timeline_control_all", "Expand all remaining")
+      );
+      [topButton, bottomButton, allButton].forEach((button) => {
+        button.type = "button";
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "kosaji-timeline-controls__actions";
+      appendChildren(actions, [batchLabel, topButton, bottomButton, allButton]);
+
+      const note = createTextElement(
+        "p",
+        "kosaji-timeline-controls__note",
+        t(
+          "timeline_control_batch_note",
+          "GitHub loads items in batches, so a requested count may be exceeded slightly."
+        )
+      );
+      appendChildren(root, [heading, summary, status, actions, note]);
+
+      if (!insertControlPanel(root)) {
+        return null;
+      }
+
+      panelElements = {
+        allButton,
+        batchInput,
+        bottomButton,
+        root,
+        status,
+        summary,
+        topButton
+      };
+
+      topButton.addEventListener("click", () => startManualOperation("top"));
+      bottomButton.addEventListener("click", () => startManualOperation("bottom"));
+      allButton.addEventListener("click", () => startManualOperation("all"));
+      return panelElements;
+    } catch (_error) {
+      panelElements = null;
+      return null;
+    }
+  }
+
+  function panelStatusText(statusName) {
+    const messages = {
+      "all-complete": ["timeline_control_status_all_complete", "All remaining items are visible."],
+      "batch-complete": ["timeline_control_status_batch_complete", "The requested batch is visible."],
+      "direction-unavailable": ["timeline_control_status_direction_unavailable", "GitHub does not offer that direction here."],
+      "hard-limit": ["timeline_control_status_hard_limit", "Stopped at Kosaji's emergency safety limit."],
+      "loading-all": ["timeline_control_status_loading_all", "Expanding all remaining items..."],
+      "loading-bottom": ["timeline_control_status_loading_bottom", "Expanding a batch from the bottom..."],
+      "loading-top": ["timeline_control_status_loading_top", "Expanding a batch from the top..."],
+      disabled: ["timeline_control_status_disabled", "Automatic expansion is off. Manual controls remain available."],
+      limit: ["timeline_control_status_limit", "Automatic expansion limit reached."]
+    };
+    const entry = messages[statusName] || messages.limit;
+    return t(entry[0], entry[1]);
+  }
+
+  function showControlPanel(statusName = "limit", remainingItems = lastRemainingItems) {
+    lastPanelStatus = statusName;
+    const panel = ensureControlPanel();
+    if (!panel) {
+      return;
+    }
+
+    const limitLabel = t("timeline_control_auto_limit", "Automatic limit");
+    const remainingLabel = t("timeline_control_remaining", "Remaining");
+    const remainingText = remainingItems === null
+      ? t("timeline_control_remaining_unknown", "Remaining count unavailable")
+      : `${remainingLabel}: ${remainingItems.toLocaleString()}`;
+    const summaryText = activeSettings.timelineLoaderEnabled
+      ? `${limitLabel}: ${activeSettings.autoExpandItemLimit.toLocaleString()} · ${remainingText}`
+      : remainingText;
+    setTextContent(panel.summary, summaryText);
+    setTextContent(panel.status, panelStatusText(statusName));
+
+    const busy = Boolean(manualOperation);
+    const hasAny = hasLoadButton("any");
+    setDisabled(panel.batchInput, busy);
+    setDisabled(panel.allButton, busy || !hasAny);
+    setDisabled(panel.topButton, busy || !hasLoadButton("top"));
+    setDisabled(panel.bottomButton, busy || !hasLoadButton("bottom"));
+  }
+
+  function readManualBatchSize() {
+    if (!panelElements) {
+      return activeSettings.manualBatchSize;
+    }
+    return settingsApi.normalizeSettings({
+      manualBatchSize: panelElements.batchInput.value
+    }).manualBatchSize;
+  }
+
+  function startManualOperation(mode) {
+    if (manualOperation || !hasLoadButton("any")) {
+      return;
+    }
+    if (mode !== "all" && !hasLoadButton(mode)) {
+      showControlPanel("direction-unavailable");
+      return;
+    }
+
+    const startRemaining = readRemainingItems();
+    manualOperation = {
+      loadCount: 0,
+      mode,
+      startRemaining,
+      targetItems: mode === "all" ? null : readManualBatchSize()
+    };
+    clearScheduledScan();
+    showControlPanel(mode === "all" ? "loading-all" : `loading-${mode}`);
+    scheduleScan(0);
+  }
+
+  function manualExpandedItemCount() {
+    if (!manualOperation) {
+      return 0;
+    }
+    if (manualOperation.startRemaining !== null && lastRemainingItems !== null) {
+      return Math.max(0, manualOperation.startRemaining - lastRemainingItems);
+    }
+    return manualOperation.loadCount * FALLBACK_ITEMS_PER_LOAD;
+  }
+
+  function finishManualOperation(statusName) {
+    manualOperation = null;
+    setStatus(
+      statusName === "hard-limit"
+        ? "hard-limit"
+        : activeSettings.timelineLoaderEnabled ? "limit-reached" : "disabled"
+    );
+    showControlPanel(statusName);
+    finishScrollFollowing();
+  }
+
+  function completeWithoutLoadButton() {
+    if (initialRemainingItems !== null) {
+      lastRemainingItems = 0;
+    }
+
+    if (manualOperation) {
+      finishManualOperation("all-complete");
+      return;
+    }
+
+    setStatus(loadCount > 0 ? "complete" : "ready");
+    if (panelElements) {
+      showControlPanel("all-complete", 0);
+    } else {
+      removeControlPanel();
+    }
+    finishScrollFollowing();
+  }
+
+  function scan() {
+    invalidateLoadButtons();
+    resetForNavigation();
+
+    if (!isEligiblePage()) {
+      anchorFollowActive = false;
+      manualOperation = null;
+      scrollFollowActive = false;
+      removeControlPanel();
+      setStatus("inactive");
+      setScrollStatus("inactive");
+      return;
+    }
+
+    const issueCommentAnchorId = readIssueCommentAnchorId();
+    const anchorAligned = issueCommentAnchorId
+      ? maybeAlignIssueCommentAnchor(issueCommentAnchorId, anchorFollowActive)
+      : false;
+
+    if (!activeSettings.timelineLoaderEnabled && !manualOperation) {
+      anchorFollowActive = false;
+      scrollFollowActive = false;
+      setStatus("disabled");
+      const remainingItems = readRemainingItems();
+      const hasAnyLoadButton = hasLoadButton("any");
+      if (hasAnyLoadButton) {
+        const preservedStatus = [
+          "batch-complete",
+          "direction-unavailable",
+          "hard-limit"
+        ].includes(lastPanelStatus)
+          ? lastPanelStatus
+          : "disabled";
+        showControlPanel(preservedStatus, remainingItems);
+      } else if (panelElements && lastPanelStatus === "all-complete") {
+        showControlPanel("all-complete", 0);
+      } else {
+        removeControlPanel();
+      }
+      if (!issueCommentAnchorId) {
+        maybeScrollToLatest();
+      }
+      return;
+    }
+
+    const remainingItems = readRemainingItems();
+    const hasAnyLoadButton = hasLoadButton("any");
+    if (!hasAnyLoadButton) {
+      if (pendingLoadButton && pendingLoadStartedAt !== null) {
+        const elapsedMs = Math.max(0, Date.now() - pendingLoadStartedAt);
+        const settleTimeoutMs = remainingItems !== null && remainingItems > 0
+          ? PENDING_LOAD_REPLACEMENT_TIMEOUT_MS
+          : activeSettings.loadDelayMs;
+        const settleTimeRemainingMs = settleTimeoutMs - elapsedMs;
+        if (settleTimeRemainingMs > 0) {
+          setStatus("waiting");
+          if (manualOperation) {
+            showControlPanel(lastPanelStatus, remainingItems);
+          }
+          scheduleScan(settleTimeRemainingMs);
+          return;
+        }
+        pendingLoadButton = null;
+        pendingLoadStartedAt = null;
+      }
+      completeWithoutLoadButton();
+      return;
+    }
+
+    if (pendingLoadButton) {
+      const pendingButtonIsConnected = pendingLoadButton.isConnected !== false;
+      if (!pendingButtonIsConnected || !timelineApi.isLoadButtonAvailable(pendingLoadButton)) {
+        try {
+          clickHistory.delete(pendingLoadButton);
+        } catch (_error) {
+          // A replacement button can still be selected without clearing this entry.
+        }
+        pendingLoadButton = null;
+        pendingLoadStartedAt = null;
+      }
+    }
+
+    if (loadCount >= HARD_LOAD_LIMIT) {
+      finishManualOperation("hard-limit");
+      return;
+    }
+
+    if (
+      manualOperation &&
+      manualOperation.mode !== "all" &&
+      manualExpandedItemCount() >= manualOperation.targetItems
+    ) {
+      finishManualOperation("batch-complete");
+      return;
+    }
+
+    if (!manualOperation && autoExpandedItemCount() >= activeSettings.autoExpandItemLimit) {
+      setStatus("limit-reached");
+      const preservedStatus = ["batch-complete", "direction-unavailable"].includes(lastPanelStatus)
+        ? lastPanelStatus
+        : "limit";
+      showControlPanel(preservedStatus, remainingItems);
+      finishScrollFollowing();
+      return;
+    }
+
+    const direction = manualOperation && manualOperation.mode !== "all"
+      ? manualOperation.mode
+      : "any";
+    if (direction !== "any" && !hasLoadButton(direction)) {
+      finishManualOperation("direction-unavailable");
+      return;
+    }
+
+    const nowMs = Date.now();
+    const button = timelineApi.findNextLoadButtonFrom(
+      readLoadButtons(),
+      clickHistory,
+      nowMs,
+      activeSettings.loadDelayMs,
+      direction
+    );
+    if (!button) {
+      setStatus("waiting");
+      if (manualOperation) {
+        showControlPanel(lastPanelStatus, remainingItems);
+      }
+      scheduleScan(activeSettings.loadDelayMs);
+      return;
+    }
+
+    try {
+      clickHistory.set(button, nowMs);
+      button.click();
+      pendingLoadButton = button;
+      pendingLoadStartedAt = nowMs;
+      loadCount += 1;
+      if (manualOperation) {
+        manualOperation.loadCount += 1;
+      } else {
+        autoLoadCount += 1;
+      }
+      setStatus("loading");
+      anchorFollowActive = anchorFollowActive || anchorAligned;
+      scrollFollowActive = scrollFollowActive || didScrollToLatest;
+    } catch (_error) {
+      setStatus("limited");
+      finishScrollFollowing();
+      return;
+    }
+
+    if (manualOperation) {
+      showControlPanel(lastPanelStatus, remainingItems);
+    }
+    scheduleScan(activeSettings.loadDelayMs);
+  }
+
+  function loadSettings() {
+    const read = ++settingsRead;
+    try {
+      chrome.storage.sync.get(settingsApi.syncStorageGetKeys(), (result) => {
+        try {
+          const error = chrome.runtime && chrome.runtime.lastError;
+          if (read !== settingsRead) return;
+          if (error) {
+            setStatus("limited");
+            return;
+          }
+
+          const wasAutoScrollEnabled = activeSettings.autoScrollToLatestEnabled;
+          activeSettings = settingsApi.settingsFromStorage(result);
+          if (!wasAutoScrollEnabled && activeSettings.autoScrollToLatestEnabled) {
+            didScrollToLatest = false;
+            scrollAttemptCount = 0;
+          }
+          if (!activeSettings.autoScrollToLatestEnabled) {
+            scrollFollowActive = false;
+            setScrollStatus("disabled");
+          }
+          if (panelElements && !manualOperation) {
+            panelElements.batchInput.value = String(activeSettings.manualBatchSize);
+          }
+          clearScheduledScan();
+          scheduleScan(0);
+        } catch (_error) {
+          setStatus("limited");
+        }
+      });
+    } catch (_error) {
+      setStatus("limited");
+    }
+  }
+
+  function installStorageListener() {
+    try {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== "sync" || !settingsApi.hasSyncSettingChange(changes)) {
+          return;
+        }
+
+        loadSettings();
+      });
+    } catch (_error) {
+      // Initial settings remain usable if live updates are unavailable.
+    }
+  }
+
+  function installNavigationListeners() {
+    ["popstate", "turbo:load", "pjax:end"].forEach((eventName) => {
+      try {
+        addEventListener(eventName, () => {
+          resetForNavigation();
+          scheduleScan(0);
+        });
+      } catch (_error) {
+        // Mutation observation still handles most GitHub navigation updates.
+      }
+    });
+  }
+
+  function installMutationObserver() {
+    try {
+      const observer = new MutationObserver((mutations) => {
+        if (shouldScanAfterMutations(mutations)) {
+          invalidateLoadButtons();
+          const issueCommentAnchorId = readIssueCommentAnchorId();
+          if (anchorFollowActive && issueCommentAnchorId) {
+            maybeAlignIssueCommentAnchor(issueCommentAnchorId, true);
+          }
+          scheduleScan(0);
+        }
+      });
+      observer.observe(document, {
+        attributeFilter: ["aria-disabled", "disabled"],
+        attributes: true,
+        childList: true,
+        subtree: true
+      });
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function shouldScanAfterMutations(mutations) {
+    const records = boundedMutationItems(mutations, 200);
+    if (!records.length) return false;
+
+    try {
+      if (location.href !== currentUrl) return true;
+    } catch (_error) {
+      return true;
+    }
+    if (!isEligiblePage()) return false;
+
+    const relevantRecords = records.filter((mutation) => {
+      if (!panelElements) return true;
+      try {
+        return !panelElements.root.contains(mutation.target);
+      } catch (_error) {
+        return true;
+      }
+    });
+    if (!relevantRecords.length) return false;
+    if (pendingLoadButton || manualOperation || anchorFollowActive || scrollFollowActive) {
+      return true;
+    }
+
+    return relevantRecords.some((mutation) => {
+      if (timelineApi.containsRelevantTimelineNode(mutation.target)) return true;
+      for (const propertyName of ["addedNodes", "removedNodes"]) {
+        const nodes = boundedMutationItems(mutation[propertyName], 200);
+        if (nodes.some(timelineApi.containsRelevantTimelineNode)) return true;
+      }
+      return false;
+    });
+  }
+
+  function boundedMutationItems(value, maximum) {
+    if (!value) return [];
+    const result = [];
+    try {
+      const length = Number(value.length);
+      if (Number.isFinite(length)) {
+        for (let index = 0; index < Math.min(Math.max(0, length), maximum); index += 1) {
+          if (value[index]) result.push(value[index]);
+        }
+        return result;
+      }
+    } catch (_error) {
+      // Fall back to a bounded iterator below.
+    }
+    try {
+      const iterator = value[Symbol.iterator]();
+      for (let index = 0; index < maximum; index += 1) {
+        const step = iterator.next();
+        if (!step || step.done) break;
+        if (step.value) result.push(step.value);
+      }
+    } catch (_error) {
+      return result;
+    }
+    return result;
+  }
+
+  installStorageListener();
+  installNavigationListeners();
+  installMutationObserver();
+  loadSettings();
+})();

@@ -1,0 +1,828 @@
+const { runSource } = require("../../../packages/shared/vm-source.cjs");
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const vm = require("node:vm");
+
+class FakeElement {
+  constructor(tagName) {
+    this.tagName = String(tagName).toUpperCase();
+    this.nodeType = 1;
+    this.children = [];
+    this.parentElement = null;
+    this.listeners = {};
+    this.attributes = new Map();
+    this.dataset = {};
+    this.className = "";
+    this.id = "";
+    this.isConnected = true;
+    this.textContent = "";
+  }
+  appendChild(child) {
+    child.parentElement = this;
+    child.isConnected = true;
+    this.children.push(child);
+    return child;
+  }
+  append(...children) { children.forEach(child => this.appendChild(child)); }
+  before(child) { this.parentElement.insertBefore(child, this); }
+  removeEventListener(type) { delete this.listeners[type]; }
+  insertBefore(child, reference) {
+    const index = this.children.indexOf(reference);
+    child.parentElement = this;
+    child.isConnected = true;
+    this.children.splice(index < 0 ? this.children.length : index, 0, child);
+    return child;
+  }
+  insertAdjacentElement(position, child) {
+    if (position !== "beforebegin" || !this.parentElement) return null;
+    return this.parentElement.insertBefore(child, this);
+  }
+  remove() {
+    if (this.parentElement) {
+      const index = this.parentElement.children.indexOf(this);
+      if (index >= 0) this.parentElement.children.splice(index, 1);
+    }
+    this.parentElement = null;
+    this.isConnected = false;
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+    if (name === "id") this.id = String(value);
+  }
+  getAttribute(name) {
+    if (name === "id") return this.id || null;
+    if (name === "name") return this.name || null;
+    if (name === "class") return this.className || null;
+    return this.attributes.get(name) || null;
+  }
+  addEventListener(type, callback) {
+    this.listeners[type] = callback;
+  }
+  contains(candidate) {
+    if (candidate === this) return true;
+    return this.children.some((child) => child.contains(candidate));
+  }
+  closest(selector) {
+    if (selector === "form") return this.form || null;
+    return null;
+  }
+  matches(selector) {
+    return this.tagName === "TEXTAREA" && selector.includes("textarea");
+  }
+  querySelector(selector) {
+    if (this.matches(selector)) return this;
+    for (const child of this.children) {
+      const match = child.querySelector(selector);
+      if (match) return match;
+    }
+    return null;
+  }
+}
+
+class FakeTextarea extends FakeElement {
+  constructor(documentObject) {
+    super("textarea");
+    this.ownerDocument = documentObject;
+    this.id = "new_comment_field";
+    this.name = "comment[body]";
+    this._value = "draft";
+    this.selectionStart = 5;
+    this.selectionEnd = 5;
+    this.form = {
+      id: "new_comment",
+      className: "js-new-comment-form",
+      action: "https://github.com/owner/repo/issues/1/comments",
+      getAttribute(name) {
+        return this[name] || null;
+      }
+    };
+    this.dispatchedEvents = [];
+    this.focusCalls = 0;
+  }
+  get value() { return this._value; }
+  set value(value) { this._value = value; }
+  focus() { this.focusCalls += 1; }
+  getClientRects() { return this.rendered === false ? [] : [{}]; }
+  setSelectionRange(start, end) {
+    this.selectionStart = start;
+    this.selectionEnd = end;
+  }
+  dispatchEvent(event) {
+    this.dispatchedEvents.push(event);
+    return true;
+  }
+}
+
+function createRuntime(storageValues = {}, language = "en", loadToolbar = true) {
+  const messages = require(`../_locales/${language.startsWith("ja") ? "ja" : "en"}/messages.json`);
+  const timers = [];
+  const navigationListeners = {};
+  const storageListeners = [];
+  const mutationObservers = [];
+  let nextTimerId = 1;
+
+  class FakeEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      Object.assign(this, init);
+    }
+  }
+
+  const documentObject = {
+    nodeType: 9,
+    defaultView: {
+      Event: FakeEvent,
+      InputEvent: FakeEvent,
+      HTMLTextAreaElement: FakeTextarea
+    },
+    createElement(tagName) {
+      return new FakeElement(tagName);
+    },
+    querySelectorAll(selector) {
+      return selector.includes("textarea") && composer.isConnected ? [composer] : [];
+    },
+    getElementById(id) {
+      function find(element) {
+        if (element.id === id) return element;
+        for (const child of element.children) {
+          const match = find(child);
+          if (match) return match;
+        }
+        return null;
+      }
+      return find(documentRoot);
+    }
+  };
+  const documentRoot = new FakeElement("main");
+  const composer = new FakeTextarea(documentObject);
+  documentRoot.appendChild(composer);
+
+  const location = {
+    href: "https://github.com/owner/repo/issues/1",
+    pathname: "/owner/repo/issues/1"
+  };
+  const context = {
+    console,
+    document: documentObject,
+    location,
+    chrome: {
+      i18n: {
+        getMessage(name) { return messages[name]?.message || ""; },
+        getUILanguage() { return language; }
+      },
+      runtime: { lastError: null },
+      storage: {
+        sync: {
+          get(_keys, callback) {
+            callback(storageValues);
+          }
+        },
+        onChanged: {
+          addListener(callback) {
+            storageListeners.push(callback);
+          }
+        }
+      }
+    },
+    MutationObserver: class {
+      constructor(callback) {
+        this.callback = callback;
+        mutationObservers.push(this);
+      }
+      observe() {}
+    },
+    setTimeout(callback, delay) {
+      const timer = { id: nextTimerId++, callback, delay, cleared: false };
+      timers.push(timer);
+      return timer.id;
+    },
+    clearTimeout(id) {
+      const timer = timers.find((candidate) => candidate.id === id);
+      if (timer) timer.cleared = true;
+    },
+    addEventListener(type, callback) {
+      navigationListeners[type] = callback;
+    },
+    Event: FakeEvent
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/quick-replies-core.js", context);
+  if (loadToolbar) runSource("src/quick-replies.js", context);
+
+  function runTimers() {
+    let ran;
+    do {
+      ran = false;
+      for (const timer of timers) {
+        if (!timer.cleared && !timer.ran) {
+          timer.ran = true;
+          timer.callback();
+          ran = true;
+        }
+      }
+    } while (ran);
+  }
+
+  return {
+    composer,
+    context,
+    documentObject,
+    documentRoot,
+    location,
+    mutationObservers,
+    navigationListeners,
+    runTimers,
+    storageListeners,
+    storageValues
+  };
+}
+
+test("the content runtime mounts localized default buttons and inserts without submitting", () => {
+  const runtime = createRuntime({}, "ja-JP");
+  runtime.runTimers();
+  const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+
+  assert.ok(toolbar);
+  assert.equal(toolbar.children.length, 6);
+  assert.equal(toolbar.children[1].textContent, "確認します");
+  assert.equal(runtime.composer.value, "draft");
+
+  toolbar.children[1].listeners.click();
+  assert.equal(runtime.composer.value, "draftご報告ありがとうございます。内容を確認します。");
+  assert.equal(runtime.composer.dispatchedEvents.length, 1);
+  assert.equal(runtime.composer.dispatchedEvents[0].type, "input");
+  assert.equal(runtime.composer.focusCalls, 1);
+});
+
+test("the localized settings button opens settings on user activation and leaves the draft alone", () => {
+  const runtime = createRuntime({}, "ja-JP");
+  const messages = [];
+  runtime.context.chrome.runtime.sendMessage = (message, callback) => {
+    messages.push(message.type);
+    callback({ ok: true });
+  };
+  runtime.runTimers();
+  const button = runtime.documentObject.getElementById("kosaji-quick-replies").children.at(-1);
+  assert.equal(button.textContent, "定型コメントの設定");
+  assert.equal(button.type, "button");
+
+  button.listeners.click({ isTrusted: false });
+  assert.deepEqual(messages, []);
+  button.listeners.click({ isTrusted: true });
+  assert.deepEqual(messages, ["kosaji-open-quick-reply-settings"]);
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
+});
+
+test("a stale storage read cannot restore replies after disabling the toolbar", () => {
+  const runtime = createRuntime({}, "en", false);
+  const reads = [];
+  runtime.context.chrome.storage.sync.get = (_keys, callback) => reads.push(callback);
+  runSource("src/quick-replies.js", runtime.context);
+  const index = runtime.context.KosajiGithubSettings.QUICK_REPLIES_INDEX_KEY;
+  runtime.storageListeners[0]({ [index]: { newValue: [] } }, "sync");
+  reads[1]({ [index]: [] });
+  reads[0]({});
+  runtime.runTimers();
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+});
+
+test("an explicitly empty quick reply index keeps the GitHub toolbar hidden", () => {
+  const runtime = createRuntime({
+    kosajiGithubQuickReplyIndex: []
+  });
+  runtime.runTimers();
+
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+});
+
+test("storage changes replace the toolbar and preserve configured order", () => {
+  const runtime = createRuntime({
+    kosajiGithubQuickReplyIndex: ["one"],
+    "kosajiGithubQuickReply:one": { label: "One", body: "First" }
+  });
+  runtime.runTimers();
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies").children[1].textContent, "One");
+
+  runtime.storageValues.kosajiGithubQuickReplyIndex = ["two", "one"];
+  runtime.storageValues["kosajiGithubQuickReply:two"] = { label: "Two", body: "Second" };
+  runtime.storageListeners[0]({
+    kosajiGithubQuickReplyIndex: { newValue: ["two", "one"] }
+  }, "sync");
+  runtime.runTimers();
+
+  const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  assert.equal(toolbar.children[1].textContent, "Two");
+  assert.equal(toolbar.children[2].textContent, "One");
+});
+
+test("stale reply cleanup keeps the toolbar mounted while body edits refresh it", () => {
+  const indexKey = "kosajiGithubQuickReplyIndex";
+  const activeKey = "kosajiGithubQuickReply:one:current";
+  const staleKey = "kosajiGithubQuickReply:one:previous";
+  const runtime = createRuntime({
+    [indexKey]: { version: 2, replies: [{ id: "one", token: "current" }] },
+    [activeKey]: { label: "One", body: "Current" },
+    [staleKey]: null
+  });
+  const getToolbar = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+  runtime.runTimers();
+  const toolbar = getToolbar();
+
+  delete runtime.storageValues[staleKey];
+  runtime.storageListeners[0]({ [staleKey]: { oldValue: null } }, "sync");
+  runtime.runTimers();
+  assert.equal(getToolbar(), toolbar);
+
+  const editedReply = { label: "One", body: "Edited" };
+  runtime.storageValues[activeKey] = editedReply;
+  runtime.storageListeners[0]({ [activeKey]: { newValue: editedReply } }, "sync");
+  runtime.runTimers();
+  assert.notEqual(getToolbar(), toolbar);
+  getToolbar().children[1].listeners.click();
+  assert.equal(runtime.composer.value, "draftEdited");
+});
+
+test("in-page navigation removes quick replies outside conversations", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  assert.ok(runtime.documentObject.getElementById("kosaji-quick-replies"));
+
+  runtime.location.href = "https://github.com/settings/profile";
+  runtime.location.pathname = "/settings/profile";
+  runtime.navigationListeners["turbo:load"]();
+  runtime.runTimers();
+
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+});
+
+test("Preview mode hides the toolbar and Write mode restores it", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  assert.ok(runtime.documentObject.getElementById("kosaji-quick-replies"));
+
+  runtime.composer.rendered = false;
+  runtime.mutationObservers[0].callback([{
+    target: runtime.documentRoot,
+    addedNodes: [],
+    removedNodes: []
+  }]);
+  runtime.runTimers();
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+
+  runtime.composer.rendered = true;
+  runtime.mutationObservers[0].callback([{
+    target: runtime.documentRoot,
+    addedNodes: [],
+    removedNodes: []
+  }]);
+  runtime.runTimers();
+  assert.ok(runtime.documentObject.getElementById("kosaji-quick-replies"));
+});
+
+test("GitHub removing the injected toolbar causes an idempotent remount", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const firstToolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  assert.ok(firstToolbar);
+
+  firstToolbar.remove();
+  runtime.mutationObservers[0].callback([{
+    target: runtime.documentRoot,
+    addedNodes: [],
+    removedNodes: [firstToolbar]
+  }]);
+  runtime.runTimers();
+
+  const nextToolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  assert.ok(nextToolbar);
+  assert.notEqual(nextToolbar, firstToolbar);
+});
+
+test("mutation scans inspect only the first 200 records and added or removed nodes", () => {
+  for (const collection of ["records", "addedNodes", "removedNodes"]) {
+    for (const composerIndex of [199, 200]) {
+      const runtime = createRuntime();
+      runtime.runTimers();
+      runtime.composer.rendered = false;
+      const unrelated = new FakeElement("span");
+      const record = () => ({ target: unrelated, addedNodes: [], removedNodes: [] });
+      let mutations;
+      if (collection === "records") {
+        mutations = Array.from({ length: 201 }, record);
+        mutations[composerIndex].target = runtime.composer;
+      } else {
+        const mutation = record();
+        mutation[collection] = Array.from({ length: 201 }, (_, index) => (
+          index === composerIndex ? runtime.composer : unrelated
+        ));
+        mutations = [mutation];
+      }
+      runtime.mutationObservers[0].callback(mutations);
+      runtime.runTimers();
+      const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+      assert.equal(Boolean(toolbar), composerIndex === 200, `${collection} at index ${composerIndex}`);
+    }
+  }
+});
+
+test("toolbar mutations are ignored even when its added node follows the 200-node limit", () => {
+  for (const insideToolbar of [false, true]) {
+    const runtime = createRuntime();
+    runtime.runTimers();
+    const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+    runtime.composer.rendered = false;
+    const unrelated = new FakeElement("span");
+    runtime.mutationObservers[0].callback([{
+      target: insideToolbar ? toolbar.children[0] : unrelated,
+      addedNodes: insideToolbar ? [runtime.composer] : [
+        runtime.composer, ...Array(199).fill(unrelated), toolbar
+      ],
+      removedNodes: []
+    }]);
+    runtime.runTimers();
+    assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), toolbar);
+  }
+});
+
+test("iterable mutation collections and custom array iterators retain composer detection", () => {
+  const wrap = (values) => ({ *[Symbol.iterator]() { yield* values; } });
+  for (const customArray of [false, true]) {
+    const runtime = createRuntime();
+    runtime.runTimers();
+    runtime.composer.rendered = false;
+    const unrelated = new FakeElement("span");
+    const mutation = { target: unrelated, addedNodes: wrap([runtime.composer]), removedNodes: [] };
+    const mutations = customArray ? [] : wrap([mutation]);
+    if (customArray) mutations[Symbol.iterator] = function* () { yield mutation; };
+    runtime.mutationObservers[0].callback(mutations);
+    runtime.runTimers();
+    assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+  }
+});
+
+test("composer replacement mounts new buttons that edit only the replacement draft", () => {
+  const runtime = createRuntime({
+    kosajiGithubQuickReplyIndex: ["one"],
+    "kosajiGithubQuickReply:one": { label: "One", body: "First" }
+  });
+  runtime.runTimers();
+  const firstToolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  runtime.composer.remove();
+  const nextComposer = new FakeTextarea(runtime.documentObject);
+  runtime.documentRoot.appendChild(nextComposer);
+  runtime.documentObject.querySelectorAll = () => [nextComposer];
+  runtime.mutationObservers[0].callback([{
+    target: runtime.documentRoot,
+    addedNodes: [nextComposer],
+    removedNodes: [runtime.composer]
+  }]);
+  runtime.runTimers();
+  const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  assert.ok(toolbar);
+  assert.notEqual(toolbar, firstToolbar);
+  toolbar.children[1].listeners.click();
+  assert.equal(nextComposer.value, "draftFirst");
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(nextComposer.dispatchedEvents.length, 1);
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
+});
+
+function createCommentAiRuntime({ provider = "codex" } = {}) {
+  const runtime = createRuntime({ kosajiGithubQuickReplyIndex: [] }, "en", false);
+  const { context, composer, documentObject, storageListeners } = runtime;
+  const messages = [];
+  const requests = [];
+  const copies = [];
+  let missingTitle = false;
+  let missingTimeline = false;
+  let hiddenComments = 0;
+  let historyText = "";
+  let historyCount = 1;
+  let historyReads = 0;
+  let hiddenBody = false;
+  context.chrome.runtime.sendMessage = message => messages.push(message.type);
+  documentObject.createElement = name => Object.assign(new FakeElement(name), { value: "" });
+  context.chrome.storage.local = { get: async () => ({ kosajiGithubCommentAiProvider: provider }) };
+  context.chrome.runtime.connect = () => {
+    const active = {};
+    requests.push(active);
+    return {
+      onDisconnect: { addListener(callback) { active.lost = callback; } },
+      onMessage: { addListener(callback) { active.respond = callback; } },
+      postMessage(value) { active.value = value; },
+      disconnect() { active.cancelled = true; }
+    };
+  };
+  context.navigator = { clipboard: { writeText: async value => { copies.push(value); } } };
+  const displayed = { closest: () => null, getClientRects: () => [{}] };
+  const body = { ...displayed, innerText: "Issue background", getClientRects: () => hiddenBody ? [] : [{}] };
+  const item = {
+    querySelector(selector) {
+      if (selector.startsWith('[data-testid="comment-header')) return { ...displayed, innerText: "Robin" };
+      return {
+        ...displayed,
+        get innerText() { historyReads++; return historyText || "Can this export JSON?"; },
+        checkVisibility: () => true
+      };
+    }
+  };
+  const hiddenComment = { querySelector: () => ({
+    ...displayed,
+    checkVisibility: () => false,
+    get innerText() { assert.fail("Hidden comment text was read"); }
+  }) };
+  const list = { querySelectorAll: () => [...Array(hiddenComments).fill(hiddenComment), ...Array(historyCount).fill(item)] };
+  documentObject.querySelector = selector => {
+    if (selector.startsWith('[data-testid="issue-title')) return missingTitle ? null : { ...displayed, innerText: "Export" };
+    if (selector.startsWith('[data-testid="issue-body-viewer')) return { querySelector: () => body };
+    return missingTimeline ? null : list;
+  };
+  Object.assign(context, { TextEncoder, getComputedStyle: () => ({ visibility: "visible" }) });
+  runSource("src/comment-ai/shared.js", context);
+  runSource("src/comment-ai/client.js", context);
+  runSource("src/comment-ai/content.js", context);
+  runSource("src/quick-replies.js", context);
+  runtime.runTimers();
+  // Exercise mounting even with no configured Quick Replies.
+  const mount = context.KosajiGithubCommentAi.mount;
+  const root = () => documentObject.getElementById("kosaji-comment-ai");
+  const find = (element, label) => element.textContent === label ? element :
+    element.children.map(child => find(child, label)).find(Boolean);
+  const click = (label, isTrusted = true) => {
+    const element = find(root(), label);
+    assert.ok(element, `Expected action: ${label}`);
+    return element.listeners.click({ isTrusted });
+  };
+  return {
+    ...runtime, root, click, requests, copies, mount, messages, find,
+    setHistory({ missing = false, noTimeline = false, hidden = 0, text = "", count = 1, bodyHidden = false } = {}) {
+      missingTitle = missing;
+      missingTimeline = noTimeline;
+      hiddenComments = hidden;
+      historyText = text;
+      historyCount = count;
+      historyReads = 0;
+      hiddenBody = bodyHidden;
+    },
+    historyReads: () => historyReads,
+    status: () => root().children.find(child => child.getAttribute("role") === "status").textContent,
+    compose(value, type = "input") {
+      composer.value = value;
+      composer.listeners[type]({ type });
+    },
+    selectProvider(value) {
+      storageListeners.forEach(listener => listener({ kosajiGithubCommentAiProvider: { newValue: value } }, "local"));
+    },
+    flush: () => new Promise(setImmediate)
+  };
+}
+
+test("Comment AI drafts from visible Issue content and retains request size limits", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  runtime.compose("");
+  const guidance = runtime.documentObject.getElementById("kosaji-comment-ai-guidance");
+  let prevented = 0;
+  let stopped = 0;
+  for (const [key, isComposing] of [["Enter", false], ["Enter", true], ["a", false]]) {
+    guidance.listeners.keydown({ key, isComposing, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+  }
+  assert.equal(prevented, 1);
+  assert.equal(stopped, 3);
+  runtime.click("Comment AI settings", false);
+  assert.deepEqual(runtime.messages, []);
+  runtime.click("Comment AI settings");
+  assert.deepEqual(runtime.messages, ["kosaji-open-comment-ai-settings"]);
+  runtime.setHistory({ missing: true });
+  runtime.click("Draft reply");
+  assert.match(runtime.status(), /could not be read/);
+  runtime.setHistory({ count: 100, text: "x".repeat(20000) });
+  runtime.click("Draft reply");
+  assert.match(runtime.status(), /Write a short reply.*Polish comment/);
+  // The renderer stops walking the DOM after the admission limit.
+  assert.equal(runtime.historyReads(), 10);
+  runtime.setHistory({ count: 101 });
+  runtime.click("Draft reply");
+  assert.match(runtime.status(), /Write a short reply.*Polish comment/);
+  runtime.compose("x".repeat(20001));
+  runtime.click("Polish comment");
+  assert.match(runtime.status(), /Shorten it in the editor/);
+  assert.equal(runtime.requests.length, 0);
+  runtime.compose("");
+  runtime.setHistory({ hidden: 101 });
+  runtime.click("Draft reply");
+  const draft = runtime.requests[0];
+  assert.equal(draft.value.issue.title, "Export");
+  assert.equal(draft.value.issue.body, "Issue background");
+  assert.equal(draft.value.issue.comments[0].body, "Can this export JSON?");
+  draft.respond({ ok: true, body: "I can confirm ［要確認：形式］." });
+  await runtime.flush();
+  assert.equal(runtime.composer.value, "I can confirm ［要確認：形式］.");
+  assert.equal(runtime.composer.dispatchedEvents[0].type, "input");
+  assert.match(runtime.status(), /Draft inserted/);
+
+  runtime.compose("");
+  runtime.setHistory({ bodyHidden: true, noTimeline: true });
+  runtime.click("Draft reply");
+  const titleOnly = runtime.requests[1].value.issue;
+  assert.equal(titleOnly.title, "Export");
+  assert.equal(titleOnly.body, "");
+  assert.equal(titleOnly.comments.length, 0);
+  runtime.click("Cancel");
+});
+
+test("title suggestions protect both fields during editing, composition and form replacement", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { root, find, click, composer, requests, flush, documentObject, location } = runtime;
+  assert.equal(find(root(), "Suggest title"), undefined);
+  const title = Object.assign(new FakeTextarea(documentObject), {
+    tagName: "INPUT", type: "text", id: "issue-title", value: "", maxLength: 100
+  });
+  documentObject.defaultView.HTMLInputElement = FakeTextarea;
+  let fields = [title];
+  composer.form.querySelectorAll = () => fields;
+  location.pathname = "/owner/repo/issues/new";
+  location.href = "https://github.com" + location.pathname;
+  const scan = () => runtime.context.KosajiGithubCommentAi.scan(null);
+  scan();
+  const edit = (value, type = "input") => {
+    title.value = value;
+    title.listeners[type]({ type, currentTarget: title });
+  };
+  const suggest = () => click("Suggest title");
+  runtime.compose("  ");
+  assert.ok(find(root(), "Suggest title").disabled);
+  suggest();
+  runtime.compose("x".repeat(20001));
+  suggest();
+  assert.match(runtime.status(), /Issue body is too long to suggest a title/);
+  assert.equal(requests.length, 0);
+  runtime.compose("Exporting a PDF crashes");
+  edit("", "compositionstart");
+  suggest();
+  assert.equal(requests.length, 0);
+  edit("", "compositionend");
+  suggest();
+  assert.equal(requests[0].value.type, "title");
+  assert.equal(requests[0].value.body, "Exporting a PDF crashes");
+  assert.equal(requests[0].value.title, undefined);
+  assert.equal(find(root(), "Polish issue body").disabled, true);
+  requests[0].respond({ ok: true, body: "Fix PDF export crash" });
+  await flush();
+  assert.equal(title.value, "Fix PDF export crash");
+  assert.equal(title.dispatchedEvents.length, 1);
+  assert.equal(composer.value, "Exporting a PDF crashes");
+
+  suggest();
+  requests[1].respond({ ok: true, body: "New title" });
+  await flush();
+  assert.ok(find(root(), "Suggested title"));
+  edit("My own title");
+  assert.ok(find(root(), "Apply").disabled);
+  click("Apply");
+  assert.equal(title.value, "My own title");
+  click("Close");
+
+  edit("");
+  suggest();
+  runtime.compose("New body");
+  requests[2].respond({ ok: true, body: "Stale title" });
+  await flush();
+  assert.equal(title.value, "");
+  assert.ok(find(root(), "Apply").hidden);
+  click("Copy");
+  await flush();
+  assert.deepEqual(runtime.copies, ["Stale title"]);
+  suggest();
+  edit("Typing");
+  edit("");
+  requests[3].respond({ ok: true, body: "Stale title" });
+  await flush();
+  assert.equal(title.value, "");
+
+  suggest();
+  requests[4].respond({ ok: true, body: "x".repeat(101) });
+  await flush();
+  assert.match(runtime.status(), /too long/);
+  suggest();
+  requests[5].respond({ ok: false, error: "helper_update_required" });
+  await flush();
+  assert.match(runtime.status(), /suggest a title/);
+  suggest();
+  fields = [title, title];
+  scan();
+  assert.equal(requests[6].cancelled, true);
+  assert.equal(find(root(), "Suggest title"), undefined);
+  fields = [title];
+  title.readOnly = true;
+  scan();
+  assert.equal(find(root(), "Suggest title"), undefined);
+});
+
+test("Issue creation follows the focused field and invalidates a result when the template changes", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { composer: first, documentObject, documentRoot, location, navigationListeners } = runtime;
+  const second = new FakeTextarea(documentObject);
+  second.hidden = true;
+  documentRoot.appendChild(second);
+  documentObject.querySelectorAll = () => [first, second];
+  location.pathname = "/owner/repo/issues/new";
+  location.href = `https://github.com${location.pathname}?template=bug.yml`;
+  navigationListeners.popstate();
+  runtime.runTimers();
+  assert.equal(runtime.find(runtime.root(), "Draft reply"), undefined);
+  assert.equal(runtime.root().parentElement.children.indexOf(runtime.root()) + 1, documentRoot.children.indexOf(first));
+  first.value = "First body";
+  runtime.click("Polish issue body");
+  assert.equal(runtime.requests[0].value.body, "First body");
+
+  second.hidden = false;
+  documentObject.activeElement = second;
+  navigationListeners.focusin({ target: second });
+  runtime.runTimers();
+  assert.equal(runtime.requests[0].cancelled, true);
+  second.value = "Second body";
+  runtime.click("Polish issue body");
+  assert.equal(runtime.requests[1].value.body, "Second body");
+
+  // An in-page template switch can reuse a textarea until GitHub remounts it.
+  location.href = `https://github.com${location.pathname}?template=another.yml`;
+  runtime.requests[1].respond({ ok: true, body: "Stale result" });
+  await runtime.flush();
+  assert.equal(second.value, "Second body");
+  assert.equal(runtime.find(runtime.root(), "Apply"), undefined);
+  navigationListeners.popstate();
+  runtime.runTimers();
+  assert.equal(runtime.find(runtime.root(), "Polish issue body").disabled, false);
+
+  location.pathname = "/owner/repo/issues";
+  location.href = `https://github.com${location.pathname}`;
+  const observer = runtime.mutationObservers[0];
+  observer.callback([{ target: documentRoot, addedNodes: [second] }]);
+  runtime.runTimers();
+  assert.ok(runtime.find(runtime.root(), "Polish issue body"));
+  second.hidden = true;
+  first.hidden = true;
+  observer.callback([{ target: second }]);
+  runtime.runTimers();
+  assert.equal(runtime.root(), null);
+});
+
+test("Comment AI previews the polish, protects edits and composition, and cancels on detach", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const original = "Please take a look at `export`.";
+  const proposal = "Please review `export`.";
+  runtime.compose(original);
+  runtime.click("Polish comment");
+  assert.equal(runtime.requests[0].value.body, original);
+  assert.equal(runtime.requests[0].value.issue, undefined);
+  runtime.requests[0].respond({ ok: true, body: proposal });
+  await runtime.flush();
+  assert.equal(runtime.composer.value, original);
+  assert.match(runtime.status(), /Review the proposed text/);
+  runtime.click("Apply");
+  assert.equal(runtime.composer.value, proposal);
+
+  runtime.compose(original);
+  runtime.click("Polish comment");
+  runtime.compose(original, "compositionstart");
+  runtime.requests[1].respond({ ok: true, body: proposal });
+  await runtime.flush();
+  runtime.compose("User text", "compositionend");
+  assert.match(runtime.status(), /draft changed/);
+  runtime.click("Apply");
+  assert.equal(runtime.composer.value, "User text");
+  runtime.click("Copy");
+  await runtime.flush();
+  assert.deepEqual(runtime.copies, [proposal]);
+  assert.match(runtime.status(), /Proposal copied/);
+  runtime.context.navigator.clipboard.writeText = async () => { throw new Error("clipboard unavailable"); };
+  runtime.click("Copy");
+  await runtime.flush();
+  assert.match(runtime.status(), /Copy failed/);
+  runtime.click("Close");
+
+  runtime.click("Polish comment");
+  runtime.click("Cancel");
+  assert.equal(runtime.requests[2].cancelled, true);
+  assert.match(runtime.status(), /Request cancelled/);
+  runtime.click("Polish comment");
+  runtime.requests[3].lost();
+  await runtime.flush();
+  assert.match(runtime.status(), /Reload this tab.*Connect CLI/);
+  runtime.click("Polish comment");
+  runtime.selectProvider("claude");
+  assert.equal(runtime.requests[4].cancelled, true);
+  runtime.click("Polish comment");
+  assert.equal(runtime.requests[5].value.provider, "claude");
+  runtime.location.pathname = "/owner/repo/issues/2";
+  runtime.mount(null);
+  assert.equal(runtime.requests[5].cancelled, true);
+  assert.equal(runtime.root(), null);
+});

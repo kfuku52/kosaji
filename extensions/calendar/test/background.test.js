@@ -1,0 +1,1260 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+const CalendarApi = require("../src/calendar-api.js");
+const Core = require("../src/core.js");
+const Settings = require("../src/settings.js");
+
+const root = path.resolve(__dirname, "..");
+const backgroundSource = fs.readFileSync(path.join(root, "src/background.js"), "utf8");
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function futureEvent(overrides = {}) {
+  const start = new Date(Date.now() + (30 * 60_000));
+  const end = new Date(start.getTime() + (30 * 60_000));
+  return {
+    id: "event-1",
+    status: "confirmed",
+    summary: "Kosaji background test",
+    start: { dateTime: start.toISOString() },
+    end: { dateTime: end.toISOString() },
+    organizer: { self: true },
+    conferenceData: {
+      entryPoints: [{
+        entryPointType: "video",
+        uri: "https://zoom.us/j/123456789"
+      }]
+    },
+    ...overrides
+  };
+}
+
+async function createHarness(options = {}) {
+  const listeners = {};
+  const alarms = new Map();
+  const tabs = [];
+  const notifications = new Map();
+  const getEventCalls = [];
+  const callLog = [];
+  let localState = options.localState === undefined
+    ? undefined
+    : structuredClone(options.localState);
+  let syncSettings = { ...Settings.DEFAULT_SETTINGS, ...(options.syncSettings || {}) };
+  let getEventGate = options.getEventGate || null;
+  let tabCreateFailures = Number(options.tabCreateFailures) || 0;
+  let failClaimSave = Boolean(options.failClaimSave);
+  let failStateSave = false;
+  let alarmGetFailures = 0;
+  let alarmCreateFailures = 0;
+  let listRequestCount = 0;
+  let listedEvents = options.listedEvents || [];
+  const eventById = new Map(
+    Object.entries(options.eventById || {}).map(([id, event]) => [id, event])
+  );
+
+  function eventApiResponse(payload, status = 200) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      async json() {
+        return payload;
+      }
+    };
+  }
+
+  const chrome = {
+    action: {
+      async setBadgeBackgroundColor() {},
+      async setBadgeText() {}
+    },
+    alarms: {
+      clear(name, callback) {
+        const existed = alarms.delete(name);
+        if (callback) {
+          callback(existed);
+        }
+      },
+      create(name, details) {
+        if (alarmCreateFailures > 0) {
+          alarmCreateFailures -= 1;
+          throw new Error("Alarm creation failed");
+        }
+        alarms.set(name, { name, ...details });
+      },
+      getAll(callback) {
+        if (alarmGetFailures > 0) {
+          alarmGetFailures -= 1;
+          chrome.runtime.lastError = { message: "Alarm read failed" };
+          callback();
+          chrome.runtime.lastError = null;
+          return;
+        }
+        callback([...alarms.values()]);
+      },
+      onAlarm: {
+        addListener(listener) {
+          listeners.alarm = listener;
+        }
+      }
+    },
+    i18n: {
+      getMessage() {
+        return "";
+      }
+    },
+    identity: {
+      clearAllCachedAuthTokens(callback) {
+        if (options.clearTokensFailure) chrome.runtime.lastError = { message: "Token cleanup failed" };
+        callback();
+        chrome.runtime.lastError = null;
+      },
+      getAuthToken(_details, callback) {
+        callback("test-token");
+      },
+      removeCachedAuthToken(_details, callback) {
+        callback();
+      }
+    },
+    notifications: {
+      clear(id, callback) {
+        const existed = notifications.delete(id);
+        if (callback) {
+          callback(existed);
+        }
+      },
+      create(id, details, callback) {
+        notifications.set(id, details);
+        callback(id);
+      },
+      onButtonClicked: {
+        addListener(listener) {
+          listeners.notificationButton = listener;
+        }
+      },
+      onClicked: {
+        addListener(listener) {
+          listeners.notification = listener;
+        }
+      }
+    },
+    runtime: {
+      lastError: null,
+      getManifest() {
+        return { version: "0.1.5" };
+      },
+      getURL(value) {
+        return `chrome-extension://test/${value}`;
+      },
+      onInstalled: {
+        addListener(listener) {
+          listeners.installed = listener;
+        }
+      },
+      onMessage: {
+        addListener(listener) {
+          listeners.message = listener;
+        }
+      },
+      onStartup: {
+        addListener(listener) {
+          listeners.startup = listener;
+        }
+      }
+    },
+    storage: {
+      local: {
+        get(key, callback) {
+          callback({ [key]: localState === undefined ? undefined : structuredClone(localState) });
+        },
+        set(values, callback) {
+          const nextState = values.kosajiCalendarState;
+          if (failStateSave || (failClaimSave && Object.keys(nextState.launchClaims || {}).length)) {
+            failClaimSave = false;
+            failStateSave = false;
+            chrome.runtime.lastError = { message: "Local storage write failed" };
+            callback();
+            chrome.runtime.lastError = null;
+            return;
+          }
+          localState = structuredClone(nextState);
+          callLog.push({
+            type: "state_save",
+            launchClaims: Object.keys(localState.launchClaims || {}),
+            openedKeys: [...(localState.openedKeys || [])]
+          });
+          if (options.onClaimSave && Object.keys(localState.launchClaims || {}).length) options.onClaimSave();
+          callback();
+        }
+      },
+      onChanged: {
+        addListener(listener) {
+          listeners.storage = listener;
+        }
+      },
+      sync: {
+        get(key, callback) {
+          callback({ [key]: structuredClone(syncSettings) });
+        },
+        set(values, callback) {
+          syncSettings = structuredClone(values[Settings.STORAGE_KEY]);
+          callback();
+        }
+      }
+    },
+    tabs: {
+      onRemoved: { addListener(listener) { listeners.tabRemoved = listener; } },
+      async create(details) {
+        callLog.push({ type: "tab_create", url: details.url });
+        if (tabCreateFailures > 0) {
+          tabCreateFailures -= 1;
+          throw new Error("Tab creation failed");
+        }
+        tabs.push(details);
+        if (options.failSaveAfterTabCreate) failStateSave = true;
+        return { id: tabs.length };
+      }
+    }
+  };
+
+  async function fetchFn(value) {
+    const url = new URL(value);
+    const eventMatch = url.pathname.match(/\/events\/([^/]+)$/u);
+    if (!eventMatch) {
+      listRequestCount += 1;
+      if (options.onListRequest) await options.onListRequest(url);
+      if (Number(options.listFailureStatus)) {
+        return eventApiResponse(
+          { error: { code: Number(options.listFailureStatus) } },
+          Number(options.listFailureStatus)
+        );
+      }
+      return eventApiResponse({ items: listedEvents });
+    }
+
+    const eventId = decodeURIComponent(eventMatch[1]);
+    getEventCalls.push(eventId);
+    if (getEventGate) {
+      await getEventGate.promise;
+    }
+    const event = eventById.get(eventId);
+    return event
+      ? eventApiResponse(event)
+      : eventApiResponse({ error: { code: 404 } }, 404);
+  }
+
+  class HarnessDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [HarnessDate.now()])); }
+    static now() { return options.nowMs === undefined ? Date.now() : options.nowMs; }
+  }
+  const context = vm.createContext({
+    Date: HarnessDate,
+    URL,
+    URLSearchParams,
+    chrome,
+    fetch: fetchFn,
+    importScripts() {},
+    KosajiCalendarApi: CalendarApi,
+    KosajiCalendarCore: Core,
+    KosajiCalendarSettings: Settings,
+    setTimeout
+  });
+  vm.runInContext(
+    `${backgroundSource}
+globalThis.__kosajiTest = {
+  createAlarm,
+  getAllAlarms,
+  loadState,
+  saveState,
+  waitForIdle: () => operationQueue
+};`,
+    context,
+    { filename: "background.js" }
+  );
+  await context.__kosajiTest.waitForIdle();
+
+  return {
+    alarms,
+    failNextStateSave() { failStateSave = true; },
+    setCalendarEvents(events) {
+      listedEvents = events;
+      eventById.clear();
+      for (const event of events) eventById.set(event.id, event);
+    },
+    async clickNotificationButton(id, index) { listeners.notificationButton(id, index); await context.__kosajiTest.waitForIdle(); },
+    failNextAlarmRead() { alarmGetFailures += 1; },
+    callLog,
+    getEventCalls,
+    get listRequestCount() {
+      return listRequestCount;
+    },
+    notifications,
+    tabs,
+    async closeTab(tabId) {
+      tabs.splice(tabId - 1, 1);
+      listeners.tabRemoved(tabId);
+      await context.__kosajiTest.waitForIdle();
+    },
+    async fireAlarm(name) {
+      listeners.alarm({ name });
+      await context.__kosajiTest.waitForIdle();
+    },
+    async getState() {
+      return context.__kosajiTest.loadState();
+    },
+    async probeAlarmCreation() {
+      alarmCreateFailures += 1;
+      return context.__kosajiTest.createAlarm("kosaji.test.failure", { when: Date.now() });
+    },
+    async probeAlarmRead() {
+      alarmGetFailures += 1;
+      return context.__kosajiTest.getAllAlarms();
+    },
+    async clickNotification(id, times = 1) {
+      for (let index = 0; index < times; index += 1) {
+        listeners.notification(id);
+      }
+      await context.__kosajiTest.waitForIdle();
+    },
+    releaseGetEventGate() {
+      if (getEventGate) {
+        getEventGate.resolve();
+        getEventGate = null;
+      }
+    },
+    send(message) {
+      return new Promise((resolve) => {
+        listeners.message(message, {}, resolve);
+      });
+    },
+    async setState(state) {
+      await context.__kosajiTest.saveState(state);
+    },
+    waitForIdle() {
+      return context.__kosajiTest.waitForIdle();
+    }
+  };
+}
+
+test("manual selection suppresses simultaneous automatic launches across refresh and restart", async () => {
+  const first = futureEvent({ id: "manual-a" });
+  const second = { ...first, id: "manual-b" };
+  const events = [first, second];
+  const options = { listedEvents: events, eventById: Object.fromEntries(events.map(event => [event.id, event])) };
+  const harness = await createHarness(options);
+  const records = Object.values((await harness.getState()).scheduled);
+  const chosen = records.find(record => record.eventId === first.id);
+  const sibling = records.find(record => record.eventId === second.id);
+  assert.equal((await harness.send({ type: "kosaji.openNow", eventId: chosen.eventId, startMs: chosen.startMs })).ok, true);
+  await harness.fireAlarm(sibling.alarmName);
+  assert.equal(harness.tabs.length, 1);
+  assert.ok((await harness.getState()).skippedKeys.includes(sibling.key));
+  await harness.fireAlarm("kosaji.calendar.sync");
+  const restarted = await createHarness({ ...options, localState: await harness.getState() });
+  await restarted.fireAlarm(sibling.alarmName);
+  assert.equal(Object.keys((await restarted.getState()).scheduled).length, 0);
+  assert.equal(restarted.tabs.length, 0);
+});
+
+test("failed manual selection preserves its sibling alarm and retry state", async () => {
+  const first = futureEvent({ id: "manual-fail-a" });
+  const second = { ...first, id: "manual-fail-b" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second }, tabCreateFailures: 1 });
+  const before = await harness.getState();
+  const chosen = Object.values(before.scheduled).find(record => record.eventId === first.id);
+  const response = await harness.send({ type: "kosaji.openNow", eventId: first.id, startMs: chosen.startMs });
+  assert.equal(response.ok, false);
+  const after = await harness.getState();
+  assert.deepEqual(after.skippedKeys, before.skippedKeys);
+  assert.deepEqual(after.scheduled, before.scheduled);
+  assert.equal(Object.keys(after.launchClaims).length, 0);
+  assert.equal(harness.alarms.size, 3);
+});
+
+test("manual completion failure retains both its durable claim and sibling suppression", async () => {
+  const first = futureEvent({ id: "manual-save-a" });
+  const second = { ...first, id: "manual-save-b" };
+  const events = { listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } };
+  const harness = await createHarness({ ...events, failSaveAfterTabCreate: true });
+  const records = Object.values((await harness.getState()).scheduled);
+  const chosen = records.find(record => record.eventId === first.id);
+  const sibling = records.find(record => record.eventId === second.id);
+  assert.equal((await harness.send({ type: "kosaji.openNow", eventId: first.id, startMs: chosen.startMs })).ok, false);
+  assert.equal(harness.tabs.length, 1);
+  const saved = await harness.getState();
+  assert.ok(saved.launchClaims[chosen.key]);
+  assert.ok(saved.skippedKeys.includes(sibling.key));
+  const restarted = await createHarness({ ...events, localState: saved });
+  await restarted.fireAlarm(sibling.alarmName);
+  assert.equal(restarted.tabs.length, 0);
+  assert.equal(Object.keys((await restarted.getState()).scheduled).length, 0);
+});
+
+test("disconnect intent remains durable when alarm or token cleanup fails", async () => {
+  for (const failure of ["alarms", "tokens"]) {
+    const event = futureEvent();
+    const options = { listedEvents: [event], eventById: { [event.id]: event } };
+    const harness = await createHarness(options);
+    const alarm = Object.keys((await harness.getState()).scheduled)[0];
+    if (failure === "alarms") harness.failNextAlarmRead();
+    else options.clearTokensFailure = true;
+    assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, false);
+    assert.equal((await harness.getState()).authorizationDisabled, true);
+    await harness.fireAlarm(alarm);
+    await harness.fireAlarm("kosaji.calendar.sync");
+    assert.equal(harness.tabs.length, 0);
+    assert.equal((await harness.getState()).connected, false);
+  }
+});
+
+test("alarm conflict detection uses the current Calendar group, including new meetings", async () => {
+  for (const change of ["cancelled", "declined", "moved", "added"]) {
+    const first = futureEvent({ id: "fresh-a" });
+    const second = { ...first, id: "fresh-b" };
+    const harness = await createHarness({ listedEvents: change === "added" ? [first] : [first, second], eventById: { [first.id]: first, [second.id]: second } });
+    const chosen = Object.values((await harness.getState()).scheduled).find(record => record.eventId === first.id);
+    const changed = change === "cancelled" ? { ...second, status: "cancelled" }
+      : change === "declined" ? { ...second, attendees: [{ self: true, responseStatus: "declined" }] }
+        : change === "moved" ? { ...second, start: { dateTime: new Date(chosen.startMs + 600_000).toISOString() } }
+          : second;
+    harness.setCalendarEvents([first, changed]);
+    await harness.fireAlarm(chosen.alarmName);
+    const state = await harness.getState();
+    assert.equal(harness.tabs.length, change === "added" ? 0 : 1, change);
+    assert.equal(state.pendingChoice ? state.pendingChoice.records.length : 0, change === "added" ? 2 : 0, change);
+  }
+});
+
+test("a failed conflict-group recheck never opens an automatic meeting", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const alarm = Object.keys((await harness.getState()).scheduled)[0];
+  options.listFailureStatus = 403;
+  await harness.fireAlarm(alarm);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.getState()).diagnostics.at(-1).outcome, "recheck_failed");
+});
+
+test("conflict-group network latency cannot extend the strict late deadline", async () => {
+  const start = Date.now() + 60_000;
+  const event = futureEvent({ start: { dateTime: new Date(start).toISOString() } });
+  const options = { nowMs: start - 1_000, listedEvents: [event], eventById: { [event.id]: event }, syncSettings: { maximumLateMinutes: 0 } };
+  const harness = await createHarness(options);
+  const alarm = Object.keys((await harness.getState()).scheduled)[0];
+  options.onListRequest = url => {
+    assert.equal(Date.parse(url.searchParams.get("timeMin")), start);
+    assert.equal(Date.parse(url.searchParams.get("timeMax")), start + 60_000);
+    options.nowMs = start + 1;
+  };
+  await harness.fireAlarm(alarm);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.getState()).diagnostics.at(-1).outcome, "stale_after_recheck");
+});
+
+test("claim-storage latency cannot extend an automatic launch deadline", async () => {
+  const start = Date.now() + 60_000;
+  const event = futureEvent({ start: { dateTime: new Date(start).toISOString() } });
+  const options = { nowMs: start - 1_000, listedEvents: [event], eventById: { [event.id]: event }, syncSettings: { maximumLateMinutes: 0 } };
+  const harness = await createHarness(options);
+  const alarm = Object.keys((await harness.getState()).scheduled)[0];
+  options.onClaimSave = () => { options.nowMs = start + 1; };
+  await harness.fireAlarm(alarm);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.getState()).diagnostics.at(-1).outcome, "stale_after_recheck");
+  assert.equal(Object.keys((await harness.getState()).launchClaims).length, 0);
+});
+
+test("a selected meeting changed during the group read stays closed", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const alarm = Object.keys((await harness.getState()).scheduled)[0];
+  options.onListRequest = () => {
+    harness.setCalendarEvents([{ ...event, conferenceData: undefined, description: "https://zoom.us/j/987654321" }]);
+    options.onListRequest = null;
+  };
+  await harness.fireAlarm(alarm);
+  assert.equal(harness.tabs.length, 0);
+  assert.ok((await harness.getState()).skippedKeys.length);
+});
+
+test("invalid legacy timing rejects even an already persisted alarm", async () => {
+  const event = futureEvent();
+  const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event }, syncSettings: { leadTimeMinutes: 0, maximumLateMinutes: 0 } });
+  const state = await harness.getState();
+  const record = Core.buildAlarmRecord(Core.normalizeEvent(event, Settings.DEFAULT_SETTINGS), Settings.DEFAULT_SETTINGS);
+  state.scheduled[record.alarmName] = record;
+  await harness.setState(state);
+  await harness.fireAlarm(record.alarmName);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(harness.getEventCalls.length, 0);
+});
+
+test("refresh reconciles pending choices without extending their retention", async () => {
+  const first = futureEvent({ id: "refresh-choice-a" });
+  const second = { ...first, id: "refresh-choice-b" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } });
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const before = (await harness.getState()).pendingChoice;
+  const changed = { ...first, description: "https://zoom.us/j/987654321", conferenceData: undefined };
+  harness.setCalendarEvents([changed, { ...second, status: "cancelled" }]);
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  const choice = (await harness.getState()).pendingChoice;
+  assert.equal(choice.createdAt, before.createdAt);
+  assert.equal(choice.records.length, 1);
+  assert.equal(choice.records[0].meetingUrl, "https://zoom.us/j/987654321");
+  assert.match([...harness.notifications.values()][0].message, /One meeting remains/u);
+  assert.equal(Object.keys((await harness.getState()).scheduled).length, 0);
+  assert.equal((await harness.send({ type: "kosaji.openChoice", choiceId: choice.id, key: choice.records[0].key })).ok, true);
+  assert.equal(harness.tabs[0].url, "https://zoom.us/j/987654321");
+});
+
+test("a chooser claim-save failure restores its choices and sibling eligibility", async () => {
+  const first = futureEvent({ id: "claim-fail-a" });
+  const second = { ...first, id: "claim-fail-b" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second }, failClaimSave: true });
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const before = await harness.getState();
+  const response = await harness.send({ type: "kosaji.openChoice", key: before.pendingChoice.records[0].key });
+  assert.equal(response.ok, false);
+  const after = await harness.getState();
+  assert.deepEqual(after.pendingChoices, before.pendingChoices);
+  assert.deepEqual(after.skippedKeys, before.skippedKeys);
+  assert.equal(harness.tabs.length, 0);
+});
+
+test("refresh removes pending choices when every meeting was cancelled or declined", async () => {
+  const first = futureEvent({ id: "remove-choice-a" });
+  const second = { ...first, id: "remove-choice-b" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } });
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  harness.setCalendarEvents([{ ...first, status: "cancelled" }, { ...second, attendees: [{ self: true, responseStatus: "declined" }] }]);
+  await harness.send({ type: "kosaji.refresh" });
+  assert.equal((await harness.getState()).pendingChoice, null);
+  assert.equal(harness.notifications.size, 0);
+});
+
+test("invalid zero-zero launch settings are rejected before persistence but can be disabled", async () => {
+  const harness = await createHarness();
+  const response = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 0, maximumLateMinutes: 0 } });
+  assert.equal(response.code, "INVALID_LAUNCH_TIMING");
+  assert.equal((await harness.send({ type: "kosaji.getSettings" })).settings.leadTimeMinutes, 3);
+  assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false, leadTimeMinutes: 0, maximumLateMinutes: 0 } })).ok, true);
+});
+
+test("dashboard refresh failure returns connected cached data and a visible error consistently", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const state = await harness.getState();
+  state.lastSyncAt = state.lastSyncAttemptAt = new Date(Date.now() - 300_000).toISOString();
+  await harness.setState(state);
+  options.listFailureStatus = 503;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await harness.send({ type: "kosaji.getDashboard" });
+    assert.equal(response.ok, true);
+    assert.equal(response.connected, true);
+    assert.equal(response.deck.events.length, 1);
+    assert.ok(response.lastSyncError);
+  }
+});
+
+test("dashboard does not hide a failure to persist its sync error", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const state = await harness.getState();
+  state.lastSyncAt = state.lastSyncAttemptAt = new Date(Date.now() - 300_000).toISOString();
+  await harness.setState(state);
+  options.listFailureStatus = 403;
+  harness.failNextStateSave();
+  const response = await harness.send({ type: "kosaji.getDashboard" });
+  assert.equal(response.ok, false);
+  assert.match(response.message, /Local storage write failed/u);
+});
+
+test("disabled launches stay closed after schedule replacement fails", async () => {
+  const event = futureEvent();
+  const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+  const alarm = Object.keys((await harness.getState()).scheduled)[0];
+  harness.failNextAlarmRead();
+  assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false } })).ok, false);
+  await harness.fireAlarm(alarm);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(harness.getEventCalls.length, 0);
+});
+
+test("manual Join can reopen a meeting after the click debounce", async () => {
+  const event = futureEvent();
+  const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+  const request = { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) };
+  assert.equal((await harness.send(request)).ok, true);
+  assert.equal((await harness.send(request)).ok, true);
+  assert.equal(harness.tabs.length, 1);
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  assert.equal((await harness.send(request)).ok, true);
+  assert.equal(harness.tabs.length, 2);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal(Object.keys((await harness.getState()).scheduled).length, 0);
+});
+
+test("manual Join can immediately reopen a closed meeting tab", async () => {
+  const event = futureEvent();
+  const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+  const request = { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) };
+  assert.equal((await harness.send(request)).ok, true);
+  await harness.closeTab(1);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.send(request)).ok, true);
+  assert.equal(harness.tabs.length, 1);
+});
+
+test("turning launch off clears existing alarms even when Calendar listing fails", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const names = Object.keys((await harness.getState()).scheduled);
+  assert.ok(names.length > 0);
+  options.listFailureStatus = 403;
+  await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false } });
+  for (const name of names) {
+    assert.equal(harness.alarms.has(name), false);
+    await harness.fireAlarm(name);
+  }
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(Object.keys((await harness.getState()).scheduled).length, 0);
+});
+
+test("manual Join re-checks Calendar and blocks a changed Zoom URL", async () => {
+  const listed = futureEvent();
+  const changed = {
+    ...listed,
+    conferenceData: {
+      entryPoints: [{
+        entryPointType: "video",
+        uri: "https://zoom.us/j/987654321"
+      }]
+    }
+  };
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: changed }
+  });
+  const normalized = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+
+  const response = await harness.send({
+    type: "kosaji.openNow",
+    eventId: normalized.id,
+    startMs: normalized.startMs
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "MEETING_CHANGED");
+  assert.equal(harness.tabs.length, 0);
+  assert.deepEqual(harness.getEventCalls, [listed.id]);
+});
+
+test("a stale simultaneous-meeting choice stays pending and does not open", async () => {
+  const listed = futureEvent();
+  const changed = {
+    ...listed,
+    start: { dateTime: new Date(Date.now() + (45 * 60_000)).toISOString() },
+    end: { dateTime: new Date(Date.now() + (75 * 60_000)).toISOString() }
+  };
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: changed }
+  });
+  const state = await harness.getState();
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const record = Core.buildAlarmRecord(event, Settings.DEFAULT_SETTINGS, new Date());
+  state.pendingChoice = {
+    createdAt: new Date().toISOString(),
+    startMs: record.startMs,
+    records: [record]
+  };
+  await harness.setState(state);
+
+  const response = await harness.send({
+    type: "kosaji.openChoice",
+    key: record.key
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "MEETING_CHANGED");
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.getState()).pendingChoice.records[0].key, record.key);
+});
+
+test("serialized message handling prevents two concurrent Join clicks opening twice", async () => {
+  const listed = futureEvent();
+  const gate = deferred();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed },
+    getEventGate: gate
+  });
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+
+  const first = harness.send({
+    type: "kosaji.openNow",
+    eventId: event.id,
+    startMs: event.startMs
+  });
+  const second = harness.send({
+    type: "kosaji.openNow",
+    eventId: event.id,
+    startMs: event.startMs
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(harness.getEventCalls.length, 1);
+  harness.releaseGetEventGate();
+  const responses = await Promise.all([first, second]);
+
+  assert.equal(responses.every((response) => response.ok), true);
+  assert.equal(harness.tabs.length, 1);
+  const state = await harness.getState();
+  assert.equal(state.openedKeys.includes(Core.meetingKey(event)), true);
+  assert.equal(state.skippedKeys.includes(Core.meetingKey(event)), false);
+});
+
+test("a durable launch claim is saved before the Zoom tab opens", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed }
+  });
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const response = await harness.send({
+    type: "kosaji.openNow",
+    eventId: event.id,
+    startMs: event.startMs
+  });
+
+  assert.equal(response.ok, true);
+  const key = Core.meetingKey(event);
+  const claimSaveIndex = harness.callLog.findIndex(
+    (entry) => entry.type === "state_save" && entry.launchClaims.includes(key)
+  );
+  const tabCreateIndex = harness.callLog.findIndex(
+    (entry) => entry.type === "tab_create" && entry.url === event.meetingUrl
+  );
+  assert.notEqual(claimSaveIndex, -1);
+  assert.notEqual(tabCreateIndex, -1);
+  assert.equal(claimSaveIndex < tabCreateIndex, true);
+  const state = await harness.getState();
+  assert.equal(Object.keys(state.launchClaims).length, 0);
+  assert.equal(state.openedKeys.includes(key), true);
+});
+
+test("a failed tab creation rolls back its durable launch claim", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed },
+    tabCreateFailures: 1
+  });
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const response = await harness.send({
+    type: "kosaji.openNow",
+    eventId: event.id,
+    startMs: event.startMs
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(harness.tabs.length, 0);
+  const state = await harness.getState();
+  assert.equal(Object.keys(state.launchClaims).length, 0);
+  assert.equal(state.openedKeys.includes(Core.meetingKey(event)), false);
+});
+
+test("skipping a meeting removes it from the chooser and preserves the alarm if saving fails", async () => {
+  const first = futureEvent({ id: "skip-first" });
+  const second = futureEvent({ id: "skip-second", start: first.start, end: first.end });
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } });
+  const event = Core.normalizeEvent(first);
+  const name = Core.alarmName(event);
+  const skip = raw => harness.send({ type: "kosaji.skipOnce", eventId: raw.id, startMs: event.startMs });
+  harness.failNextStateSave();
+  assert.equal((await skip(first)).ok, false);
+  assert.equal(harness.alarms.has(name), true);
+  await harness.fireAlarm(name);
+  const choice = (await harness.getState()).pendingChoice;
+  assert.equal((await skip(first)).ok, true);
+  const stale = await harness.send({ type: "kosaji.openChoice", choiceId: choice.id, key: Core.meetingKey(event) });
+  assert.equal(stale.code, "CHOICE_NOT_FOUND");
+  assert.equal((await harness.getState()).pendingChoice.records[0].eventId, second.id);
+  assert.equal((await skip(second)).ok, true);
+  assert.equal((await harness.getState()).pendingChoice, null);
+  assert.equal(harness.notifications.size, 0);
+  assert.equal(harness.tabs.length, 0);
+});
+
+test("a failed chooser launch restores the choice and does not skip its siblings", async () => {
+  const first = futureEvent({ id: "choice-a", summary: "Choice A" });
+  const second = futureEvent({
+    id: "choice-b",
+    summary: "Choice B",
+    start: first.start,
+    end: first.end
+  });
+  const harness = await createHarness({
+    listedEvents: [first, second],
+    eventById: { [first.id]: first, [second.id]: second },
+    tabCreateFailures: 1
+  });
+  const alarm = [...harness.alarms.keys()].find((name) => name.startsWith("kosaji.meeting."));
+  await harness.fireAlarm(alarm);
+  const before = await harness.getState();
+  const chosen = before.pendingChoice.records[0];
+  const sibling = before.pendingChoice.records[1];
+  const notificationId = [...harness.notifications.keys()][0];
+
+  const response = await harness.send({ type: "kosaji.openChoice", key: chosen.key });
+
+  assert.equal(response.ok, false);
+  assert.equal(harness.tabs.length, 0);
+  const after = await harness.getState();
+  assert.deepEqual(
+    after.pendingChoice.records.map((record) => record.key),
+    before.pendingChoice.records.map((record) => record.key)
+  );
+  assert.equal(after.skippedKeys.includes(sibling.key), false);
+  assert.equal(after.openedKeys.includes(chosen.key), false);
+  assert.equal(Object.keys(after.launchClaims).length, 0);
+  assert.equal(harness.notifications.has(notificationId), true);
+});
+
+test("a chooser completion save failure retains its claim across restart", async () => {
+  const first = futureEvent({ id: "choice-save-a" });
+  const second = futureEvent({ id: "choice-save-b", start: first.start, end: first.end });
+  const events = { listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } };
+  const harness = await createHarness({ ...events, failSaveAfterTabCreate: true });
+  await harness.fireAlarm([...harness.alarms.keys()].find(name => name.startsWith("kosaji.meeting.")));
+  const choice = (await harness.getState()).pendingChoice;
+  const chosen = choice.records[0];
+  const sibling = choice.records[1];
+
+  const response = await harness.send({ type: "kosaji.openChoice", key: chosen.key });
+  assert.equal(response.ok, false);
+  assert.equal(harness.tabs.length, 1);
+  const persisted = await harness.getState();
+  assert.equal(persisted.pendingChoice, null);
+  assert.equal(persisted.skippedKeys.includes(sibling.key), true);
+  assert.equal(Boolean(persisted.launchClaims[chosen.key]), true);
+
+  const restarted = await createHarness({ ...events, localState: persisted });
+  assert.equal((await restarted.getState()).openedKeys.includes(chosen.key), true);
+  assert.equal([...restarted.alarms.keys()].some(name => name.startsWith("kosaji.meeting.")), false);
+  assert.equal(restarted.tabs.length, 0);
+});
+
+test("failed refreshes preserve the last successful sync time and throttle dashboard retries", async () => {
+  const cached = Core.normalizeEvent(futureEvent(), Settings.DEFAULT_SETTINGS);
+  const successfulAt = new Date(Date.now() - (5 * 60_000)).toISOString();
+  const harness = await createHarness({
+    listFailureStatus: 403,
+    localState: {
+      connected: true,
+      authorizationDisabled: false,
+      lastSyncAt: successfulAt,
+      lastSyncAttemptAt: successfulAt,
+      lastSyncError: null,
+      events: [cached],
+      scheduled: {},
+      openedKeys: [],
+      skippedKeys: [],
+      launchClaims: {},
+      pendingChoice: null,
+      diagnostics: []
+    }
+  });
+
+  const afterFailure = await harness.getState();
+  assert.equal(afterFailure.lastSyncAt, successfulAt);
+  assert.notEqual(afterFailure.lastSyncAttemptAt, successfulAt);
+  assert.equal(afterFailure.events.length, 1);
+  assert.equal(harness.listRequestCount, 1);
+
+  const dashboard = await harness.send({ type: "kosaji.getDashboard" });
+  assert.equal(dashboard.ok, true);
+  assert.equal(harness.listRequestCount, 1);
+  assert.equal(dashboard.lastSyncAt, successfulAt);
+  assert.match(dashboard.lastSyncError, /Could not refresh/u);
+});
+
+test("expired calendar cache and meeting choices are removed from local state", async () => {
+  const cached = Core.normalizeEvent(futureEvent(), Settings.DEFAULT_SETTINGS);
+  const record = Core.buildAlarmRecord(cached, Settings.DEFAULT_SETTINGS, new Date());
+  const oldSync = new Date(Date.now() - (25 * 60 * 60_000)).toISOString();
+  const harness = await createHarness({
+    listFailureStatus: 403,
+    localState: {
+      connected: true,
+      authorizationDisabled: false,
+      lastSyncAt: oldSync,
+      lastSyncAttemptAt: oldSync,
+      lastSyncError: null,
+      events: [cached],
+      scheduled: { [record.alarmName]: record },
+      openedKeys: [],
+      skippedKeys: [],
+      launchClaims: { [record.key]: Date.now() - (25 * 60 * 60_000) },
+      pendingChoice: {
+        createdAt: oldSync,
+        startMs: record.startMs,
+        records: [record]
+      },
+      diagnostics: []
+    }
+  });
+
+  const state = await harness.getState();
+  assert.deepEqual(state.events, []);
+  assert.deepEqual(state.scheduled, {});
+  assert.deepEqual(state.launchClaims, {});
+  assert.equal(state.pendingChoice, null);
+  assert.equal(state.lastSyncAt, oldSync);
+});
+
+test("a meeting choice expires after two hours even while the event cache is current", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed }
+  });
+  const state = await harness.getState();
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const record = Core.buildAlarmRecord(event, Settings.DEFAULT_SETTINGS, new Date());
+  state.pendingChoice = {
+    createdAt: new Date(Date.now() - (2 * 60 * 60_000) - 1).toISOString(),
+    startMs: record.startMs,
+    records: [record]
+  };
+
+  await harness.setState(state);
+  assert.equal((await harness.getState()).pendingChoice, null);
+});
+
+test("diagnostic retention removes expired and implausibly future records", async () => {
+  const now = Date.now();
+  const harness = await createHarness({
+    localState: {
+      connected: false,
+      authorizationDisabled: true,
+      lastSyncAt: new Date(now).toISOString(),
+      lastSyncAttemptAt: null,
+      lastSyncError: null,
+      events: [],
+      scheduled: {},
+      openedKeys: [],
+      skippedKeys: [],
+      launchClaims: {},
+      pendingChoice: null,
+      diagnostics: [
+        { at: new Date(now - (31 * 24 * 60 * 60_000)).toISOString(), outcome: "old" },
+        { at: new Date(now).toISOString(), outcome: "current" },
+        { at: new Date(now + (5 * 60_000)).toISOString(), outcome: "future" }
+      ]
+    }
+  });
+
+  const state = await harness.getState();
+  assert.deepEqual(state.diagnostics.map((entry) => entry.outcome), ["current"]);
+});
+
+test("a failed launch-claim storage write prevents the Zoom tab from opening", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed },
+    failClaimSave: true
+  });
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const response = await harness.send({
+    type: "kosaji.openNow",
+    eventId: event.id,
+    startMs: event.startMs
+  });
+
+  assert.equal(response.ok, false);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(Object.keys((await harness.getState()).launchClaims).length, 0);
+});
+
+test("a launch claim recovered after interruption prevents a duplicate Zoom tab", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed }
+  });
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const state = await harness.getState();
+  state.launchClaims[Core.meetingKey(event)] = Date.now();
+  await harness.setState(state);
+
+  const response = await harness.send({
+    type: "kosaji.openNow",
+    eventId: event.id,
+    startMs: event.startMs
+  });
+
+  assert.equal(response.ok, true);
+  assert.equal(harness.tabs.length, 0);
+  const finalState = await harness.getState();
+  assert.equal(Object.keys(finalState.launchClaims).length, 0);
+  assert.equal(finalState.openedKeys.includes(Core.meetingKey(event)), true);
+});
+
+test("simultaneous alarms produce one chooser and open neither meeting", async () => {
+  const first = futureEvent({ id: "meeting-a", summary: "Meeting A" });
+  const second = futureEvent({
+    id: "meeting-b",
+    summary: "Meeting B",
+    start: first.start,
+    end: first.end
+  });
+  const harness = await createHarness({
+    listedEvents: [first, second],
+    eventById: {
+      [first.id]: first,
+      [second.id]: second
+    }
+  });
+  const meetingAlarms = [...harness.alarms.keys()].filter(
+    (name) => name.startsWith("kosaji.meeting.")
+  );
+  assert.equal(meetingAlarms.length, 2);
+
+  const firstAlarm = harness.fireAlarm(meetingAlarms[0]);
+  const secondAlarm = harness.fireAlarm(meetingAlarms[1]);
+  await Promise.all([firstAlarm, secondAlarm]);
+
+  const state = await harness.getState();
+  assert.equal(state.pendingChoice.records.length, 2);
+  assert.equal(Object.keys(state.scheduled).length, 0);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(harness.notifications.size, 1);
+  assert.equal(harness.getEventCalls.length, 1);
+});
+
+test("rapid conflict-notification clicks open only one chooser tab", async () => {
+  const first = futureEvent({ id: "meeting-a", summary: "Meeting A" });
+  const second = futureEvent({
+    id: "meeting-b",
+    summary: "Meeting B",
+    start: first.start,
+    end: first.end
+  });
+  const harness = await createHarness({
+    listedEvents: [first, second],
+    eventById: { [first.id]: first, [second.id]: second }
+  });
+  const meetingAlarms = [...harness.alarms.keys()].filter(
+    (name) => name.startsWith("kosaji.meeting.")
+  );
+  await Promise.all(meetingAlarms.map((name) => harness.fireAlarm(name)));
+  const notificationId = [...harness.notifications.keys()][0];
+
+  await harness.clickNotification(notificationId, 2);
+
+  assert.equal(harness.tabs.length, 1);
+  assert.equal(new URL(harness.tabs[0].url).searchParams.get("choice"), String((await harness.getState()).pendingChoice.startMs));
+});
+
+test("pause, resume, disconnect, and explicit reconnect preserve user intent", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed }
+  });
+
+  const paused = await harness.send({ type: "kosaji.pauseToday" });
+  assert.equal(paused.ok, true);
+  assert.equal(paused.paused, true);
+  assert.equal(
+    [...harness.alarms.keys()].some((name) => name.startsWith("kosaji.meeting.")),
+    false
+  );
+
+  const resumed = await harness.send({ type: "kosaji.resume" });
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.paused, false);
+  assert.equal(
+    [...harness.alarms.keys()].some((name) => name.startsWith("kosaji.meeting.")),
+    true
+  );
+
+  const disconnected = await harness.send({ type: "kosaji.disconnect" });
+  assert.equal(disconnected.ok, true);
+  assert.equal(disconnected.connected, false);
+  assert.equal((await harness.getState()).authorizationDisabled, true);
+
+  const refreshed = await harness.send({ type: "kosaji.refresh" });
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.connected, false);
+
+  const reconnected = await harness.send({ type: "kosaji.authorize" });
+  assert.equal(reconnected.ok, true);
+  assert.equal(reconnected.connected, true);
+  assert.equal((await harness.getState()).authorizationDisabled, false);
+});
+
+test("Chrome alarm API failures are surfaced instead of silently ignored", async () => {
+  const harness = await createHarness();
+  await assert.rejects(harness.probeAlarmRead(), /Alarm read failed/u);
+  await assert.rejects(harness.probeAlarmCreation(), /Alarm creation failed/u);
+});
+
+test("an automatic launch stays skipped when the Zoom URL changed at re-check", async () => {
+  const listed = futureEvent();
+  const changed = {
+    ...listed,
+    conferenceData: {
+      entryPoints: [{
+        entryPointType: "video",
+        uri: "https://zoom.us/j/987654321"
+      }]
+    }
+  };
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: changed }
+  });
+  const meetingAlarm = [...harness.alarms.keys()].find(
+    (name) => name.startsWith("kosaji.meeting.")
+  );
+
+  await harness.fireAlarm(meetingAlarm);
+
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const state = await harness.getState();
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(state.skippedKeys.includes(Core.meetingKey(event)), true);
+  assert.equal(Object.keys(state.scheduled).length, 0);
+  assert.equal(harness.notifications.size, 1);
+});
+
+test("an automatic launch rejects a meeting shortened to end before re-check", async () => {
+  const listed = futureEvent({
+    start: { dateTime: new Date(Date.now() - 60_000).toISOString() }
+  });
+  const changed = { ...listed, end: { dateTime: new Date(Date.now() - 1_000).toISOString() } };
+  const harness = await createHarness({
+    listedEvents: [listed], eventById: { [listed.id]: changed }
+  });
+  const alarm = [...harness.alarms.keys()].find(name => name.startsWith("kosaji.meeting."));
+  assert.ok(alarm);
+  await harness.fireAlarm(alarm);
+  assert.equal(harness.tabs.length, 0);
+  const key = Core.meetingKey(Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS));
+  assert.equal((await harness.getState()).skippedKeys.includes(key), true);
+});
+
+test("an automatic launch stays skipped when Calendar re-check fails", async () => {
+  const listed = futureEvent();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: {}
+  });
+  const meetingAlarm = [...harness.alarms.keys()].find(
+    (name) => name.startsWith("kosaji.meeting.")
+  );
+
+  await harness.fireAlarm(meetingAlarm);
+
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const state = await harness.getState();
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(state.skippedKeys.includes(Core.meetingKey(event)), true);
+  assert.equal(Object.keys(state.scheduled).length, 0);
+  assert.equal(harness.notifications.size, 1);
+});
+
+test("an automatic launch that becomes too late during re-check stays closed", async () => {
+  const start = new Date(Date.now() + 150);
+  const listed = futureEvent({
+    start: { dateTime: start.toISOString() },
+    end: { dateTime: new Date(start.getTime() + 30 * 60_000).toISOString() }
+  });
+  const gate = deferred();
+  const harness = await createHarness({
+    listedEvents: [listed],
+    eventById: { [listed.id]: listed },
+    getEventGate: gate,
+    syncSettings: { maximumLateMinutes: 0 }
+  });
+  const meetingAlarm = [...harness.alarms.keys()].find(
+    (name) => name.startsWith("kosaji.meeting.")
+  );
+
+  const firing = harness.fireAlarm(meetingAlarm);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  harness.releaseGetEventGate();
+  await firing;
+
+  assert.equal(harness.tabs.length, 0);
+  const event = Core.normalizeEvent(listed, Settings.DEFAULT_SETTINGS);
+  const state = await harness.getState();
+  assert.equal(state.skippedKeys.includes(Core.meetingKey(event)), true);
+  assert.equal(state.diagnostics.at(-1).outcome, "stale_after_recheck");
+});
+
+async function twoChoiceGroups() {
+  const base = futureEvent({ id: "a" });
+  const later = futureEvent({ id: "c", start: { dateTime: new Date(new Date(base.start.dateTime).getTime() + 60000).toISOString() } });
+  const events = [base, { ...base, id: "b" }, later, { ...later, id: "d" }];
+  const h = await createHarness({ listedEvents: events, eventById: Object.fromEntries(events.map(event => [event.id, event])) });
+  const records = Object.values((await h.getState()).scheduled);
+  return { h, events, first: records.find(record => record.eventId === "a"), second: records.find(record => record.eventId === "c") };
+}
+
+test("pending groups survive restart and old notification buttons target only their group", async () => {
+  const { h, events, first, second } = await twoChoiceGroups();
+  await h.fireAlarm(first.alarmName);
+  await h.fireAlarm(second.alarmName);
+  const saved = await h.getState();
+  assert.equal(Object.keys(saved.pendingChoices).length, 2);
+  const restarted = await createHarness({ localState: saved, listedEvents: events, eventById: Object.fromEntries(events.map(event => [event.id, event])) });
+  assert.equal(Object.keys((await restarted.getState()).pendingChoices).length, 2);
+  assert.equal(Object.keys((await restarted.getState()).scheduled).length, 0);
+  await restarted.clickNotificationButton(`kosaji.conflict.${first.startMs}`, 1);
+  const state = await restarted.getState();
+  assert.equal(Object.keys(state.pendingChoices).length, 1);
+  assert.equal(state.pendingChoice.id, String(second.startMs));
+  assert.ok(state.skippedKeys.includes(first.key));
+  assert.ok(!state.skippedKeys.includes(second.key));
+  await restarted.clickNotificationButton(`kosaji.conflict.${first.startMs}`, 1);
+  await restarted.clickNotification(`kosaji.conflict.${first.startMs}`);
+  assert.equal(restarted.tabs.length, 0);
+  assert.equal(Object.keys((await restarted.getState()).pendingChoices).length, 1);
+  const stale = await restarted.send({ type: "kosaji.openChoice", key: second.key, choiceId: String(first.startMs) });
+  assert.equal(stale.code, "CHOICE_NOT_FOUND");
+  assert.equal((await restarted.send({ type: "kosaji.skipPendingChoice" })).code, "CHOICE_NOT_FOUND");
+});
+
+test("choice save failure preserves earlier choices and new group alarms", async () => {
+  const { h, first, second } = await twoChoiceGroups();
+  await h.fireAlarm(first.alarmName);
+  h.failNextStateSave();
+  await h.fireAlarm(second.alarmName);
+  await h.waitForIdle();
+  const state = await h.getState();
+  assert.equal(Object.keys(state.pendingChoices).length, 1);
+  assert.equal(state.pendingChoice.id, String(first.startMs));
+  assert.ok(h.alarms.has(second.alarmName));
+  await h.fireAlarm(second.alarmName);
+  assert.equal(Object.keys((await h.getState()).pendingChoices).length, 2);
+});

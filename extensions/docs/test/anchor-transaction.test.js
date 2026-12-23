@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { commitAnchor, markAnchorWriteStarted, rollbackAnchor } from "../packages/extension/src/anchor-transaction.js";
+
+const context = { documentId: "1Abcdefghijklmnop", chromeTabId: 7 };
+const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4Tu⟧";
+const snapshot = (text) => ({ revisionId: "revision", body: { content: [{ paragraph: { elements: [
+  { startIndex: 1, textRun: { content: text.slice(0, 8) } },
+  { startIndex: 9, textRun: { content: text.slice(8) } },
+] } }] } });
+
+test("reconciles a committed deletion after response loss without local Undo", async () => {
+  const messages = [];
+  let read = 0;
+  const success = await rollbackAnchor({
+    context, token: "synthetic", anchor, remoteWriteAttempted: true,
+    chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message); return { ok: true, removed: true }; } } },
+    getDocument: async () => snapshot(read++ === 0 ? anchor : ""),
+    batchUpdate: async () => { throw new Error("response lost"); },
+  });
+  assert.equal(success, true);
+  assert.equal(read, 2);
+  assert.deepEqual(messages.map((message) => message.type), ["kosaji.anchorWriteStarted", "kosaji.commitAnchor"]);
+  assert.ok(messages.every((message) => message.documentId === context.documentId));
+});
+
+test("failed or unreadable remote cleanup remains incomplete and never calls Undo", async () => {
+  for (const readFailure of [false, true]) {
+    const messages = [];
+    const success = await rollbackAnchor({
+      context, token: "synthetic", anchor, remoteWriteAttempted: true,
+      chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message); return { ok: true, removed: true }; } } },
+      getDocument: async () => { if (readFailure) throw new Error("read unavailable"); return snapshot(anchor); },
+      batchUpdate: async () => { throw new Error("revision conflict or lost response"); },
+    });
+    assert.equal(success, false);
+    assert.equal(messages.some((message) => message.type === "kosaji.rollbackAnchor"), false);
+  }
+});
+
+test("local Undo is allowed only before any remote write was attempted", async () => {
+  const messages = [];
+  const success = await rollbackAnchor({
+    context, token: "synthetic", anchor, remoteWriteAttempted: false,
+    chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message); return { ok: true, removed: true }; } } },
+    getDocument: async () => { throw new Error("first read unavailable"); },
+    batchUpdate: async () => assert.fail("no remote mutation expected"),
+  });
+  assert.equal(success, true);
+  assert.deepEqual(messages.map((message) => message.type), ["kosaji.rollbackAnchor"]);
+});
+
+test("missing revisions never permit an unguarded anchor deletion or Undo after a remote write", async () => {
+  for (const remoteWriteAttempted of [false, true]) {
+    const document = snapshot(anchor);
+    delete document.revisionId;
+    const messages = [];
+    const success = await rollbackAnchor({
+      context, token: "synthetic", anchor, remoteWriteAttempted,
+      chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message); return { ok: true, removed: true }; } } },
+      getDocument: async () => document,
+      batchUpdate: async () => assert.fail("missing revision must prevent deletion"),
+    });
+    assert.equal(success, !remoteWriteAttempted);
+    assert.deepEqual(messages.map(message => message.type), remoteWriteAttempted ? [] : ["kosaji.rollbackAnchor"]);
+  }
+});
+
+test("local cleanup without a revision still expires instead of reporting an unconfirmed Undo", async () => {
+  const document = snapshot(anchor);
+  delete document.revisionId;
+  const success = await rollbackAnchor({
+    context, token: "synthetic", anchor, remoteWriteAttempted: false, deadlineAt: Date.now() + 15,
+    chromeApi: { tabs: { sendMessage: () => new Promise(() => {}) } },
+    getDocument: async () => document,
+    batchUpdate: async () => assert.fail("no revision means no remote cleanup"),
+  });
+  assert.equal(success, false);
+});
+
+test("cleanup has one total deadline and a late read cannot start another mutation", async () => {
+  let finishRead;
+  const messages = [];
+  const success = await rollbackAnchor({
+    context, token: "synthetic", anchor, remoteWriteAttempted: true, deadlineAt: Date.now() + 15,
+    chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message); return { ok: true }; } } },
+    getDocument: () => new Promise((resolve) => { finishRead = resolve; }),
+    batchUpdate: () => assert.fail("expired cleanup must not write"),
+  });
+  assert.equal(success, false);
+  finishRead(snapshot(anchor));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(messages.length, 0);
+});
+
+test("anchor handshakes stop waiting on cancellation and an unavailable commit acknowledgement", async () => {
+  const chromeApi = { tabs: { sendMessage: () => new Promise(() => {}) } };
+  const controller = new AbortController();
+  const pending = markAnchorWriteStarted(chromeApi, context, anchor, { deadlineAt: Date.now() + 1000, signal: controller.signal });
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort();
+  await assert.rejects(pending, { code: "CANCELLED" });
+  await commitAnchor(chromeApi, context, anchor, { deadlineAt: Date.now() + 15 });
+  await assert.rejects(markAnchorWriteStarted({ tabs: { sendMessage: async () => ({ ok: false }) } }, context, anchor), { code: "ANCHOR_EXPIRED" });
+});

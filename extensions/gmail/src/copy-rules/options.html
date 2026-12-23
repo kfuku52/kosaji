@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="copy_rules_page_title">Kosaji Mail - Copy Rules</title>
+    <link rel="stylesheet" href="../settings-shell.css">
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main class="page copy-rules-module">
+      <header class="app-header">
+        <img class="brand-mark" src="../../assets/icon-48.png" alt="">
+        <div>
+          <h1>Kosaji Mail</h1>
+          <p data-i18n="brand_tagline">Keep inbox, compose, and reply workflows moving.</p>
+        </div>
+      </header>
+
+      <nav class="module-nav" aria-label="Kosaji modules" data-i18n-aria-label="modules_navigation_label">
+        <a href="../options.html#inbox-guard" data-i18n="module_inbox_guard">Inbox Guard</a>
+        <a href="../options.html#reply-view" data-i18n="module_reply_view">Reply View</a>
+        <a href="../options.html#copy-rules" data-i18n="module_copy_rules">Copy Rules</a>
+      </nav>
+
+      <div class="module-header">
+        <div>
+          <h2 data-i18n="module_copy_rules">Copy Rules</h2>
+          <p data-i18n="copy_rules_description">Automatically add CC or BCC recipients to Gmail drafts.</p>
+        </div>
+        <label class="switch">
+          <input id="copy-rules-enabled" type="checkbox">
+          <span data-i18n="copy_rules_enabled">Enabled</span>
+        </label>
+      </div>
+
+      <section class="panel settings-section">
+        <div class="panel-heading">
+          <h3 data-i18n="copy_rules_rules_heading">Rules</h3>
+          <button id="copy-rules-add-rule" class="primary" type="button" data-i18n="copy_rules_add_rule">Add Rule</button>
+        </div>
+        <div id="copy-rules-list" class="rules"></div>
+        <p id="copy-rules-empty-state" class="empty" data-i18n="copy_rules_empty_state">No rules yet. Add a CC or BCC recipient to get started.</p>
+        <p id="copy-rules-rule-limit" class="limit-note"></p>
+      </section>
+
+      <section class="panel settings-section">
+        <h3 data-i18n="copy_rules_behavior_heading">Behavior</h3>
+        <label class="checkbox">
+          <input id="copy-rules-guard-before-send" type="checkbox">
+          <span data-i18n="copy_rules_verify_before_send">Verify copy rules before sending</span>
+        </label>
+        <label class="checkbox">
+          <input id="copy-rules-show-status" type="checkbox">
+          <span data-i18n="copy_rules_show_status">Show a small status message after recipients are added</span>
+        </label>
+      </section>
+
+      <footer class="settings-actions actions">
+        <button id="copy-rules-save" class="primary" type="button" data-i18n="button_save">Save</button>
+        <button id="copy-rules-export" class="secondary" type="button" data-i18n="button_export">Export</button>
+        <button id="copy-rules-import" class="secondary" type="button" data-i18n="button_import">Import</button>
+        <button id="copy-rules-reset" class="secondary" type="button" data-i18n="button_reset">Reset</button>
+        <input id="copy-rules-import-file" type="file" accept="application/json,.json" hidden>
+        <span id="copy-rules-dirty-indicator" class="dirty-indicator" role="status" aria-live="polite" aria-atomic="true"></span>
+        <span id="copy-rules-status" role="status" aria-live="polite" aria-atomic="true"></span>
+      </footer>
+    </main>
+
+    <template id="copy-rules-rule-template">
+      <div class="rule">
+        <label>
+          <span data-i18n="copy_rules_type">Type</span>
+          <select data-field="mode">
+            <option value="bcc" data-i18n="copy_rules_mode_bcc">BCC</option>
+            <option value="cc" data-i18n="copy_rules_mode_cc">CC</option>
+          </select>
+        </label>
+        <label class="account">
+          <span data-i18n="copy_rules_gmail_account">Gmail account (blank = all)</span>
+          <input data-field="account-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="All accounts" data-i18n-placeholder="copy_rules_all_accounts">
+          <span data-field="account-error" class="field-error" aria-live="polite" aria-atomic="true"></span>
+        </label>
+        <label class="recipient">
+          <span data-i18n="copy_rules_recipient">Recipient</span>
+          <select data-field="recipient-type">
+            <option value="email" data-i18n="copy_rules_recipient_email">Email address</option>
+            <option value="self" data-i18n="copy_rules_recipient_self">Self (current Gmail account)</option>
+          </select>
+        </label>
+        <label class="recipient">
+          <span data-i18n="copy_rules_recipient_email">Email address</span>
+          <input data-field="recipient" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="name@example.com">
+          <span data-field="error" class="field-error" aria-live="polite" aria-atomic="true"></span>
+        </label>
+        <label class="checkbox compact">
+          <input data-field="enabled" type="checkbox">
+          <span data-i18n="copy_rules_rule_on">On</span>
+        </label>
+        <button data-action="remove" class="icon-button" type="button" aria-label="Remove rule" data-i18n="copy_rules_remove" data-i18n-aria-label="copy_rules_remove_aria_label">Remove</button>
+      </div>
+    </template>
+
+    <script src="../i18n.js"></script>
+    <script src="settings.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

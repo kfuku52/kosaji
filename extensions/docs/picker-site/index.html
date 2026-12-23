@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="strict-origin">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com; connect-src https://apis.google.com https://*.google.com https://*.googleapis.com; frame-src https://docs.google.com https://accounts.google.com https://*.google.com"
+    >
+    <title>Kosaji Cite — Choose a Google Doc</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="./kosaji-mark.svg" alt="">
+        <div>
+          <h1>Kosaji Cite</h1>
+          <p>Choose one Google Doc to grant per-file access.</p>
+        </div>
+      </header>
+      <section class="picker-shell" aria-labelledby="status">
+        <p id="status" role="status" aria-live="polite">
+          Loading Google Drive Picker…
+        </p>
+      </section>
+      <button id="picker-recovery" type="button" hidden>
+        Picker not responding? Close and try again
+      </button>
+      <p class="privacy-note">
+        The short-lived Google token stays in this browser window and is sent
+        only to Google. Kosaji returns only the selected document IDs to the
+        extension.
+      </p>
+    </main>
+    <script defer src="./config.js"></script>
+    <script defer src="./picker.js"></script>
+  </body>
+</html>

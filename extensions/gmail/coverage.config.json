@@ -1,0 +1,12 @@
+{
+  "roots": [
+    "src",
+    "prototype/ai-reply/calendar"
+  ],
+  "exclusions": {},
+  "minimum": {
+    "lines": 84,
+    "functions": 94,
+    "branches": 77
+  }
+}

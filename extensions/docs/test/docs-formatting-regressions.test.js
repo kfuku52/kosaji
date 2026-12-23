@@ -1,0 +1,227 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildActiveFieldBatch, buildCitationField, buildConvertPlaceholdersRequests,
+  buildInsertRichTextRequests, buildRemoveFieldCodeRequests, buildReplaceFieldTextRequests,
+  listCitationPlaceholders, parseSafeHtml, textStyleAt,
+} from "../packages/core/src/index.js";
+
+const black = { color: { rgbColor: { red: 0, green: 0, blue: 0 } } };
+const defaults = { foregroundColor: black, fontSize: { magnitude: 10, unit: "PT" },
+  weightedFontFamily: { fontFamily: "Arial", weight: 400 }, bold: false, italic: false,
+  underline: false, baselineOffset: "NONE" };
+const sourceStyle = { ...defaults, link: { url: "https://example.org/existing" },
+  fontSize: { magnitude: 16, unit: "PT" }, weightedFontFamily: { fontFamily: "Georgia", weight: 400 },
+  italic: true, strikethrough: true, smallCaps: true,
+  backgroundColor: { color: { rgbColor: { red: 1, green: 1, blue: 0 } } } };
+
+// A bounded, independently authored model of the documented Docs link effects:
+// insertText inherits adjacent styling; setting a link changes defaults and
+// overlapping URLs; clearing a link inherits/defaults unspecified properties.
+function applyBatch(text, style, requests) {
+  const cells = [{ text: "", style: defaults }, ...text.split("").map((text, index) => ({ text,
+    style: structuredClone(Array.isArray(style) ? style[index] : style) }))];
+  for (const request of requests) {
+    if (request.deleteContentRange) {
+      const { startIndex, endIndex } = request.deleteContentRange.range;
+      cells.splice(startIndex, endIndex - startIndex);
+    } else if (request.insertText) {
+      const { location, text } = request.insertText;
+      const inherited = cells[location.index - 1]?.style ?? defaults;
+      const retained = text.replace(/[\u0000-\u0008\u000c-\u001f\ue000-\uf8ff]/g, "");
+      cells.splice(location.index, 0, ...retained.split("").map(text => ({ text, style: structuredClone(inherited) })));
+    } else if (request.updateTextStyle) {
+      const { range, textStyle, fields } = request.updateTextStyle;
+      const mask = fields.split(",");
+      if (mask.includes("link") && textStyle.link) {
+        const expanded = new Set();
+        for (let index = range.startIndex; index < range.endIndex; index++) {
+          const url = cells[index]?.style.link?.url;
+          if (!url) continue;
+          let from = index;
+          let to = index;
+          while (from > 1 && cells[from - 1].style.link?.url === url && cells[from - 1].text !== "\n") from--;
+          while (to + 1 < cells.length && cells[to + 1].style.link?.url === url && cells[to + 1].text !== "\n") to++;
+          for (let affected = from; affected <= to; affected++) expanded.add(affected);
+        }
+        for (const index of expanded) cells[index].style.link = structuredClone(textStyle.link);
+      }
+      const preceding = cells[range.startIndex - 1]?.style;
+      for (let index = range.startIndex; index < range.endIndex; index++) {
+        assert.ok(cells[index], "a request must stay inside text actually retained by Docs");
+        const cell = cells[index];
+        if (mask.includes("link")) {
+          if (textStyle.link) {
+            cell.style.foregroundColor = { color: { rgbColor: { red: 0, green: 0, blue: 1 } } };
+            cell.style.underline = true;
+          } else {
+            cell.style = structuredClone(preceding?.link ? defaults : preceding ?? defaults);
+            delete cell.style.link;
+          }
+        }
+        for (const property of mask) {
+          if (textStyle[property] !== undefined) cell.style[property] = structuredClone(textStyle[property]);
+          else if (defaults[property] !== undefined) cell.style[property] = structuredClone(defaults[property]);
+          else delete cell.style[property];
+        }
+      }
+    }
+  }
+  return cells;
+}
+
+function fixtureField(renderedText = "(Fixture, 2006)") {
+  const encoded = buildCitationField([{
+    itemKey: "HVG8QRU8", itemUri: "http://zotero.org/users/123456/items/HVG8QRU8",
+    itemData: { type: "article-journal", title: "Fixture" }, options: {},
+  }], { fieldId: "Ab3xY9", citationId: "Citation01", renderedText });
+  return { ...encoded, code: encoded.fieldCode, entries: [{ namedRangeId: "fixture-range" }],
+    range: { tabId: "t.0", startIndex: 8, endIndex: 12 } };
+}
+
+test("insertion, refresh and rich text isolate links without changing neighboring URLs or fonts", () => {
+  const field = fixtureField();
+  const options = { superscript: false, textStyle: sourceStyle };
+  const html = '<i>🧪Text</i> <a href="https://www.zotero.org/?placeholder_1">[1]</a> end';
+  const cases = [
+    { ...buildActiveFieldBatch(field.range, field, options), text: field.renderedText, linkUrl: field.linkUrl },
+    { ...buildReplaceFieldTextRequests(field, "<i>🧪Text</i> end", options), linkUrl: field.linkUrl },
+    { ...buildInsertRichTextRequests(field.range, html, options), placeholder: true },
+  ];
+  for (const batch of cases) {
+    const cells = applyBatch("Before MARK After\n", sourceStyle, batch.requests);
+    assert.equal(cells.slice(1).map(cell => cell.text).join(""), `Before ${batch.text} After\n`);
+    for (const cell of [...cells.slice(1, 8), ...cells.slice(8 + batch.text.length)]) {
+      assert.deepEqual(cell.style, sourceStyle, "surrounding hyperlinks and typography must stay intact");
+    }
+    for (const cell of cells.slice(8, 8 + batch.text.length)) {
+      assert.deepEqual(cell.style.fontSize, sourceStyle.fontSize);
+      assert.deepEqual(cell.style.weightedFontFamily, sourceStyle.weightedFontFamily);
+      assert.deepEqual(cell.style.backgroundColor, sourceStyle.backgroundColor);
+      assert.equal(cell.style.smallCaps, true);
+      if (batch.linkUrl) assert.equal(cell.style.link?.url, batch.linkUrl);
+    }
+    if (batch.placeholder) {
+      const index = batch.text.indexOf("[1]");
+      assert.equal(cells[8 + index].style.link.url, "https://www.zotero.org/?placeholder_1");
+      assert.equal(cells[8].style.link, undefined, "plain rich text must not retain an adjacent field link");
+      assert.equal(cells.at(-8).style.link, undefined);
+      assert.equal(cells[8 + index].style.underline, false);
+      assert.deepEqual(cells[8 + index].style.foregroundColor, black);
+    }
+  }
+});
+
+test("placeholder conversion does not introduce link underlining", () => {
+  const field = fixtureField();
+  const style = { ...sourceStyle, link: { url: "https://www.zotero.org/?placeholder_1" } };
+  const requests = buildConvertPlaceholdersRequests([{ range: { startIndex: 1, endIndex: 4 } }], [field]);
+  const cells = applyBatch("[1]\n", style, requests);
+  for (const cell of cells.slice(1, 4)) {
+    assert.equal(cell.style.link.url, field.linkUrl);
+    assert.equal(cell.style.underline, false);
+    assert.deepEqual(cell.style.foregroundColor, black);
+    assert.deepEqual(cell.style.fontSize, sourceStyle.fontSize);
+  }
+});
+
+test("placeholder conversion preserves deliberately underlined runs without spreading them", () => {
+  const field = fixtureField();
+  const style = { ...sourceStyle, link: { url: "https://www.zotero.org/?placeholder_1" } };
+  const document = { tabs: [{ tabProperties: { tabId: "t.0" }, documentTab: { body: { content: [{ paragraph: {
+    elements: [
+      { startIndex: 1, endIndex: 2, textRun: { content: "[", textStyle: { ...style, underline: true } } },
+      { startIndex: 2, endIndex: 3, textRun: { content: "1", textStyle: style } },
+      { startIndex: 3, endIndex: 4, textRun: { content: "]", textStyle: { ...style, underline: true } } },
+    ],
+  } }] } } }] };
+  const placeholders = listCitationPlaceholders(document, ["placeholder_1"]);
+  const cells = applyBatch("[1]\n", style, buildConvertPlaceholdersRequests(placeholders, [field]));
+  assert.deepEqual(cells.slice(1, 4).map(cell => cell.style.underline), [true, false, true]);
+  assert.ok(cells.slice(1, 4).every(cell => cell.style.link.url === field.linkUrl));
+});
+
+test("removing field code removes the active link while preserving each text run's formatting", () => {
+  const field = { ...fixtureField(), range: { tabId: "t.0", startIndex: 1, endIndex: 4 } };
+  const fieldStyle = { ...sourceStyle, link: { url: field.linkUrl } };
+  const styles = [fieldStyle, { ...fieldStyle, bold: true, italic: false, baselineOffset: "SUPERSCRIPT" }];
+  const document = { tabs: [{ tabProperties: { tabId: "t.0" }, documentTab: { body: { content: [{ paragraph: {
+    elements: [
+      { startIndex: 1, endIndex: 2, textRun: { content: "A", textStyle: styles[0] } },
+      { startIndex: 2, endIndex: 4, textRun: { content: "🧪", textStyle: styles[1] } },
+    ],
+  } }] } } }] };
+  const requests = buildRemoveFieldCodeRequests(field, document);
+  const cells = applyBatch("A🧪\n", fieldStyle, requests);
+  assert.equal(cells.slice(1).map(cell => cell.text).join(""), "A🧪\n");
+  for (let index = 1; index < 4; index++) {
+    const expected = { ...styles[index === 1 ? 0 : 1] };
+    delete expected.link;
+    assert.deepEqual(cells[index].style, expected);
+  }
+  assert.ok(requests.some(request => request.deleteNamedRange?.namedRangeId === "fixture-range"));
+  assert.equal(requests.some(request => request.deleteContentRange || request.insertText), false);
+});
+
+test("style preservation selects the exact tab and segment and clips unlink requests", () => {
+  const segment = textStyle => ({ content: [{ paragraph: { elements: [
+    { startIndex: 1, endIndex: 6, textRun: { content: "ABCDE", textStyle } },
+  ] } }] });
+  for (const tabbed of [false, true]) {
+    const bodyStyle = { fontSize: { magnitude: 12, unit: "PT" } };
+    const data = { body: segment(bodyStyle), footnotes: { note: segment(sourceStyle) } };
+    const document = tabbed ? { tabs: [
+      { tabProperties: { tabId: "other" }, documentTab: { body: segment(defaults) } },
+      { tabProperties: { tabId: "target" }, documentTab: data },
+    ] } : data;
+    const range = { ...(tabbed ? { tabId: "target" } : {}), segmentId: "note", startIndex: 2, endIndex: 4 };
+    assert.deepEqual(textStyleAt(document, range), sourceStyle);
+    assert.deepEqual(textStyleAt(document, { ...range, segmentId: undefined }), bodyStyle);
+    const updates = buildRemoveFieldCodeRequests({ range, entries: [], linkUrl: sourceStyle.link.url }, document).map(request => request.updateTextStyle);
+    assert.equal(updates.length, 1);
+    assert.deepEqual(updates[0].range, range);
+    assert.deepEqual(updates[0].textStyle.fontSize, sourceStyle.fontSize);
+    assert.deepEqual(textStyleAt(document, { ...range, startIndex: 7, endIndex: 8 }), {});
+    assert.throws(() => buildRemoveFieldCodeRequests({ range: { ...range, startIndex: 7, endIndex: 8 }, entries: [] }, document), { code: "INVALID_FIELD_RANGE" });
+  }
+});
+
+test("unlink removes only the field's active URL and keeps ordinary hyperlinks intact", () => {
+  const field = { ...fixtureField(), range: { tabId: "t.0", startIndex: 1, endIndex: 3 } };
+  const fieldStyle = { ...sourceStyle, link: { url: field.linkUrl } };
+  const document = { tabs: [{ tabProperties: { tabId: "t.0" }, documentTab: { body: { content: [{ paragraph: {
+    elements: [
+      { startIndex: 1, endIndex: 2, textRun: { content: "A", textStyle: fieldStyle } },
+      { startIndex: 2, endIndex: 3, textRun: { content: "B", textStyle: sourceStyle } },
+    ],
+  } }] } } }] };
+  const cells = applyBatch("AB\n", [fieldStyle, sourceStyle, defaults], buildRemoveFieldCodeRequests(field, document));
+  assert.equal(cells[1].style.link, undefined);
+  assert.deepEqual(cells[2].style, sourceStyle);
+});
+
+test("Docs-stripped text is refused before active-field or rich-text ranges are constructed", () => {
+  const field = fixtureField();
+  for (const text of ["A\u0000B", "A\rB", "A\u000cB", "A\ue000B", "A\uf8ffB"]) {
+    assert.throws(() => fixtureField(text), { code: "INVALID_RENDERING" });
+    assert.throws(() => buildActiveFieldBatch(field.range, { ...field, renderedText: text }), { code: "INVALID_RENDERING" });
+  }
+  for (const html of ["<i>A&#0;B</i>", "<i>A\u000cB</i>", "<i>A&#xE000;B</i>"]) {
+    assert.throws(() => buildReplaceFieldTextRequests(field, html), { code: "INVALID_FIELD_TEXT" });
+    assert.throws(() => buildInsertRichTextRequests(field.range, html), { code: "INVALID_FIELD_TEXT" });
+  }
+});
+
+test("HTML carriage returns and uppercase hexadecimal entities retain correct UTF-16 styles", () => {
+  const rich = parseSafeHtml("A\r\n<i>&#X1F9EA;\rB</i>");
+  assert.equal(rich.text, "A\n🧪\nB");
+  assert.deepEqual(rich.runs, [{ start: 2, end: 6, italic: true }]);
+});
+
+test("HTML void-element slash forms retain explicit line breaks and rich-text offsets", () => {
+  for (const html of ["A<br/><i>🧪</i><br/>", "A<br /><i>🧪</i><br />", "A<BR/><i>🧪</i><hr/>"]) {
+    const rich = parseSafeHtml(html);
+    assert.equal(rich.text, "A\n🧪\n");
+    assert.deepEqual(rich.runs, [{ start: 2, end: 4, italic: true }]);
+  }
+});

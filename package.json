@@ -1,0 +1,14 @@
+{
+  "name": "kosaji",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.13.0" },
+  "packageManager": "npm@11.9.0",
+  "scripts": {
+    "setup": "node scripts/products.mjs setup",
+    "validate": "node scripts/check.mjs && node scripts/products.mjs validate",
+    "validate:quick": "node scripts/check.mjs && node scripts/products.mjs validate:quick",
+    "check": "node scripts/check.mjs",
+    "bundle": "node scripts/bundle.mjs"
+  }
+}

@@ -1,0 +1,137 @@
+.settings-form {
+  display: grid;
+}
+
+.settings-section h2 {
+  margin-bottom: 14px;
+}
+
+.check-row,
+.field-row,
+.textarea-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+
+.check-row input {
+  margin-top: 4px;
+}
+
+.check-row span,
+.textarea-row {
+  min-width: 0;
+}
+
+.check-row strong,
+.check-row small {
+  display: block;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.detail-field-row span {
+  min-width: 0;
+}
+
+.detail-field-row strong,
+.detail-field-row small {
+  display: block;
+}
+
+.field-row input {
+  width: 160px;
+}
+
+.textarea-row {
+  display: grid;
+}
+
+.textarea-row span {
+  font-weight: 650;
+}
+
+input[type="number"],
+textarea {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--text);
+}
+
+input:disabled,
+textarea:disabled {
+  background: #f1f3f4;
+  color: #80868b;
+  cursor: not-allowed;
+}
+
+input[type="checkbox"]:disabled {
+  background: initial;
+}
+
+.is-disabled span {
+  color: #80868b;
+}
+
+textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+#status {
+  color: var(--muted);
+}
+
+.diagnostics-section {
+  display: grid;
+  gap: 14px;
+}
+
+.diagnostics-section > h2,
+.diagnostics-section > p {
+  margin: 0;
+}
+
+.diagnostics-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.diagnostics-output {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 230px;
+  resize: vertical;
+  background: #f8fafc;
+  color: #0f172a;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (max-width: 640px) {
+  .field-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .field-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .field-row input {
+    width: 100%;
+  }
+
+}

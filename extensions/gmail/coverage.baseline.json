@@ -1,0 +1,197 @@
+{
+  "src/content.js": {
+    "lines": 81,
+    "functions": 96,
+    "branches": 69
+  },
+  "src/copy-rules/account-context.js": {
+    "lines": 89,
+    "functions": 100,
+    "branches": 76
+  },
+  "src/copy-rules/content.js": {
+    "lines": 78,
+    "functions": 92,
+    "branches": 78
+  },
+  "src/copy-rules/editor-model.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 96
+  },
+  "src/copy-rules/options.js": {
+    "lines": 84,
+    "functions": 90,
+    "branches": 73
+  },
+  "src/copy-rules/recipient-state.js": {
+    "lines": 98,
+    "functions": 100,
+    "branches": 85
+  },
+  "src/copy-rules/settings.js": {
+    "lines": 93,
+    "functions": 97,
+    "branches": 90
+  },
+  "src/diagnostics.js": {
+    "lines": 90,
+    "functions": 96,
+    "branches": 69
+  },
+  "src/gmail-compose-body.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "src/guard-core.js": {
+    "lines": 90,
+    "functions": 95,
+    "branches": 84
+  },
+  "src/guard-defaults.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 75
+  },
+  "src/i18n.js": {
+    "lines": 84,
+    "functions": 100,
+    "branches": 53
+  },
+  "src/options.js": {
+    "lines": 84,
+    "functions": 96,
+    "branches": 70
+  },
+  "src/popup.js": {
+    "lines": 73,
+    "functions": 90,
+    "branches": 62
+  },
+  "src/reply-subject.js": {
+    "lines": 88,
+    "functions": 95,
+    "branches": 84
+  },
+  "src/reply-view.js": {
+    "lines": 84,
+    "functions": 100,
+    "branches": 70
+  },
+  "src/sender-rules-storage.js": {
+    "lines": 77,
+    "functions": 88,
+    "branches": 75
+  },
+  "src/storage-change-guard.js": {
+    "lines": 93,
+    "functions": 100,
+    "branches": 69
+  },
+  "src/reply-draft/attachment-upload.js": {
+    "lines": 98,
+    "functions": 94,
+    "branches": 84
+  },
+  "src/reply-draft/attachments.js": {
+    "lines": 98,
+    "functions": 100,
+    "branches": 89
+  },
+  "src/reply-draft/background.js": {
+    "lines": 92,
+    "functions": 88,
+    "branches": 64
+  },
+  "src/reply-draft/content.js": {
+    "lines": 83,
+    "functions": 75,
+    "branches": 71
+  },
+  "src/reply-draft/options.js": {
+    "lines": 92,
+    "functions": 92,
+    "branches": 82
+  },
+  "src/reply-draft/shared.js": {
+    "lines": 98,
+    "functions": 100,
+    "branches": 91
+  },
+  "prototype/ai-reply/calendar/engine.cjs": {
+    "lines": 99,
+    "functions": 100,
+    "branches": 92
+  },
+  "prototype/ai-reply/calendar/gmail.cjs": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 87
+  },
+  "prototype/ai-reply/calendar/google.cjs": {
+    "lines": 100,
+    "functions": 86,
+    "branches": 85
+  },
+  "prototype/ai-reply/calendar/install.cjs": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 91
+  },
+  "prototype/ai-reply/calendar/migration.cjs": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 66
+  },
+  "prototype/ai-reply/calendar/plan.cjs": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 83
+  },
+  "prototype/ai-reply/calendar/service.cjs": {
+    "lines": 92,
+    "functions": 77,
+    "branches": 77
+  },
+  "prototype/ai-reply/calendar/store.cjs": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 87
+  },
+  "src/calendar-registration/background.js": {
+    "lines": 100,
+    "functions": 88,
+    "branches": 78
+  },
+  "src/calendar-registration/shared.js": {
+    "lines": 98,
+    "functions": 100,
+    "branches": 93
+  },
+  "src/calendar-registration/ui.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 89
+  },
+  "src/github-reactions/background.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 92
+  },
+  "src/github-reactions/content.js": {
+    "lines": 100,
+    "functions": 95,
+    "branches": 91
+  },
+  "src/github-reactions/options.js": {
+    "lines": 100,
+    "functions": 88,
+    "branches": 90
+  },
+  "src/github-reactions/shared.js": {
+    "lines": 98,
+    "functions": 100,
+    "branches": 98
+  }
+}

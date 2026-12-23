@@ -1,0 +1,241 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const server = resolve("packages/mcp/src/server.js");
+
+function runServer(input, nodeArguments = []) {
+  return new Promise((resolveResult, reject) => {
+    const child = spawn(process.execPath, [...nodeArguments, server], { stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.on("error", reject);
+    child.on("close", (status) => resolveResult({ status, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+function syntheticBridge(t, implementation) {
+  const directory = mkdtempSync(join(tmpdir(), "fdd-mcp-adapter-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const callsPath = join(directory, "calls.jsonl");
+  const loaderPath = join(directory, "synthetic-loader.mjs");
+  const clientUrl = pathToFileURL(resolve("packages/bridge/src/client.js")).href;
+  const errorsUrl = pathToFileURL(resolve("packages/core/src/errors.js")).href;
+  // Intercept only this Kosaji-owned adapter in the child process. No real
+  // runtime directory, credentials, extension or user document are accessed.
+  const syntheticClient = `import { appendFileSync } from 'node:fs';
+    import { KosajiError } from ${JSON.stringify(errorsUrl)};
+    export async function bridgeRequest(method, params) {
+      appendFileSync(${JSON.stringify(callsPath)}, JSON.stringify({ method, params }) + '\\n');
+      ${implementation}
+    }`;
+  writeFileSync(loaderPath, `export async function load(url, context, nextLoad) {
+    if (url === ${JSON.stringify(clientUrl)}) return { format: 'module', shortCircuit: true,
+      source: ${JSON.stringify(syntheticClient)} };
+    return nextLoad(url, context);
+  }\n`);
+  return {
+    run: input => runServer(input, ["--no-warnings", "--experimental-loader", loaderPath]),
+    calls: () => readFileSync(callsPath, "utf8").trim().split("\n").map(JSON.parse),
+  };
+}
+
+test("serves protocol metadata and tool schemas without bridge access", async () => {
+  const requests = [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2026-07-28" } },
+    { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+  ].map((value) => JSON.stringify(value)).join("\n");
+  const result = await runServer(`${requests}\n`);
+  assert.equal(result.status, 0, result.stderr);
+  const responses = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(responses[0].result.protocolVersion, "2026-07-28");
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "kosaji_docs_insert_citation"));
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "kosaji_docs_list_citations"));
+  const documentsTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_list_documents");
+  assert.ok(documentsTool);
+  assert.deepEqual(Object.keys(documentsTool.inputSchema.properties), ["pageToken"]);
+  assert.equal(documentsTool.inputSchema.additionalProperties, false);
+  assert.match(documentsTool.description, /documentId/);
+  const inspectionTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_inspect_document");
+  assert.ok(inspectionTool);
+  assert.equal(inspectionTool.annotations.readOnlyHint, true);
+  assert.equal(inspectionTool.annotations.destructiveHint, false);
+  assert.equal(inspectionTool.inputSchema.additionalProperties, false);
+  assert.deepEqual(Object.keys(inspectionTool.inputSchema.properties), ["documentId"]);
+  assert.equal(inspectionTool.inputSchema.required, undefined);
+  assert.match(inspectionTool.description, /Does not repair/);
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "kosaji_docs_refresh_citations"));
+  assert.ok(responses[1].result.tools.some((tool) => tool.name === "kosaji_docs_insert_bibliography"));
+  const refreshTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_refresh_citations");
+  assert.deepEqual(refreshTool.inputSchema.properties.reapplyPreferences.type, "boolean");
+  assert.equal(refreshTool.inputSchema.properties.reapplyPreferences.default, false);
+  const bibliographyTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_insert_bibliography");
+  assert.equal(Object.hasOwn(bibliographyTool.inputSchema.properties, "reapplyPreferences"), false);
+  assert.equal(bibliographyTool.inputSchema.properties.anchorText.maxLength, 1024);
+  assert.deepEqual(bibliographyTool.inputSchema.allOf[0].then.required, ["documentId"]);
+  assert.deepEqual(bibliographyTool.inputSchema.allOf[0].then.not.required, ["fieldId"]);
+  assert.match(bibliographyTool.description, /refuses an existing bibliography/);
+  const insertTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_insert_citation");
+  assert.equal(insertTool.inputSchema.properties.anchorText.maxLength, 1024);
+  const previewTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_preview_citation");
+  assert.ok(previewTool.inputSchema.properties.documentId);
+  assert.equal(previewTool.inputSchema.properties.reuseDocumentItems.default, true);
+  assert.equal(insertTool.inputSchema.properties.reuseDocumentItems.default, true);
+  assert.deepEqual(insertTool.inputSchema.properties.selections.items.properties.source.enum, ["document"]);
+  const auditTool = responses[1].result.tools.find(tool => tool.name === "kosaji_docs_audit_duplicate_items");
+  assert.ok(auditTool);
+  assert.deepEqual(Object.keys(auditTool.inputSchema.properties), ["documentId"]);
+  assert.match(auditTool.description, /Read-only/);
+});
+
+test("document inspection MCP calls forward exact and omitted targets and return count-only structured content", async (t) => {
+  const inspection = { documentData: { syntax: "missing", chunkCount: 0, rangeCount: 0,
+    duplicateChunkCount: 0, conflictingChunkCount: 0 },
+  fields: { citationCount: 0, bibliographyCount: 0, unmanagedCitationCount: 0, valid: true } };
+  const adapter = syntheticBridge(t, `return ${JSON.stringify(inspection)};`);
+  const requests = [{ jsonrpc: "2.0", id: "exact", method: "tools/call", params: {
+    name: "kosaji_docs_inspect_document", arguments: { documentId: "FixtureDocumentId" } } },
+  { jsonrpc: "2.0", id: "foreground", method: "tools/call", params: { name: "kosaji_docs_inspect_document" } }];
+  const result = await adapter.run(requests.map(value => JSON.stringify(value)).join("\n"));
+  assert.equal(result.status, 0, result.stderr);
+  const responses = result.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(responses.length, 2);
+  for (const response of responses) {
+    assert.deepEqual(response.result.structuredContent, inspection);
+    assert.deepEqual(JSON.parse(response.result.content[0].text), inspection);
+    assert.equal(response.result.isError, false);
+    assert.equal(response.result._meta["com.kosaji.docs/activeField"], false);
+    assert.equal(JSON.stringify(response.result).includes("FixtureDocumentId"), false);
+  }
+  assert.deepEqual(adapter.calls(), [
+    { method: "inspectDocument", params: { documentId: "FixtureDocumentId" } },
+    { method: "inspectDocument", params: {} },
+  ]);
+});
+
+test("every advertised MCP action dispatches its exact companion method and arguments", async (t) => {
+  const id = "FixtureDocumentId";
+  const selections = [{ libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8" }];
+  const tools = [
+    ["kosaji_docs_request_status", "requestStatus", { idempotencyKey: "synthetic-prior-key" }],
+    ["kosaji_docs_status", "status", {}],
+    ["kosaji_docs_list_documents", "listDocuments", { pageToken: "synthetic-page-token" }],
+    ["kosaji_docs_inspect_document", "inspectDocument", { documentId: id }],
+    ["kosaji_docs_preview_citation", "previewCitation", { documentId: id, selections }],
+    ["kosaji_docs_insert_citation", "insertCitation", { documentId: id, selections, idempotencyKey: "synthetic-insert-key" }],
+    ["kosaji_docs_list_citations", "listCitations", { documentId: id }],
+    ["kosaji_docs_audit_duplicate_items", "auditDuplicateItems", { documentId: id }],
+    ["kosaji_docs_refresh_citations", "refreshCitations", { documentId: id, idempotencyKey: "synthetic-refresh-key", reapplyPreferences: true }],
+    ["kosaji_docs_insert_bibliography", "insertBibliography", { documentId: id, idempotencyKey: "synthetic-bibliography-key", anchorText: "[Synthetic bibliography]" }],
+  ];
+  const adapter = syntheticBridge(t, "return { syntheticCompanionMethod: method };");
+  const requests = tools.map(([name, , argumentsValue], index) => ({ jsonrpc: "2.0", id: index,
+    method: "tools/call", params: { name, arguments: argumentsValue } }));
+  const result = await adapter.run(requests.map(value => JSON.stringify(value)).join("\n"));
+  assert.equal(result.status, 0, result.stderr);
+  const responses = new Map(result.stdout.trim().split("\n").map(JSON.parse).map(response => [response.id, response]));
+  assert.equal(responses.size, tools.length);
+  for (const [index, [name, method]] of tools.entries()) {
+    const actual = responses.get(index).result;
+    assert.deepEqual(actual.structuredContent, { syntheticCompanionMethod: method });
+    assert.deepEqual(JSON.parse(actual.content[0].text), actual.structuredContent);
+    assert.equal(actual.isError, false);
+    assert.equal(actual._meta["com.kosaji.docs/activeField"],
+      !["kosaji_docs_list_documents", "kosaji_docs_inspect_document"].includes(name));
+  }
+  assert.deepEqual(adapter.calls(), tools.map(([, method, params]) => ({ method, params })));
+});
+
+test("unknown tools and document inspection failures retain safe JSON-RPC errors and stream availability", async (t) => {
+  const adapter = syntheticBridge(t, `
+    if (params.documentId === 'DeniedDocumentId') {
+      throw new KosajiError('DOCUMENT_ACCESS_DENIED', 'Synthetic document access denied.');
+    }
+    throw new Error('Synthetic private provider contents must not escape.');`);
+  const requests = [
+    { jsonrpc: "2.0", id: "unknown", method: "tools/call", params: { name: "not_a_tool" } },
+    { jsonrpc: "2.0", id: "missing", method: "tools/call" },
+    { jsonrpc: "2.0", id: "denied", method: "tools/call", params: {
+      name: "kosaji_docs_inspect_document", arguments: { documentId: "DeniedDocumentId" } } },
+    { jsonrpc: "2.0", id: "private", method: "tools/call", params: {
+      name: "kosaji_docs_inspect_document", arguments: { documentId: "FixtureDocumentId" } } },
+    { jsonrpc: "2.0", id: "ping-after-errors", method: "ping" },
+  ];
+  const result = await adapter.run(requests.map(value => JSON.stringify(value)).join("\n"));
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /Synthetic private provider/);
+  const responses = new Map(result.stdout.trim().split("\n").map(JSON.parse).map(response => [response.id, response]));
+  for (const id of ["unknown", "missing"]) {
+    assert.deepEqual(responses.get(id).error, { code: -32602, message: "Unknown tool" });
+  }
+  assert.deepEqual(responses.get("denied").error,
+    { code: -32000, message: "Synthetic document access denied.", data: { code: "DOCUMENT_ACCESS_DENIED" } });
+  assert.deepEqual(responses.get("private").error,
+    { code: -32000, message: "The operation failed.", data: { code: "INTERNAL_ERROR" } });
+  assert.deepEqual(responses.get("ping-after-errors").result, {});
+  assert.deepEqual(adapter.calls(), [
+    { method: "inspectDocument", params: { documentId: "DeniedDocumentId" } },
+    { method: "inspectDocument", params: { documentId: "FixtureDocumentId" } },
+  ]);
+});
+
+test("rejects an oversized unterminated JSON-RPC request with bounded memory", async () => {
+  const result = await runServer("x".repeat(1024 * 1024 + 1));
+  assert.equal(result.status, 1);
+  const response = JSON.parse(result.stdout.trim());
+  assert.equal(response.error.code, -32700);
+  assert.equal(response.error.message, "Request too large");
+});
+
+test("invalid envelopes and JSON do not terminate the stream before a valid ping", async () => {
+  const invalid = [
+    null, [], 3, "request", {},
+    { jsonrpc: "2.0", id: 1, method: 3 },
+    { jsonrpc: "2.0", id: {}, method: "ping" },
+    { jsonrpc: "2.0", method: "notifications/initialized", params: null },
+    { jsonrpc: "2.0", id: 1, method: "ping", params: [] },
+    { jsonrpc: "2.0", id: 1, method: "ping", unexpected: true },
+  ];
+  const result = await runServer([
+    ...invalid.map((value) => JSON.stringify(value)),
+    "{broken",
+    JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    JSON.stringify({ jsonrpc: "2.0", id: "ping-after-invalid", method: "ping" }),
+    "",
+  ].join("\n"));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  const responses = result.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(responses.length, invalid.length + 2);
+  assert.ok(responses.slice(0, invalid.length).every((response) => response.error.code === -32600));
+  assert.equal(responses.at(-2).error.code, -32700);
+  assert.deepEqual(responses.at(-1), { jsonrpc: "2.0", id: "ping-after-invalid", result: {} });
+});
+
+test("a notification method carrying a request id gets a protocol response", async () => {
+  const result = await runServer(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "notifications/initialized" })}\n`);
+  assert.equal(result.status, 0);
+  const response = JSON.parse(result.stdout);
+  assert.equal(response.id, 1);
+  assert.equal(response.error.code, -32601);
+});
+
+test("accepts pipelined requests beyond the bounded concurrent window", async () => {
+  const requests = Array.from({ length: 40 }, (_, index) => JSON.stringify({
+    jsonrpc: "2.0", id: index, method: "ping",
+  })).join("\n");
+  const result = await runServer(requests);
+  assert.equal(result.status, 0, result.stderr);
+  const responses = result.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(responses.length, 40);
+  assert.deepEqual(new Set(responses.map((response) => response.id)), new Set(Array.from({ length: 40 }, (_, index) => index)));
+});

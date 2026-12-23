@@ -1,0 +1,1241 @@
+"use strict";
+
+importScripts("settings.js", "core.js", "calendar-api.js");
+
+const Settings = globalThis.KosajiCalendarSettings;
+const Core = globalThis.KosajiCalendarCore;
+const CalendarApi = globalThis.KosajiCalendarApi;
+const calendar = CalendarApi.createClient({ chromeApi: chrome, fetchFn: fetch });
+
+const STATE_KEY = "kosajiCalendarState";
+const SYNC_ALARM = "kosaji.calendar.sync";
+const MEETING_ALARM_PREFIX = "kosaji.meeting.";
+const CONFLICT_NOTIFICATION_PREFIX = "kosaji.conflict.";
+const CHANGE_NOTIFICATION_PREFIX = "kosaji.change.";
+const SYNC_PERIOD_MINUTES = 10;
+const CACHE_FRESHNESS_MS = 2 * 60_000;
+const CACHE_RETENTION_MS = 24 * 60 * 60_000;
+const CHOICE_RETENTION_MS = 2 * 60 * 60_000;
+const DIAGNOSTIC_RETENTION_MS = 30 * 24 * 60 * 60_000;
+const HISTORY_LIMIT = 100;
+const CHOICE_PAGE_DEBOUNCE_MS = 2_000;
+let operationQueue = Promise.resolve();
+let choicePageOpening = null;
+let lastChoicePageOpenedAt = 0;
+let lastChoicePageId = null;
+const recentManualLaunches = new Map();
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  runSerialized(() => {
+    for (const [key, launch] of recentManualLaunches) {
+      if (launch.tabId === tabId) recentManualLaunches.delete(key);
+    }
+  }).catch(() => undefined);
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  runSerialized(initialize).catch(() => undefined);
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  runSerialized(initialize).catch(() => undefined);
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  runSerialized(() => handleAlarm(alarm)).catch((error) => {
+    runSerialized(() => recordDiagnostic("alarm", "failed", null, error)).catch(() => undefined);
+  });
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "sync" && changes[Settings.STORAGE_KEY]) {
+    runSerialized(() => refreshSchedule(false)).catch(() => undefined);
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  runSerialized(() => routeMessage(message))
+    .then((result) => sendResponse({ ok: true, ...result }))
+    .catch((error) => sendResponse(failure(error)));
+  return true;
+});
+
+chrome.notifications.onClicked.addListener((notificationId) => {
+  if (notificationId.startsWith(CONFLICT_NOTIFICATION_PREFIX)) {
+    runSerialized(() => openChoicePage(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
+  }
+});
+
+chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) => {
+  if (!notificationId.startsWith(CONFLICT_NOTIFICATION_PREFIX)) {
+    return;
+  }
+  if (buttonIndex === 0) {
+    runSerialized(() => openChoicePage(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
+  } else {
+    runSerialized(() => skipPendingChoice(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
+  }
+});
+
+runSerialized(initialize).catch(() => undefined);
+
+function runSerialized(task) {
+  const operation = operationQueue.then(task, task);
+  operationQueue = operation.catch(() => undefined);
+  return operation;
+}
+
+async function initialize() {
+  await ensureSettings();
+  await ensureSyncAlarm();
+  await refreshSchedule(false);
+}
+
+function emptyState() {
+  return {
+    connected: false,
+    authorizationDisabled: false,
+    lastSyncAt: null,
+    lastSyncAttemptAt: null,
+    lastSyncError: null,
+    events: [],
+    scheduled: {},
+    openedKeys: [],
+    skippedKeys: [],
+    launchClaims: {},
+    pendingChoice: null,
+    pendingChoices: {},
+    diagnostics: []
+  };
+}
+
+function normalizeState(value) {
+  const base = emptyState();
+  if (!value || typeof value !== "object") {
+    return base;
+  }
+  const choices = normalizeChoices(value);
+  return {
+    connected: Boolean(value.connected),
+    authorizationDisabled: Boolean(value.authorizationDisabled),
+    lastSyncAt: typeof value.lastSyncAt === "string" ? value.lastSyncAt : null,
+    lastSyncAttemptAt: typeof value.lastSyncAttemptAt === "string"
+      ? value.lastSyncAttemptAt
+      : null,
+    lastSyncError: typeof value.lastSyncError === "string" ? value.lastSyncError : null,
+    events: Array.isArray(value.events) ? value.events : [],
+    scheduled: value.scheduled && typeof value.scheduled === "object" ? value.scheduled : {},
+    openedKeys: Array.isArray(value.openedKeys) ? value.openedKeys : [],
+    skippedKeys: Array.isArray(value.skippedKeys) ? value.skippedKeys : [],
+    launchClaims: value.launchClaims && typeof value.launchClaims === "object"
+      ? value.launchClaims
+      : {},
+    pendingChoices: choices,
+    pendingChoice: Object.values(choices)[0] || null,
+    diagnostics: Array.isArray(value.diagnostics) ? value.diagnostics.slice(-HISTORY_LIMIT) : []
+  };
+}
+
+// Keep the old single-choice view readable while migrating persisted state.
+function normalizeChoices(value) {
+  const choices = {};
+  const candidates = value.pendingChoices && typeof value.pendingChoices === "object"
+    ? Object.values(value.pendingChoices) : [];
+  if (!candidates.length && value.pendingChoice) candidates.push(value.pendingChoice);
+  for (const choice of candidates) {
+    if (!choice || !Number.isFinite(choice.startMs) || !Array.isArray(choice.records)) continue;
+    const id = String(choice.startMs);
+    choices[id] = { ...choice, id };
+  }
+  return choices;
+}
+
+function setChoices(state, choices) {
+  state.pendingChoices = choices;
+  state.pendingChoice = Object.values(choices)[0] || null;
+}
+
+function findChoice(state, id) {
+  return id === undefined ? state.pendingChoice : state.pendingChoices[String(id)] || null;
+}
+
+function removeChoice(state, id) {
+  const choices = { ...state.pendingChoices };
+  delete choices[id];
+  setChoices(state, choices);
+}
+
+function reconcilePendingChoices(state, events, now) {
+  const previous = Object.values(state.pendingChoices);
+  const choices = {};
+  const changed = [];
+  const signature = records => JSON.stringify(records.map(record => record
+    && [record.key, record.title, record.meetingUrl, record.endMs]));
+  for (const choice of previous) {
+    const records = events
+      .filter(event => event.startMs === choice.startMs && event.autoOpenEligible)
+      .map(event => Core.buildManualRecord(event, now))
+      .filter(record => record && !state.openedKeys.includes(record.key)
+        && !state.skippedKeys.includes(record.key) && !state.launchClaims[record.key]);
+    // A remaining single candidate still requires the user's explicit choice.
+    if (records.length) {
+      choices[choice.id] = { ...choice, records };
+      if (signature(choice.records) !== signature(records)) changed.push(choices[choice.id]);
+    }
+  }
+  setChoices(state, choices);
+  return { changed, removed: previous.filter(choice => !choices[choice.id]) };
+}
+
+function failure(error) {
+  return {
+    ok: false,
+    code: error && typeof error.code === "string" ? error.code : "UNEXPECTED_ERROR",
+    message: error && typeof error.message === "string"
+      ? error.message
+      : "Kosaji could not complete the request."
+  };
+}
+
+function localGet(key) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(key, (result) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+      resolve(result && result[key]);
+    });
+  });
+}
+
+function localSet(value) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set({ [STATE_KEY]: value }, () => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function syncGet(key) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.sync.get(key, (result) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+      resolve(result && result[key]);
+    });
+  });
+}
+
+function syncSet(value) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.sync.set({ [Settings.STORAGE_KEY]: value }, () => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+async function loadState() {
+  const state = normalizeState(await localGet(STATE_KEY));
+  const retention = pruneStateForRetention(state, Date.now());
+  if (retention.changed) {
+    await localSet(retention.state);
+  }
+  return retention.state;
+}
+
+async function saveState(state) {
+  const normalized = normalizeState(state);
+  await localSet(pruneStateForRetention(normalized, Date.now()).state);
+}
+
+async function loadSettings() {
+  return Settings.normalizeSettings(await syncGet(Settings.STORAGE_KEY));
+}
+
+async function ensureSettings() {
+  const stored = await syncGet(Settings.STORAGE_KEY);
+  const normalized = Settings.normalizeSettings(stored);
+  if (!stored) {
+    await syncSet(normalized);
+  }
+  return normalized;
+}
+
+function getAllAlarms() {
+  return new Promise((resolve, reject) => {
+    chrome.alarms.getAll((alarms) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+      resolve(Array.isArray(alarms) ? alarms : []);
+    });
+  });
+}
+
+function clearAlarm(name) {
+  return new Promise((resolve, reject) => {
+    chrome.alarms.clear(name, (cleared) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+      resolve(cleared);
+    });
+  });
+}
+
+async function createAlarm(name, details) {
+  try {
+    await chrome.alarms.create(name, details);
+  } catch (error) {
+    throw new Error(error && error.message ? error.message : "Could not create a Chrome alarm.");
+  }
+}
+
+async function ensureSyncAlarm() {
+  const alarms = await getAllAlarms();
+  if (!alarms.some((alarm) => alarm.name === SYNC_ALARM)) {
+    await createAlarm(SYNC_ALARM, {
+      delayInMinutes: SYNC_PERIOD_MINUTES,
+      periodInMinutes: SYNC_PERIOD_MINUTES
+    });
+  }
+}
+
+async function clearMeetingAlarms() {
+  const alarms = await getAllAlarms();
+  await Promise.all(
+    alarms
+      .filter((alarm) => alarm.name.startsWith(MEETING_ALARM_PREFIX))
+      .map((alarm) => clearAlarm(alarm.name))
+  );
+}
+
+function keyStartMs(key) {
+  const value = Number(String(key).split(":").pop());
+  return Number.isFinite(value) ? value : 0;
+}
+
+function pruneKeys(keys, nowMs) {
+  const cutoff = nowMs - (24 * 60 * 60 * 1000);
+  return [...new Set(keys)].filter((key) => keyStartMs(key) >= cutoff).slice(-250);
+}
+
+function timestampMs(value) {
+  const parsed = typeof value === "string" ? new Date(value).getTime() : Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function eventCacheIsExpired(state, nowMs) {
+  const lastSyncMs = timestampMs(state.lastSyncAt);
+  return (
+    !lastSyncMs
+    || lastSyncMs > nowMs + CACHE_FRESHNESS_MS
+    || nowMs - lastSyncMs > CACHE_RETENTION_MS
+  );
+}
+
+function pendingChoiceIsExpired(choice, nowMs) {
+  if (!choice || typeof choice !== "object") {
+    return false;
+  }
+  const createdAtMs = timestampMs(choice.createdAt);
+  const startMs = Number(choice.startMs);
+  return (
+    !createdAtMs
+    || createdAtMs > nowMs + CACHE_FRESHNESS_MS
+    || nowMs - createdAtMs > CHOICE_RETENTION_MS
+    || !Number.isFinite(startMs)
+    || nowMs > startMs + CHOICE_RETENTION_MS
+  );
+}
+
+function pruneStateForRetention(state, nowMs) {
+  let changed = false;
+  const cacheExpired = eventCacheIsExpired(state, nowMs);
+  if (cacheExpired && (
+    state.events.length
+    || Object.keys(state.scheduled).length
+    || Object.keys(state.launchClaims).length
+    || state.openedKeys.length
+    || state.skippedKeys.length
+    || state.pendingChoice
+  )) {
+    state.events = [];
+    state.scheduled = {};
+    state.launchClaims = {};
+    state.openedKeys = [];
+    state.skippedKeys = [];
+    setChoices(state, {});
+    changed = true;
+  }
+
+  const openedKeys = pruneKeys(state.openedKeys, nowMs);
+  const skippedKeys = pruneKeys(state.skippedKeys, nowMs);
+  if (JSON.stringify(openedKeys) !== JSON.stringify(state.openedKeys)) {
+    state.openedKeys = openedKeys;
+    changed = true;
+  }
+  if (JSON.stringify(skippedKeys) !== JSON.stringify(state.skippedKeys)) {
+    state.skippedKeys = skippedKeys;
+    changed = true;
+  }
+
+  if (!cacheExpired) {
+    const launchClaims = {};
+    for (const [key, claimedAt] of Object.entries(state.launchClaims)) {
+      const claimedAtMs = Number(claimedAt);
+      if (
+        keyStartMs(key) >= nowMs - CACHE_RETENTION_MS
+        && Number.isFinite(claimedAtMs)
+        && claimedAtMs >= nowMs - CACHE_RETENTION_MS
+        && claimedAtMs <= nowMs
+      ) {
+        launchClaims[key] = claimedAt;
+      } else {
+        changed = true;
+      }
+    }
+    state.launchClaims = launchClaims;
+    for (const choice of Object.values(state.pendingChoices)) {
+      if (pendingChoiceIsExpired(choice, nowMs)) {
+        removeChoice(state, choice.id);
+        changed = true;
+      }
+    }
+  }
+
+  const diagnosticCutoff = nowMs - DIAGNOSTIC_RETENTION_MS;
+  const diagnostics = state.diagnostics
+    .filter((entry) => {
+      const atMs = entry && timestampMs(entry.at);
+      return atMs >= diagnosticCutoff && atMs <= nowMs + CACHE_FRESHNESS_MS;
+    })
+    .slice(-HISTORY_LIMIT);
+  if (diagnostics.length !== state.diagnostics.length) {
+    state.diagnostics = diagnostics;
+    changed = true;
+  }
+
+  return { cacheExpired, changed, state };
+}
+
+async function refreshSchedule(interactive) {
+  const now = new Date();
+  const settings = await loadSettings();
+  const state = await loadState();
+  const wasConnected = state.connected;
+
+  if (state.authorizationDisabled && !interactive) {
+    state.connected = false;
+    state.lastSyncAttemptAt = now.toISOString();
+    state.lastSyncError = message("calendar_not_connected", "Google Calendar is not connected.");
+    await saveState(state);
+    await updateBadge(state, settings);
+    return state;
+  }
+
+  try {
+    const rawEvents = await calendar.listEvents({ interactive, now });
+    const events = Core.normalizeEvents(rawEvents, settings);
+    const recoveredClaims = Object.keys(state.launchClaims);
+    if (recoveredClaims.length) {
+      state.openedKeys = pruneKeys(
+        [...state.openedKeys, ...recoveredClaims],
+        now.getTime()
+      );
+      state.launchClaims = {};
+      state.diagnostics = appendDiagnostic(
+        state.diagnostics,
+        diagnosticEntry("meeting_launch", "recovered_claim", null, {
+          eventCount: recoveredClaims.length
+        })
+      );
+    }
+    state.connected = true;
+    state.authorizationDisabled = false;
+    state.lastSyncAt = now.toISOString();
+    state.lastSyncAttemptAt = now.toISOString();
+    state.lastSyncError = null;
+    state.events = events;
+    state.openedKeys = pruneKeys(state.openedKeys, now.getTime());
+    state.skippedKeys = pruneKeys(state.skippedKeys, now.getTime());
+    const openedStarts = new Set(state.openedKeys.map(keyStartMs));
+    state.skippedKeys = pruneKeys([...state.skippedKeys, ...events
+      .filter(event => event.autoOpenEligible && openedStarts.has(event.startMs)
+        && !state.openedKeys.includes(Core.meetingKey(event)))
+      .map(Core.meetingKey)], now.getTime());
+    const choiceChanges = reconcilePendingChoices(state, events, now);
+    const pendingChoiceKeys = new Set(
+      Object.values(state.pendingChoices).flatMap(choice =>
+        choice.records.map(record => record && record.key).filter(Boolean))
+    );
+
+    await clearMeetingAlarms();
+    const scheduled = {};
+    if (settings.meetingLaunchEnabled && !Settings.isPaused(settings, now)) {
+      for (const event of events) {
+        const record = Core.buildAlarmRecord(event, settings, now);
+        if (
+          !record
+          || state.openedKeys.includes(record.key)
+          || state.skippedKeys.includes(record.key)
+          || pendingChoiceKeys.has(record.key)
+        ) {
+          continue;
+        }
+        scheduled[record.alarmName] = record;
+        await createAlarm(record.alarmName, { when: record.openAtMs });
+      }
+    }
+    state.scheduled = scheduled;
+    state.diagnostics = appendDiagnostic(
+      state.diagnostics,
+      diagnosticEntry("sync", "success", null, { eventCount: events.length })
+    );
+    await saveState(state);
+    for (const choice of choiceChanges.removed) {
+      await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
+    }
+    for (const choice of choiceChanges.changed) await notifyPendingChoice(choice);
+    await updateBadge(state, settings);
+    return state;
+  } catch (error) {
+    state.connected = error && error.code !== "AUTH_REQUIRED" ? state.connected : false;
+    state.lastSyncAttemptAt = now.toISOString();
+    state.lastSyncError = error && error.code === "AUTH_REQUIRED"
+      ? wasConnected
+        ? message(
+          "calendar_reconnect_required",
+          "Google Calendar authorization expired. Reconnect to continue."
+        )
+        : message("calendar_not_connected", "Google Calendar is not connected.")
+      : "Could not refresh Google Calendar.";
+    state.diagnostics = appendDiagnostic(
+      state.diagnostics,
+      diagnosticEntry("sync", "failed", null, error)
+    );
+    if (eventCacheIsExpired(state, now.getTime())) {
+      state.events = [];
+      state.scheduled = {};
+      state.launchClaims = {};
+      setChoices(state, {});
+      await clearMeetingAlarms();
+    }
+    await saveState(state);
+    await updateBadge(state, settings);
+    if (interactive || (error && error.code !== "AUTH_REQUIRED")) {
+      throw error;
+    }
+    return state;
+  }
+}
+
+async function updateBadge(state, settings) {
+  let text = "";
+  let color = "#146c94";
+  if (!state.connected) {
+    text = "?";
+    color = "#5f6368";
+  } else if (Settings.isPaused(settings, new Date())) {
+    text = "II";
+    color = "#7c5b18";
+  } else if (settings.meetingGuardEnabled) {
+    const deck = Core.buildTodayDeck(state.events, new Date(), settings);
+    text = deck.alertCount ? String(Math.min(99, deck.alertCount)) : "";
+    color = deck.alertCount ? "#b3261e" : "#146c94";
+  }
+  try {
+    await chrome.action.setBadgeBackgroundColor({ color });
+    await chrome.action.setBadgeText({ text });
+  } catch (_error) {
+    return;
+  }
+}
+
+function appendDiagnostic(diagnostics, entry) {
+  return [...(Array.isArray(diagnostics) ? diagnostics : []), entry].slice(-HISTORY_LIMIT);
+}
+
+function diagnosticEntry(action, outcome, event, detail) {
+  const entry = {
+    at: new Date().toISOString(),
+    action,
+    outcome
+  };
+  if (event && event.id) {
+    entry.eventHash = Core.stableHash(event.id);
+    entry.start = event.start || new Date(event.startMs).toISOString();
+  }
+  if (detail && typeof detail.eventCount === "number") {
+    entry.eventCount = detail.eventCount;
+  }
+  if (detail && typeof detail.code === "string") {
+    entry.code = detail.code;
+  }
+  if (detail && typeof detail.timingDeltaSeconds === "number") {
+    entry.timingDeltaSeconds = detail.timingDeltaSeconds;
+  }
+  return entry;
+}
+
+async function recordDiagnostic(action, outcome, event, detail) {
+  const state = await loadState();
+  state.diagnostics = appendDiagnostic(
+    state.diagnostics,
+    diagnosticEntry(action, outcome, event, detail)
+  );
+  await saveState(state);
+}
+
+async function handleAlarm(alarm) {
+  if (!alarm || alarm.name === SYNC_ALARM) {
+    await refreshSchedule(false);
+    return;
+  }
+  if (!alarm.name.startsWith(MEETING_ALARM_PREFIX)) {
+    return;
+  }
+
+  const state = await loadState();
+  const settings = await loadSettings();
+  const record = state.scheduled[alarm.name];
+  if (!record) {
+    return;
+  }
+
+  if (!Settings.isLaunchTimingValid(settings) || !settings.meetingLaunchEnabled || state.authorizationDisabled) {
+    await finishRecord(state, record, "disabled", false);
+    return;
+  }
+
+  if (state.skippedKeys.includes(record.key)
+    || [...state.openedKeys, ...Object.keys(state.launchClaims)]
+      .some(key => keyStartMs(key) === record.startMs && key !== record.key)) {
+    await finishRecord(state, record, "skipped_once", false);
+    return;
+  }
+
+  if (Settings.isPaused(settings, new Date())) {
+    await finishRecord(state, record, "paused", false);
+    return;
+  }
+
+  const now = Date.now();
+  const maximumLateMs = settings.maximumLateMinutes * 60_000;
+  if (now > record.startMs + maximumLateMs) {
+    await finishRecord(state, record, "stale", false, {
+      timingDeltaSeconds: Math.round((now - record.startMs) / 1000)
+    });
+    return;
+  }
+
+  let currentEvent;
+  try {
+    const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
+    currentEvent = Core.normalizeEvent(rawEvent, settings);
+  } catch (error) {
+    await finishRecord(state, record, "recheck_failed", false, error);
+    await notify(
+      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
+      message("notification_recheck_title", "Meeting could not be re-checked"),
+      message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
+    );
+    return;
+  }
+
+  const recheckedAt = Date.now();
+  if (recheckedAt > record.startMs + maximumLateMs) {
+    await finishRecord(state, record, "stale_after_recheck", false, {
+      timingDeltaSeconds: Math.round((recheckedAt - record.startMs) / 1000)
+    });
+    return;
+  }
+
+  if (!Core.sameMeetingState(record, currentEvent)) {
+    await finishRecord(state, record, "changed", false);
+    await notify(
+      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
+      message("notification_changed_title", "Meeting changed"),
+      message("notification_changed_body", "Kosaji did not open it because the time, link, or response state changed.")
+    );
+    await refreshSchedule(false);
+    return;
+  }
+
+  if (recheckedAt >= currentEvent.endMs) {
+    await finishRecord(state, record, "ended", false);
+    return;
+  }
+
+  let currentGroup;
+  try {
+    // Google ignores query milliseconds; use a real window, then filter exact starts.
+    const rawEvents = await calendar.listEvents({
+      interactive: false,
+      timeMin: new Date(record.startMs),
+      timeMax: new Date(record.startMs + 60_000)
+    });
+    currentGroup = Core.normalizeEvents(rawEvents, settings)
+      .filter(event => event.startMs === record.startMs);
+  } catch (error) {
+    await finishRecord(state, record, "recheck_failed", false, error);
+    await notify(
+      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
+      message("notification_recheck_title", "Meeting could not be re-checked"),
+      message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
+    );
+    return;
+  }
+  const decisionAt = Date.now();
+  if (decisionAt > record.startMs + maximumLateMs) {
+    await finishRecord(state, record, "stale_after_recheck", false, {
+      timingDeltaSeconds: Math.round((decisionAt - record.startMs) / 1000)
+    });
+    return;
+  }
+  const latestEvent = currentGroup.find(event => event.id === record.eventId);
+  if (!Core.sameMeetingState(record, latestEvent)) {
+    await finishRecord(state, record, "changed", false);
+    await notify(
+      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
+      message("notification_changed_title", "Meeting changed"),
+      message("notification_changed_body", "Kosaji did not open it because the time, link, or response state changed.")
+    );
+    await refreshSchedule(false);
+    return;
+  }
+  if (decisionAt >= Math.min(currentEvent.endMs, latestEvent.endMs)) {
+    await finishRecord(state, record, "ended", false);
+    return;
+  }
+  const siblings = currentGroup
+    .filter(event => event.autoOpenEligible && event.endMs > decisionAt)
+    .map(event => Core.buildManualRecord(event, new Date(decisionAt)))
+    .filter(candidate => !state.openedKeys.includes(candidate.key)
+      && !state.skippedKeys.includes(candidate.key) && !state.launchClaims[candidate.key]);
+  const currentKeys = new Set(siblings.map(candidate => candidate.key));
+  const previousGroup = Object.values(state.scheduled).filter(candidate => candidate.startMs === record.startMs);
+  const groupChanged = previousGroup.length !== siblings.length
+    || previousGroup.some(candidate => !currentKeys.has(candidate.key));
+  state.events = [...state.events.filter(event => event.startMs !== record.startMs), ...currentGroup]
+    .sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
+  for (const candidate of previousGroup) {
+    if (!currentKeys.has(candidate.key)) {
+      delete state.scheduled[candidate.alarmName];
+      await clearAlarm(candidate.alarmName);
+    }
+  }
+
+  if (siblings.length > 1) {
+    await createPendingChoice(state, siblings);
+    if (groupChanged) await refreshSchedule(false);
+    return;
+  }
+
+  await openMeetingRecord(state, Core.buildManualRecord(latestEvent, new Date(decisionAt)), "automatic", {
+    deadlineMs: record.startMs + maximumLateMs
+  });
+  if (groupChanged) await refreshSchedule(false);
+}
+
+async function finishRecord(state, record, outcome, opened, detail) {
+  delete state.scheduled[record.alarmName];
+  delete state.launchClaims[record.key];
+  if (opened) {
+    state.openedKeys = pruneKeys([...state.openedKeys, record.key], Date.now());
+  } else if (outcome !== "duplicate") {
+    state.skippedKeys = pruneKeys([...state.skippedKeys, record.key], Date.now());
+  }
+  state.diagnostics = appendDiagnostic(
+    state.diagnostics,
+    diagnosticEntry("meeting_launch", outcome, record, detail)
+  );
+  await clearAlarm(record.alarmName);
+  await saveState(state);
+}
+
+async function openMeetingRecord(state, record, source, { onCommitted = () => {}, deadlineMs = Infinity } = {}) {
+  const url = Core.normalizeZoomUrl(record && record.meetingUrl);
+  if (!url) {
+    await finishRecord(state, record, "blocked_url", false);
+    throw CalendarApi.codedError("UNSAFE_MEETING_URL", "The meeting URL is not an allowed Zoom link.");
+  }
+  const manual = source === "manual" || source === "manual_choice";
+  for (const [key, launch] of recentManualLaunches) {
+    if (Date.now() - launch.at >= CHOICE_PAGE_DEBOUNCE_MS) recentManualLaunches.delete(key);
+  }
+  if ((!manual && state.openedKeys.includes(record.key)) || (manual && recentManualLaunches.has(record.key))) {
+    await finishRecord(state, record, "duplicate", false);
+    return;
+  }
+  if (state.launchClaims[record.key]) {
+    onCommitted();
+    await finishRecord(state, record, "recovered_claim", true);
+    return;
+  }
+
+  state.launchClaims[record.key] = Date.now();
+  try {
+    await saveState(state);
+  } catch (error) {
+    delete state.launchClaims[record.key];
+    throw error;
+  }
+  if (!manual && (Date.now() > deadlineMs || Date.now() >= record.endMs)) {
+    await finishRecord(state, record, "stale_after_recheck", false, {
+      timingDeltaSeconds: Math.round((Date.now() - record.startMs) / 1000)
+    });
+    return;
+  }
+  try {
+    const tab = await chrome.tabs.create({ url, active: true });
+    onCommitted();
+    if (manual) recentManualLaunches.set(record.key, { at: Date.now(), tabId: tab.id });
+  } catch (error) {
+    delete state.launchClaims[record.key];
+    await saveState(state);
+    throw error;
+  }
+  await finishRecord(state, record, source, true, {
+    timingDeltaSeconds: Math.round((Date.now() - record.startMs) / 1000)
+  });
+}
+
+async function createPendingChoice(state, records) {
+  const unique = records.filter(
+    (record, index, values) => values.findIndex((item) => item.key === record.key) === index
+  );
+  for (const record of unique) {
+    delete state.scheduled[record.alarmName];
+  }
+  const id = String(unique[0].startMs);
+  setChoices(state, { ...state.pendingChoices, [id]: {
+    id,
+    createdAt: new Date().toISOString(),
+    startMs: unique[0].startMs,
+    records: unique
+  } });
+  state.diagnostics = appendDiagnostic(
+    state.diagnostics,
+    diagnosticEntry("meeting_launch", "choice_required", unique[0], {
+      eventCount: unique.length
+    })
+  );
+  await saveState(state);
+  for (const record of unique) await clearAlarm(record.alarmName);
+  await notifyPendingChoice(state.pendingChoices[id]);
+}
+
+async function notifyPendingChoice(choice) {
+  const count = choice.records.length;
+  await notify(
+    `${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`,
+    message("notification_conflict_title", "Choose a meeting"),
+    count === 1 ? message(
+      "notification_choice_single_body",
+      "One meeting remains for this start time. Review it before opening."
+    ) : message(
+      "notification_conflict_body",
+      `${count} meetings start at the same time. Kosaji did not open any of them.`,
+      [String(count)]
+    ),
+    [
+      { title: message("notification_choose_button", "Choose meeting") },
+      { title: message("notification_skip_button", "Skip all") }
+    ],
+    true
+  );
+}
+
+function notify(id, title, body, buttons, requireInteraction = false) {
+  return new Promise((resolve) => {
+    chrome.notifications.create(id, {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("assets/icon-128.png"),
+      title,
+      message: body,
+      buttons: buttons || [],
+      requireInteraction
+    }, (notificationId) => {
+      void chrome.runtime.lastError;
+      resolve(notificationId);
+    });
+  });
+}
+
+function message(key, fallback, substitutions) {
+  try {
+    return chrome.i18n.getMessage(key, substitutions) || fallback;
+  } catch (_error) {
+    return fallback;
+  }
+}
+
+async function routeMessage(request) {
+  const type = request && request.type;
+  if (type === "kosaji.getDashboard") {
+    return getDashboard();
+  }
+  if (type === "kosaji.authorize") {
+    const state = await loadState();
+    state.authorizationDisabled = false;
+    await saveState(state);
+    await refreshSchedule(true);
+    return getDashboard();
+  }
+  if (type === "kosaji.disconnect") {
+    await disconnect();
+    return getDashboard();
+  }
+  if (type === "kosaji.refresh") {
+    await refreshSchedule(false);
+    return getDashboard();
+  }
+  if (type === "kosaji.openNow") {
+    await openNow(request.eventId, request.startMs);
+    return getDashboard();
+  }
+  if (type === "kosaji.skipOnce") {
+    await skipOnce(request.eventId, request.startMs);
+    return getDashboard();
+  }
+  if (type === "kosaji.pauseToday") {
+    await pauseToday();
+    return getDashboard();
+  }
+  if (type === "kosaji.resume") {
+    await resume();
+    return getDashboard();
+  }
+  if (type === "kosaji.getSettings") {
+    return { settings: await loadSettings(), state: await loadState() };
+  }
+  if (type === "kosaji.updateSettings") {
+    return { settings: await updateSettings(request.settings), state: await loadState() };
+  }
+  if (type === "kosaji.testZoom") {
+    await chrome.tabs.create({ url: "https://zoom.us/test", active: true });
+    return {};
+  }
+  if (type === "kosaji.exportDiagnostics") {
+    return exportDiagnostics();
+  }
+  if (type === "kosaji.getPendingChoice") {
+    const state = await loadState();
+    return { pendingChoice: findChoice(state, request.choiceId) };
+  }
+  if (type === "kosaji.openChoice") {
+    await openChoice(request.key, request.choiceId);
+    return {};
+  }
+  if (type === "kosaji.skipPendingChoice") {
+    await skipPendingChoice(request.choiceId);
+    return {};
+  }
+  throw CalendarApi.codedError("UNKNOWN_MESSAGE", "Unknown Kosaji request.");
+}
+
+async function getDashboard() {
+  let state = await loadState();
+  const settings = await loadSettings();
+  const nowMs = Date.now();
+  const lastSyncMs = timestampMs(state.lastSyncAt);
+  const lastAttemptMs = timestampMs(state.lastSyncAttemptAt);
+  const cacheIsStale = !lastSyncMs
+    || lastSyncMs > nowMs + CACHE_FRESHNESS_MS
+    || nowMs - lastSyncMs > CACHE_FRESHNESS_MS;
+  const retryIsDue = !lastAttemptMs
+    || lastAttemptMs > nowMs + CACHE_FRESHNESS_MS
+    || nowMs - lastAttemptMs > CACHE_FRESHNESS_MS;
+  if (cacheIsStale && retryIsDue) {
+    try {
+      state = await refreshSchedule(false);
+    } catch (error) {
+      if (!error || typeof error.code !== "string" || !error.code.startsWith("CALENDAR_")) throw error;
+      // Refresh persists its failure; retain the connected cache instead of inventing logout.
+      state = await loadState();
+    }
+  }
+  return {
+    connected: state.connected,
+    lastSyncAt: state.lastSyncAt,
+    lastSyncError: state.lastSyncError,
+    paused: Settings.isPaused(settings, new Date()),
+    settings,
+    deck: Core.buildTodayDeck(state.events, new Date(), settings)
+  };
+}
+
+async function openNow(eventId, startMs) {
+  const state = await loadState();
+  const settings = await loadSettings();
+  const event = state.events.find(
+    (candidate) => candidate.id === eventId && candidate.startMs === Number(startMs)
+  );
+  if (!event || !event.meetingUrl) {
+    throw CalendarApi.codedError("MEETING_NOT_FOUND", "A supported meeting link was not found.");
+  }
+  const record = Core.buildManualRecord(event, new Date());
+  if (!record) {
+    throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
+  }
+  const freshRecord = await recheckManualRecord(record, settings, false);
+  await openSelectedMeeting(state, freshRecord, "manual");
+}
+
+async function skipOnce(eventId, startMs) {
+  const state = await loadState();
+  const event = state.events.find(
+    (candidate) => candidate.id === eventId && candidate.startMs === Number(startMs)
+  );
+  if (!event) {
+    throw CalendarApi.codedError("EVENT_NOT_FOUND", "The event was not found.");
+  }
+  const key = Core.meetingKey(event);
+  state.skippedKeys = pruneKeys([...state.skippedKeys, key], Date.now());
+  const name = Core.alarmName(event);
+  delete state.scheduled[name];
+  const choice = state.pendingChoices[String(event.startMs)];
+  if (choice) {
+    choice.records = choice.records.filter(record => record.key !== key);
+    if (!choice.records.length) removeChoice(state, choice.id);
+  }
+  state.diagnostics = appendDiagnostic(
+    state.diagnostics,
+    diagnosticEntry("meeting_launch", "skipped_once", event)
+  );
+  await saveState(state);
+  await clearAlarm(name);
+  if (choice?.records.length) await notifyPendingChoice(choice);
+  else if (choice) await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
+}
+
+async function pauseToday() {
+  const settings = await loadSettings();
+  settings.pausedUntil = Settings.pauseUntilTomorrow(new Date());
+  await syncSet(Settings.normalizeSettings(settings));
+  await clearMeetingAlarms();
+  await refreshSchedule(false);
+}
+
+async function resume() {
+  const settings = await loadSettings();
+  settings.pausedUntil = null;
+  await syncSet(Settings.normalizeSettings(settings));
+  await refreshSchedule(false);
+}
+
+async function updateSettings(patch) {
+  const current = await loadSettings();
+  const updated = { ...current, ...patch };
+  if (!Settings.isWorkingDayValid(updated.workingDayStart, updated.workingDayEnd)) {
+    throw CalendarApi.codedError("INVALID_WORKING_HOURS", message(
+      "invalid_working_hours", "Enter a start time and a later end time."
+    ));
+  }
+  const settings = Settings.normalizeSettings(updated);
+  if (!Settings.isLaunchTimingValid(settings)) {
+    throw CalendarApi.codedError("INVALID_LAUNCH_TIMING", message(
+      "invalid_launch_timing",
+      "When Meeting Launch is enabled, the lead time and late allowance cannot both be zero."
+    ));
+  }
+  await syncSet(settings);
+  if (!settings.meetingLaunchEnabled) {
+    await clearMeetingAlarms();
+    const state = await loadState();
+    state.scheduled = {};
+    await saveState(state);
+  }
+  await refreshSchedule(false);
+  return settings;
+}
+
+async function disconnect() {
+  const state = emptyState();
+  state.authorizationDisabled = true;
+  await saveState(state);
+  await updateBadge(state, await loadSettings());
+  await calendar.disconnect();
+  await clearMeetingAlarms();
+}
+
+async function exportDiagnostics() {
+  const state = await loadState();
+  const settings = await loadSettings();
+  return {
+    report: {
+      product: "Kosaji Calendar",
+      version: chrome.runtime.getManifest().version,
+      generatedAt: new Date().toISOString(),
+      connected: state.connected,
+      lastSyncAt: state.lastSyncAt,
+      lastSyncError: state.lastSyncError,
+      settings: {
+        todayDeckEnabled: settings.todayDeckEnabled,
+        meetingGuardEnabled: settings.meetingGuardEnabled,
+        meetingLaunchEnabled: settings.meetingLaunchEnabled,
+        leadTimeMinutes: settings.leadTimeMinutes,
+        includeTentative: settings.includeTentative,
+        maximumLateMinutes: settings.maximumLateMinutes,
+        paused: Settings.isPaused(settings, new Date())
+      },
+      diagnostics: state.diagnostics
+    }
+  };
+}
+
+async function openChoicePage(choiceId) {
+  const choice = findChoice(await loadState(), choiceId);
+  if (!choice) return;
+  choiceId = choice.id;
+  if (choicePageOpening) {
+    await choicePageOpening;
+    return;
+  }
+  if (lastChoicePageId === choiceId && Date.now() - lastChoicePageOpenedAt < CHOICE_PAGE_DEBOUNCE_MS) {
+    return;
+  }
+  choicePageOpening = chrome.tabs.create({
+    url: chrome.runtime.getURL(`src/chooser.html?choice=${encodeURIComponent(choiceId)}`),
+    active: true
+  });
+  try {
+    await choicePageOpening;
+    lastChoicePageOpenedAt = Date.now();
+    lastChoicePageId = choiceId;
+  } finally {
+    choicePageOpening = null;
+  }
+}
+
+async function openChoice(key, choiceId) {
+  const state = await loadState();
+  const settings = await loadSettings();
+  const choice = choiceId === undefined
+    ? Object.values(state.pendingChoices).find(entry => entry.records.some(record => record.key === key))
+    : findChoice(state, choiceId);
+  const record = choice && Array.isArray(choice.records)
+    ? choice.records.find((candidate) => candidate.key === key)
+    : null;
+  if (!record) {
+    throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
+  }
+  const freshRecord = await recheckManualRecord(record, settings, true);
+  await openSelectedMeeting(state, freshRecord, "manual_choice");
+}
+
+async function openSelectedMeeting(state, record, source) {
+  const key = record.key;
+  const rollbackState = {
+    diagnostics: [...state.diagnostics],
+    launchClaims: { ...state.launchClaims },
+    openedKeys: [...state.openedKeys],
+    pendingChoices: { ...state.pendingChoices },
+    scheduled: { ...state.scheduled },
+    skippedKeys: [...state.skippedKeys]
+  };
+  const candidates = [
+    ...state.events.filter(event => event.autoOpenEligible).map(event => ({ key: Core.meetingKey(event), startMs: event.startMs })),
+    ...Object.values(state.scheduled),
+    ...Object.values(state.pendingChoices).flatMap(choice => choice.records)
+  ];
+  const otherKeys = candidates.filter(candidate => candidate && candidate.startMs === record.startMs && candidate.key !== key)
+    .map(candidate => candidate.key);
+  state.skippedKeys = pruneKeys([...state.skippedKeys, ...otherKeys], Date.now());
+  const choice = state.pendingChoices[String(record.startMs)];
+  if (choice) removeChoice(state, choice.id);
+  let committed = false;
+  try {
+    await openMeetingRecord(state, record, source, { onCommitted: () => { committed = true; } });
+  } catch (error) {
+    // A committed launch or unresolved claim must survive completion failures.
+    if (committed || state.launchClaims[key]) throw error;
+    state.diagnostics = rollbackState.diagnostics;
+    state.launchClaims = rollbackState.launchClaims;
+    state.openedKeys = rollbackState.openedKeys;
+    setChoices(state, rollbackState.pendingChoices);
+    state.scheduled = rollbackState.scheduled;
+    state.skippedKeys = rollbackState.skippedKeys;
+    await saveState(state);
+    throw error;
+  }
+  for (const [name, candidate] of Object.entries(state.scheduled)) {
+    if (candidate.startMs === record.startMs) {
+      delete state.scheduled[name];
+      await clearAlarm(name);
+    }
+  }
+  await saveState(state);
+  await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
+}
+
+async function recheckManualRecord(record, settings, requireAutoOpenEligibility) {
+  let currentEvent;
+  try {
+    const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
+    currentEvent = Core.normalizeEvent(rawEvent, settings);
+  } catch (_error) {
+    throw CalendarApi.codedError(
+      "MEETING_RECHECK_FAILED",
+      "The meeting could not be re-checked. Open Calendar to confirm the latest details."
+    );
+  }
+
+  const now = new Date();
+  if (
+    !Core.sameManualMeetingState(record, currentEvent, now)
+    || (requireAutoOpenEligibility && !currentEvent.autoOpenEligible)
+  ) {
+    throw CalendarApi.codedError(
+      "MEETING_CHANGED",
+      "The meeting changed. Refresh Kosaji before opening it."
+    );
+  }
+  return Core.buildManualRecord(currentEvent, now);
+}
+
+async function skipPendingChoice(choiceId) {
+  // A stale chooser must never apply its button to another pending group.
+  if (choiceId === undefined) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "Choose a meeting group first.");
+  const state = await loadState();
+  const choice = findChoice(state, choiceId);
+  if (!choice) return;
+  const records = choice.records;
+  state.skippedKeys = pruneKeys(
+    [...state.skippedKeys, ...records.map((record) => record.key)], Date.now()
+  );
+  removeChoice(state, choice.id);
+  state.diagnostics = appendDiagnostic(state.diagnostics,
+    diagnosticEntry("meeting_launch", "choice_skipped", records[0], { eventCount: records.length }));
+  await saveState(state);
+  await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
+}
+
+function clearNotification(id) {
+  return new Promise((resolve) => {
+    chrome.notifications.clear(id, (cleared) => {
+      void chrome.runtime.lastError;
+      resolve(cleared);
+    });
+  });
+}

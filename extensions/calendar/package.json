@@ -1,0 +1,27 @@
+{
+  "name": "kosaji-calendar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first calendar awareness and safe meeting launch for Google Calendar.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check:syntax": "node --check src/settings.js && node --check src/core.js && node --check src/calendar-api.js && node --check src/background.js && node --check src/i18n.js && node --check src/popup.js && node --check src/options.js && node --check src/chooser.js && node --check scripts/build-extension.js && node --check scripts/check-no-debug.js && node --check scripts/package-extension.js && node --check test/preview-server.js",
+    "check:debug": "node scripts/check-no-debug.js",
+    "build": "node scripts/build-extension.js",
+    "validate": "npm test && npm run check:syntax && npm run check:debug",
+    "package": "npm run validate && KOSAJI_CALENDAR_REQUIRE_PRODUCTION_CONFIG=1 npm run build && node scripts/package-extension.js",
+    "validate:quick": "npm run check:syntax && npm run check:debug"
+  },
+  "keywords": [
+    "chrome-extension",
+    "google-calendar",
+    "zoom",
+    "meetings",
+    "productivity"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "npm@11.9.0"
+}

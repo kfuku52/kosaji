@@ -1,0 +1,40 @@
+{
+  "name": "kosaji-repo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first workflow tools for GitHub conversations, replies, and attachment filenames.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:coverage": "node ../../packages/shared/coverage.cjs",
+    "test:browser": "node scripts/run-browser-smoke.js",
+    "check:syntax": "node scripts/check-syntax.js",
+    "check:types": "tsc -p tsconfig.check.json",
+    "check:debug": "node scripts/check-no-debug.js",
+    "check:version": "node scripts/check-version.js",
+    "check:package-safety": "node scripts/check-package-safety.js",
+    "validate": "npm run test:tooling && npm run test:coverage && npm run test:browser && npm run test:extension && npm run check:syntax && npm run check:types && npm run check:debug && npm run check:version && npm run check:package-safety",
+    "package": "npm run validate && npm run check:release-version && npm run package:build",
+    "check:release-version": "node scripts/check-version.js --release",
+    "package:build": "node scripts/package-extension.js",
+    "package:validation": "npm run validate && npm run package:build",
+    "test:tooling": "node --test ../../packages/shared/version-policy.test.cjs",
+    "test:extension": "node scripts/test-extension.cjs && node scripts/test-comment-ai.cjs",
+    "validate:quick": "npm run test:tooling && npm run check:syntax && npm run check:types && npm run check:debug && npm run check:version && npm run check:package-safety",
+    "comment-ai:install-host": "node prototype/ai-reply/install-github-host.cjs"
+  },
+  "keywords": [
+    "chrome-extension",
+    "github",
+    "productivity",
+    "issues",
+    "pull-requests"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "npm@11.9.0",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

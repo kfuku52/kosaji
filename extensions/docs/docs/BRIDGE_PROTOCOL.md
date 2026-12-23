@@ -1,0 +1,323 @@
+# Bridge compatibility and request recovery
+
+Protocol 3 adds shared operation deadlines, a document-bound integration session,
+and safe cursor-anchor recovery. All local connections still require the private
+capability, and extension connections must match an explicitly installed origin.
+
+| Peer | Accepted by protocol 3 |
+| --- | --- |
+| Product `0.1.0` or a later `0.1.x` patch, protocol `3`, all required capabilities including `zotero-long-deadline-v1` | Yes |
+| Protocol `2`, a different minor/major, or missing capabilities | No |
+
+Required capabilities are `request-deadline-v1`, `document-session-v1`,
+`safe-anchor-rollback-v1`, and `zotero-long-deadline-v1`. The last capability
+requires a coordinated extension and companion update for the longer session
+deadline and foreground confirmation behavior. Unknown well-formed capabilities are allowed, but the
+list is unique, bounded to 16 entries, and cannot substitute for required ones.
+`unmanaged-citation-count-v1` is optional: when the bridge advertises it, the
+extension includes `unmanagedCitationCount` in citation-list results. An older
+companion still receives the original list shape and can list managed citations,
+but cannot report the omitted-citation count until reinstalled. The extension
+keeps opaque Zotero field codes available to `Document.getFields`; the count
+contains no field IDs, item URIs, or document text.
+`anchor-text-v1` is also optional. The bridge sends `anchorText` only to an
+extension advertising it, and the extension accepts it only from a bridge
+advertising it. Older compatible peers can continue cursor insertion but cannot
+silently treat a requested text replacement as a cursor insertion. A text
+replacement result uses `anchor.source: existingDocumentText` without returning
+the matched text.
+Background-tab selection uses the existing optional `documentId` on list,
+insert, and Zotero mutations. The optional ID on preview is new; older
+compatible companions can still perform the former operations but need an
+update to target a background document for replacement preview.
+`bibliography-anchor-text-v1` is an optional, additive protocol-3 capability for
+explicit exact-marker bibliography insertion. `insertBibliography` accepts
+`anchorText` only with `documentId`, without `fieldId`, and when no bibliography
+exists. It still needs a loaded, pinned Docs tab for Zotero's protocol. The bridge
+checks the running extension's capability before read-only preflight and before
+creating a durable intent. The client rejects an older companion, and the
+extension rejects an older bridge; no peer silently substitutes cursor insertion.
+
+Preflight requires one exact marker within one paragraph, outside all active
+fields, and a valid revision. The first `Document.insertField` rereads the document,
+checks those conditions again, and replaces the marker with an active field via
+the same revision-guarded batch as citation insertion. A recognized stale revision
+gets one reread/retry with the same field identity. Document preferences are held
+until that first field batch so preflight refusal cannot write them. While the
+marker is pending, every field write also rechecks the current marker and absence
+of a bibliography, preserving legitimate citation updates and their original
+revision guards. Caller-owned
+marker text is never deleted or locally undone during error cleanup. Default
+cursor behavior and editing an existing bibliography remain unchanged.
+
+Marker text is part of the request hash, without being retained in audit or
+idempotency records. Changing/omitting it conflicts with the same key; completed
+replay performs no write, and uncertain outcomes remain indeterminate. Updating
+both peers through the normal installer/reload procedure adds the capability;
+do not edit installed configuration metadata to claim support.
+Any change to wire or persisted-data semantics must review this compatibility
+range, bump the protocol/minimum as necessary, and update both producers and
+consumers. A UI-only compatible patch need not reinstall the companion.
+
+### Document metadata inspection
+
+The optional `document-metadata-v1` capability adds read-only `inspectDocument`
+and `extension.inspectDocument`, exposed as `kosaji_docs_inspect_document`.
+Input permits only an optional `documentId` under the existing `drive.file`
+authorization. Omitting it selects the foreground document. No mutation intent,
+idempotency receipt or audit record is created. The bridge checks the connected
+worker's capability before reading, using the original request deadline.
+
+The result contains only `documentData` and `fields`. Settings diagnostics report
+`syntax` (`missing`, `json`, `xml`, `invalid`), distinct `chunkCount`, carrier
+`rangeCount`, redundant-carrier `duplicateChunkCount`, and chunk-index
+`conflictingChunkCount`. Field diagnostics report `citationCount`,
+`bibliographyCount`, `unmanagedCitationCount`, and `valid`; when field decoding
+fails, counts are zero and `valid` is false. Counts are bounded to 100,000.
+Raw metadata, citation contents, names, document identities, titles, manuscript
+text and provider errors are excluded. This inspection does not establish
+official Connector interoperability.
+
+## Authorized document discovery
+
+`document-discovery-v1` is an optional, additive protocol-3 capability for the
+read-only `listDocuments` bridge request / `extension.listDocuments` command.
+MCP exposes it as `kosaji_docs_list_documents`. Input permits only an optional
+opaque `pageToken` (1–4096 characters). An older extension reports
+`EXTENSION_UPDATE_REQUIRED`; a stale worker's `UNKNOWN_METHOD` gets the same
+actionable error. Existing citation requests and saved mutation records remain
+compatible without a protocol bump.
+The client checks the companion's discovery capability before dispatch and
+reports `BRIDGE_UPDATE_REQUIRED` when it is absent. Google metadata responses
+are bounded to 1 MiB and read-only discovery obeys cancellation/deadlines even
+while waiting for a response.
+
+Results contain up to 100 entries with exact `documentId`, `title` (at most 1024
+characters), `canEdit`, `open` and `active` booleans, plus `incompleteSearch` and
+an optional `nextPageToken`. Duplicate identities, unexpected properties and
+an active-but-unloaded document are refused at the bridge boundary. Field bounds
+keep worst-case escaped metadata within the existing 1 MiB IPC limit. No names,
+IDs or page tokens are persisted in audit/idempotency/diagnostic records. Discovery
+does not authorize files or invoke Picker: Google's `drive.file` grants govern
+the fixed Drive metadata request. Agents pass the chosen ID per operation;
+foreground defaults, serialized writes and pinned-tab sessions stay intact.
+
+## Document item reuse (default on)
+
+`document-item-reuse-v1` is an optional, additive protocol-3 capability. Updated
+MCP/companion/extension peers are required for insert, preview and duplicate audit;
+old combinations refuse the new behavior rather than silently inserting a local
+duplicate. Existing list/refresh actions remain compatible. An updated extension
+continues the legacy wire shape when an old companion sends a legacy request.
+The native proxy's handshake is not proof of the running extension's features:
+the bridge also probes its read-only `extension.capabilities` once per connection
+before preparing new actions. An updated companion with a stale extension
+worker therefore refuses the operation before item lookup, anchor capture or
+creation of a durable mutation intent.
+
+Insert and preview accept `reuseDocumentItems` (boolean, default **true**).
+Omission and explicit true now reuse a unique document item with an exactly
+matching normalized DOI. Only explicit false retains the local item's identity.
+DOIs are trimmed, lowercased and stripped of `doi:` or HTTP(S) `(dx.)doi.org/`
+prefixes. Missing/invalid DOI never triggers title, author, year or ISBN matching.
+Multiple document identities yield `AMBIGUOUS_DOCUMENT_ITEM`; conflicting CSL
+data or processor IDs for one identity yield `INCONSISTENT_DOCUMENT_ITEM`.
+Embedded CSL data and an existing processor ID are preserved without overwriting
+them from Local API. Existing document IDs retain their string or number type;
+Kosaji's generated numeric namespace is not imposed on them. Diagnostic
+messages distinguish embedded CSL ID, bibliographic metadata and processor-ID
+disagreements without exposing any values. When the ID is absent, the exact-URI
+fallback is used.
+
+Each selection may specify `source: "document"` alongside exact `libraryUri`
+and `itemKey`. This resolves only that embedded identity, without any Local API
+lookup, even when automatic reuse is false or DOI is ambiguous. An absent item
+fails with `DOCUMENT_ITEM_NOT_FOUND`. It is not a library search or library write.
+
+Both results include one `reusedItems` decision per selection:
+`{ requested: { libraryUri, itemKey }, used: { libraryUri, itemKey }, reason }`.
+Reasons are `doiMatch`, `documentSelection`, `noDoi`, `noDocumentMatch` and
+`reuseDisabled`. The decisions contain identities only, never DOI or CSL data.
+The read-only MCP tool `kosaji_docs_audit_duplicate_items` (bridge method
+`auditDuplicateItems`) accepts optional `documentId`. Its `duplicateGroups`
+contain `{ group, items: [{ libraryUri, itemKey, fieldIds }] }` only; numbered
+groups reveal no DOI, titles, authors or manuscript text. No Zotero request is
+needed for the audit. All document tabs, including nested tabs, are considered.
+
+Idempotency hashes always include the normalized reuse boolean. Omission and
+true share a hash; false conflicts. Keys from before this default-on change
+conflict even with explicit false, so an old completed or indeterminate write
+cannot be accidentally reinterpreted. Use request status to reconcile it, not a
+new key to bypass an uncertain outcome. Completed insertion decisions are retained
+as exact library type/number and item key, without URI strings or bibliographic
+data, and reconstructed for replay/status. Audit logs remain unchanged.
+
+## Updating the bridge
+
+This change needs one coordinated extension/companion update. Finish active
+document operations, reload the updated extension and its Google Docs tabs, and
+run the updated companion's `Install.command` using the same intended extension
+ID. Source installations use `node packages/bridge/src/install.js EXTENSION_ID`.
+The installer writes protocol/capability metadata into the private local config.
+Do not edit old config metadata to bypass the compatibility check. Installation,
+live document testing, signing, and Store publication are separate operations;
+ordinary source validation does not perform them.
+
+## Deadlines and cancellation
+
+Clients send one absolute `deadlineAt` in milliseconds on each request. Citation
+insertion operations default to 150 seconds. Zotero Refresh and bibliography
+operations default to 330 seconds, including queueing, Zotero's bounded
+300-second workflow, extension commands, and result collection. Status
+requests default to five seconds and use a separate bounded queue. The MCP
+server can handle a status call while another call waits for Zotero. Requests that
+are disconnected or expired before their turn never start a write.
+
+Each Zotero session freezes `documentId` and Chrome tab ID. With an explicit
+document ID, the extension discovers loaded Docs tabs by messaging their declared
+content scripts. When multiple tabs show the same document, it chooses the
+matching foreground tab if present, otherwise the lowest Chrome tab ID. The
+choice is pinned for the operation; it does not silently switch to another copy
+if that tab closes or navigates. Without an ID, the active tab remains the default. Every
+command rechecks the pinned tab, writes check it again after asynchronous reads,
+and editor messages include the intended document ID. Browser focus changes do
+not retarget the operation. Ordinary Zotero commands do not foreground the
+tab; `Document.displayAlert` alone activates the pinned tab and attempts to focus
+its window so the user can answer the confirmation. If the operating system keeps
+another application frontmost or denies focus, Kosaji still displays the alert
+in the activated tab and waits until the Zotero deadline; `requestStatus` reports
+`awaitingUserConfirmation`. If the tab cannot be activated or messaged, the alert
+fails instead of waiting. Zotero Desktop can also display its own native dialogs
+before issuing a `Document.displayAlert` command; these are outside Chrome and
+the user must answer them in Zotero. Zotero Desktop prefixes
+every `Document.*` and `Field.*` command with the document ID returned by
+`Application.getActiveDocument`; Kosaji requires that prefix to match the pinned
+document before any document access. A failed Zotero workflow reports the first
+failing command name, and argument or document-data validation errors describe
+only type, syntax class and length. Navigation or closure of the pinned
+tab invalidates the session. A Zotero STOP-icon alert returns
+`ZOTERO_UPDATE_FAILED` after cleanup even if every adapter call succeeded;
+answering its troubleshooting question does not make the update successful.
+`Document.complete` releases resources and is not itself a success signal.
+Explicit Cancel from OK/CANCEL or YES/NO/CANCEL produces
+`officialZoteroCompleted: false, outcome: cancelled`; the terminal result is
+retained for replay without redispatch. A native preferences dialog does not
+expose its button choice over this protocol. If `setDocPrefs` ends without a
+successful `Field.setText`, the result instead reports
+`outcome: regenerationNotConfirmed`, also with `officialZoteroCompleted: false`.
+This is not a claim that the user cancelled, and an ordinary unchanged Refresh
+remains valid. No manuscript or alert text is used to infer these outcomes.
+Unsupported and over-budget command paths answer only an identifiable command
+still awaiting this client's response, then drain toward completion under a
+separate 20-second/64-response cleanup budget. Cleanup refuses all document
+calls except local completion and answers a known alert with its published
+passive Cancel, No, or OK value. A validated same-document `Document.activate`
+is acknowledged with `null` without invoking the adapter or moving focus, so
+native error completion can proceed. After an adapter failure, subsequent document
+reads and writes are also suppressed. A lost HTTP reply, malformed command, or
+unreadable JSON does not establish ownership of the next native command; no
+extra response is sent to guess that ownership. Failure to confirm cleanup is
+explicit and remains a failed workflow. Inspect any native Zotero dialog and
+reconcile the transaction before retrying; restart Zotero if it continues
+returning busy responses. No HTTP response is sent after `Document.complete`.
+An initial confirmed Zotero HTTP 503, before any processor command dispatch,
+removes only that new pending intent and returns request status `notStarted`,
+allowing a same-key retry. Lost responses and later failures stay indeterminate.
+Zotero field-returning commands use objects with `id`, `code`, `noteIndex`, and
+the field's exact current `text`; multi-field results are in document order.
+This lets Zotero distinguish unchanged text from actual manual citation edits.
+Bibliography writes apply writable indentation and spacing settings in the same
+atomic batch as the field text. Google Docs API exposes paragraph `tabStops` as
+read-only, so Kosaji never includes it in a write or field mask and leaves any
+existing tab stops unchanged. An empty Zotero tab-stop list is supported;
+a nonempty list returns `UNSUPPORTED_BIBLIOGRAPHY_STYLE` instead of claiming that
+custom tab-stop formatting was applied.
+`refreshCitations` also accepts an optional boolean `reapplyPreferences`.
+Omitted or false retains ordinary `refresh`, including existing persisted
+idempotency hashes. True instead runs the published `setDocPrefs` workflow:
+Zotero opens native Document Preferences and regenerates field text after the
+settings are confirmed. Keep current settings unless the user requested a
+change. With an unchanged style, Zotero may leave existing paragraph layout
+untouched; this option is not a guaranteed repair for old indentation or spacing.
+Kosaji does not automatically reset opaque XML or accept a caller-supplied
+style/command. The same document binding, deadline,
+error handling and idempotency apply. Reusing a key across the two modes is a
+conflict. Older companions reject the new option; compatible extensions need
+no new processor commands or reload for this companion/MCP-only addition.
+Read-only list/preview requests with an explicit ID
+use the Docs API without requiring an open tab. The historical
+`activeGoogleDocsTab` result-source value remains unchanged for protocol-3
+compatibility; it does not imply that the tab was foregrounded. API reads/writes
+share the remaining deadline and cancellation signal. Browser alert waits also expire, and ending a
+session dismisses only its document's alert.
+
+For `insertCitation` with `anchorText`, an exact `documentId` permits an API-only
+operation without a Chrome tab or cursor. The text must be 1–1024 UTF-16 code
+units, nonblank, on one paragraph, and occur exactly once in the selected
+document tab (or once in the whole document if `documentTabId` is omitted).
+`anchorText` and `replaceFieldId` are mutually exclusive. Kosaji reads the
+document, locates the text, and atomically deletes it, inserts the active
+citation, applies its link, and creates named ranges in one `batchUpdate` with
+`requiredRevisionId`. Missing/duplicate text, overlap with an existing active
+field, or an unavailable revision causes no write. A confirmed
+`requiredRevisionId` mismatch is a rejected, atomic
+batch, so Kosaji rereads the document and its revision, revalidates the
+unique marker and field overlap, then retries once. A second conflict or a
+changed/missing marker fails without a further write. Other HTTP 400 errors
+are never retried automatically. A response lost after dispatch remains
+subject to the existing idempotency/indeterminate-outcome recovery rule;
+Kosaji does not guess that the marker is still present or perform local Undo.
+For a Google Docs `batchUpdate` HTTP 400 response, Kosaji returns the failing
+request index and operation (including Google's `Invalid value at` form), plus
+a structural reason when it can redact echoed request values safely. A
+confirmed required-revision mismatch has its own error code. Unrecognized or
+potentially sensitive error text stays hidden; no raw Google error body is
+logged or returned.
+
+Cancellation after a mutation was dispatched cannot prove that the server did
+not commit it. A response received before the original deadline can complete the
+durable idempotency record even if the requesting client has disconnected. An
+unconfirmed outcome remains pending and refuses blind retries. Cleanup has its
+own 20-second total limit, reads the original document, and requires revision
+guards for anchor deletion. After any API write was attempted, neither error
+handling nor the content script's expiry timer may invoke local Undo. A failed
+deletion response is considered reconciled only when a fresh read proves the
+anchor is absent; otherwise cleanup is explicitly incomplete.
+
+For an EditContext-backed Docs textbox, cursor capture preserves its collapsed
+EditContext selection and dispatches a plain-text, in-memory clipboard event.
+It waits for the unique owned anchor in that textbox's document projection;
+screen-reader announcements do not acknowledge insertion. It never changes the
+system clipboard or falls back to another insertion after an uncertain result.
+Cursor insertion then checks for that owned anchor in at most five API snapshots,
+with 250 ms between missing results and within the original operation deadline.
+Every read remains bound to the same document. Duplicate anchors and API errors
+fail immediately; the unique anchor and required revision come from one snapshot.
+Local Undo is disabled for this asynchronous path, including expiry and failed
+capture. The pending anchor remains fenced until confirmed API cleanup or
+commit; an unconfirmed capture requires document inspection before retrying.
+Legacy editable textboxes retain their guarded DOM-selection insertion path.
+
+## Recovering an operation
+
+Call MCP tool `kosaji_docs_request_status` with the **same** `idempotencyKey`.
+This read-only tool never starts or retries a mutation.
+
+| State | Meaning and next step |
+| --- | --- |
+| `notStarted` | No retained record exists. For a newly queued request that never started, retrying the same key is safe. This state is not proof about operations outside the documented retention window. |
+| `running` | The bridge is still resolving a dispatched operation. A Zotero operation may also report `phase: zoteroProcessing` or `phase: awaitingUserConfirmation`; for the latter, answer the prompt in the selected Docs tab, which Kosaji brings forward. The phase contains no alert text and is not a persisted outcome. |
+| `completed` | Return the retained minimal result. Replaying the original request with the same key returns it without writing again. |
+| `indeterminate` | Execution may have changed the document. Inspect the intended document and list active citations before deciding what to do. Do not use a new key just to bypass the retry guard. |
+
+If cleanup reports `ROLLBACK_INCOMPLETE`, inspect the intended document for a
+visible Kosaji cursor anchor and the intended active field. Do not use editor
+Undo to guess the API outcome. Follow the manual failure/recovery checks in
+[MANUAL_E2E.md](MANUAL_E2E.md). Status and audit records retain no manuscript prose,
+OAuth tokens, titles, authors, or rendered citation text.
+
+Synthetic regression tests cover real Unix-socket transport, a logical 31-second
+successful operation, queued cancellation, deadline expiry, late responses,
+extension loss, duplicate prevention, native-message framing, isolated installer
+behavior, document switches, alert cancellation, and uncertain anchor deletion.
+They do not replace live Google Docs and official Zotero compatibility testing.

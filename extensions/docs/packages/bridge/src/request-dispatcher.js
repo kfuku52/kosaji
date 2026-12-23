@@ -1,0 +1,51 @@
+import { createBoundedSerialQueue } from "./request-queue.js";
+import { exactObject } from "../../core/src/validate.js";
+import { invariant, publicError } from "../../core/src/errors.js";
+import { remainingTime, validateDeadline } from "../../core/src/request-deadline.js";
+
+/** A separate bounded status queue stays responsive during document writes. */
+export function createRequestDispatcher(route, options = {}) {
+  const queue = options.queue ?? createBoundedSerialQueue(64);
+  const statusQueue = createBoundedSerialQueue(32);
+  const now = options.now ?? Date.now;
+
+  return function dispatch(channel, request) {
+    let id;
+    const respond = (response) => {
+      if (channel.closed) return;
+      try { channel.send(response); } catch { channel.destroy(); }
+    };
+    try {
+      exactObject(request, ["id", "method", "params", "deadlineAt"], "bridge request");
+      invariant(typeof request.id === "string" && request.id.length > 0 && request.id.length <= 128,
+        "INVALID_REQUEST", "Request ID is invalid.");
+      id = request.id;
+      invariant(typeof request.method === "string", "INVALID_REQUEST", "Method is required.");
+      const deadlineAt = validateDeadline(request.deadlineAt, now());
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      const context = { deadlineAt, signal: controller.signal, remaining: () => remainingTime(deadlineAt, controller.signal, now()) };
+      context.remaining();
+      if (channel.closed) return Promise.resolve();
+      channel.once("close", abort);
+      const timer = setTimeout(abort, context.remaining());
+      const cleanup = () => { clearTimeout(timer); channel.off("close", abort); };
+      try {
+        const targetQueue = ["status", "requestStatus"].includes(request.method) ? statusQueue : queue;
+        return targetQueue.enqueue(async () => {
+          try {
+            // In particular, never start an expired or disconnected queued write.
+            context.remaining();
+            const result = await route(request.method, request.params ?? {}, context);
+            respond({ id, ok: true, result });
+          } catch (error) {
+            respond({ id, ok: false, error: publicError(error) });
+          } finally { cleanup(); }
+        });
+      } catch (error) { cleanup(); throw error; }
+    } catch (error) {
+      respond({ id, ok: false, error: publicError(error) });
+      return Promise.resolve();
+    }
+  };
+}

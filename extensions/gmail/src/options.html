@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="options_page_title">Kosaji Mail Settings</title>
+    <link rel="stylesheet" href="settings-shell.css">
+    <link rel="stylesheet" href="options.css">
+    <link rel="stylesheet" href="copy-rules/options.css">
+    <link rel="stylesheet" href="reply-draft/options.css">
+    <link rel="stylesheet" href="calendar-registration/ui.css">
+  </head>
+  <body>
+    <main class="page">
+      <header class="app-header">
+        <img class="brand-mark" src="../assets/icon-48.png" alt="">
+        <div>
+          <h1>Kosaji Mail</h1>
+          <p data-i18n="brand_tagline">Keep inbox, compose, and reply workflows moving.</p>
+        </div>
+      </header>
+
+      <nav class="module-nav" aria-label="Kosaji modules" data-i18n-aria-label="modules_navigation_label">
+        <a href="#inbox-guard" data-i18n="module_inbox_guard">Inbox Guard</a>
+        <a href="#reply-view" data-i18n="module_reply_view">Reply View</a>
+        <a href="#copy-rules" data-i18n="module_copy_rules">Copy Rules</a>
+        <a href="#reply-draft" data-i18n="module_reply_draft">Reply Draft</a>
+        <a href="#github-reactions" data-i18n="module_github_reactions">GitHub Reactions</a>
+        <a href="#calendar-registration" data-i18n="module_calendar_registration">Calendar Registration</a>
+        <a href="#diagnostics" data-i18n="diagnostics_heading">Diagnostics</a>
+      </nav>
+
+      <form id="options-form" class="settings-form">
+        <section id="inbox-guard" class="settings-section">
+          <h2 data-i18n="module_inbox_guard">Inbox Guard</h2>
+          <label class="check-row">
+            <input id="enabled" type="checkbox">
+            <span>
+              <strong data-i18n="options_enable_inbox_guard">Enable Inbox Guard</strong>
+              <small data-i18n="options_enable_inbox_guard_description">Turn all Gmail row delete and archive protections on or off.</small>
+            </span>
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h2 data-i18n="options_core_guard_heading">Core Guard</h2>
+          <label class="check-row">
+            <input id="guardListShifts" type="checkbox">
+            <span>
+              <strong data-i18n="options_block_row_shift_actions">Block row-shift actions</strong>
+              <small data-i18n="options_block_row_shift_actions_description">Cancel deletes and archives when the inbox updates or the target row moves during the click.</small>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="guardUntilPointerMovesAfterInsertion" type="checkbox">
+            <span>
+              <strong data-i18n="options_guard_until_pointer_moves">Keep guarding until the pointer moves after new mail</strong>
+              <small data-i18n="options_guard_until_pointer_moves_description">After a new inbox row appears, keep row delete and archive actions blocked until you move the pointer, even after the cooldown.</small>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="holdNewRowsUntilLoaded" type="checkbox">
+            <span>
+              <strong data-i18n="options_hold_new_rows">Hold new inbox rows until loaded</strong>
+              <small data-i18n="options_hold_new_rows_description">Hide newly inserted top rows until you press the Kosaji load button.</small>
+            </span>
+          </label>
+          <label class="field-row detail-field-row">
+            <span>
+              <strong data-i18n="options_new_row_cooldown">New-row cooldown, ms</strong>
+              <small data-i18n="options_new_row_cooldown_description">Pause row actions briefly after Gmail inserts a new inbox message. The default is 600 ms.</small>
+            </span>
+            <input id="recentInsertionBlockMs" type="number" min="0" max="10000" step="1">
+          </label>
+          <label class="field-row detail-field-row">
+            <span>
+              <strong data-i18n="options_removed_row_cooldown">Removed-row cooldown, ms</strong>
+              <small data-i18n="options_removed_row_cooldown_description">Pause after a row is deleted or archived. Keep 0 for uninterrupted consecutive actions.</small>
+            </span>
+            <input id="recentRemovalBlockMs" type="number" min="0" max="10000" step="1">
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h2 data-i18n="options_confirm_actions_heading">Confirm Actions</h2>
+          <label class="check-row">
+            <input id="confirmListDeletes" type="checkbox">
+            <span>
+              <strong data-i18n="options_confirm_list_actions">Confirm list-row actions</strong>
+              <small data-i18n="options_confirm_list_actions_description">Warn before deleting or archiving a message directly from the inbox list.</small>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="confirmUnreadDeletes" type="checkbox">
+            <span>
+              <strong data-i18n="options_confirm_unread_actions">Confirm unread actions</strong>
+              <small data-i18n="options_confirm_unread_actions_description">Warn when the row appears unread.</small>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="confirmStarredImportantDeletes" type="checkbox">
+            <span>
+              <strong data-i18n="options_confirm_starred_important_actions">Confirm starred or important actions</strong>
+              <small data-i18n="options_confirm_starred_important_actions_description">Warn when the row appears starred or marked important.</small>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="confirmAttachmentDeletes" type="checkbox">
+            <span>
+              <strong data-i18n="options_confirm_attachment_actions">Confirm attachment actions</strong>
+              <small data-i18n="options_confirm_attachment_actions_description">Warn when the row appears to contain an attachment.</small>
+            </span>
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h2 data-i18n="options_speed_bumps_heading">Speed Bumps</h2>
+          <label class="check-row">
+            <input id="requireSecondClickDeletes" type="checkbox">
+            <span>
+              <strong data-i18n="options_require_second_click">Require a second click</strong>
+              <small data-i18n="options_require_second_click_description">The first delete or archive click arms the row; the next matching click confirms it.</small>
+            </span>
+          </label>
+          <label class="field-row">
+            <span data-i18n="options_second_click_window">Second-click window, ms</span>
+            <input id="secondClickWindowMs" type="number" min="500" max="15000" step="1">
+          </label>
+          <label class="check-row">
+            <input id="rapidDeleteGuard" type="checkbox">
+            <span>
+              <strong data-i18n="options_confirm_rapid_actions">Confirm rapid consecutive actions</strong>
+              <small data-i18n="options_confirm_rapid_actions_description">Warn after several protected row actions happen within the configured window.</small>
+            </span>
+          </label>
+          <div class="field-grid">
+            <label class="field-row">
+              <span data-i18n="options_actions_before_warning">Actions before warning</span>
+              <input id="rapidDeleteThreshold" type="number" min="1" max="50" step="1">
+            </label>
+            <label class="field-row">
+              <span data-i18n="options_rapid_action_window">Rapid-action window, ms</span>
+              <input id="rapidDeleteWindowMs" type="number" min="1000" max="120000" step="1">
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h2 data-i18n="options_sender_rules_heading">Sender Rules</h2>
+          <label class="check-row">
+            <input id="senderRulesEnabled" type="checkbox">
+            <span>
+              <strong data-i18n="options_use_sender_rules">Use sender allow/protect rules</strong>
+              <small data-i18n="options_use_sender_rules_description">Protected rules force confirmation. Trusted rules skip optional confirmations, but row-shift blocking still applies.</small>
+            </span>
+          </label>
+          <label class="textarea-row">
+            <span data-i18n="options_trusted_senders">Trusted senders or domains</span>
+            <textarea id="trustedSenders" spellcheck="false" placeholder="newsletter@example.com&#10;example.net&#10;@updates.example.org"></textarea>
+          </label>
+          <label class="textarea-row">
+            <span data-i18n="options_protected_senders">Protected senders or domains</span>
+            <textarea id="protectedSenders" spellcheck="false" placeholder="boss@example.com&#10;university.edu&#10;@important.example.org"></textarea>
+          </label>
+        </section>
+
+        <section id="reply-view" class="settings-section">
+          <h2 data-i18n="module_reply_view">Reply View</h2>
+          <label class="check-row">
+            <input id="autoEditReplySubject" type="checkbox">
+            <span>
+              <strong data-i18n="options_auto_edit_reply_subject">Automatically show the reply subject</strong>
+              <small data-i18n="options_auto_edit_reply_subject_description">Open Gmail's Edit subject view for replies and reply-all drafts without changing the subject. Changing it yourself can start a new conversation.</small>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="autoExpandQuotedText" type="checkbox">
+            <span>
+              <strong data-i18n="options_auto_expand_quoted_text">Automatically expand quoted text</strong>
+              <small data-i18n="options_auto_expand_quoted_text_description">Open Gmail's trimmed previous-message content when a reply draft appears.</small>
+            </span>
+          </label>
+        </section>
+
+        <footer class="settings-actions">
+          <button id="save" class="primary" type="submit" data-i18n="button_save">Save</button>
+          <button id="reset" type="button" data-i18n="button_reset_defaults">Reset defaults</button>
+          <span id="status" role="status" aria-live="polite"></span>
+        </footer>
+      </form>
+
+      <section id="copy-rules" class="copy-rules-module" aria-labelledby="copy-rules-heading">
+        <div class="module-header">
+          <div>
+            <h2 id="copy-rules-heading" data-i18n="module_copy_rules">Copy Rules</h2>
+            <p data-i18n="copy_rules_description">Automatically add CC or BCC recipients to Gmail drafts.</p>
+          </div>
+          <label class="switch">
+            <input id="copy-rules-enabled" type="checkbox">
+            <span data-i18n="copy_rules_enabled">Enabled</span>
+          </label>
+        </div>
+
+        <section class="panel settings-section">
+          <div class="panel-heading">
+            <h3 data-i18n="copy_rules_rules_heading">Rules</h3>
+            <button id="copy-rules-add-rule" class="primary" type="button" data-i18n="copy_rules_add_rule">Add Rule</button>
+          </div>
+          <div id="copy-rules-list" class="rules"></div>
+          <p id="copy-rules-empty-state" class="empty" data-i18n="copy_rules_empty_state">No rules yet. Add a CC or BCC recipient to get started.</p>
+          <p id="copy-rules-rule-limit" class="limit-note"></p>
+        </section>
+
+        <section class="panel settings-section">
+          <h3 data-i18n="copy_rules_behavior_heading">Behavior</h3>
+          <label class="checkbox">
+            <input id="copy-rules-guard-before-send" type="checkbox">
+            <span data-i18n="copy_rules_verify_before_send">Verify copy rules before sending</span>
+          </label>
+          <label class="checkbox">
+            <input id="copy-rules-show-status" type="checkbox">
+            <span data-i18n="copy_rules_show_status">Show a small status message after recipients are added</span>
+          </label>
+        </section>
+
+        <footer class="settings-actions actions">
+          <button id="copy-rules-save" class="primary" type="button" data-i18n="button_save">Save</button>
+          <button id="copy-rules-export" class="secondary" type="button" data-i18n="button_export">Export</button>
+          <button id="copy-rules-import" class="secondary" type="button" data-i18n="button_import">Import</button>
+          <button id="copy-rules-reset" class="secondary" type="button" data-i18n="button_reset">Reset</button>
+          <input id="copy-rules-import-file" type="file" accept="application/json,.json" hidden>
+          <span id="copy-rules-dirty-indicator" class="dirty-indicator" role="status" aria-live="polite" aria-atomic="true"></span>
+          <span id="copy-rules-status" role="status" aria-live="polite" aria-atomic="true"></span>
+        </footer>
+      </section>
+
+      <template id="copy-rules-rule-template">
+        <div class="rule">
+          <label>
+            <span data-i18n="copy_rules_type">Type</span>
+            <select data-field="mode">
+              <option value="bcc" data-i18n="copy_rules_mode_bcc">BCC</option>
+              <option value="cc" data-i18n="copy_rules_mode_cc">CC</option>
+            </select>
+          </label>
+          <label class="account">
+            <span data-i18n="copy_rules_gmail_account">Gmail account (blank = all)</span>
+            <input data-field="account-email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="All accounts" data-i18n-placeholder="copy_rules_all_accounts">
+            <span data-field="account-error" class="field-error" aria-live="polite" aria-atomic="true"></span>
+          </label>
+          <label class="recipient">
+            <span data-i18n="copy_rules_recipient">Recipient</span>
+            <select data-field="recipient-type">
+              <option value="email" data-i18n="copy_rules_recipient_email">Email address</option>
+              <option value="self" data-i18n="copy_rules_recipient_self">Self (current Gmail account)</option>
+            </select>
+          </label>
+          <label class="recipient">
+            <span data-i18n="copy_rules_recipient_email">Email address</span>
+            <input data-field="recipient" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="name@example.com">
+            <span data-field="error" class="field-error" aria-live="polite" aria-atomic="true"></span>
+          </label>
+          <label class="checkbox compact">
+            <input data-field="enabled" type="checkbox">
+            <span data-i18n="copy_rules_rule_on">On</span>
+          </label>
+          <button data-action="remove" class="icon-button" type="button" aria-label="Remove rule" data-i18n="copy_rules_remove" data-i18n-aria-label="copy_rules_remove_aria_label">Remove</button>
+        </div>
+      </template>
+
+      <section id="reply-draft" class="settings-section" aria-labelledby="reply-draft-heading">
+        <h2 id="reply-draft-heading" data-i18n="module_reply_draft">Reply Draft</h2>
+        <p data-i18n="reply_draft_draft_reply_sends_the_message_bodies">“Draft reply” sends the message bodies, senders and subjects up to the selected message, plus your instructions, to the selected AI service via the CLI on your Mac. Kosaji loads earlier collapsed messages. When searching other emails for attachments, it also sends candidate subjects, senders, dates and filenames. File contents stay out of the AI request. Kosaji inserts the generated text and selected files into the reply draft for you to review and send.</p>
+<form id="reply-draft-settings" class="reply-draft-form"><label><input id="reply-draft-enabled" type="checkbox"><span data-i18n="reply_draft_show_reply_buttons">Show reply buttons</span></label>
+<label><span data-i18n="reply_draft_ai_service_for_replies">AI service for replies</span><select id="reply-draft-provider"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="copilot">GitHub Copilot</option></select></label>
+<p data-i18n="reply_draft_model_and_reasoning_effort_are_saved">Model and reasoning effort are saved for each service. “CLI default” uses the CLI’s default setting.</p>
+<fieldset><legend>Codex</legend><div class="model-settings"><label><span data-i18n="reply_draft_model">Model</span><select id="reply-draft-codex-model" aria-describedby="reply-draft-model-note reply-draft-codex-note"></select></label><label><span data-i18n="reply_draft_reasoning_effort">Reasoning effort</span><select id="reply-draft-codex-effort" aria-describedby="reply-draft-effort-note reply-draft-codex-note"></select></label></div><p id="reply-draft-codex-note" class="note"></p></fieldset>
+<fieldset><legend>Claude Code</legend><div class="model-settings"><label><span data-i18n="reply_draft_model">Model</span><select id="reply-draft-claude-model" aria-describedby="reply-draft-model-note reply-draft-claude-note"></select></label><label><span data-i18n="reply_draft_reasoning_effort">Reasoning effort</span><select id="reply-draft-claude-effort" aria-describedby="reply-draft-effort-note reply-draft-claude-note"></select></label></div><p id="reply-draft-claude-note" class="note"></p></fieldset>
+<fieldset><legend>GitHub Copilot</legend><div class="model-settings"><label><span data-i18n="reply_draft_model">Model</span><select id="reply-draft-copilot-model" aria-describedby="reply-draft-model-note reply-draft-copilot-note reply-draft-copilot-selected"></select></label><label><span data-i18n="reply_draft_reasoning_effort">Reasoning effort</span><select id="reply-draft-copilot-effort" aria-describedby="reply-draft-effort-note reply-draft-copilot-note"></select></label></div><p id="reply-draft-copilot-note" class="note"></p>
+<p id="reply-draft-copilot-selected" class="model-availability" role="status" aria-live="polite"></p>
+<button type="button" id="reply-draft-models-check" data-i18n="reply_draft_models_check">Check Copilot availability</button>
+<p id="reply-draft-models-status" class="note" role="status" aria-live="polite" data-i18n="reply_draft_models_status">Sign in to Copilot CLI and check availability.</p>
+<p class="note" data-i18n="reply_draft_the_check_reflects_your_signed_in">The check reflects your signed-in Copilot account, organization settings and CLI support. Availability also appears in the model picker.</p>
+<details class="copilot-models"><summary data-i18n="reply_draft_models_and_eligible_plans">Models and eligible plans</summary><div class="model-table-scroll"><table><thead><tr><th scope="col" data-i18n="reply_draft_model">Model</th><th scope="col" data-i18n="reply_draft_current_account">Current account</th><th scope="col" data-i18n="reply_draft_official_eligible_plans">Official eligible plans</th></tr></thead><tbody id="reply-draft-models-list"></tbody></table></div>
+<p class="note"><span data-i18n="reply_draft_plan_eligibility_is_based_on_official">Plan eligibility is based on official information as of October 18, 2026. Your organization or CLI may restrict access even on an eligible plan.</span> <button type="button" id="reply-draft-models-docs" class="reference-link" data-i18n="reply_draft_models_docs">Official GitHub plan table</button></p></details></fieldset>
+<p id="reply-draft-model-note" class="note" data-i18n="reply_draft_model_note">The model list reflects October 14, 2026. Available models depend on your plan, organization and CLI version. If Copilot shows a model as unavailable, select “CLI default” or “Auto”. Claude’s “latest” uses the newest model supported by its CLI.</p>
+<p id="reply-draft-effort-note" class="note" data-i18n="reply_draft_effort_note">Higher reasoning effort can increase generation time and usage. Only supported levels appear for each model. Unsupported selections revert to “CLI default”.</p>
+<label><span data-i18n="reply_draft_shared_reply_instructions">Shared reply instructions</span><textarea id="reply-draft-instructions" rows="5" maxlength="4000"></textarea></label>
+<p class="note" data-i18n="reply_draft_for_specific_email_enter_instructions_in">For a specific email, enter instructions in “Reply instructions (optional)” above “Draft reply” in Gmail.</p>
+<button type="submit" id="reply-draft-save" class="primary" disabled data-i18n="reply_draft_save">Save</button></form>
+        <p id="reply-draft-status" role="status" aria-live="polite" data-i18n="reply_draft_status">Loading settings…</p>
+        <h3 data-i18n="reply_draft_mac_helper_connection">Mac helper connection</h3>
+        <p data-i18n="reply_draft_sign_in_to_the_cli_before">Sign in to the CLI before connecting. Chrome asks for permission when you select the button.</p>
+        <button type="button" id="reply-draft-check" data-i18n="reply_draft_check">Connect Mac helper</button>
+        <p id="reply-draft-connection" role="status" aria-live="polite"></p>
+        <p class="note" data-i18n="reply_draft_after_updating_or_reloading_kosaji_reload">After updating or reloading Kosaji, reload any open Gmail tabs in your browser (⌘R).</p>
+        <h3 data-i18n="reply_draft_attachments_from_other_email">Attachments from other email</h3>
+        <p data-i18n="reply_draft_with_read_only_gmail_access_you">With read-only Gmail access, you can ask Kosaji to find an attachment in another email. It searches only when your connected Gmail account matches the one you are viewing. If there are several matches, select files in Gmail. Up to five files and 20 MB total.</p>
+        <button type="button" id="reply-draft-gmail-check" data-i18n="reply_draft_gmail_check">Check Gmail attachment connection</button>
+        <p id="reply-draft-gmail-status" class="note" role="status" aria-live="polite" data-i18n="reply_draft_gmail_status">For first-time setup, follow the Gmail connection instructions below to sign in.</p>
+        <details id="reply-draft-gmail-setup"><summary data-i18n="reply_draft_gmail_attachment_setup">Gmail attachment setup</summary>
+          <ol>
+            <li><span data-i18n="reply_draft_install_google_workspace_cli_gws_on">Install Google Workspace CLI (gws) on your Mac.</span> <button type="button" id="reply-draft-gmail-docs" class="reference-link" data-i18n="reply_draft_gmail_docs">Installation and OAuth setup</button></li>
+            <li data-i18n="reply_draft_enable_the_gmail_api_in_google">Enable the Gmail API in Google Cloud and configure gws with your desktop OAuth client.</li>
+            <li><span data-i18n="reply_draft_allow_read_only_access_for_the">Allow read-only access for the same Google account you use in Gmail.</span><pre><code>gws auth login --scopes https://www.googleapis.com/auth/gmail.readonly</code></pre></li>
+            <li data-i18n="reply_draft_update_the_mac_helper_reload_kosaji">Update the Mac helper, reload Kosaji and Gmail, then select “Check Gmail attachment connection”.</li>
+          </ol>
+          <p class="note" data-i18n="reply_draft_gws_manages_google_credentials_kosaji_uses">gws manages Google credentials. Kosaji uses the Gmail API to search and fetch attachments and adds the files through the Gmail reply editor.</p>
+          <p class="note" data-i18n="reply_draft_for_ongoing_use_set_the_dedicated">For ongoing use, set the dedicated app’s Audience in Google Auth Platform to In production, then sign in once more with the command above. This removes the seven-day expiration for authorizations issued in Testing and lets gws refresh them. Access revocation or a policy change may require signing in again.</p>
+        </details>
+        <p><span data-i18n="reply_draft_extension_id">Extension ID ·</span><code id="reply-draft-extension-id"></code></p>
+        <h3 data-i18n="reply_draft_replies_with_zoom_links">Replies with Zoom links</h3>
+        <p data-i18n="reply_draft_use_reply_instructions_such_as_create">Use reply instructions such as “Create a 30-minute Zoom meeting on October 23 at 3 p.m. and include the link.” Kosaji uses the thread and your instructions to schedule a meeting in the connected Zoom account. Ask for a Zoom link without a fixed time if needed. Review the draft and send it from Gmail.</p>
+        <label>Zoom Public Client ID<input id="reply-draft-zoom-client" autocomplete="off" spellcheck="false" maxlength="200"></label>
+        <div><button type="button" id="reply-draft-zoom-connect" data-i18n="reply_draft_zoom_connect">Connect to Zoom</button> <button type="button" id="reply-draft-zoom-check" data-i18n="reply_draft_zoom_check">Check Zoom connection</button> <button type="button" id="reply-draft-zoom-disconnect" data-i18n="reply_draft_zoom_disconnect">Remove Zoom credentials from Mac</button></div>
+        <p id="reply-draft-zoom-status" class="note" role="status" aria-live="polite" data-i18n="reply_draft_zoom_status">Enter your Zoom app’s Public Client ID before connecting.</p>
+        <details id="reply-draft-zoom-setup"><summary data-i18n="reply_draft_zoom_connection_setup">Zoom connection setup</summary>
+          <ol>
+            <li><span data-i18n="reply_draft_create_user_managed_general_app_for">Create a user-managed General App for Kosaji in the Zoom App Marketplace. Enable “Use Public Client OAuth” and enter the development or production Public Client ID above. Use the Public Client ID field only.</span> <button type="button" id="reply-draft-zoom-docs" class="reference-link">Zoom App Marketplace</button></li>
+            <li><span data-i18n="reply_draft_add_the_url_below_to_pkce">Add the URL below to “PKCE OAuth Redirect URL” and “OAuth allow lists”. The PKCE field supports loopback connections with variable ports.</span> <code>http://127.0.0.1/callback</code></li>
+            <li><span data-i18n="reply_draft_add_these_user_level_scopes_only">Add these user-level scopes only.</span> <code>meeting:write:meeting</code>, <code>meeting:read:meeting</code>, <code>user:read:user</code></li>
+            <li data-i18n="reply_draft_update_the_mac_helper_and_reload">Update the Mac helper and reload Kosaji. Choose “Connect to Zoom” and authorize your Zoom account. The connection result shows the account that will create meetings.</li>
+          </ol>
+          <p class="note" data-i18n="reply_draft_zoom_credentials_and_records_used_to">Zoom credentials and records used to prevent duplicate meetings are encrypted on your Mac with a Keychain key. The AI receives the participant URL and any passcode needed to join. Zoom receives the meeting title, time and duration. Credentials and host start URLs stay on the Mac. Email bodies and recipient lists stay out of the Zoom request.</p>
+          <p class="note" data-i18n="reply_draft_retries_check_for_and_reuse_the">Retries check for and reuse the existing meeting. If a connection breaks during creation, check Zoom for the meeting before retrying. Removing credentials from the Mac leaves existing meetings in Zoom. Revoke Zoom access under “Added Apps” in the Marketplace.</p>
+        </details>
+        <details id="reply-draft-helper-update"><summary data-i18n="reply_draft_install_or_update_the_mac_helper">Install or update the Mac helper</summary>
+          <ol>
+            <li><span data-i18n="reply_draft_open_this_kosaji_source_folder_in">Open this Kosaji source folder in Terminal with Node and npm available, then run the command below.</span><pre><code id="reply-draft-helper-command"></code></pre></li>
+            <li data-i18n="reply_draft_reload_kosaji_at_chrome_extensions_and">Reload Kosaji at chrome://extensions and reload any open Gmail tabs in your browser (⌘R).</li>
+            <li data-i18n="reply_draft_reopen_these_settings_and_select_connect">Reopen these settings and select “Connect Mac helper”. If you use GitHub Copilot, also select “Check Copilot availability”.</li>
+          </ol>
+          <p class="note" data-i18n="reply_draft_updating_preserves_registered_extension_ids_cli">Updating preserves registered extension IDs, CLI paths and saved settings. Follow the official Copilot CLI installation guide if the CLI needs an update.</p>
+        </details>
+        <p class="note" data-i18n="reply_draft_the_mac_helper_does_not_save">The Mac helper does not save email text, generated replies or retrieved attachments. Your CLI and AI service’s retention settings and terms apply. File contents stay out of the AI request.</p>
+      </section>
+
+      <section id="github-reactions" class="settings-section" aria-labelledby="github-heading">
+        <h2 id="github-heading" data-i18n="module_github_reactions">GitHub Reactions</h2>
+        <p data-i18n="github_setup">Update the Mac helper and sign in with gh auth login. Check the account before enabling reactions. This account is used across Gmail tabs in this profile.</p>
+        <div class="settings-actions">
+          <button type="button" id="github-check" disabled data-i18n="github_check">Check GitHub CLI connection</button>
+          <strong id="github-account">—</strong>
+        </div>
+        <label class="check-row"><input type="checkbox" id="github-enabled" disabled><span data-i18n="github_enable">Show reaction buttons on GitHub comment notifications</span></label>
+        <label class="check-row"><input type="checkbox" id="github-auto" disabled><span data-i18n="github_auto">Automatically fetch my reactions when I open a message</span></label>
+        <label class="check-row"><input type="checkbox" id="github-counts" disabled><span data-i18n="github_counts">Show reaction counts</span></label>
+        <div class="settings-actions">
+          <button type="button" class="primary" id="github-save" disabled data-i18n="reply_draft_save">Save</button>
+          <p id="github-status" role="status"></p>
+        </div>
+      </section>
+
+      <section id="calendar-registration" class="settings-section" aria-labelledby="calendar-heading">
+        <h2 id="calendar-heading" data-i18n="calendar_heading">Register events from the Calendar label</h2>
+        <label><input id="calendar-show-panel" type="checkbox" checked disabled><span data-i18n="calendar_panel_show">Show the calendar registration panel in Gmail</span></label>
+        <div id="calendar-panel-visibility-status" role="status"></div>
+        <p data-i18n="calendar_the_mac_checks_mail_periodically_while">The Mac checks mail periodically while you are signed in and it is awake, even with Chrome closed. After verifying all events, Kosaji adds Calendared, removes Calendar and verifies the labels. Emails with ambiguous, past, changed or canceled events keep the Calendar label for review.</p>
+        <form id="calendar-form">
+          <label><input id="calendar-enabled" type="checkbox"><span data-i18n="calendar_enable_calendar_registration">Enable calendar registration</span></label>
+          <label><span data-i18n="calendar_google_account_for_reading_email">Google account for reading email</span><input id="calendar-account" type="email" required autocomplete="off"></label>
+          <label><span data-i18n="calendar_google_account_that_owns_the_calendar">Google account that owns the calendar</span><input id="calendar-calendarAccount" type="email" required autocomplete="off"></label>
+          <label><span data-i18n="calendar_target_calendar_id">Target calendar ID</span><input id="calendar-calendarId" required autocomplete="off"></label>
+          <label><span data-i18n="calendar_default_time_zone">Default time zone</span><input id="calendar-timezone" value="Asia/Tokyo" required></label>
+          <label><span data-i18n="calendar_check_interval_minutes">Check interval (minutes)</span><input id="calendar-intervalMinutes" type="number" min="5" max="1440" value="10" required></label>
+          <button id="calendar-save" type="submit" data-i18n="calendar_save">Save and apply current AI settings</button>
+        </form>
+        <p data-i18n="calendar_save_with_calendar_registration_disabled_first">Save with calendar registration disabled first. Connect Google and run a preview before enabling it. Calendar Registration uses the service, model and reasoning effort saved in Reply Draft. Save these settings again after changing those preferences.</p>
+        <details><summary data-i18n="calendar_google_connection">Google connection</summary>
+          <p data-i18n="calendar_enable_the_gmail_and_calendar_apis">Enable the Gmail and Calendar APIs in your Google Cloud project and create a desktop OAuth client. The attachment-reading connection has separate authorization. OAuth credentials are saved in the Mac Keychain.</p>
+          <label>OAuth Client ID<input id="calendar-clientId" autocomplete="off" spellcheck="false"></label>
+          <label>OAuth Client Secret<input id="calendar-clientSecret" type="password" autocomplete="off" spellcheck="false"></label>
+          <button id="calendar-connect" type="button" data-i18n="calendar_connect">Connect Google for Gmail</button><button id="calendar-connect-calendar" type="button" data-i18n="calendar_connect_calendar">Connect Google for Calendar</button><button id="calendar-check" type="button" data-i18n="calendar_check">Verify both accounts and calendar ownership</button><button id="calendar-disconnect" type="button" data-i18n="calendar_disconnect">Disconnect both accounts and disable registration</button>
+          <p data-i18n="calendar_gmail_and_calendar_can_use_different">Gmail and Calendar can use different Google accounts. Select the saved account for each connection. Both can use the same OAuth client. For the second connection, the same Client ID can reuse the saved Client Secret.</p>
+          <p data-i18n="calendar_the_connection_allows_gmail_label_changes">The connection allows Gmail label changes, event operations on owned calendars and reading the calendar list. Registration creates eligible events and leaves invitations, Meet links, event edits and deletions to you.</p>
+        </details>
+        <button id="calendar-run" type="button" data-i18n="calendar_run">Run now or retry</button><button id="calendar-preview" type="button" data-i18n="calendar_preview">Preview without writing</button><button id="calendar-refresh" type="button" data-i18n="calendar_refresh">Refresh status</button>
+        <p id="calendar-status" role="status" aria-live="polite" data-i18n="calendar_status">Connect to the calendar registration service on your Mac.</p>
+        <ul id="calendar-requests"></ul>
+      </section>
+      <section id="diagnostics" class="diagnostics-section settings-section" aria-labelledby="diagnostics-heading">
+        <h2 id="diagnostics-heading" data-i18n="diagnostics_heading">Diagnostics</h2>
+        <p data-i18n="diagnostics_description">Create a support report with the Kosaji version, enabled modules, and Gmail runtime status. Email addresses, message content, subjects, tab URLs, and rule values are never included.</p>
+        <div class="diagnostics-actions">
+          <button id="copy-diagnostics" class="secondary" type="button" data-i18n="diagnostics_copy_button">Copy diagnostic information</button>
+          <span id="diagnostics-status" role="status" aria-live="polite" aria-atomic="true"></span>
+        </div>
+        <textarea id="diagnostics-output" class="diagnostics-output" rows="12" readonly hidden aria-label="Diagnostic information" data-i18n-aria-label="diagnostics_output_label"></textarea>
+      </section>
+
+    </main>
+
+    <script src="i18n.js"></script>
+    <script src="guard-defaults.js"></script>
+    <script src="guard-core.js"></script>
+    <script src="sender-rules-storage.js"></script>
+    <script src="storage-change-guard.js"></script>
+    <script src="copy-rules/settings.js"></script>
+  <script src="copy-rules/editor-model.js"></script>
+    <script src="diagnostics.js"></script>
+    <script src="options.js"></script>
+    <script src="copy-rules/options.js"></script>
+    <script src="reply-draft/shared.js"></script>
+    <script src="reply-draft/options.js"></script>
+    <script src="github-reactions/shared.js"></script>
+    <script src="github-reactions/options.js"></script>
+    <script src="calendar-registration/shared.js"></script>
+    <script src="calendar-registration/ui.js"></script>
+  </body>
+</html>

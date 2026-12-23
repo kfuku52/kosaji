@@ -1,0 +1,9 @@
+dist/
+node_modules/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+gha-creds-*.json

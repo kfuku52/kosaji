@@ -1,0 +1,941 @@
+(function initOptions() {
+  "use strict";
+
+  const AUTO_SAVE_DELAY_MS = 5000;
+  const settingsApi = globalThis.KosajiGithubSettings;
+  const downloadPermissionApi = globalThis.KosajiGithubDownloadPermission;
+  const form = document.getElementById("options-form");
+  const enabled = document.getElementById("timeline-loader-enabled");
+  const autoScrollToLatest = document.getElementById("auto-scroll-to-latest-enabled");
+  const loadDelay = document.getElementById("load-delay");
+  const autoExpandItemLimit = document.getElementById("auto-expand-item-limit");
+  const manualBatchSize = document.getElementById("manual-batch-size");
+  const attachmentFilenamePreservation = document.getElementById(
+    "attachment-filename-preservation-enabled"
+  );
+  const attachmentPermissionStatus = document.getElementById("attachment-permission-status");
+  const quickRepliesList = document.getElementById("quick-replies-list");
+  const quickRepliesCount = document.getElementById("quick-replies-count");
+  const addQuickReplyButton = document.getElementById("add-quick-reply");
+  const saveButton = document.getElementById("save");
+  const resetButton = document.getElementById("reset");
+  const status = document.getElementById("status");
+  const version = document.getElementById("version");
+  const staticManagedFields = [
+    enabled,
+    autoScrollToLatest,
+    loadDelay,
+    autoExpandItemLimit,
+    manualBatchSize,
+    attachmentFilenamePreservation
+  ];
+  let lastSavedSettings = null;
+  let lastSavedQuickReplies = [];
+  let lastSavedQuickReplyRefs = [];
+  let knownQuickReplyStorageKeys = [];
+  let quickRepliesDraft = [];
+  let autoSaveTimer = null;
+  let formRevision = 0;
+  let savedFormRevision = 0;
+  let saveQueued = false;
+  let writeInProgress = false;
+  let formControlsLocked = false;
+  let unavailable = false;
+  let generatedIdCount = 0;
+  let generatedStorageTokenCount = 0;
+  let downloadPermissionGranted = false;
+  let settingsLoadId = 0;
+
+  if (
+    !settingsApi ||
+    !downloadPermissionApi ||
+    !form ||
+    staticManagedFields.some((field) => !field) ||
+    !quickRepliesList ||
+    !quickRepliesCount ||
+    !attachmentPermissionStatus ||
+    !addQuickReplyButton ||
+    !saveButton ||
+    !resetButton ||
+    !status
+  ) {
+    return;
+  }
+
+  function t(messageName, fallback) {
+    try {
+      return globalThis.KosajiI18n.t(messageName, undefined, fallback);
+    } catch (_error) {
+      return fallback;
+    }
+  }
+
+  function uiLanguage() {
+    try {
+      return chrome.i18n.getUILanguage() || "en";
+    } catch (_error) {
+      return "en";
+    }
+  }
+
+  function setStatus(message, isError = false) {
+    status.textContent = message;
+    status.classList.toggle("is-error", isError);
+  }
+
+  function stateText(enabled) {
+    return enabled ? t("popup_on", "On") : t("popup_off", "Off");
+  }
+
+  function setAttachmentStatus(message, isError = false) {
+    attachmentPermissionStatus.textContent = message;
+    attachmentPermissionStatus.classList.toggle("is-error", isError);
+  }
+
+  function appendChildren(parent, children) {
+    children.forEach((child) => parent.appendChild(child));
+    return parent;
+  }
+
+  function clearElement(element) {
+    if (typeof element.replaceChildren === "function") {
+      element.replaceChildren();
+      return;
+    }
+    while (element.firstChild) {
+      element.removeChild(element.firstChild);
+    }
+  }
+
+  function createTextElement(tagName, className, text) {
+    const element = document.createElement(tagName);
+    if (className) element.className = className;
+    element.textContent = text;
+    return element;
+  }
+
+  function createActionButton(action, index, messageName, fallback, subject) {
+    const actionLabel = t(messageName, fallback);
+    const button = createTextElement("button", "", actionLabel);
+    button.type = "button";
+    button.dataset.quickReplyAction = action;
+    button.dataset.quickReplyIndex = String(index);
+    button.setAttribute("aria-label", `${actionLabel}: ${subject}`);
+    return button;
+  }
+
+  function createQuickReplyField(index, fieldName, value) {
+    const isBody = fieldName === "body";
+    const wrapper = document.createElement("label");
+    wrapper.className = "quick-reply-field";
+    const label = createTextElement(
+      "span",
+      "",
+      isBody
+        ? t("options_quick_reply_body", "Comment text")
+        : t("options_quick_reply_label", "Button label")
+    );
+    const control = document.createElement(isBody ? "textarea" : "input");
+    if (!isBody) control.type = "text";
+    if (isBody) control.rows = 4;
+    control.maxLength = isBody
+      ? settingsApi.MAX_QUICK_REPLY_BODY_LENGTH
+      : settingsApi.MAX_QUICK_REPLY_LABEL_LENGTH;
+    control.value = value;
+    control.dataset.quickReplyField = fieldName;
+    control.dataset.quickReplyIndex = String(index);
+    control.placeholder = isBody
+      ? t("options_quick_reply_body_placeholder", "Markdown inserted into the comment field")
+      : t("options_quick_reply_label_placeholder", "Short button label");
+    appendChildren(wrapper, [label, control]);
+    return wrapper;
+  }
+
+  function renderQuickReplies() {
+    clearElement(quickRepliesList);
+    quickRepliesCount.textContent = `${quickRepliesDraft.length} / ${settingsApi.MAX_QUICK_REPLIES}`;
+
+    if (!quickRepliesDraft.length) {
+      const empty = createTextElement(
+        "p",
+        "quick-replies-empty",
+        t("options_quick_replies_empty", "No reply buttons configured. The GitHub toolbar will stay hidden.")
+      );
+      quickRepliesList.appendChild(empty);
+      syncControlStates();
+      return;
+    }
+
+    quickRepliesDraft.forEach((reply, index) => {
+      const card = document.createElement("article");
+      card.className = "quick-reply-card";
+      card.dataset.quickReplyIndex = String(index);
+
+      const heading = createTextElement(
+        "h3",
+        "",
+        `${t("options_quick_reply_heading", "Reply")} ${index + 1}`
+      );
+      heading.id = `quick-reply-heading-${index}`;
+      card.setAttribute("aria-labelledby", heading.id);
+      const replyLabel = String(reply.label || "").trim();
+      const actionSubject = replyLabel
+        ? `${heading.textContent}: ${replyLabel}`
+        : heading.textContent;
+      const actions = document.createElement("div");
+      actions.className = "quick-reply-card__actions";
+      appendChildren(actions, [
+        createActionButton("up", index, "options_move_quick_reply_up", "Move up", actionSubject),
+        createActionButton("down", index, "options_move_quick_reply_down", "Move down", actionSubject),
+        createActionButton("delete", index, "options_delete_quick_reply", "Delete", actionSubject)
+      ]);
+      const header = document.createElement("div");
+      header.className = "quick-reply-card__header";
+      appendChildren(header, [heading, actions]);
+
+      const fields = document.createElement("div");
+      fields.className = "quick-reply-fields";
+      appendChildren(fields, [
+        createQuickReplyField(index, "label", reply.label),
+        createQuickReplyField(index, "body", reply.body)
+      ]);
+      appendChildren(card, [header, fields]);
+      quickRepliesList.appendChild(card);
+    });
+    syncControlStates();
+  }
+
+  function renderSettings(settings) {
+    enabled.checked = settings.timelineLoaderEnabled;
+    autoScrollToLatest.checked = settings.autoScrollToLatestEnabled;
+    loadDelay.value = String(settings.loadDelayMs);
+    autoExpandItemLimit.value = String(settings.autoExpandItemLimit);
+    manualBatchSize.value = String(settings.manualBatchSize);
+    renderAttachmentSetting(settings);
+  }
+
+  function renderAttachmentSetting(settings) {
+    attachmentFilenamePreservation.checked = Boolean(
+      settings.attachmentFilenamePreservationEnabled && downloadPermissionGranted
+    );
+    setAttachmentStatus(stateText(attachmentFilenamePreservation.checked));
+  }
+
+  function render(settings, quickReplies = quickRepliesDraft) {
+    renderSettings(settings);
+    quickRepliesDraft = quickReplies.map((reply) => ({ ...reply }));
+    renderQuickReplies();
+  }
+
+  function readSettingsForm() {
+    return settingsApi.normalizeSettings({
+      timelineLoaderEnabled: enabled.checked,
+      autoScrollToLatestEnabled: autoScrollToLatest.checked,
+      loadDelayMs: loadDelay.value,
+      autoExpandItemLimit: autoExpandItemLimit.value,
+      manualBatchSize: manualBatchSize.value,
+      attachmentFilenamePreservationEnabled: attachmentFilenamePreservation.checked
+    });
+  }
+
+  function readQuickRepliesForm() {
+    return quickRepliesDraft.map((reply) => ({
+      id: reply.id,
+      label: reply.label,
+      body: reply.body
+    }));
+  }
+
+  function quickReplyControls() {
+    try {
+      return Array.from(quickRepliesList.querySelectorAll("input, textarea, button"));
+    } catch (_error) {
+      return [];
+    }
+  }
+
+  function syncControlStates() {
+    const fieldsDisabled = unavailable || formControlsLocked || !lastSavedSettings;
+    staticManagedFields.forEach((field) => {
+      field.disabled = fieldsDisabled;
+    });
+    quickReplyControls().forEach((control) => {
+      const action = control.dataset && control.dataset.quickReplyAction;
+      const index = Number(control.dataset && control.dataset.quickReplyIndex);
+      control.disabled = fieldsDisabled ||
+        (action === "up" && index === 0) ||
+        (action === "down" && index === quickRepliesDraft.length - 1);
+    });
+    addQuickReplyButton.disabled = fieldsDisabled || quickRepliesDraft.length >= settingsApi.MAX_QUICK_REPLIES;
+    saveButton.disabled = unavailable || writeInProgress || !lastSavedSettings;
+    resetButton.disabled = unavailable || writeInProgress || !lastSavedSettings;
+  }
+
+  function clearAutoSaveTimer() {
+    if (!autoSaveTimer) return;
+    try {
+      clearTimeout(autoSaveTimer);
+    } catch (_error) {
+      // A stale timer should not prevent the latest edit from being saved.
+    }
+    autoSaveTimer = null;
+  }
+
+  function setUnavailable(message) {
+    unavailable = true;
+    clearAutoSaveTimer();
+    saveQueued = false;
+    syncControlStates();
+    setStatus(message, true);
+  }
+
+  function setWriteInProgress(inProgress, lockFormControls = false) {
+    writeInProgress = inProgress;
+    formControlsLocked = inProgress && lockFormControls;
+    syncControlStates();
+  }
+
+  function restoreAfterWriteFailure(message) {
+    try {
+      setWriteInProgress(false);
+      saveQueued = false;
+      setStatus(message, true);
+    } catch (_error) {
+      setUnavailable(message);
+    }
+  }
+
+  function loadSettings() {
+    const loadId = ++settingsLoadId;
+    const loadRevision = formRevision;
+    const savedSettingsAtLoad = lastSavedSettings;
+    try {
+      chrome.storage.sync.get(null, (result) => {
+        if (loadId !== settingsLoadId || unavailable) return;
+        if (chrome.runtime.lastError) {
+          setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+          return;
+        }
+        const storageValues = result || {};
+        chrome.storage.local.get(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (localResult) => {
+          if (loadId !== settingsLoadId || unavailable) return;
+          if (chrome.runtime.lastError) {
+            setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+            return;
+          }
+          downloadPermissionApi.contains((granted) => {
+            if (loadId !== settingsLoadId || unavailable) return;
+            if (formRevision !== loadRevision || hasPendingLocalChanges()
+              || lastSavedSettings !== savedSettingsAtLoad) {
+              setUnavailable(t(
+                "status_settings_changed_elsewhere",
+                "Settings changed in another tab. Reload this page before editing again."
+              ));
+              return;
+            }
+            try {
+              downloadPermissionGranted = granted;
+              lastSavedSettings = settingsApi.settingsFromStorage(
+                storageValues,
+                localResult || {}
+              );
+              if (!granted) {
+                lastSavedSettings.attachmentFilenamePreservationEnabled = false;
+              }
+              lastSavedQuickReplyRefs = settingsApi.storedQuickReplyRefs(storageValues);
+              const replies = settingsApi.readStoredQuickReplies(storageValues, uiLanguage());
+              lastSavedQuickReplies = replies.map((reply) => ({ ...reply }));
+              knownQuickReplyStorageKeys = Object.keys(storageValues).filter((key) => (
+                key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX)
+              ));
+              savedFormRevision = formRevision;
+              render(lastSavedSettings, replies);
+              syncControlStates();
+            } catch (_error) {
+              setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+            }
+          });
+        });
+      });
+    } catch (_error) {
+      setUnavailable(t("status_settings_unavailable", "Settings are unavailable."));
+    }
+  }
+
+  function hasPendingLocalChanges() {
+    return formRevision !== savedFormRevision || saveQueued || Boolean(autoSaveTimer) || writeInProgress;
+  }
+
+  function isSettingsStorageChange(changes, areaName) {
+    if (!changes) return false;
+    if (areaName === "local") {
+      return Boolean(changes[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY]);
+    }
+    if (areaName !== "sync") return false;
+    return Object.keys(changes).some((key) => (
+      key === settingsApi.STORAGE_KEY ||
+      Object.values(settingsApi.SYNC_STORAGE_KEYS).includes(key) ||
+      key === settingsApi.QUICK_REPLIES_INDEX_KEY ||
+      key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX)
+    ));
+  }
+
+  function wireExternalSettingsGuard() {
+    const guard = globalThis.KosajiStorageChangeGuard;
+    if (!guard || typeof guard.install !== "function") return;
+    guard.install({
+      storage: chrome.storage,
+      isRelevant: isSettingsStorageChange,
+      shouldIgnore() { return writeInProgress; },
+      hasLocalChanges: hasPendingLocalChanges,
+      onConflict() {
+        setUnavailable(t(
+          "status_settings_changed_elsewhere",
+          "Settings changed in another tab. Reload this page before editing again."
+        ));
+      },
+      onExternalChange() {
+        setStatus(t("status_settings_updated_elsewhere", "Settings updated from Chrome Sync."));
+        loadSettings();
+      },
+      onError() {
+        setUnavailable(t("status_settings_unavailable", "Settings are unavailable."));
+      }
+    });
+  }
+
+  function scheduleAutoSave(delay = AUTO_SAVE_DELAY_MS) {
+    if (unavailable || !lastSavedSettings) return;
+    clearAutoSaveTimer();
+    saveQueued = true;
+    setStatus(t("status_saving", "Saving..."));
+    try {
+      autoSaveTimer = setTimeout(() => {
+        autoSaveTimer = null;
+        saveNow();
+      }, Math.max(0, Number(delay) || 0));
+    } catch (_error) {
+      autoSaveTimer = null;
+      saveNow();
+    }
+  }
+
+  function autoSaveDelayForEvent(event) {
+    try {
+      const target = event && event.target;
+      const type = String(target && target.type || "").toLowerCase();
+      const tagName = String(target && target.tagName || "").toLowerCase();
+      return type === "checkbox" || type === "radio" || tagName === "select"
+        ? 0
+        : AUTO_SAVE_DELAY_MS;
+    } catch (_error) {
+      return AUTO_SAVE_DELAY_MS;
+    }
+  }
+
+  function updateQuickReplyDraft(event) {
+    try {
+      const target = event && event.target;
+      const field = target && target.dataset && target.dataset.quickReplyField;
+      const index = Number(target && target.dataset && target.dataset.quickReplyIndex);
+      if ((field === "label" || field === "body") && quickRepliesDraft[index]) {
+        quickRepliesDraft[index][field] = target.value;
+      }
+    } catch (_error) {
+      // The next render or edit can restore a malformed event target.
+    }
+  }
+
+  function handleFormChanged(event) {
+    if (unavailable || !lastSavedSettings) return;
+    if (event && event.target === attachmentFilenamePreservation) return;
+    updateQuickReplyDraft(event);
+    formRevision += 1;
+    scheduleAutoSave(autoSaveDelayForEvent(event));
+  }
+
+  function finishAttachmentWrite(enabledValue, permissionGranted, message, isError = false) {
+    downloadPermissionGranted = permissionGranted;
+    lastSavedSettings = settingsApi.normalizeSettings({
+      ...lastSavedSettings,
+      attachmentFilenamePreservationEnabled: enabledValue
+    });
+    setWriteInProgress(false);
+    renderAttachmentSetting(lastSavedSettings);
+    setStatus(message, isError);
+    if (saveQueued || formRevision !== savedFormRevision) scheduleAutoSave(0);
+  }
+
+  function writeAttachmentSetting(enabledValue, callback) {
+    try {
+      chrome.storage.local.set(settingsApi.localStorageEntries({
+        ...lastSavedSettings,
+        attachmentFilenamePreservationEnabled: enabledValue
+      }), () => callback(!chrome.runtime.lastError));
+    } catch (_error) {
+      callback(false);
+    }
+  }
+
+  function handleAttachmentChanged() {
+    if (unavailable || writeInProgress || !lastSavedSettings) {
+      if (lastSavedSettings) renderAttachmentSetting(lastSavedSettings);
+      return;
+    }
+
+    const requestedEnabled = attachmentFilenamePreservation.checked;
+    const previousEnabled = lastSavedSettings.attachmentFilenamePreservationEnabled;
+    const previousPermission = downloadPermissionGranted;
+    setWriteInProgress(true, true);
+
+    if (requestedEnabled) {
+      setAttachmentStatus(t(
+        "status_download_permission_requesting",
+        "Waiting for download permission..."
+      ));
+      downloadPermissionApi.request((granted) => {
+        if (!granted) {
+          finishAttachmentWrite(
+            previousEnabled,
+            previousPermission,
+            t("status_download_permission_denied", "Download permission was not granted."),
+            true
+          );
+          return;
+        }
+        writeAttachmentSetting(true, (saved) => {
+          if (saved) {
+            finishAttachmentWrite(true, true, t("status_saved", "Saved."));
+            return;
+          }
+          downloadPermissionApi.remove((removed) => {
+            finishAttachmentWrite(
+              false,
+              !removed,
+              removed
+                ? t("status_could_not_save_settings", "Could not save settings.")
+                : t(
+                  "status_download_permission_remove_failed",
+                  "The feature is off, but Chrome could not remove the download permission."
+                ),
+              true
+            );
+          });
+        });
+      });
+      return;
+    }
+
+    setAttachmentStatus(t("status_saving", "Saving..."));
+    writeAttachmentSetting(false, (saved) => {
+      if (!saved) {
+        finishAttachmentWrite(
+          previousEnabled,
+          previousPermission,
+          t("status_could_not_save_settings", "Could not save settings."),
+          true
+        );
+        return;
+      }
+      downloadPermissionApi.remove((removed) => {
+        finishAttachmentWrite(
+          false,
+          !removed,
+          removed
+            ? t("status_saved", "Saved.")
+            : t(
+              "status_download_permission_remove_failed",
+              "The feature is off, but Chrome could not remove the download permission."
+            ),
+          !removed
+        );
+      });
+    });
+  }
+
+  function validationStatus(validation) {
+    const replyNumber = validation.index >= 0 ? validation.index + 1 : "";
+    const messages = {
+      "body-required": ["status_quick_reply_body_required", `Reply ${replyNumber} needs comment text.`],
+      "body-too-long": ["status_quick_reply_body_too_long", `Reply ${replyNumber} is too long.`],
+      "invalid-id": ["status_quick_reply_invalid", `Reply ${replyNumber} is invalid.`],
+      "item-too-large": ["status_quick_reply_item_too_large", `Reply ${replyNumber} is too large to sync.`],
+      "label-required": ["status_quick_reply_label_required", `Reply ${replyNumber} needs a button label.`],
+      "label-too-long": ["status_quick_reply_label_too_long", `Reply ${replyNumber} has a label that is too long.`],
+      "not-array": ["status_quick_reply_invalid", "Quick replies are invalid."],
+      "too-many": ["status_quick_reply_too_many", "Too many quick replies are configured."]
+    };
+    const entry = messages[validation.reason] || messages["not-array"];
+    return t(entry[0], entry[1]);
+  }
+
+  function generateQuickReplyStorageToken() {
+    generatedStorageTokenCount += 1;
+    let randomId = "";
+    try {
+      randomId = globalThis.crypto && typeof globalThis.crypto.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : "";
+    } catch (_error) {
+      randomId = "";
+    }
+    if (randomId) return randomId.slice(0, 64);
+    let randomText = "";
+    try {
+      randomText = Math.random().toString(36).slice(2, 12);
+    } catch (_error) {
+      randomText = "fallback";
+    }
+    return `v2-${Date.now().toString(36)}-${generatedStorageTokenCount}-${randomText}`.slice(0, 64);
+  }
+
+  function createQuickReplyStorageWrite(settings, quickReplies, writeAllSettings = false) {
+    const storedReplies = settingsApi.normalizeQuickReplies(quickReplies, uiLanguage(), false);
+    if (storedReplies.length !== quickReplies.length) {
+      throw new Error("Quick replies changed during validation.");
+    }
+    const previousReplies = new Map(lastSavedQuickReplies.map((reply) => [reply.id, reply]));
+    const previousRefs = new Map(lastSavedQuickReplyRefs.map((reference) => [reference.id, reference]));
+    const nextRefs = storedReplies.map((reply) => {
+      const previousReply = previousReplies.get(reply.id);
+      const previousRef = previousRefs.get(reply.id);
+      if (
+        previousReply &&
+        previousRef &&
+        previousRef.token &&
+        previousReply.label === reply.label &&
+        previousReply.body === reply.body
+      ) {
+        return { id: reply.id, token: previousRef.token };
+      }
+      return { id: reply.id, token: generateQuickReplyStorageToken() };
+    });
+    const replyEntries = settingsApi.quickReplyStorageEntries(
+      storedReplies,
+      uiLanguage(),
+      nextRefs
+    );
+    const nextStorageKeys = nextRefs.map((reference) => (
+      settingsApi.quickReplyStorageKey(reference.id, reference.token)
+    ));
+    const nextKeySet = new Set(nextStorageKeys);
+    const staleKeys = knownQuickReplyStorageKeys.filter((key) => !nextKeySet.has(key));
+    const scalarEntries = settingsApi.syncStorageEntries(settings);
+    if (!writeAllSettings) {
+      for (const name of settingsApi.SYNC_SETTING_NAMES) {
+        if (settings[name] === lastSavedSettings[name]) delete scalarEntries[settingsApi.SYNC_STORAGE_KEYS[name]];
+      }
+    }
+    const payload = {
+      ...scalarEntries,
+      ...replyEntries
+    };
+    for (const staleKey of staleKeys) {
+      payload[staleKey] = null;
+    }
+    return {
+      nextRefs,
+      nextStorageKeys,
+      payload,
+      staleKeys,
+      storedReplies
+    };
+  }
+
+  function removeStaleQuickReplies(staleKeys, callback) {
+    if (!staleKeys.length) {
+      callback(null, staleKeys);
+      return;
+    }
+    if (!chrome.storage.sync.remove) {
+      callback(new Error("Chrome storage cleanup is unavailable."), staleKeys);
+      return;
+    }
+    try {
+      chrome.storage.sync.remove(staleKeys, () => {
+        callback(chrome.runtime.lastError || null, staleKeys);
+      });
+    } catch (error) {
+      callback(error, staleKeys);
+    }
+  }
+
+  function finishSuccessfulWrite(
+    settings,
+    quickReplies,
+    savedRevision,
+    statusMessage,
+    rerenderQuickReplies,
+    storageWrite,
+    cleanupError
+  ) {
+    setWriteInProgress(false);
+    lastSavedSettings = settings;
+    lastSavedQuickReplies = storageWrite.storedReplies.map((reply) => ({ ...reply }));
+    lastSavedQuickReplyRefs = storageWrite.nextRefs.map((reference) => ({ ...reference }));
+    knownQuickReplyStorageKeys = cleanupError
+      ? Array.from(new Set([...knownQuickReplyStorageKeys, ...storageWrite.nextStorageKeys]))
+      : [...storageWrite.nextStorageKeys];
+    savedFormRevision = savedRevision;
+    const hasNewerChanges = saveQueued || formRevision !== savedRevision;
+    if (!hasNewerChanges) {
+      renderSettings(settings);
+      quickRepliesDraft = quickReplies.map((reply) => ({ ...reply }));
+      if (rerenderQuickReplies) renderQuickReplies();
+      else syncControlStates();
+    }
+    setStatus(
+      cleanupError
+        ? t(
+          "status_saved_cleanup_pending",
+          "Saved, but old synchronized reply data could not be removed. It will be retried on the next save."
+        )
+        : statusMessage,
+      Boolean(cleanupError)
+    );
+    if (hasNewerChanges) scheduleAutoSave(0);
+  }
+
+  function writeSettings(
+    settings,
+    quickReplies,
+    savedRevision,
+    successMessage,
+    failureMessage,
+    rerenderQuickReplies = false
+  ) {
+    const storageWrite = createQuickReplyStorageWrite(settings, quickReplies, rerenderQuickReplies);
+    chrome.storage.sync.set(storageWrite.payload, () => {
+      if (chrome.runtime.lastError) {
+        restoreAfterWriteFailure(failureMessage);
+        return;
+      }
+      removeStaleQuickReplies(storageWrite.staleKeys, (removeError) => {
+        try {
+          finishSuccessfulWrite(
+            settings,
+            quickReplies,
+            savedRevision,
+            successMessage,
+            rerenderQuickReplies,
+            storageWrite,
+            removeError
+          );
+        } catch (_error) {
+          setUnavailable(failureMessage);
+        }
+      });
+    });
+  }
+
+  function saveNow() {
+    if (unavailable || !lastSavedSettings) return;
+    if (writeInProgress) {
+      saveQueued = true;
+      return;
+    }
+
+    clearAutoSaveTimer();
+    saveQueued = false;
+    const savedRevision = formRevision;
+    try {
+      const settings = readSettingsForm();
+      const quickReplies = readQuickRepliesForm();
+      const validation = settingsApi.validateQuickReplies(quickReplies);
+      if (!validation.valid) {
+        setStatus(validationStatus(validation), true);
+        return;
+      }
+      setWriteInProgress(true);
+      setStatus(t("status_saving", "Saving..."));
+      writeSettings(
+        settings,
+        quickReplies,
+        savedRevision,
+        t("status_saved", "Saved."),
+        t("status_could_not_save_settings", "Could not save settings.")
+      );
+    } catch (_error) {
+      restoreAfterWriteFailure(t("status_could_not_save_settings", "Could not save settings."));
+    }
+  }
+
+  function handleSubmit(event) {
+    try {
+      event.preventDefault();
+    } catch (_error) {
+      // Continue with an explicit save even if the event is incomplete.
+    }
+    clearAutoSaveTimer();
+    saveQueued = true;
+    saveNow();
+  }
+
+  function generateQuickReplyId() {
+    generatedIdCount += 1;
+    let randomId = "";
+    try {
+      randomId = globalThis.crypto && typeof globalThis.crypto.randomUUID === "function"
+        ? globalThis.crypto.randomUUID()
+        : "";
+    } catch (_error) {
+      randomId = "";
+    }
+    const base = randomId || `reply-${Date.now().toString(36)}-${generatedIdCount}`;
+    const used = new Set(quickRepliesDraft.map((reply) => reply.id));
+    let candidate = base.slice(0, 64);
+    while (used.has(candidate)) {
+      generatedIdCount += 1;
+      candidate = `reply-${Date.now().toString(36)}-${generatedIdCount}`.slice(0, 64);
+    }
+    return candidate;
+  }
+
+  function addQuickReply() {
+    if (unavailable || formControlsLocked || !lastSavedSettings) return;
+    if (quickRepliesDraft.length >= settingsApi.MAX_QUICK_REPLIES) {
+      setStatus(t("status_quick_reply_too_many", "Too many quick replies are configured."), true);
+      return;
+    }
+    quickRepliesDraft.push({ id: generateQuickReplyId(), label: "", body: "" });
+    formRevision += 1;
+    renderQuickReplies();
+    setStatus(t("status_quick_reply_complete_new", "Enter a button label and comment text."), true);
+  }
+
+  function actionTarget(value) {
+    let current = value;
+    for (let depth = 0; current && depth < 5; depth += 1) {
+      if (current.dataset && current.dataset.quickReplyAction) return current;
+      current = current.parentElement;
+    }
+    return null;
+  }
+
+  function handleQuickReplyAction(event) {
+    if (unavailable || formControlsLocked || !lastSavedSettings) return;
+    const target = actionTarget(event && event.target);
+    if (!target || target.disabled) return;
+    const action = target.dataset.quickReplyAction;
+    const index = Number(target.dataset.quickReplyIndex);
+    if (!Number.isInteger(index) || !quickRepliesDraft[index]) return;
+
+    if (action === "delete") {
+      quickRepliesDraft.splice(index, 1);
+    } else if (action === "up" && index > 0) {
+      [quickRepliesDraft[index - 1], quickRepliesDraft[index]] = [
+        quickRepliesDraft[index],
+        quickRepliesDraft[index - 1]
+      ];
+    } else if (action === "down" && index < quickRepliesDraft.length - 1) {
+      [quickRepliesDraft[index], quickRepliesDraft[index + 1]] = [
+        quickRepliesDraft[index + 1],
+        quickRepliesDraft[index]
+      ];
+    } else {
+      return;
+    }
+    formRevision += 1;
+    renderQuickReplies();
+    scheduleAutoSave(0);
+  }
+
+  function handleReset() {
+    if (unavailable || writeInProgress || !lastSavedSettings) return;
+    clearAutoSaveTimer();
+    saveQueued = false;
+    try {
+      const defaults = settingsApi.normalizeSettings(settingsApi.DEFAULT_SETTINGS);
+      const defaultReplies = settingsApi.defaultQuickReplies(uiLanguage());
+      const savedRevision = formRevision;
+      setWriteInProgress(true, true);
+      setStatus(t("status_saving", "Saving..."));
+      writeAttachmentSetting(false, (saved) => {
+        if (!saved) {
+          restoreAfterWriteFailure(t(
+            "status_could_not_reset_settings",
+            "Could not reset settings."
+          ));
+          return;
+        }
+        downloadPermissionApi.remove((removed) => {
+          if (!removed) {
+            finishAttachmentWrite(
+              false,
+              true,
+              t(
+                "status_download_permission_remove_failed",
+                "The feature is off, but Chrome could not remove the download permission."
+              ),
+              true
+            );
+            return;
+          }
+          downloadPermissionGranted = false;
+          writeSettings(
+            defaults,
+            defaultReplies,
+            savedRevision,
+            t("status_reset", "Reset to defaults."),
+            t("status_could_not_reset_settings", "Could not reset settings."),
+            true
+          );
+        });
+      });
+    } catch (_error) {
+      restoreAfterWriteFailure(t("status_could_not_reset_settings", "Could not reset settings."));
+    }
+  }
+
+  function warnBeforeUnload(event) {
+    if (
+      formRevision === savedFormRevision &&
+      !saveQueued &&
+      !autoSaveTimer &&
+      !writeInProgress
+    ) return;
+    try {
+      if (event && typeof event.preventDefault === "function") event.preventDefault();
+      if (event) event.returnValue = "";
+    } catch (_error) {
+      // The browser may decline to show a navigation warning.
+    }
+  }
+
+  function wireBeforeUnloadWarning() {
+    try {
+      if (typeof globalThis.addEventListener === "function") {
+        globalThis.addEventListener("beforeunload", warnBeforeUnload);
+      }
+    } catch (_error) {
+      // Auto-save remains available if navigation warnings cannot be installed.
+    }
+  }
+
+  syncControlStates();
+
+  try {
+    form.addEventListener("submit", handleSubmit);
+    form.addEventListener("input", handleFormChanged);
+    form.addEventListener("change", handleFormChanged);
+    attachmentFilenamePreservation.addEventListener("change", handleAttachmentChanged);
+    addQuickReplyButton.addEventListener("click", addQuickReply);
+    quickRepliesList.addEventListener("click", handleQuickReplyAction);
+    resetButton.addEventListener("click", handleReset);
+    wireBeforeUnloadWarning();
+    wireExternalSettingsGuard();
+  } catch (_error) {
+    setUnavailable(t("status_settings_unavailable", "Settings are unavailable."));
+    return;
+  }
+
+  if (version) {
+    try {
+      version.textContent = chrome.runtime.getManifest().version;
+    } catch (_error) {
+      version.textContent = "";
+    }
+  }
+
+  loadSettings();
+})();

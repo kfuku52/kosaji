@@ -1,0 +1,17 @@
+.kosaji-draft-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px 0; font:13px/1.5 system-ui,sans-serif; color:#3c4043; }
+.kosaji-draft-tools button { border:1px solid #dadce0; border-radius:18px; background:#e8f0fe; color:#174ea6; padding:7px 16px; cursor:pointer; font:inherit; }
+.kosaji-draft-tools button:disabled { opacity:.6; cursor:wait; }
+.kosaji-draft-tools .kosaji-draft-settings { border:0; border-radius:0; background:none; padding:0; color:#174ea6; text-decoration:underline; text-underline-offset:2px; }
+.kosaji-draft-tools [role=status] { max-width:560px; white-space:normal; }
+.kosaji-draft-tools textarea { box-sizing:border-box; width:100%; min-height:160px; padding:8px 10px; border:1px solid #dadce0; border-radius:8px; background:#fff; color:#202124; font:inherit; resize:vertical; }
+.kosaji-draft-tools textarea:focus-visible { outline:2px solid #1a73e8; outline-offset:2px; }
+.kosaji-draft-tools .kosaji-draft-guidance { display:grid; gap:4px; flex:0 0 100%; max-width:640px; min-width:0; }
+.kosaji-draft-guidance > span { font-weight:500; }
+.kosaji-draft-tools .kosaji-draft-guidance textarea { min-height:72px; }
+.kosaji-polish-preview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:8px; flex:0 0 100%; max-width:640px; }
+.kosaji-polish-preview label { display:grid; gap:4px; min-width:0; }
+.kosaji-polish-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.kosaji-polish-preview p { grid-column:1/-1; margin:0; }
+.kosaji-draft-tools .kosaji-draft-attachments { flex:0 0 100%; max-width:640px; min-width:0; border:1px solid #dadce0; border-radius:8px; padding:10px; }
+.kosaji-draft-attachments label { display:flex; gap:8px; align-items:flex-start; margin:8px 0; overflow-wrap:anywhere; }
+.kosaji-draft-attachments input { margin-top:4px; flex-shrink:0; }

@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "NodeNext",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ]
+  },
+  "files": [
+    "packages/core/src/version.js",
+    "packages/core/src/request-deadline.js",
+    "packages/extension/src/document-session.js",
+    "types/node-crypto.d.ts",
+    "packages/bridge/src/protocol.js",
+    "packages/core/src/docs-request.js"
+  ]
+}

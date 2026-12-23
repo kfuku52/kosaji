@@ -1,0 +1,2248 @@
+{
+  "extension_name": {
+    "message": "Kosaji Mail",
+    "description": "Extension name"
+  },
+  "extension_description": {
+    "message": "Sicherere Posteingangsaktionen, CC/BCC-Regeln und eine bessere Antwortansicht für effizientes Arbeiten in Gmail.",
+    "description": "Extension description shown by Chrome"
+  },
+  "action_title": {
+    "message": "Kosaji Mail",
+    "description": "Toolbar action title"
+  },
+  "brand_tagline": {
+    "message": "Reibungslose Abläufe im Posteingang, beim Verfassen und bei Antworten."
+  },
+  "diagnostics_heading": {
+    "message": "Diagnose"
+  },
+  "diagnostics_description": {
+    "message": "Erstellt einen Supportbericht mit Kosaji-Version, aktivierten Modulen und Gmail-Laufzeitstatus. E-Mail-Adressen, Nachrichteninhalte, Betreffzeilen, Tab-URLs und Regelwerte werden niemals einbezogen."
+  },
+  "diagnostics_copy_button": {
+    "message": "Diagnosedaten kopieren"
+  },
+  "diagnostics_output_label": {
+    "message": "Diagnosedaten"
+  },
+  "diagnostics_collecting": {
+    "message": "Diagnosedaten werden erfasst..."
+  },
+  "diagnostics_copied": {
+    "message": "Diagnosedaten wurden kopiert."
+  },
+  "diagnostics_copy_failed": {
+    "message": "Automatisches Kopieren war nicht möglich. Prüfen Sie den Text unten und kopieren Sie ihn manuell."
+  },
+  "modules_navigation_label": {
+    "message": "Kosaji Funktionen"
+  },
+  "module_inbox_guard": {
+    "message": "Posteingangsschutz"
+  },
+  "module_reply_view": {
+    "message": "Antwortansicht"
+  },
+  "module_copy_rules": {
+    "message": "CC/BCC-Regeln"
+  },
+  "options_page_title": {
+    "message": "Kosaji Mail – Einstellungen"
+  },
+  "options_enable_inbox_guard": {
+    "message": "Aktivieren Sie Posteingangsschutz"
+  },
+  "options_enable_inbox_guard_description": {
+    "message": "Schalten Sie alle Gmail-Zeilenlösch- und Archivschutze ein oder aus."
+  },
+  "options_auto_edit_reply_subject": {
+    "message": "Betreff bei Antworten automatisch anzeigen"
+  },
+  "options_auto_edit_reply_subject_description": {
+    "message": "Öffnet Gmail „Betreff bearbeiten“ für Antworten und Antworten an alle, ohne den Betreff zu ändern. Eine eigene Änderung kann eine neue Konversation beginnen."
+  },
+  "options_auto_expand_quoted_text": {
+    "message": "Zitierten Text automatisch erweitern"
+  },
+  "options_auto_expand_quoted_text_description": {
+    "message": "Öffnen Sie den gekürzten Inhalt der vorherigen Nachricht von Gmail, wenn ein Antwortentwurf angezeigt wird."
+  },
+  "options_core_guard_heading": {
+    "message": "Grundschutz"
+  },
+  "options_block_row_shift_actions": {
+    "message": "Zeilenverschiebungsaktionen blockieren"
+  },
+  "options_block_row_shift_actions_description": {
+    "message": "Stoppen Sie Lösch- und Archivierungsvorgänge, wenn der Posteingang während des Klicks aktualisiert oder die Zielzeile verschoben wird."
+  },
+  "options_guard_until_pointer_moves": {
+    "message": "Nach neuer E-Mail schützen, bis der Mauszeiger bewegt wird"
+  },
+  "options_guard_until_pointer_moves_description": {
+    "message": "Wenn eine neue Posteingangszeile erscheint, bleiben Löschen und Archivieren blockiert, bis Sie den Mauszeiger bewegen – auch nach der Wartezeit."
+  },
+  "options_hold_new_rows": {
+    "message": "Neue Posteingangszeilen warten, bis sie geladen werden"
+  },
+  "options_hold_new_rows_description": {
+    "message": "Blenden Sie neu eingefügte obere Zeilen aus, bis Sie auf die Ladeschaltfläche Kosaji klicken."
+  },
+  "options_new_row_cooldown": {
+    "message": "Warten Sie nach einer neuen Zeile (ms)"
+  },
+  "options_new_row_cooldown_description": {
+    "message": "Zeilenaktionen kurz anhalten, nachdem Gmail eine neue Posteingangsnachricht eingefügt hat. Der Standardwert ist 600 ms."
+  },
+  "options_removed_row_cooldown": {
+    "message": "Warten Sie, nachdem Sie eine Zeile entfernt haben (ms)"
+  },
+  "options_removed_row_cooldown_description": {
+    "message": "Pause, nachdem eine Zeile gelöscht oder archiviert wurde. Behalten Sie 0 für ununterbrochene aufeinanderfolgende Aktionen bei."
+  },
+  "options_confirm_actions_heading": {
+    "message": "Aktionsbestätigungen"
+  },
+  "options_confirm_list_actions": {
+    "message": "Bestätigen Sie Listenzeilenaktionen"
+  },
+  "options_confirm_list_actions_description": {
+    "message": "Warnen Sie, bevor Sie eine Nachricht direkt aus der Posteingangsliste löschen oder archivieren."
+  },
+  "options_confirm_unread_actions": {
+    "message": "Bestätigen Sie ungelesene Aktionen"
+  },
+  "options_confirm_unread_actions_description": {
+    "message": "Warnen Sie, wenn die Zeile ungelesen erscheint."
+  },
+  "options_confirm_starred_important_actions": {
+    "message": "Bestätigen Sie markierte oder wichtige Aktionen"
+  },
+  "options_confirm_starred_important_actions_description": {
+    "message": "Warnen Sie, wenn die Zeile markiert oder als wichtig markiert erscheint."
+  },
+  "options_confirm_attachment_actions": {
+    "message": "Bestätigen Sie Anhangsaktionen"
+  },
+  "options_confirm_attachment_actions_description": {
+    "message": "Warnen Sie, wenn die Zeile einen Anhang zu enthalten scheint."
+  },
+  "options_speed_bumps_heading": {
+    "message": "Schutzmaßnahmen"
+  },
+  "options_require_second_click": {
+    "message": "Erfordert einen zweiten Klick"
+  },
+  "options_require_second_click_description": {
+    "message": "Beim ersten Klicken auf „Löschen“ oder „Archivieren“ wird die Zeile aktiviert. Der nächste passende Klick bestätigt es."
+  },
+  "options_second_click_window": {
+    "message": "Zweitklick-Zeitlimit (ms)"
+  },
+  "options_confirm_rapid_actions": {
+    "message": "Bestätigen Sie schnell aufeinanderfolgende Aktionen"
+  },
+  "options_confirm_rapid_actions_description": {
+    "message": "Warnen Sie, nachdem innerhalb des konfigurierten Fensters mehrere Aktionen für geschützte Zeilen ausgeführt wurden."
+  },
+  "options_actions_before_warning": {
+    "message": "Anzahl der Aktionen vor der Warnung"
+  },
+  "options_rapid_action_window": {
+    "message": "Zeitfenster für schnelles Handeln (ms)"
+  },
+  "options_sender_rules_heading": {
+    "message": "Absenderregeln"
+  },
+  "options_use_sender_rules": {
+    "message": "Verwenden Sie vertrauenswürdige und geschützte Absenderregeln"
+  },
+  "options_use_sender_rules_description": {
+    "message": "Geschützte Regeln erzwingen eine Bestätigung. Vertrauenswürdige Regeln überspringen optionale Bestätigungen, die Zeilenverschiebungsblockierung gilt jedoch weiterhin."
+  },
+  "options_trusted_senders": {
+    "message": "Vertrauenswürdige Absender oder Domänen"
+  },
+  "options_protected_senders": {
+    "message": "Geschützte Absender oder Domänen"
+  },
+  "button_save": {
+    "message": "Speichern"
+  },
+  "button_reset_defaults": {
+    "message": "Standardeinstellungen wiederherstellen"
+  },
+  "button_export": {
+    "message": "Einstellungen exportieren"
+  },
+  "button_import": {
+    "message": "Einstellungen importieren"
+  },
+  "button_reset": {
+    "message": "Einstellungen zurücksetzen"
+  },
+  "button_load": {
+    "message": "Neue Nachrichten laden"
+  },
+  "button_confirm_save": {
+    "message": "Überschreiben bestätigen"
+  },
+  "button_confirm_import": {
+    "message": "Bestätigen Sie den Import und das Überschreiben"
+  },
+  "button_confirm_reset": {
+    "message": "Bestätigen Sie das Zurücksetzen"
+  },
+  "status_loading_settings": {
+    "message": "Einstellungen werden geladen..."
+  },
+  "status_could_not_load_settings": {
+    "message": "Die Einstellungen konnten nicht geladen werden."
+  },
+  "status_could_not_load_settings_short": {
+    "message": "Die Einstellungen konnten nicht geladen werden"
+  },
+  "status_settings_unavailable": {
+    "message": "Einstellungen nicht verfügbar."
+  },
+  "status_settings_changed_elsewhere": {
+    "message": "Die Einstellungen wurden in einem anderen Tab geändert. Laden Sie diese Seite vor dem Bearbeiten neu."
+  },
+  "status_settings_updated_elsewhere": {
+    "message": "Einstellungen aus Chrome Sync aktualisiert."
+  },
+  "status_settings_unavailable_short": {
+    "message": "Einstellungen nicht verfügbar"
+  },
+  "status_saving_settings": {
+    "message": "Einstellungen speichern..."
+  },
+  "status_saving": {
+    "message": "Einstellungen speichern..."
+  },
+  "status_saved": {
+    "message": "Gespeichert."
+  },
+  "status_could_not_save_settings": {
+    "message": "Die Einstellungen konnten nicht gespeichert werden."
+  },
+  "status_could_not_save_settings_short": {
+    "message": "Die Einstellungen konnten nicht gespeichert werden"
+  },
+  "status_could_not_apply_saved_settings": {
+    "message": "Gespeicherte Einstellungen konnten nicht angewendet werden."
+  },
+  "status_restoring_defaults": {
+    "message": "Standardeinstellungen werden wiederhergestellt..."
+  },
+  "status_defaults_restored": {
+    "message": "Standardeinstellungen wiederhergestellt."
+  },
+  "status_could_not_reset_settings": {
+    "message": "Die Einstellungen konnten nicht zurückgesetzt werden."
+  },
+  "status_could_not_apply_reset_settings": {
+    "message": "Die Zurücksetzungseinstellungen konnten nicht angewendet werden."
+  },
+  "error_unknown": {
+    "message": "Unbekannter Fehler"
+  },
+  "popup_description": {
+    "message": "Workflow-Werkzeuge für Gmail-Posteingang, Verfassen und Antworten."
+  },
+  "popup_quick_controls": {
+    "message": "Schnellzugriff"
+  },
+  "popup_on": {
+    "message": "Ein"
+  },
+  "popup_off": {
+    "message": "Aus"
+  },
+  "popup_copy_rules_settings": {
+    "message": "CC/BCC-Regeln verwalten"
+  },
+  "popup_open_settings": {
+    "message": "Öffnen Sie die Kosaji-Einstellungen"
+  },
+  "popup_protections_on": {
+    "message": "Schutzmaßnahmen sind aktiviert"
+  },
+  "popup_protections_off": {
+    "message": "Der Schutz ist deaktiviert"
+  },
+  "popup_could_not_open_options": {
+    "message": "Die Optionen konnten nicht geöffnet werden"
+  },
+  "action_delete": {
+    "message": "Löschen"
+  },
+  "action_archive": {
+    "message": "Archivieren"
+  },
+  "inbox_notice_pointer_not_moved": {
+    "message": "Kosaji: Der Mauszeiger wurde seit dem Eingang einer neuen E-Mail nicht bewegt. Daher wurde „$ACTION$“ abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "Löschen"
+      }
+    }
+  },
+  "inbox_notice_recent_update": {
+    "message": "Kosaji: Der Posteingang wurde gerade aktualisiert, daher wurde die Aktion „$ACTION$“ abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_changed_during_click": {
+    "message": "Kosaji: Der Posteingang hat sich während des Klicks geändert, sodass die Aktion „$ACTION$“ abgebrochen wurde.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_target_moved": {
+    "message": "Kosaji: Die Zielzeile wurde verschoben, sodass die Aktion „$ACTION$“ abgebrochen wurde.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_missing_click": {
+    "message": "Kosaji: Die Aktion „$ACTION$“ stimmte nicht mit einem aktuellen Klick überein und wurde daher abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_stale_click": {
+    "message": "Kosaji: Der Klick für die Aktion „$ACTION$“ war zu alt und wurde daher abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_second_click": {
+    "message": "Kosaji: Klicken Sie erneut auf „$ACTION$“, um diese Zeile zu bestätigen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_confirmation_error": {
+    "message": "Kosaji: Die Bestätigung konnte nicht abgeschlossen werden, daher wurde die Aktion „$ACTION$“ abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_guard_error": {
+    "message": "Kosaji: Es ist ein interner Schutzfehler aufgetreten, sodass die Aktion „$ACTION$“ abgebrochen wurde.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_cancelled": {
+    "message": "Kosaji: Die Aktion „$ACTION$“ wurde abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_notice_wait_after_block": {
+    "message": "Kosaji: kurzes Warten nach Blockierung der Aktion „$ACTION$“.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "archive"
+      }
+    }
+  },
+  "inbox_notice_cancelled_for_safety": {
+    "message": "Kosaji: Die Aktion „$ACTION$“ wurde aus Sicherheitsgründen abgebrochen.",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_confirm_prompt": {
+    "message": "Bestätigen Sie die Aktion „$ACTION$“ für diese Zeile in Gmail?",
+    "placeholders": {
+      "action": {
+        "content": "$1",
+        "example": "delete"
+      }
+    }
+  },
+  "inbox_confirm_reason": {
+    "message": "Grund:"
+  },
+  "inbox_confirm_reasons": {
+    "message": "Gründe:"
+  },
+  "inbox_confirm_sender": {
+    "message": "Absender"
+  },
+  "inbox_confirm_subject": {
+    "message": "Betreff"
+  },
+  "inbox_confirm_row": {
+    "message": "Zeile: $ROW$",
+    "placeholders": {
+      "row": {
+        "content": "$1",
+        "example": "sender@example.com Example subject"
+      }
+    }
+  },
+  "inbox_reason_archive_from_list": {
+    "message": "Archivieren aus der Nachrichtenliste, ohne die E-Mail zu öffnen"
+  },
+  "inbox_reason_delete_from_list": {
+    "message": "Löschen aus der Nachrichtenliste, ohne die E-Mail zu öffnen"
+  },
+  "inbox_reason_unread": {
+    "message": "Die E-Mail scheint ungelesen zu sein"
+  },
+  "inbox_reason_starred": {
+    "message": "Die E-Mail scheint markiert zu sein"
+  },
+  "inbox_reason_important": {
+    "message": "Die E-Mail scheint als wichtig markiert zu sein"
+  },
+  "inbox_reason_starred_important": {
+    "message": "Die E-Mail scheint markiert und als wichtig markiert zu sein"
+  },
+  "inbox_reason_attachment": {
+    "message": "Die E-Mail scheint einen Anhang zu haben"
+  },
+  "inbox_reason_rapid_archive": {
+    "message": "In kurzer Zeit kam es zu mehreren geschützten Reihenaktionen"
+  },
+  "inbox_reason_rapid_delete": {
+    "message": "Mehrere E-Mails wurden in kurzer Zeit gelöscht"
+  },
+  "inbox_reason_protected_sender": {
+    "message": "Der Absender entspricht einer geschützten Absenderregel"
+  },
+  "inbox_indicator_active_title": {
+    "message": "Kosaji ist für Lösch- und Archivierungsaktionen aktiv"
+  },
+  "inbox_indicator_limited_title": {
+    "message": "Die Zeilenüberwachung von Gmail ist nicht verfügbar, daher ist der Lösch- und Archivierungsschutz von Kosaji eingeschränkt."
+  },
+  "inbox_indicator_disabled_title": {
+    "message": "Kosaji ist deaktiviert"
+  },
+  "inbox_indicator_on": {
+    "message": "Der Posteingangsschutz ist aktiviert"
+  },
+  "inbox_indicator_limited": {
+    "message": "Der Schutz des Posteingangs ist begrenzt"
+  },
+  "inbox_indicator_off": {
+    "message": "Der Posteingangsschutz ist deaktiviert"
+  },
+  "inbox_one_new_message_hidden": {
+    "message": "1 neue Nachricht ausgeblendet"
+  },
+  "inbox_new_messages_hidden": {
+    "message": "$COUNT$ neue Nachrichten ausgeblendet",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "copy_rules_page_title": {
+    "message": "Kosaji Mail – CC/BCC-Regeln"
+  },
+  "copy_rules_description": {
+    "message": "CC- oder BCC-Empfänger automatisch zu Gmail-Entwürfen hinzufügen."
+  },
+  "copy_rules_enabled": {
+    "message": "Aktiviert"
+  },
+  "copy_rules_rules_heading": {
+    "message": "Regeln"
+  },
+  "copy_rules_add_rule": {
+    "message": "Regel hinzufügen"
+  },
+  "copy_rules_empty_state": {
+    "message": "Noch keine Regeln. Fügen Sie zunächst einen CC- oder BCC-Empfänger hinzu."
+  },
+  "copy_rules_behavior_heading": {
+    "message": "Verhalten"
+  },
+  "copy_rules_verify_before_send": {
+    "message": "Überprüfen Sie die CC/BCC-Regeln vor dem Senden"
+  },
+  "copy_rules_show_status": {
+    "message": "Zeigen Sie eine kleine Statusmeldung an, nachdem Empfänger hinzugefügt wurden"
+  },
+  "copy_rules_type": {
+    "message": "Typ"
+  },
+  "copy_rules_mode_bcc": {
+    "message": "BCC"
+  },
+  "copy_rules_mode_cc": {
+    "message": "CC"
+  },
+  "copy_rules_recipient": {
+    "message": "Empfänger"
+  },
+  "copy_rules_recipient_email": {
+    "message": "E-Mail-Adresse"
+  },
+  "copy_rules_recipient_self": {
+    "message": "Ich selbst (aktuelles Gmail-Konto)"
+  },
+  "copy_rules_current_account": {
+    "message": "Aktuelles Gmail-Konto"
+  },
+  "copy_rules_gmail_account": {
+    "message": "Gmail-Konto (leer = alle)"
+  },
+  "copy_rules_all_accounts": {
+    "message": "Alle Konten"
+  },
+  "copy_rules_rule_on": {
+    "message": "Aktiviert"
+  },
+  "copy_rules_remove": {
+    "message": "Entfernen"
+  },
+  "copy_rules_remove_aria_label": {
+    "message": "Regel entfernen"
+  },
+  "copy_rules_limit_status": {
+    "message": "$COUNT$ / $LIMIT$ Regeln",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      },
+      "limit": {
+        "content": "$2",
+        "example": "50"
+      }
+    }
+  },
+  "copy_rules_limit_reached": {
+    "message": "Regellimit erreicht. Behalten Sie $LIMIT$ oder weniger Regeln bei.",
+    "placeholders": {
+      "limit": {
+        "content": "$1",
+        "example": "50"
+      }
+    }
+  },
+  "copy_rules_remove_for_recipient": {
+    "message": "Regel für $RECIPIENT$ entfernen",
+    "placeholders": {
+      "recipient": {
+        "content": "$1",
+        "example": "person@example.com"
+      }
+    }
+  },
+  "copy_rules_remove_empty": {
+    "message": "Leere Regel entfernen"
+  },
+  "copy_rules_remove_self": {
+    "message": "Regel für mich selbst entfernen"
+  },
+  "copy_rules_unsaved_changes": {
+    "message": "Nicht gespeicherte Änderungen"
+  },
+  "copy_rules_unsaved_external_change": {
+    "message": "Nicht gespeicherte Änderungen – gespeicherte Einstellungen, die an anderer Stelle geändert wurden"
+  },
+  "copy_rules_save_conflict_changed_again": {
+    "message": "Gespeicherte Einstellungen erneut geändert. Klicken Sie auf „Speichern“ und bestätigen Sie „Speichern“ erneut."
+  },
+  "copy_rules_import_changed_before_selection": {
+    "message": "Gespeicherte Einstellungen wurden geändert, bevor die Datei ausgewählt wurde. Klicken Sie erneut auf Importieren."
+  },
+  "copy_rules_import_conflict_changed_again": {
+    "message": "Gespeicherte Einstellungen erneut geändert. Klicken Sie erneut auf „Importieren“ und „Import bestätigen“."
+  },
+  "copy_rules_reset_conflict_changed_again": {
+    "message": "Gespeicherte Einstellungen erneut geändert. Klicken Sie auf „Zurücksetzen“ und bestätigen Sie das Zurücksetzen erneut."
+  },
+  "copy_rules_confirm_reset_instruction": {
+    "message": "Klicken Sie auf „Zurücksetzen bestätigen“, um alle Regeln zu löschen und die Standardeinstellungen wiederherzustellen."
+  },
+  "copy_rules_confirm_save_instruction": {
+    "message": "Gespeicherte Einstellungen in einem anderen Fenster geändert. Klicken Sie auf „Speichern bestätigen“, um sie zu überschreiben."
+  },
+  "copy_rules_confirm_import_instruction": {
+    "message": "Gespeicherte Einstellungen in einem anderen Fenster geändert. Klicken Sie auf „Import bestätigen“, um eine Datei auszuwählen und diese zu überschreiben."
+  },
+  "copy_rules_save_failed": {
+    "message": "Einstellungen konnten nicht gespeichert werden: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_export_failed_prefix": {
+    "message": "Die Einstellungen konnten nicht exportiert werden."
+  },
+  "copy_rules_import_failed_prefix": {
+    "message": "Der Import ist fehlgeschlagen."
+  },
+  "copy_rules_import_file_too_large": {
+    "message": "Der Import ist fehlgeschlagen. Die Einstellungsdatei ist zu groß ($BYTES$ / $LIMIT$ Bytes).",
+    "placeholders": {
+      "bytes": {
+        "content": "$1",
+        "example": "70000"
+      },
+      "limit": {
+        "content": "$2",
+        "example": "65536"
+      }
+    }
+  },
+  "copy_rules_import_failed": {
+    "message": "Import fehlgeschlagen: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid JSON"
+      }
+    }
+  },
+  "copy_rules_reset_complete": {
+    "message": "Einstellungen wurden zurückgesetzt."
+  },
+  "copy_rules_reset_failed": {
+    "message": "Einstellungen konnten nicht zurückgesetzt werden: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_storage_not_serializable": {
+    "message": "$PREFIX$ Chrome Sync kann einige Werte in den Einstellungen nicht speichern.",
+    "placeholders": {
+      "prefix": {
+        "content": "$1",
+        "example": "Could not save settings."
+      }
+    }
+  },
+  "copy_rules_storage_too_large": {
+    "message": "$PREFIX$ Einstellungen überschreiten die Synchronisierungsgrößenbeschränkung Chrome ($BYTES$ / $LIMIT$ Bytes).",
+    "placeholders": {
+      "prefix": {
+        "content": "$1",
+        "example": "Could not save settings."
+      },
+      "bytes": {
+        "content": "$2",
+        "example": "8000"
+      },
+      "limit": {
+        "content": "$3",
+        "example": "7600"
+      }
+    }
+  },
+  "copy_rules_saved": {
+    "message": "Gespeichert."
+  },
+  "copy_rules_saved_removed": {
+    "message": "Gespeichert. $CLEANUP$ entfernt.",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "2 duplicate rules"
+      }
+    }
+  },
+  "copy_rules_imported_settings": {
+    "message": "Einstellungen wurden importiert."
+  },
+  "copy_rules_imported_removed": {
+    "message": "Einstellungen wurden importiert. $CLEANUP$ entfernt.",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "1 empty rule"
+      }
+    }
+  },
+  "copy_rules_exported_settings": {
+    "message": "Einstellungen wurden exportiert."
+  },
+  "copy_rules_exported_omitted": {
+    "message": "Einstellungen wurden exportiert. $CLEANUP$ aus der Datei weggelassen.",
+    "placeholders": {
+      "cleanup": {
+        "content": "$1",
+        "example": "1 empty rule"
+      }
+    }
+  },
+  "copy_rules_one_invalid_email": {
+    "message": "$COUNT$ ungültige E-Mail-Adresse",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_invalid_emails": {
+    "message": "$COUNT$ ungültige E-Mail-Adressen",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_fix_invalid": {
+    "message": "Bitte beheben Sie $INVALID$.",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "2 invalid email addresses"
+      }
+    }
+  },
+  "copy_rules_fix_invalid_before_export": {
+    "message": "Korrigieren Sie $INVALID$ vor dem Exportieren.",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "1 invalid email address"
+      }
+    }
+  },
+  "copy_rules_import_invalid": {
+    "message": "Der Import ist fehlgeschlagen. Die Datei enthält $INVALID$.",
+    "placeholders": {
+      "invalid": {
+        "content": "$1",
+        "example": "2 invalid email addresses"
+      }
+    }
+  },
+  "copy_rules_import_picker_failed": {
+    "message": "Importauswahl konnte nicht geöffnet werden: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Permission denied"
+      }
+    }
+  },
+  "copy_rules_load_failed": {
+    "message": "Einstellungen konnten nicht geladen werden: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Storage unavailable"
+      }
+    }
+  },
+  "copy_rules_export_failed": {
+    "message": "Einstellungen konnten nicht exportiert werden: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Download unavailable"
+      }
+    }
+  },
+  "copy_rules_cleanup_empty_one": {
+    "message": "$COUNT$ leere Regel",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_empty_other": {
+    "message": "$COUNT$ leere Regeln",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_cleanup_duplicate_one": {
+    "message": "$COUNT$ Duplikatregel",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_duplicate_other": {
+    "message": "$COUNT$ doppelte Regeln",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_cleanup_extra_one": {
+    "message": "$COUNT$ zusätzliche Regel",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "copy_rules_cleanup_extra_other": {
+    "message": "$COUNT$ zusätzliche Regeln",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "copy_rules_updated_from_another_window": {
+    "message": "Die Einstellungen wurden aus einem anderen Fenster aktualisiert."
+  },
+  "copy_rules_external_change_review": {
+    "message": "In einem anderen Fenster gespeicherte Einstellungen haben sich geändert. Überprüfen Sie sie vor dem Speichern."
+  },
+  "copy_rules_file_read_cancelled": {
+    "message": "Das Lesen der Datei wurde abgebrochen."
+  },
+  "copy_rules_could_not_read_file": {
+    "message": "Datei konnte nicht gelesen werden."
+  },
+  "copy_rules_settings_file_empty": {
+    "message": "Die Einstellungsdatei ist leer."
+  },
+  "copy_rules_settings_file_invalid_json": {
+    "message": "Die Einstellungsdatei muss gültiges JSON enthalten."
+  },
+  "copy_rules_settings_file_not_object": {
+    "message": "Die Einstellungsdatei muss ein JSON-Objekt enthalten."
+  },
+  "copy_rules_enter_valid_email": {
+    "message": "Geben Sie eine gültige E-Mail-Adresse ein."
+  },
+  "copy_rules_enter_valid_account_email": {
+    "message": "Geben Sie eine gültige Gmail-Kontoadresse ein oder lassen Sie das Feld leer."
+  },
+  "copy_rules_account_detection_failed": {
+    "message": "Das aktuelle Gmail-Konto konnte nicht erkannt werden. Kontospezifische Regeln wurden übersprungen."
+  },
+  "copy_rules_account_detection_blocked_send": {
+    "message": "Der Versand wurde blockiert, weil das aktuelle Gmail-Konto nicht erkannt werden konnte."
+  },
+  "copy_rules_added_recipients": {
+    "message": "Kosaji: $RECIPIENTS$ mit CC/BCC-Regeln hinzugefügt",
+    "placeholders": {
+      "recipients": {
+        "content": "$1",
+        "example": "person@example.com"
+      }
+    }
+  },
+  "copy_rules_still_checking_before_send": {
+    "message": "Kosaji prüft immer noch CC/BCC vor dem Senden ..."
+  },
+  "copy_rules_checking_before_send": {
+    "message": "Kosaji prüft CC/BCC vor dem Senden..."
+  },
+  "copy_rules_send_button_could_not_be_clicked": {
+    "message": "Das Senden wurde von Kosaji blockiert, da die Schaltfläche „Senden“ nicht angeklickt werden konnte."
+  },
+  "copy_rules_send_button_not_found": {
+    "message": "Das Senden wurde von Kosaji blockiert, da die Schaltfläche „Senden“ nicht gefunden wurde."
+  },
+  "copy_rules_settings_changed_before_verification": {
+    "message": "Das Senden wurde von Kosaji blockiert, da die Einstellungen geändert wurden, bevor CC/BCC überprüft werden konnte."
+  },
+  "copy_rules_could_not_verify": {
+    "message": "Das Senden wurde von Kosaji blockiert, da CC/BCC nicht überprüft werden konnte."
+  },
+  "copy_rules_verified_sending": {
+    "message": "Kosaji verifiziert CC/BCC. Senden..."
+  },
+  "copy_rules_could_not_add_recipients": {
+    "message": "Das Senden wurde von Kosaji blockiert, da $RECIPIENTS$ nicht hinzugefügt werden konnte.",
+    "placeholders": {
+      "recipients": {
+        "content": "$1",
+        "example": "BCC person@example.com"
+      }
+    }
+  },
+  "calendar_could_not_save_the_panel_visibility": {
+    "message": "Konnte die Sichtbarkeitseinstellung des Panels nicht speichern."
+  },
+  "calendar_panel_title": {
+    "message": "Kosaji Kalenderregistrierung"
+  },
+  "calendar_panel_drag": {
+    "message": "Ziehen zum Verschieben. Klicken zum Öffnen oder Schließen."
+  },
+  "calendar_panel_hide": {
+    "message": "Kalenderregistrierung ausblenden"
+  },
+  "calendar_panel_hide_hint": {
+    "message": "In den Einstellungen wieder einblenden."
+  },
+  "calendar_calendar_registration_for_email_labeled_calendar": {
+    "message": "Termine aus E-Mails mit dem Label „Calendar“ eintragen"
+  },
+  "calendar_run": {
+    "message": "Jetzt ausführen oder erneut versuchen"
+  },
+  "calendar_preview": {
+    "message": "Vorschau ohne Speichern"
+  },
+  "calendar_refresh": {
+    "message": "Status aktualisieren"
+  },
+  "calendar_settings": {
+    "message": "Einstellungen"
+  },
+  "calendar_all_day": {
+    "message": "$VALUE1$$VALUE2$ (ganztägig)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "calendar_untitled_event": {
+    "message": "(Unbetitelte Veranstaltung)"
+  },
+  "calendar_location": {
+    "message": "Standort · $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_open_in_calendar": {
+    "message": "Geöffnet im Kalender"
+  },
+  "calendar_could_not_load_event_details": {
+    "message": "Es konnten keine Ereignisdetails geladen werden. $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_details_for_more_events_are_omitted": {
+    "message": "Details zu $VALUE1$ weitere Ereignisse werden aufgrund der Anzeigebegrenzung weggelassen.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_never": {
+    "message": "Nie nie"
+  },
+  "calendar_last_check_last_success": {
+    "message": "$VALUE1$ → $VALUE2$ · $VALUE3$ · $VALUE4$\\nLetzte Prüfung: $VALUE5$ · Letzter Erfolg: $VALUE6$$VALUE7$$VALUE8$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      },
+      "value4": {
+        "content": "$4"
+      },
+      "value5": {
+        "content": "$5"
+      },
+      "value6": {
+        "content": "$6"
+      },
+      "value7": {
+        "content": "$7"
+      },
+      "value8": {
+        "content": "$8"
+      }
+    }
+  },
+  "calendar_not_set": {
+    "message": "Nicht eingestellt"
+  },
+  "calendar_enabled": {
+    "message": "Aktiviert"
+  },
+  "calendar_disabled": {
+    "message": "Behinderte"
+  },
+  "calendar_running": {
+    "message": "Wird verarbeitet"
+  },
+  "calendar_idle": {
+    "message": "Inaktiv"
+  },
+  "calendar_showing_the_first_of_results_refresh": {
+    "message": "\nDie ersten $VALUE2$ von $VALUE1$ Ergebnissen. Status aktualisieren, um gespeicherte Datensätze zu sehen, neueste zuerst.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "calendar_open_original_email": {
+    "message": "Original E-Mail öffnen"
+  },
+  "calendar_events": {
+    "message": " ($VALUE1$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "calendar_registered": {
+    "message": "Registrierung und geprüfte Etiketten"
+  },
+  "calendar_checked_and_awaiting_registration": {
+    "message": "Geprüft und auf Registrierung wartend"
+  },
+  "calendar_no_thread_records": {
+    "message": "Es gibt noch keine Kalenderregistrierungsaufzeichnungen für diese E-Mail."
+  },
+  "calendar_kosaji_could_not_identify_the_gmail": {
+    "message": "Kosaji konnte das Gmail-Konto in diesem Tab nicht identifizieren."
+  },
+  "calendar_open_the_email_whose_calendar_events": {
+    "message": "Öffnen Sie die E-Mail, deren Kalenderereignisse Sie überprüfen möchten."
+  },
+  "calendar_allow_the_google_connection_in_your": {
+    "message": "Lassen Sie die Google-Verbindung in Ihrem Browser..."
+  },
+  "calendar_checking_calendar_registration_on_your_mac": {
+    "message": "Überprüfen Sie die Kalenderregistrierung auf Ihrem Mac..."
+  },
+  "calendar_reason_auth_required": {
+    "message": "Verbinden oder erneut autorisieren Sie Google."
+  },
+  "calendar_reason_access_denied": {
+    "message": "Überprüfen Sie die erforderlichen Google-Berechtigungen und den Kalenderbesitz."
+  },
+  "calendar_reason_account_mismatch": {
+    "message": "Das verbundene Konto stimmt nicht mit dem konfigurierten Konto oder dem Gmail-Konto in diesem Tab überein."
+  },
+  "calendar_reason_unavailable": {
+    "message": "Konnte keine Verbindung zu Google herstellen. Kosaji wird beim nächsten Lauf erneut nachsehen."
+  },
+  "calendar_reason_account_locked": {
+    "message": "Registrierungsaufzeichnungen existieren für dieses Konto und Kalender. Die Migration zu einem anderen Konto oder Kalender erfordert eine separate Migration."
+  },
+  "calendar_reason_disabled": {
+    "message": "Die Kalenderregistrierung ist deaktiviert."
+  },
+  "calendar_reason_busy": {
+    "message": "Die Kalenderregistrierung läuft bereits."
+  },
+  "calendar_reason_settings_conflict": {
+    "message": "Die Einstellungen wurden in einem anderen Fenster geändert. Laden Sie diese Seite neu."
+  },
+  "calendar_reason_storage_failed": {
+    "message": "Überprüfen Sie den Mac-Speicherort und den Keychain."
+  },
+  "calendar_reason_helper_update_required": {
+    "message": "Aktualisieren Sie den Mac-Helfer und laden Sie Kosaji neu."
+  },
+  "calendar_reason_helper_unavailable": {
+    "message": "Überprüfen Sie, ob der Mac-Helfer und der Kalenderregistrierungsdienst installiert sind."
+  },
+  "calendar_reason_invalid_request": {
+    "message": "Überprüfen Sie Ihre Einstellungen und die Mac-Helferversion."
+  },
+  "calendar_reason_ambiguous": {
+    "message": "Der Zeitplan ist mehrdeutig."
+  },
+  "calendar_reason_past_only": {
+    "message": "Nur vergangene oder abgeschlossene Ereignisse wurden gefunden. Der Antrag wurde auf Eis gelegt."
+  },
+  "calendar_reason_no_events": {
+    "message": "Es gibt keine bestätigten Ereignisse zu registrieren."
+  },
+  "calendar_reason_not_requested": {
+    "message": "Diese E-Mail hat noch kein Label „Calendar“. Wählen Sie „Jetzt ausführen oder erneut versuchen“, um die Registrierung anzufordern."
+  },
+  "calendar_reason_already_registered": {
+    "message": "Diese E-Mail hat bereits das Label „Calendared“. Es wurden keine neuen Termine erstellt."
+  },
+  "calendar_reason_changed_or_cancelled": {
+    "message": "Überprüfen Sie Änderungen oder Absagen derselben Veranstaltung manuell."
+  },
+  "calendar_reason_likely_duplicate": {
+    "message": "Prüfen Sie, ob dies mit einem bestehenden Ereignis übereinstimmt."
+  },
+  "calendar_reason_multiple_matches": {
+    "message": "Mehrere bestehende Ereignisse stimmen überein."
+  },
+  "calendar_reason_source_changed": {
+    "message": "Die E-Mail änderte sich nach Beginn der Verarbeitung."
+  },
+  "calendar_reason_authorization_revoked": {
+    "message": "Das Label „Calendar“ wurde entfernt oder die E-Mail wurde verschoben oder gelöscht."
+  },
+  "calendar_reason_plan_changed": {
+    "message": "Die extrahierten Ereignisse unterscheiden sich von den zuvor vorbereiteten Ereignissen."
+  },
+  "calendar_reason_event_changed": {
+    "message": "Ein aufgezeichnetes Ereignis wurde geändert oder gelöscht."
+  },
+  "calendar_reason_verification_failed": {
+    "message": "Das gespeicherte Ereignis muss noch zurückgelesen und verifiziert werden."
+  },
+  "calendar_reason_label_pending": {
+    "message": "Die Kalender-Ereignisse wurden gespeichert. Führen Sie erneut aus, um die Aktualisierung und Überprüfung der Gmail-Etiketten abzuschließen."
+  },
+  "calendar_reason_too_large": {
+    "message": "Die E-Mail-Historie ist zu groß oder die Anfrage überschreitet das 20-Event-Limit."
+  },
+  "calendar_reason_invalid_plan": {
+    "message": "Der KI-Output oder seine unterstützenden Beweise konnten nicht verifiziert werden."
+  },
+  "calendar_reason_invalid_output": {
+    "message": "Konnte die AI CLI-Ausgabe nicht überprüfen. Überprüfen Sie das Modell und den Mac-Helfer."
+  },
+  "calendar_reason_model_unavailable": {
+    "message": "Das ausgewählte AI-Modell ist nicht verfügbar. Ändern Sie es im Antwortentwurf und speichern Sie die Kalenderregistrierungseinstellungen erneut."
+  },
+  "calendar_reason_cli_missing": {
+    "message": "Die ausgewählte AI CLI konnte nicht gefunden werden."
+  },
+  "calendar_reason_cli_failed": {
+    "message": "Überprüfen Sie, ob Sie sich anmelden und die AI CLI ausführen können."
+  },
+  "calendar_reason_not_authenticated": {
+    "message": "Melden Sie sich wieder bei der AI CLI an, die für die Kalenderregistrierung verwendet wird, und versuchen Sie es dann erneut."
+  },
+  "calendar_reason_timeout": {
+    "message": "Die Operation wurde zeitversetzt. Überprüfen Sie die Registrierungsaufzeichnungen vor der Wiederaufnahme."
+  },
+  "calendar_reason_migration_required": {
+    "message": "Verwenden Sie den Mac-Helfer, um vorhandene Registrierungsaufzeichnungen abzugleichen, bevor Sie diese Funktion aktivieren."
+  },
+  "calendar_reason_legacy_busy": {
+    "message": "Ein früherer Registrierungsjob hat ein aktives oder unvollendetes Schreiben oder Abgleichen. Bitten Sie den Besitzer dieses Jobs, es zu überprüfen."
+  },
+  "calendar_reason_migration_unavailable": {
+    "message": "Konnte die Schreibsperre des vorherigen Dienstes nicht überprüfen oder den Status gestoppt."
+  },
+  "calendar_reason_legacy_event_changed": {
+    "message": "Die bisherigen Registrierungsaufzeichnungen unterscheiden sich von den Ereignissen im Kalender."
+  },
+  "calendar_reason_stopped": {
+    "message": "Der Kalenderregistrierungsdienst wurde gestoppt."
+  },
+  "calendar_reason_unknown": {
+    "message": "Konnte nicht fertig werden. Überprüfen Sie die Verbindung und den Mac-Helfer."
+  },
+  "reply_draft_drafting_reply_you_can_open_another": {
+    "message": "Erarbeitung einer Antwort. Sie können eine weitere E-Mail öffnen, während sie läuft."
+  },
+  "reply_draft_error_extension_reloaded": {
+    "message": "Kosaji wurde aktualisiert oder neu geladen und hat die Verbindung zu Gmail verloren. Speichern Sie den Entwurf, kopieren Sie die Anweisungen und laden Sie diesen Gmail-Tab neu (⌘R)."
+  },
+  "reply_draft_error_background_unavailable": {
+    "message": "Kosaji verlor seine Verbindung zum Antwortprozess. Speichern Sie die Antwort in Gmail, laden Sie dann Kosaji und diese Gmail-Registerkarte neu."
+  },
+  "reply_draft_error_native_permission_missing": {
+    "message": "Wählen Sie \"Mac-Helfer verbinden\" in den Einstellungen für den Antwortentwurf."
+  },
+  "reply_draft_error_native_api_unavailable": {
+    "message": "Die Mac-Verbindungsberechtigung wird erteilt. Laden Sie Kosaji neu und öffnen Sie Gmail erneut."
+  },
+  "reply_draft_error_permission_check_failed": {
+    "message": "Die Mac-Verbindungsberechtigung konnte nicht überprüft werden. Reload Kosaji."
+  },
+  "reply_draft_error_host_not_found": {
+    "message": "Die Mac-Helfer-Registrierung wurde nicht gefunden. Überprüfen Sie die Installationsanweisungen in den Einstellungen für den Entwurf antworten."
+  },
+  "reply_draft_error_host_forbidden": {
+    "message": "Diese Erweiterungs-ID wird nicht vom Mac-Helfer autorisiert. Registrieren Sie den Helfer mit der Erweiterungs-ID, die in den Einstellungen angezeigt wird."
+  },
+  "reply_draft_error_host_start_failed": {
+    "message": "Ich konnte den Mac-Helfer nicht starten. Überprüfen Sie die Installationsanweisungen in den Einstellungen."
+  },
+  "reply_draft_error_host_exited": {
+    "message": "Der Mac-Helfer stoppte während der Verarbeitung der Antwort (host_exited). Überprüfen Sie die Verbindung in den Einstellungen für den Entwurf antworten."
+  },
+  "reply_draft_error_host_io_error": {
+    "message": "Die Kommunikation mit dem Mac-Helfer wurde gestoppt (host_io_error). Überprüfen Sie die Verbindung in den Einstellungen für den Entwurf antworten."
+  },
+  "reply_draft_error_host_unavailable": {
+    "message": "Konnte keine Verbindung zum Mac-Helfer herstellen. Überprüfen Sie die Verbindungs- und Installationsanweisungen in den Einstellungen."
+  },
+  "reply_draft_error_cli_missing": {
+    "message": "Die ausgewählte CLI wurde nicht gefunden. Installieren Sie es auf Ihrem Mac und überprüfen Sie die Einstellungen."
+  },
+  "reply_draft_error_not_authenticated": {
+    "message": "Melden Sie sich bei Claude Code an. Führen Sie „claude auth login“ im Terminal aus und versuchen Sie es erneut."
+  },
+  "reply_draft_error_cli_failed": {
+    "message": "Die CLI konnte keine Antwort generieren. Überprüfen Sie, ob Sie sich anmelden und es vom Terminal aus ausführen können."
+  },
+  "reply_draft_error_zoom_auth_required": {
+    "message": "Verbinden Sie sich mit Zoom in den Einstellungen für den Entwurf."
+  },
+  "reply_draft_error_zoom_access_denied": {
+    "message": "Überprüfen Sie die Zoom-Berechtigungen zum Erstellen und Lesen von Besprechungen."
+  },
+  "reply_draft_error_zoom_api_rejected": {
+    "message": "Zoom lehnte die Besprechungseinstellungen ab. Überprüfen Sie Ihre Passcode-Anforderungen oder die Besprechungsbeschränkungen Ihres Unternehmens."
+  },
+  "reply_draft_error_zoom_unavailable": {
+    "message": "Konnte keine Verbindung zu Zoom herstellen. Überprüfen Sie die Verbindung."
+  },
+  "reply_draft_error_zoom_invalid_plan": {
+    "message": "Das Zoom-Datum und die Zoom-Uhrzeit konnten nicht bestimmt werden. Fügen Sie einen Titel, ein Datum, eine Startzeit und eine Dauer zu Ihren Anweisungen hinzu. Geben Sie an, ob Sie einen Link ohne feste Zeit wünschen."
+  },
+  "reply_draft_error_zoom_creation_uncertain": {
+    "message": "Konnte nicht bestätigen, ob zoom das treffen erstellt hat. Überprüfen Sie Ihre Zoom-Meetings und fügen Sie den vorhandenen Link zu Ihren Anweisungen hinzu, wenn die Besprechung bereits vorhanden ist."
+  },
+  "reply_draft_error_zoom_meeting_changed": {
+    "message": "Das Zoom-Meeting wurde geändert oder gelöscht. Überprüfen Sie Ihre Zoom-Meetings."
+  },
+  "reply_draft_error_zoom_storage_failed": {
+    "message": "Konnte die Zoom-Verbindung oder den Besprechungsdatensatz nicht auf Ihrem Mac speichern. Überprüfen Sie den Keychain- und Mac-Helfer."
+  },
+  "reply_draft_error_zoom_busy": {
+    "message": "Eine weitere Zoom-Aktion ist im Gange. Warten Sie, bis es fertig ist und versuchen Sie es erneut."
+  },
+  "reply_draft_error_model_unavailable": {
+    "message": "Das ausgewählte Modell ist in GitHub Copilot nicht verfügbar. Wählen Sie \"CLI standardmäßig\" oder \"Auto\" in den Einstellungen für den Antwortentwurf."
+  },
+  "reply_draft_error_helper_update_required": {
+    "message": "Aktualisieren Sie den Mac-Helfer und Kosaji und laden Sie dann Kosaji und Gmail neu. Siehe die Update-Anweisungen in den Einstellungen für den Entwurf antworten."
+  },
+  "reply_draft_error_gmail_cli_missing": {
+    "message": "Google Workspace CLI wurde nicht gefunden. Überprüfen Sie die Gmail-Anhangverbindung in den Einstellungen für den Entwurf."
+  },
+  "reply_draft_error_gmail_auth_required": {
+    "message": "Verbinden Sie Gmail mit Suchanhängen in anderen Nachrichten. Sehen Sie die Gmail-Anhang-Setup in Antworten Draft Einstellungen."
+  },
+  "reply_draft_error_gmail_access_denied": {
+    "message": "Konnte die Berechtigung zum Lesen von Gmail-Anhängen nicht überprüfen. Überprüfen Sie die Gmail-Anhangverbindung in den Einstellungen für den Entwurf."
+  },
+  "reply_draft_error_gmail_unavailable": {
+    "message": "Gmail-Anhänge konnten nicht abgerufen werden. Überprüfen Sie die Verbindung und versuchen Sie es erneut."
+  },
+  "reply_draft_error_gmail_account_unknown": {
+    "message": "Konnte dieses Gmail-Konto nicht identifizieren, so dass die Anhangsuche gestoppt wurde. Gmail wieder öffnen."
+  },
+  "reply_draft_error_gmail_account_mismatch": {
+    "message": "Das auf dem Mac verbundene Gmail-Konto unterscheidet sich von dem Konto in diesem Tab. Verbinden Sie sich mit dem gleichen Konto."
+  },
+  "reply_draft_error_attachment_not_found": {
+    "message": "Der angeforderte Anhang wurde nicht gefunden. Fügen Sie den Namen, den Absender oder das ungefähre Datum zu Ihren Antwortanweisungen hinzu und versuchen Sie es erneut."
+  },
+  "reply_draft_error_attachment_missing": {
+    "message": "Konnte den anhang in der ursprünglichen e-mail nicht finden. Prüfen Sie, ob die Nachricht gelöscht wurde."
+  },
+  "reply_draft_error_attachment_changed": {
+    "message": "Die Attachment-Optionen oder -Inhalte wurden geändert. Suche noch einmal."
+  },
+  "reply_draft_error_attachment_too_large": {
+    "message": "Die Anlagen sind auf fünf Dateien und insgesamt 20 MB begrenzt. Beschränken Sie Ihre Anfrage und versuchen Sie es erneut."
+  },
+  "reply_draft_error_attachment_already_present": {
+    "message": "Ein Attachment mit dem gleichen Namen ist bereits im Entwurf. Überprüfen Sie die Anlageliste."
+  },
+  "reply_draft_error_attachment_editor_changed": {
+    "message": "Konnte den Antworteditor für den Anhang nicht identifizieren. Lassen Sie einen Antwort-Editor öffnen und erneut versuchen."
+  },
+  "reply_draft_error_attachment_upload_failed": {
+    "message": "Konnte den Upload in Gmail nicht überprüfen, daher wurde der Antworttext nicht eingefügt. Überprüfen Sie die Anhangliste des Entwurfs."
+  },
+  "reply_draft_error_cancelled": {
+    "message": "Der Antwort-Editor hat sich geändert. Überprüfen Sie den Entwurf, bevor Sie es erneut versuchen."
+  },
+  "reply_draft_error_invalid_output": {
+    "message": "Konnte den Antworttext nicht erhalten. Versuchen Sie es noch einmal."
+  },
+  "reply_draft_error_timeout": {
+    "message": "Die Generation ist ausgezeitet. Versuchen Sie es noch einmal."
+  },
+  "reply_draft_error_too_large": {
+    "message": "Dieses Gespräch übersteigt 100 Nachrichten oder 60.000 Zeichen. Die Ausarbeitung wurde gestoppt, um zu vermeiden, die Geschichte auszulassen."
+  },
+  "reply_draft_error_polish_too_large": {
+    "message": "Sie können bis zu 20.000 Zeichen polieren."
+  },
+  "reply_draft_error_instructions_too_large": {
+    "message": "Verkürzen Sie die gemeinsamen und pro-Message-Anweisungen auf etwa 4.000 Zeichen kombiniert."
+  },
+  "reply_draft_error_history_incomplete": {
+    "message": "Frühere Nachrichten konnten nicht geladen werden. Erweitern Sie alle Nachrichten in der Gmail-Konversation und versuchen Sie es erneut."
+  },
+  "reply_draft_error_settings_changed": {
+    "message": "Die Einstellungen haben sich geändert. Versuchen Sie es noch einmal."
+  },
+  "reply_draft_error_busy": {
+    "message": "Eine weitere Antwort wird derzeit ausgearbeitet. Warten Sie, bis es fertig ist und versuchen Sie es erneut."
+  },
+  "reply_draft_loading_earlier_messages": {
+    "message": "Frühere Nachrichten laden..."
+  },
+  "reply_draft_zoom_may_already_have_created_the": {
+    "message": " Zoom hat das Meeting möglicherweise bereits erstellt. Wiederholen mit den gleichen Anweisungen wird es wiederverwenden."
+  },
+  "reply_draft_the_email_changed_or_different_email": {
+    "message": "Die E-Mail wurde geändert oder eine andere E-Mail geöffnet. Die Ausarbeitung wurde eingestellt."
+  },
+  "reply_draft_the_draft_was_edited_you_can": {
+    "message": "Der Entwurf wurde bearbeitet. Sie können den Vorschlag kopieren."
+  },
+  "reply_draft_drafting_stopped_because_the_reply_was": {
+    "message": "Die Erstellung wurde eingestellt, weil die Antwort bearbeitet wurde. Ihre Edits sind noch im Entwurf."
+  },
+  "reply_draft_drafting_stopped_because_another_action_started": {
+    "message": "Die Ausarbeitung wurde gestoppt, weil eine andere Aktion begann."
+  },
+  "reply_draft_drafting_stopped_after_keyboard_input_your": {
+    "message": "Das Zeichnen wurde nach der Tastatureingabe gestoppt. Ihre Edits sind noch im Entwurf."
+  },
+  "reply_draft_drafting_stopped_because_different_email_opened": {
+    "message": "Die Erstellung wurde gestoppt, weil eine andere E-Mail geöffnet wurde."
+  },
+  "reply_draft_drafting_stopped_because_you_left_the": {
+    "message": "Das Zeichnen wurde gestoppt, weil Sie die Seite verlassen haben."
+  },
+  "reply_draft_another_draft_is_open_close_it": {
+    "message": "Ein weiterer Entwurf ist offen. Schließen Sie es und versuchen Sie es erneut."
+  },
+  "reply_draft_could_not_find_the_reply_button": {
+    "message": "Ich konnte den Antwort-Button nicht finden. Öffnen Sie eine Gmail-Antwort und versuchen Sie es erneut."
+  },
+  "reply_draft_the_reply_editor_did_not_open": {
+    "message": "Der Antwort-Editor wurde nicht geöffnet. Überprüfen Sie das Gmail-Antwortfeld und versuchen Sie es erneut."
+  },
+  "reply_draft_the_reply_editor_changed_so_the": {
+    "message": "Der Antworteditor änderte sich, so dass der Entwurf nicht automatisch eingefügt wurde."
+  },
+  "reply_draft_you_can_review_and_copy_the": {
+    "message": "Sie können den generierten Text überprüfen und kopieren."
+  },
+  "reply_draft_generated_reply": {
+    "message": "Generierte Antwort"
+  },
+  "reply_draft_the_original_email_changed_the_generated": {
+    "message": "Die ursprüngliche E-Mail hat sich geändert. Die generierte Antwort wurde versteckt."
+  },
+  "reply_draft_drafting": {
+    "message": "Verfassen..."
+  },
+  "reply_draft_action": {
+    "message": "Antwort entwerfen"
+  },
+  "reply_draft_polishing": {
+    "message": "Antwort wird überarbeitet…"
+  },
+  "reply_draft_polish_action": {
+    "message": "Antwort überarbeiten"
+  },
+  "reply_draft_polishing_your_reply_you_can_open": {
+    "message": "Polieren Sie Ihre Antwort. Sie können eine weitere E-Mail öffnen, während sie läuft."
+  },
+  "reply_draft_confirmation_markers_changed_review_the_suggestion": {
+    "message": "Die Bestätigungsmarker haben sich geändert. Überprüfen Sie den Vorschlag, bevor Sie ihn kopieren."
+  },
+  "reply_draft_numbers_such_as_dates_or_amounts": {
+    "message": "Zahlen wie Daten oder Beträge haben sich geändert. Überprüfen Sie den Vorschlag, bevor Sie ihn kopieren."
+  },
+  "reply_draft_could_not_verify_the_email_and": {
+    "message": "Konnte die E-Mail nicht überprüfen und diese Antwort berücksichtigen. Sie können den Vorschlag kopieren."
+  },
+  "reply_draft_copy_the_suggestion_to_preserve_the": {
+    "message": "Kopieren Sie den Vorschlag, um das Format Ihres Entwurfs zu erhalten."
+  },
+  "reply_draft_the_original_reply_editor_changed_you": {
+    "message": "Der ursprüngliche Antwort-Editor hat sich geändert. Sie können den Vorschlag kopieren."
+  },
+  "reply_draft_could_not_apply_the_suggestion_you": {
+    "message": "Konnte den Vorschlag nicht umsetzen. Sie können es kopieren."
+  },
+  "reply_draft_suggestion_applied_use_or_ctrl_to": {
+    "message": "Vorschlag übernommen. Drücken Sie ⌘Z oder Ctrl+Z zum Rückgängigmachen."
+  },
+  "reply_draft_suggested_revision_is_ready": {
+    "message": "Die vorgeschlagene Überarbeitung ist fertig."
+  },
+  "reply_draft_the_suggestion_was_hidden_because_the": {
+    "message": "Der Vorschlag wurde versteckt, weil die ursprüngliche E-Mail nicht verifiziert werden konnte."
+  },
+  "reply_draft_suggested_reply_revision": {
+    "message": "Empfohlene Antwort Revision"
+  },
+  "reply_draft_original_text": {
+    "message": "Originaltext"
+  },
+  "reply_draft_suggested_revision": {
+    "message": "Vorgeschlagene Überarbeitung"
+  },
+  "reply_draft_apply_to_draft": {
+    "message": "Anwenden auf Draft"
+  },
+  "reply_draft_polish_copy": {
+    "message": "Vorschlag kopieren"
+  },
+  "reply_draft_close_suggestion": {
+    "message": "Enger Vorschlag"
+  },
+  "reply_draft_polish_copied": {
+    "message": "Vorschlag kopiert."
+  },
+  "reply_draft_suggestion_selected_press_or_ctrl_to": {
+    "message": "Vorschlag ausgewählt. Drücken Sie ⌘C oder Ctrl+C zum Kopieren."
+  },
+  "reply_draft_review_the_suggestion_then_select_apply": {
+    "message": "Überprüfen Sie den Vorschlag und wählen Sie dann \"Bewerben Sie sich für den Entwurf\"."
+  },
+  "reply_draft_select_files_to_attach": {
+    "message": "Dateien auswählen, die angehängt werden"
+  },
+  "reply_draft_the_attachment_selection_changed_retry_with": {
+    "message": "Die Attachment-Auswahl hat sich geändert. Versuchen Sie es mit der neuen Auswahl."
+  },
+  "reply_draft_the_ai_could_not_identify_the": {
+    "message": "Die KI konnte die angeforderten Dateien nicht identifizieren. Fügen Sie Ihren Anweisungen Details wie das Jahr oder die Organisation hinzu, oder wählen Sie Dateien aus und wählen Sie \"Entwurf der Antwort\"."
+  },
+  "reply_draft_could_not_identify_the_reply_to": {
+    "message": "Konnte die Antwort auf Polnisch nicht identifizieren. Öffnen Sie den Antworteditor für die richtige E-Mail."
+  },
+  "reply_draft_finish_typing_before_polishing": {
+    "message": "Beenden Sie das Tippen vor dem Polieren."
+  },
+  "reply_draft_enter_some_text_in_the_reply": {
+    "message": "Geben Sie etwas Text in den Antworteditor ein, bevor Sie polieren."
+  },
+  "reply_draft_polishing_the_reply": {
+    "message": "Antwort wird überarbeitet…"
+  },
+  "reply_draft_you_can_open_another_email_while": {
+    "message": " Sie können eine weitere E-Mail öffnen, während sie läuft."
+  },
+  "reply_draft_polishing_stopped_because_the_original_email": {
+    "message": "Das Polieren wurde gestoppt, weil sich die ursprüngliche E-Mail geändert hatte."
+  },
+  "reply_draft_opening_the_reply_editor": {
+    "message": "Den Antwort-Editor öffnen..."
+  },
+  "reply_draft_select_the_files_to_attach_update": {
+    "message": "Wählen Sie die Dateien zum Anhängen aus. Aktualisieren Sie Ihre Anweisungen, wenn Sie keine Anhänge benötigen."
+  },
+  "reply_draft_the_reply_editor_already_contains_text": {
+    "message": "Der Antworteditor enthält bereits Text. Beginnen Sie mit einem leeren Antwortkörper. Unterschriften und zitierte Nachrichten bleiben erhalten."
+  },
+  "reply_draft_drafting_with_using_messages": {
+    "message": "Erstellung mit $VALUE1$ unter Verwendung von $VALUE2$ Nachrichten...",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_checking_the_email_and_instructions_for": {
+    "message": "Überprüfen Sie die E-Mail und Anweisungen für den Zoom-Zeitplan und erstellen Sie einen Entwurf mit dem Besprechungslink..."
+  },
+  "reply_draft_searching_for_attachments_and_comparing_matches": {
+    "message": "Suchen nach Anhängen und Vergleichen von Übereinstimmungen..."
+  },
+  "reply_draft_you_can_open_another_email_while_2": {
+    "message": " Sie können eine weitere E-Mail öffnen, während sie läuft."
+  },
+  "reply_draft_the_reply_is_ready_review_the": {
+    "message": "Die Antwort ist fertig. Überprüfen Sie die vorgeschlagenen Empfänger in den Adressfeldern von Gmail."
+  },
+  "reply_draft_the_reply_is_ready": {
+    "message": "Die Antwort ist fertig."
+  },
+  "reply_draft_could_not_draft_reply": {
+    "message": "Konnte keine Antwort verfassen."
+  },
+  "reply_draft_meeting_title": {
+    "message": "Sitzungstitel"
+  },
+  "reply_draft_date": {
+    "message": "Datum"
+  },
+  "reply_draft_start_time": {
+    "message": "Startzeit"
+  },
+  "reply_draft_duration": {
+    "message": "Dauer"
+  },
+  "reply_draft_time_zone": {
+    "message": "Zeitzone"
+  },
+  "reply_draft_zoom_needs_more_information_add_it": {
+    "message": "Zoom benötigt weitere Informationen ($VALUE1$). Fügen Sie es Ihren Anweisungen hinzu und versuchen Sie es erneut. Es wurde kein Treffen geschaffen.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_could_not_identify_the_recipients_add": {
+    "message": "Die Empfänger konnten nicht identifiziert werden. Fügen Sie ihre E-Mail-Adressen zu den Antwortanweisungen hinzu und versuchen Sie es erneut."
+  },
+  "reply_draft_adding_recipients_in_gmail": {
+    "message": "Hinzufügen von Empfängern in Gmail..."
+  },
+  "reply_draft_could_not_confirm_in_the_field": {
+    "message": "$VALUE1$ konnte im Feld $VALUE2$ nicht bestätigt werden. Prüfen Sie die Empfänger und versuchen Sie es bei Bedarf mit der E-Mail-Adresse erneut.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_attaching_files_to_the_gmail_draft": {
+    "message": "Hinzufügen von $VALUE1$ Dateien an den Gmail-Entwurf...",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_preparing_the_reply_body": {
+    "message": "Vorbereitung der Antwortstelle..."
+  },
+  "reply_draft_inserted_the_zoom_link": {
+    "message": "Einfügen des Zoom-Links ($VALUE1$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_no_fixed_time": {
+    "message": "Keine feste Zeit"
+  },
+  "reply_draft_attached": {
+    "message": "$VALUE1$ beigefügt.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_draft_inserted_fill_in_the_red": {
+    "message": "Entwurf eingefügt. Füllen Sie die roten Markierungen $VALUE1$ aus und überprüfen Sie die Antwort vor dem Senden.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_draft_inserted_review_the_reply_before": {
+    "message": "Entwurf eingefügt. Überprüfen Sie die Antwort vor dem Absenden."
+  },
+  "reply_draft_guidance": {
+    "message": "Antwortanweisungen (optional)"
+  },
+  "reply_draft_for_example_thank_them_and_politely": {
+    "message": "Zum Beispiel, danke ihnen und höflich ablehnen. Halten Sie die Antwort kurz."
+  },
+  "reply_draft_stop": {
+    "message": "Stoppen"
+  },
+  "reply_draft_reply_draft_settings": {
+    "message": "Antworten auf Draft Settings"
+  },
+  "reply_draft_the_reply_instructions_changed_run_again": {
+    "message": "Die Antwortanweisungen änderten sich. Führen Sie erneut mit den neuen Anweisungen."
+  },
+  "reply_draft_reply_drafting_stopped": {
+    "message": "Die Redaktion wurde eingestellt."
+  },
+  "reply_draft_could_not_open_reply_draft_settings": {
+    "message": "Die Einstellungen für den Antwortentwurf konnten nicht geöffnet werden. Laden Sie Kosaji und Gmail neu und versuchen Sie es erneut."
+  },
+  "reply_draft_generation_stopped_because_the_settings_changed": {
+    "message": "Die Generation wurde gestoppt, weil sich die Einstellungen geändert haben."
+  },
+  "reply_draft_enter_the_zoom_public_client_id": {
+    "message": "Geben Sie die Zoom Public Client ID ein. Ein Client Secret ist nicht erforderlich."
+  },
+  "reply_draft_authorize_the_zoom_connection_in_your": {
+    "message": "Autorisieren Sie die Zoom-Verbindung in Ihrem Browser innerhalb von drei Minuten..."
+  },
+  "reply_draft_checking_the_zoom_connection": {
+    "message": "Überprüfen Sie die Zoom-Verbindung..."
+  },
+  "reply_draft_connected_as_meetings_will_be_created": {
+    "message": "Verbunden als $VALUE1$. Besprechungen werden in diesem Zoom-Konto erstellt.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_credentials_were_removed_from_your_mac": {
+    "message": "Die Credentials wurden von Ihrem Mac entfernt. Sitzungen und Aufzeichnungen, die zur Verhinderung doppelter Sitzungen verwendet werden, bleiben bestehen. Widerrufen Sie den Zoom-Zugriff unter Hinzufügen von Apps."
+  },
+  "reply_draft_disconnected_enter_the_public_client_id": {
+    "message": "Abgeschlossen. Geben Sie die Public Client ID ein und verbinden Sie sich mit Zoom."
+  },
+  "reply_draft_reconnect_to_zoom": {
+    "message": "Erneut mit Zoom verbinden."
+  },
+  "reply_draft_check_the_three_required_zoom_app": {
+    "message": "Überprüfen Sie die drei erforderlichen Zoom-App-Berechtigungen und den Zugriff."
+  },
+  "reply_draft_check_your_mac_keychain_and_storage": {
+    "message": "Überprüfen Sie Ihren Mac Keychain und Speicherort."
+  },
+  "reply_draft_wait_for_the_other_zoom_action": {
+    "message": "Warten Sie, bis die andere Zoom-Aktion beendet ist."
+  },
+  "reply_draft_allow_the_mac_helper_connection": {
+    "message": "Erlauben Sie die Mac-Helferverbindung."
+  },
+  "reply_draft_the_connection_timed_out_try_again": {
+    "message": "Die verbindung wurde ausgeschaltet. Versuchen Sie es noch einmal."
+  },
+  "reply_draft_could_not_connect_to_zoom_check": {
+    "message": "Konnte keine Verbindung zu Zoom herstellen. Überprüfen Sie die Anweisungen zum Setup und zur Helferaktualisierung unten und laden Sie dann Kosaji neu."
+  },
+  "reply_draft_checking_the_gmail_attachment_connection": {
+    "message": "Überprüfen der Gmail-Anhangverbindung..."
+  },
+  "reply_draft_connected_as_you_can_search_attachments": {
+    "message": "Verbunden als $VALUE1$. Sie können Anhänge in anderen E-Mails dieses Kontos suchen.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_install_google_workspace_cli": {
+    "message": "Google Workspace CLI installieren."
+  },
+  "reply_draft_set_up_read_only_gmail_access": {
+    "message": "Richten Sie einen schreibgeschützten Gmail-Zugang ein."
+  },
+  "reply_draft_check_that_the_gmail_api_is": {
+    "message": "Überprüfen Sie, ob die Gmail-API aktiviert ist und die Leseberechtigung erteilt wird."
+  },
+  "reply_draft_update_kosaji_and_the_mac_helper": {
+    "message": "Aktualisieren Sie Kosaji und den Mac-Helfer und laden Sie dann erneut."
+  },
+  "reply_draft_disconnected": {
+    "message": "Trennung · $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_check_the_mac_helper_and_gmail": {
+    "message": "Überprüfen Sie die Einstellungen für Mac-Helfer und Gmail-Verbindung."
+  },
+  "reply_draft_gmail_connection_setup": {
+    "message": "Gmail Verbindungsaufbau"
+  },
+  "reply_draft_settings_changed_on_another_page_copy": {
+    "message": "Die Einstellungen wurden auf einer anderen Seite geändert. Kopieren Sie Ihre Eingaben, bevor Sie diese Seite erneut öffnen."
+  },
+  "reply_draft_could_not_save_try_again": {
+    "message": "Konnte nicht retten. Versuchen Sie es noch einmal."
+  },
+  "reply_draft_saved_the_gmail_buttons_will_update": {
+    "message": "Gerettet. Die Gmail-Buttons werden aktualisiert."
+  },
+  "reply_draft_access_unknown": {
+    "message": "Nicht kontrolliert"
+  },
+  "reply_draft_available": {
+    "message": "Verfügbar"
+  },
+  "reply_draft_unavailable": {
+    "message": "Nicht verfügbar"
+  },
+  "reply_draft_previously_selected_model": {
+    "message": "Zuvor ausgewähltes Modell · $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_cli_default": {
+    "message": "CLI-Standard"
+  },
+  "reply_draft_selected_model": {
+    "message": "Ausgewähltes Modell: $VALUE1$ $VALUE2$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_unavailable_for_this_account_and_cli": {
+    "message": " (nicht verfügbar für dieses Konto und CLI)"
+  },
+  "reply_draft_cli_default_lets_the_cli_choose": {
+    "message": "CLI-Standard lässt die CLI das Modell auswählen."
+  },
+  "reply_draft_see_the_official_model_list": {
+    "message": "Siehe die offizielle Modellliste"
+  },
+  "reply_draft_auto_lets_the_cli_choose_the": {
+    "message": "Auto lässt die CLI das Modell und den Argumentationsaufwand auswählen."
+  },
+  "reply_draft_the_saved_model_is_not_on": {
+    "message": "Das gespeicherte Modell steht nicht auf der Liste. Siehe die CLI-Einstellungen für unterstützte Argumentationsebenen."
+  },
+  "reply_draft_this_model_does_not_support_setting": {
+    "message": "Dieses Modell unterstützt nicht die Einstellung von Argumentationsaufwand."
+  },
+  "reply_draft_checking_which_copilot_models_are_available": {
+    "message": "Überprüfen Sie, welche Copilot-Modelle verfügbar sind..."
+  },
+  "reply_draft_sign_in_to_copilot_cli_and": {
+    "message": "Melden Sie sich bei Copilot CLI an und überprüfen Sie erneut."
+  },
+  "reply_draft_install_copilot_cli_and_check_again": {
+    "message": "Installieren Sie Copilot CLI und überprüfen Sie erneut."
+  },
+  "reply_draft_install_the_mac_helper_and_check": {
+    "message": "Installieren Sie den Mac-Helfer und überprüfen Sie erneut."
+  },
+  "reply_draft_register_this_extension_id_with_the": {
+    "message": "Registrieren Sie diese Erweiterungs-ID mit dem Mac-Helfer unter Verwendung der folgenden Anweisungen."
+  },
+  "reply_draft_reload_kosaji_reopen_settings_and_check": {
+    "message": "Laden Sie Kosaji neu, öffnen Sie die Einstellungen erneut und überprüfen Sie es erneut."
+  },
+  "reply_draft_grant_permission_to_connect_to_the": {
+    "message": "Erteilen Sie die Berechtigung, sich mit dem Mac-Helfer zu verbinden und überprüfen Sie es erneut."
+  },
+  "reply_draft_reload_kosaji_reopen_settings_and_check_2": {
+    "message": "Laden Sie Kosaji neu, öffnen Sie die Einstellungen erneut und überprüfen Sie es erneut. Wenn das Problem weiterhin besteht, aktualisieren Sie den Mac-Helfer."
+  },
+  "reply_draft_could_not_read_the_model_list": {
+    "message": "Ich konnte die Modellliste nicht lesen. Aktualisieren Sie den Mac-Helfer, laden Sie Kosaji neu und überprüfen Sie es erneut."
+  },
+  "reply_draft_another_reply_or_model_check_is": {
+    "message": "Eine weitere Antwort- oder Modellprüfung ist im Gange. Warten Sie, bis es fertig ist und versuchen Sie es erneut."
+  },
+  "reply_draft_the_check_timed_out_check_your": {
+    "message": "Die Überprüfung wurde zeitlich begrenzt. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+  },
+  "reply_draft_unchecked": {
+    "message": "Nicht kontrolliert · $VALUE1$ ($VALUE2$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "reply_draft_update_copilot_cli_and_the_mac": {
+    "message": "Aktualisieren Sie Copilot CLI und den Mac-Helfer und überprüfen Sie es erneut."
+  },
+  "reply_draft_update_the_mac_helper": {
+    "message": "Aktualisieren Sie den Mac-Helfer"
+  },
+  "reply_draft_checked_models_are_available_for_this": {
+    "message": "Checked. $VALUE1$ Modelle sind für dieses Konto verfügbar. Überprüfen Sie erneut, ob sich Ihr Konto oder Ihr Plan ändert.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "reply_draft_could_not_load_settings_reopen_this": {
+    "message": "Konnte die Einstellungen nicht laden. Öffnen Sie diese Seite wieder."
+  },
+  "reply_draft_settings_are_saved_in_chrome_on": {
+    "message": "Einstellungen werden in Chrome auf diesem Mac gespeichert."
+  },
+  "reply_draft_settings_changed_on_another_page_copy_2": {
+    "message": "Die Einstellungen wurden auf einer anderen Seite geändert. Kopieren Sie Ihre Eingaben, bevor Sie diese Seite erneut öffnen."
+  },
+  "reply_draft_check_the_model_name": {
+    "message": "Überprüfen Sie den Modellnamen."
+  },
+  "reply_draft_permission_to_connect_to_the_mac": {
+    "message": "Die Erlaubnis, sich mit dem Mac-Helfer zu verbinden, wurde nicht erteilt. BCC und andere Gmail-Funktionen sind verfügbar."
+  },
+  "reply_draft_checking": {
+    "message": "Überprüfung..."
+  },
+  "reply_draft_permission_was_granted_reload_kosaji_at": {
+    "message": "Der Zugriff wurde erlaubt. Laden Sie Kosaji unter chrome://extensions neu, öffnen Sie erneut die Einstellungen und stellen Sie die Verbindung wieder her."
+  },
+  "reply_draft_permission_to_connect_to_the_mac_2": {
+    "message": "Die Erlaubnis, sich mit dem Mac-Helfer zu verbinden, wurde nicht erteilt. Wählen Sie erneut Connect aus."
+  },
+  "reply_draft_the_mac_helper_registration_was_not": {
+    "message": "Die Mac-Helfer-Registrierung wurde nicht gefunden. Registrieren Sie diese Erweiterungs-ID mit den folgenden Anweisungen."
+  },
+  "reply_draft_this_extension_id_is_not_authorized": {
+    "message": "Diese Erweiterungs-ID ist nicht autorisiert. Registrieren Sie es mit den Anweisungen unten."
+  },
+  "reply_draft_could_not_start_the_mac_helper": {
+    "message": "Ich konnte den Mac-Helfer nicht starten. Überprüfen Sie die Installationsanweisungen unten."
+  },
+  "reply_draft_the_mac_helper_stopped_before_responding": {
+    "message": "Der Mac-Helfer hörte auf, bevor er antwortete. Aktualisieren Sie es mit den Anweisungen unten."
+  },
+  "reply_draft_communication_with_the_mac_helper_stopped": {
+    "message": "Die Kommunikation mit dem Mac-Helfer wurde gestoppt. Aktualisieren Sie es mit den Anweisungen unten."
+  },
+  "reply_draft_could_not_start_kosajis_connection_check": {
+    "message": "Die Verbindungsprüfung von Kosaji konnte nicht gestartet werden. Einstellungen wieder öffnen."
+  },
+  "reply_draft_could_not_connect_to_the_mac": {
+    "message": "Konnte keine Verbindung zum Mac-Helfer herstellen. Überprüfen Sie den Verbindungsfehler."
+  },
+  "reply_draft_found": {
+    "message": "Gefunden"
+  },
+  "reply_draft_not_installed": {
+    "message": "nicht installiert"
+  },
+  "reply_draft_check_sign_in_separately_in_each": {
+    "message": "(Anmeldung separat in jedem CLI prüfen)"
+  },
+  "reply_draft_effort_low": {
+    "message": "Niedrig (niedrig)"
+  },
+  "reply_draft_effort_medium": {
+    "message": "Medium (Medium)"
+  },
+  "reply_draft_effort_high": {
+    "message": "Hoch (hoch)"
+  },
+  "reply_draft_effort_xhigh": {
+    "message": "Sehr hoch (xhigh)"
+  },
+  "reply_draft_effort_max": {
+    "message": "Höchstwert (max.)"
+  },
+  "reply_draft_model_sonnet": {
+    "message": "Sonette (letzte)"
+  },
+  "reply_draft_model_opus": {
+    "message": "Opus (letzte)"
+  },
+  "reply_draft_model_haiku": {
+    "message": "Haiku (letzte)"
+  },
+  "reply_draft_model_fable": {
+    "message": "Fable (letzte)"
+  },
+  "reply_draft_model_auto": {
+    "message": "Auto (automatisch)"
+  },
+  "reply_draft_all_plans": {
+    "message": "Alle Pläne"
+  },
+  "reply_draft_annual_plans": {
+    "message": "Jährliche Pro oder Pro + Pläne nur"
+  },
+  "module_reply_draft": {
+    "message": "Antwortentwurf"
+  },
+  "module_calendar_registration": {
+    "message": "Kalenderregistrierung"
+  },
+  "reply_draft_draft_reply_sends_the_message_bodies": {
+    "message": "„Antwort entwerfen“ sendet E-Mail-Texte, Absender und Betreffzeilen bis zur ausgewählten Nachricht sowie Ihre Anweisungen über die CLI auf Ihrem Mac an den gewählten KI-Dienst. Kosaji lädt auch ältere eingeklappte Nachrichten. Bei der Suche nach Anhängen in anderen E-Mails werden auch Betreff, Absender, Datum und Dateiname der Treffer übermittelt. Dateiinhalte werden nicht an die KI gesendet. Kosaji fügt den generierten Text und die ausgewählten Dateien in den Antwortentwurf ein. Sie können den Entwurf prüfen und senden."
+  },
+  "reply_draft_show_reply_buttons": {
+    "message": "Antwort-Buttons anzeigen"
+  },
+  "reply_draft_ai_service_for_replies": {
+    "message": "AI-Service für Antworten"
+  },
+  "reply_draft_model_and_reasoning_effort_are_saved": {
+    "message": "Modell- und Argumentationsaufwand werden für jeden Dienst gespeichert. \"CLI default\" verwendet die Standardeinstellung der CLI."
+  },
+  "reply_draft_model": {
+    "message": "Modell"
+  },
+  "reply_draft_reasoning_effort": {
+    "message": "Begründungsaufwand"
+  },
+  "reply_draft_models_check": {
+    "message": "Kopilotenverfügbarkeit prüfen"
+  },
+  "reply_draft_models_status": {
+    "message": "Melden Sie sich bei Copilot CLI an und prüfen Sie die Verfügbarkeit."
+  },
+  "reply_draft_the_check_reflects_your_signed_in": {
+    "message": "Der Check spiegelt Ihr angemeldetes Copilot-Konto, die Organisationseinstellungen und die CLI-Unterstützung wider. Die Verfügbarkeit erscheint auch im Model Picker."
+  },
+  "reply_draft_models_and_eligible_plans": {
+    "message": "Muster und förderfähige Pläne"
+  },
+  "reply_draft_current_account": {
+    "message": "Leistungsbilanz"
+  },
+  "reply_draft_official_eligible_plans": {
+    "message": "Offizielle förderfähige Pläne"
+  },
+  "reply_draft_plan_eligibility_is_based_on_official": {
+    "message": "Die Förderfähigkeit des Plans basiert auf offiziellen Informationen vom 18. Oktober 2026. Ihre Organisation oder CLI kann den Zugriff sogar auf einen geeigneten Plan einschränken."
+  },
+  "reply_draft_models_docs": {
+    "message": "Offizielle GitHub Plantabelle"
+  },
+  "reply_draft_model_note": {
+    "message": "Die Modellliste spiegelt den 14. Oktober 2026 wider. Verfügbare Modelle hängen von Ihrem Plan, Ihrer Organisation und Ihrer CLI-Version ab. Wenn Copilot ein Modell als nicht verfügbar anzeigt, wählen Sie „CLI default“ oder „Auto“. Claudes \"neueste\" verwendet das neueste Modell, das von seiner CLI unterstützt wird."
+  },
+  "reply_draft_effort_note": {
+    "message": "Höhere Argumentation Aufwand kann Generation Zeit und Nutzung zu erhöhen. Für jedes Modell werden nur unterstützte Levels angezeigt. Nicht unterstützte Auswahlen kehren zu \"CLI default\"."
+  },
+  "reply_draft_shared_reply_instructions": {
+    "message": "Gemeinsame Antwortanweisungen"
+  },
+  "reply_draft_for_specific_email_enter_instructions_in": {
+    "message": "Geben Sie für eine bestimmte E-Mail Anweisungen in „Anweisungen beantworten (optional)“ über „Antwortentwurf“ in Gmail ein."
+  },
+  "reply_draft_save": {
+    "message": "Sparen"
+  },
+  "reply_draft_status": {
+    "message": "Ladeeinstellungen..."
+  },
+  "reply_draft_mac_helper_connection": {
+    "message": "Mac-Helferverbindung"
+  },
+  "reply_draft_sign_in_to_the_cli_before": {
+    "message": "Melden Sie sich bei der CLI an, bevor Sie sich verbinden. Chrome bittet um Erlaubnis, wenn Sie den Button auswählen."
+  },
+  "reply_draft_check": {
+    "message": "Mac-Helfer anschließen"
+  },
+  "reply_draft_after_updating_or_reloading_kosaji_reload": {
+    "message": "Laden Sie nach einem Update oder Neuladen von Kosaji alle geöffneten Gmail-Tabs neu (⌘R)."
+  },
+  "reply_draft_attachments_from_other_email": {
+    "message": "Anlagen aus anderen E-Mails"
+  },
+  "reply_draft_with_read_only_gmail_access_you": {
+    "message": "Mit schreibgeschütztem Gmail-Zugriff können Sie Kosaji bitten, einen Anhang in einer anderen E-Mail zu finden. Es sucht nur, wenn Ihr angeschlossenes Gmail-Konto mit dem von Ihnen angezeigten übereinstimmt. Wenn es mehrere Übereinstimmungen gibt, wählen Sie Dateien in Gmail aus. Bis zu fünf Dateien und insgesamt 20 MB."
+  },
+  "reply_draft_gmail_check": {
+    "message": "Gmail-Verbindung für Anhänge prüfen"
+  },
+  "reply_draft_gmail_status": {
+    "message": "Für die erstmalige Einrichtung folgen Sie den Anweisungen der Gmail-Verbindung unten, um sich anzumelden."
+  },
+  "reply_draft_gmail_attachment_setup": {
+    "message": "Gmail Attachment Setup"
+  },
+  "reply_draft_install_google_workspace_cli_gws_on": {
+    "message": "Installieren Sie Google Workspace CLI (gws) auf Ihrem Mac."
+  },
+  "reply_draft_gmail_docs": {
+    "message": "Installation und OAuth Setup"
+  },
+  "reply_draft_enable_the_gmail_api_in_google": {
+    "message": "Aktivieren Sie die Gmail API in der Google Cloud und konfigurieren Sie gws mit dem Kosaji Desktop OAuth Client."
+  },
+  "reply_draft_allow_read_only_access_for_the": {
+    "message": "Ermöglichen Sie den schreibgeschützten Zugriff für dasselbe Google-Konto, das Sie in Gmail verwenden."
+  },
+  "reply_draft_update_the_mac_helper_reload_kosaji": {
+    "message": "Aktualisieren Sie den Mac-Helfer, laden Sie Kosaji und Gmail neu und wählen Sie dann \"Gmail-Anhangverbindung überprüfen\"."
+  },
+  "reply_draft_gws_manages_google_credentials_kosaji_uses": {
+    "message": "gws verwaltet Google-Anmeldeinformationen. Kosaji verwendet die Gmail-API zum Suchen und Abrufen von Anhängen und fügt die Dateien über den Gmail-Antworteditor hinzu."
+  },
+  "reply_draft_for_ongoing_use_set_the_dedicated": {
+    "message": "Stellen Sie für die weitere Nutzung unter „Audience“ in Google Auth Platform die App auf „In production“. Melden Sie sich mit dem obigen Befehl erneut an. So entfällt der Ablauf nach sieben Tagen für die unter „Testing“ erteilten Freigaben und gws kann sie erneuern. Bei einem Widerruf des Zugriffs oder einer Richtlinienänderung kann eine erneute Anmeldung erforderlich sein."
+  },
+  "reply_draft_extension_id": {
+    "message": "Erweiterungskennung"
+  },
+  "reply_draft_replies_with_zoom_links": {
+    "message": "Antworten mit Zoom-Links"
+  },
+  "reply_draft_use_reply_instructions_such_as_create": {
+    "message": "Verwenden Sie Antwortanweisungen wie \"Erstellen Sie am 23. Oktober um 15 Uhr ein 30-minütiges Zoom-Meeting und fügen Sie den Link hinzu.\" Kosaji verwendet den Thread und Ihre Anweisungen, um ein Meeting im verbundenen Zoom-Konto zu planen. Fragen Sie nach einem Zoom-Link ohne feste Zeit, wenn nötig. Überprüfen Sie den Entwurf und senden Sie ihn von Gmail."
+  },
+  "reply_draft_zoom_connect": {
+    "message": "Mit Zoom verbinden"
+  },
+  "reply_draft_zoom_check": {
+    "message": "Zoom-Verbindung prüfen"
+  },
+  "reply_draft_zoom_disconnect": {
+    "message": "Zoom-Zugangsdaten vom Mac entfernen"
+  },
+  "reply_draft_zoom_status": {
+    "message": "Geben Sie die Public Client-ID Ihrer Zoom-App ein, bevor Sie sich verbinden."
+  },
+  "reply_draft_zoom_connection_setup": {
+    "message": "Zoom-Verbindungsaufbau"
+  },
+  "reply_draft_create_user_managed_general_app_for": {
+    "message": "Erstellen Sie für Kosaji im Zoom App Marketplace eine nutzerverwaltete General App. Aktivieren Sie „Use Public Client OAuth“ und geben Sie oben im Feld „Public Client ID“ die Entwicklungs- oder Produktions-ID ein."
+  },
+  "reply_draft_add_the_url_below_to_pkce": {
+    "message": "Fügen Sie die URL unten zu „PKCE OAuth Redirect URL“ und „OAuth allow lists“ hinzu. Das PKCE-Feld unterstützt Loopback-Verbindungen mit variablen Ports."
+  },
+  "reply_draft_add_these_user_level_scopes_only": {
+    "message": "Fügen Sie nur diese Benutzerebenen hinzu."
+  },
+  "reply_draft_update_the_mac_helper_and_reload": {
+    "message": "Aktualisieren Sie den Mac-Helfer und laden Sie Kosaji neu. Wählen Sie \"Zoom verbinden\" und autorisieren Sie Ihr Zoom-Konto. Das Verbindungsergebnis zeigt das Konto an, das Meetings erstellt."
+  },
+  "reply_draft_zoom_credentials_and_records_used_to": {
+    "message": "Zoom-Anmeldeinformationen und -Datensätze, die verwendet werden, um doppelte Besprechungen zu verhindern, werden auf Ihrem Mac mit einem Schlüsselbundschlüssel verschlüsselt. Die KI erhält die Teilnehmer-URL und jeden Passcode, der für den Beitritt benötigt wird. Zoom erhält den Besprechungstitel, die Zeit und die Dauer. Anmeldeinformationen und Host-Start-URLs bleiben auf dem Mac. E-Mail-Körper und Empfängerlisten bleiben außerhalb der Zoom-Anfrage."
+  },
+  "reply_draft_retries_check_for_and_reuse_the": {
+    "message": "Retries prüft und verwendet die bestehende Besprechung erneut. Wenn eine Verbindung während der Erstellung unterbrochen wird, aktivieren Sie Zoom für die Besprechung, bevor Sie erneut versuchen. Das Entfernen von Anmeldeinformationen vom Mac lässt bestehende Meetings in Zoom. Widerrufen Sie den Zoom-Zugriff unter „Added Apps im Marketplace."
+  },
+  "reply_draft_install_or_update_the_mac_helper": {
+    "message": "Installieren oder aktualisieren Sie den Mac-Helfer"
+  },
+  "reply_draft_open_this_kosaji_source_folder_in": {
+    "message": "Öffnen Sie diesen Kosaji-Quellordner im Terminal mit Node und npm verfügbar und führen Sie dann den Befehl unten aus."
+  },
+  "reply_draft_reload_kosaji_at_chrome_extensions_and": {
+    "message": "Laden Sie Kosaji unter chrome://extensions und anschließend alle geöffneten Gmail-Tabs im Browser neu (⌘R)."
+  },
+  "reply_draft_reopen_these_settings_and_select_connect": {
+    "message": "Öffnen Sie diese Einstellungen erneut und wählen Sie „Mac-Helfer verbinden. Wenn Sie GitHub Copilot verwenden, wählen Sie auch „Copilot-Verfügbarkeit prüfen."
+  },
+  "reply_draft_updating_preserves_registered_extension_ids_cli": {
+    "message": "Aktualisieren bewahrt registrierte Erweiterungs-IDs, CLI-Pfade und gespeicherte Einstellungen. Befolgen Sie die offizielle Copilot CLI Installationsanleitung, wenn die CLI ein Update benötigt."
+  },
+  "reply_draft_the_mac_helper_does_not_save": {
+    "message": "Der Mac-Helfer speichert keinen E-Mail-Text, generierte Antworten oder abgerufene Anhänge. Es gelten die Aufbewahrungseinstellungen und -bedingungen Ihres CLI- und AI-Dienstes. Dateiinhalte bleiben außerhalb der AI-Anforderung."
+  },
+  "calendar_heading": {
+    "message": "Termine aus dem Label „Calendar“ eintragen"
+  },
+  "calendar_panel_show": {
+    "message": "Kalenderregistrierung in Gmail anzeigen"
+  },
+  "calendar_the_mac_checks_mail_periodically_while": {
+    "message": "Der Mac prüft E-Mails regelmäßig, solange Sie angemeldet sind und der Mac aktiv ist, auch bei geschlossenem Chrome. Nach der Prüfung aller Termine fügt Kosaji „Calendared“ hinzu, entfernt „Calendar“ und prüft die Labels. Unklare, vergangene, geänderte oder abgesagte Termine behalten das Label „Calendar“ zur Prüfung."
+  },
+  "calendar_enable_calendar_registration": {
+    "message": "Kalenderregistrierung aktivieren"
+  },
+  "calendar_google_account_for_reading_email": {
+    "message": "Google-Konto zum Lesen von E-Mails"
+  },
+  "calendar_google_account_that_owns_the_calendar": {
+    "message": "Google-Konto, das den Kalender besitzt"
+  },
+  "calendar_target_calendar_id": {
+    "message": "ID des Zielkalenders"
+  },
+  "calendar_default_time_zone": {
+    "message": "Standardzeitzone"
+  },
+  "calendar_check_interval_minutes": {
+    "message": "Kontrollintervall (Minuten)"
+  },
+  "calendar_save": {
+    "message": "Speichern und Anwenden aktueller KI-Einstellungen"
+  },
+  "calendar_save_with_calendar_registration_disabled_first": {
+    "message": "Speichern Sie mit Kalender Registrierung deaktiviert zuerst. Verbinden Sie Google und führen Sie eine Vorschau aus, bevor Sie sie aktivieren. Die Kalenderregistrierung verwendet den Service-, Modell- und Argumentationsaufwand, der in Reply Draft gespeichert ist. Speichern Sie diese Einstellungen erneut, nachdem Sie diese Einstellungen geändert haben."
+  },
+  "calendar_google_connection": {
+    "message": "Google-Verbindung"
+  },
+  "calendar_enable_the_gmail_and_calendar_apis": {
+    "message": "Aktivieren Sie die Gmail- und Kalender-APIs im Google Cloud-Projekt Kosaji und erstellen Sie einen Desktop-OAuth-Client. Der Vorsatz-Leseanschluss weist eine separate Berechtigung auf. OAuth-Anmeldeinformationen werden im Mac Keychain gespeichert."
+  },
+  "calendar_connect": {
+    "message": "Google für Gmail verbinden"
+  },
+  "calendar_connect_calendar": {
+    "message": "Google für Kalender verbinden"
+  },
+  "calendar_check": {
+    "message": "Überprüfen Sie sowohl Konten als auch Kalenderbesitz"
+  },
+  "calendar_disconnect": {
+    "message": "Trennen Sie beide Konten und deaktivieren Sie die Registrierung"
+  },
+  "calendar_gmail_and_calendar_can_use_different": {
+    "message": "Gmail und Kalender können verschiedene Google-Konten verwenden. Wählen Sie das gespeicherte Konto für jede Verbindung aus. Beide können den gleichen OAuth-Client verwenden. Für die zweite Verbindung kann dieselbe Client-ID das gespeicherte Client Secret wiederverwenden."
+  },
+  "calendar_the_connection_allows_gmail_label_changes": {
+    "message": "Die Verbindung ermöglicht Gmail-Labeländerungen, Ereignisoperationen in eigenen Kalendern und das Lesen der Kalenderliste. Die Registrierung erstellt berechtigte Veranstaltungen und hinterlässt Einladungen, Meet-Links, Event-Editierungen und Löschungen für Sie."
+  },
+  "calendar_status": {
+    "message": "Verbinden Sie sich mit dem Kalenderregistrierungsdienst auf Ihrem Mac."
+  },
+  "reply_draft_set_model_reasoning_effort_and_mac": {
+    "message": "Set-Modell, Argumentationsaufwand und Mac-Verbindung"
+  },
+  "reply_draft_default_instructions": {
+    "message": "Verfassen Sie eine kurze, höfliche Antwort in der Sprache des Empfängers. Markieren Sie unbestätigte Termine, Beträge und Zusagen mit ［要確認］."
+  },
+  "reply_draft_could_not_polish_the_reply": {
+    "message": "Die Antwort konnte nicht überarbeitet werden."
+  },
+  "calendar_timed_event": {
+    "message": "$VALUE1$ – $VALUE2$ ($VALUE3$)",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "calendar_all_day_range_end": {
+    "message": " – $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "module_github_reactions": {
+    "message": "GitHub-Reaktionen"
+  },
+  "github_setup": {
+    "message": "Aktualisieren Sie das Mac-Hilfsprogramm und melden Sie sich mit gh auth login an. Prüfen Sie vor der Aktivierung das GitHub-Konto. Es gilt für alle Gmail-Tabs in diesem Chrome-Profil."
+  },
+  "github_check": {
+    "message": "GitHub CLI-Verbindung prüfen"
+  },
+  "github_enable": {
+    "message": "Reaktionen bei GitHub-Kommentarbenachrichtigungen anzeigen"
+  },
+  "github_auto": {
+    "message": "Meine Reaktionen beim Öffnen einer Nachricht automatisch laden"
+  },
+  "github_counts": {
+    "message": "Anzahl der Reaktionen anzeigen"
+  },
+  "github_verified": {
+    "message": "GitHub-Konto bestätigt."
+  },
+  "github_open": {
+    "message": "Auf GitHub öffnen"
+  },
+  "github_up": {
+    "message": "Daumen hoch"
+  },
+  "github_down": {
+    "message": "Daumen runter"
+  },
+  "github_laugh": {
+    "message": "Lachen"
+  },
+  "github_hooray": {
+    "message": "Jubel"
+  },
+  "github_confused": {
+    "message": "Verwirrt"
+  },
+  "github_heart": {
+    "message": "Herz"
+  },
+  "github_rocket": {
+    "message": "Rakete"
+  },
+  "github_eyes": {
+    "message": "Augen"
+  },
+  "github_cli_missing": {
+    "message": "Installieren Sie GitHub CLI und aktualisieren Sie das Mac-Hilfsprogramm."
+  },
+  "github_auth": {
+    "message": "Melden Sie sich mit gh auth login an und prüfen Sie die Verbindung."
+  },
+  "github_mismatch": {
+    "message": "GitHub-Konto geändert. Wechseln Sie zurück oder deaktivieren und speichern Sie die Funktion vor dem erneuten Verbinden."
+  },
+  "github_unavailable": {
+    "message": "GitHub-Status unklar. Aktualisieren Sie die Reaktionen."
+  },
+  "github_access": {
+    "message": "Prüfen Sie den Zugriff auf das Repository und ob der Kommentar noch existiert."
+  },
+  "github_target": {
+    "message": "Der GitHub-Kommentar passt nicht zur Benachrichtigung."
+  }
+}

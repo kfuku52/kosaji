@@ -1,0 +1,688 @@
+#!/usr/bin/env node
+import { chmodSync } from "node:fs";
+import { acquireSocketOwner } from "./socket-owner.js";
+import { createConnection, createServer } from "node:net";
+import { randomUUID } from "node:crypto";
+import {
+  appendAudit,
+  canonicalJson,
+  readIdempotency,
+  stableHash,
+  writeIdempotency,
+} from "./audit.js";
+import {
+  completedIdempotency,
+  ensureIdempotencyCapacity,
+  pendingIdempotency,
+  pruneIdempotencyStore,
+  replayIdempotency,
+  startIdempotencyPruning,
+} from "./idempotency.js";
+import { LineChannel } from "./line-channel.js";
+import {
+  auditItemKeys,
+  sanitizeCitationList,
+  sanitizeInsertionResult,
+  sanitizePreviewResult,
+  sanitizeDuplicateAudit,
+  sanitizeDocumentList,
+  sanitizeDocumentMetadata,
+  validateHandshake,
+} from "./protocol.js";
+import { ensureRuntimeDirectory, getCapability, readConfig } from "./runtime.js";
+import { createRequestDispatcher } from "./request-dispatcher.js";
+import { pathToFileURL } from "node:url";
+import { CLEANUP_TIMEOUT_MS, OPERATION_TIMEOUT_MS, ZOTERO_CITING_TIMEOUT_MS, remainingTime } from "../../core/src/request-deadline.js";
+import {
+  ANCHOR_TEXT_CAPABILITY,
+  BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY,
+  DOCUMENT_ITEM_REUSE_CAPABILITY,
+  DOCUMENT_DISCOVERY_CAPABILITY,
+  DOCUMENT_METADATA_CAPABILITY,
+  CitationTransaction,
+  anchorText,
+  citationStyleId,
+  citationSelection,
+  documentId,
+  documentTabId,
+  exactObject,
+  fetchExactItem,
+  idempotencyKey,
+  publicError,
+  runZoteroCitingCommand,
+  reuseDocumentItems,
+  compatibleBridgePeer,
+  PRODUCT_VERSION,
+  BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_CAPABILITIES,
+} from "../../core/src/index.js";
+import { KosajiError, invariant } from "../../core/src/errors.js";
+
+export function startBridge(options = {}) {
+  const paths = options.paths ?? ensureRuntimeDirectory();
+  const releaseOwner = acquireSocketOwner(paths.socket);
+  let capability, config, idempotency;
+  try {
+    capability = options.capability ?? getCapability();
+    config = options.config ?? readConfig();
+    idempotency = options.idempotency ?? readIdempotency();
+  } catch (error) { releaseOwner(); throw error; }
+  const persistIdempotency = options.writeIdempotency ?? writeIdempotency;
+  const recordAudit = options.appendAudit ?? appendAudit;
+  const getExactItem = options.fetchExactItem ?? fetchExactItem;
+  const runCitingCommand = options.runZoteroCitingCommand ?? runZoteroCitingCommand;
+  try { if (pruneIdempotencyStore(idempotency) > 0) persistIdempotency(idempotency); }
+  catch (error) { releaseOwner(); throw error; }
+  const pendingExtension = new Map();
+  const activeRequests = new Map();
+  const MAX_CONNECTIONS = 32;
+  const HANDSHAKE_TIMEOUT_MS = 5_000;
+  const CLIENT_IDLE_TIMEOUT_MS = OPERATION_TIMEOUT_MS + CLEANUP_TIMEOUT_MS;
+  let extensionChannel;
+  let extensionCapabilities = new Set();
+  let verifiedReuseChannel;
+  let verifiedMetadataChannel;
+  const enqueueClientRequest = createRequestDispatcher(route);
+  let shuttingDown = false;
+  const connections = new Set();
+  const stopIdempotencyPruning = startIdempotencyPruning(idempotency, persistIdempotency);
+
+  const server = createServer((socket) => {
+    if (connections.size >= MAX_CONNECTIONS) {
+      socket.destroy();
+      return;
+    }
+    const channel = new LineChannel(socket);
+    connections.add(channel);
+    channel.on("close", () => connections.delete(channel));
+    acceptConnection(channel);
+  });
+  server.once("close", releaseOwner);
+  server.once("error", () => { shutdown(); releaseOwner(); });
+  server.listen(paths.socket, () => chmodSync(paths.socket, 0o600));
+
+  function acceptConnection(channel) {
+    let role;
+    const handshakeTimeout = setTimeout(() => {
+      channel.destroy();
+    }, HANDSHAKE_TIMEOUT_MS);
+    handshakeTimeout.unref?.();
+    channel.once("close", () => clearTimeout(handshakeTimeout));
+    const onFirstMessage = (message) => {
+      clearTimeout(handshakeTimeout);
+      channel.off("message", onFirstMessage);
+      try {
+        role = validateHandshake(message, capability, config.allowedOrigins);
+        if (role === "extension") {
+          extensionChannel?.close();
+          extensionChannel = channel;
+          extensionCapabilities = new Set(message.capabilities);
+          channel.on("message", (message) => receiveExtensionResponse(channel, message));
+          channel.on("close", () => {
+            if (extensionChannel === channel) {
+              extensionChannel = undefined;
+              extensionCapabilities = new Set();
+            }
+            for (const [id, pending] of pendingExtension) {
+              if (pending.channel !== channel) continue;
+              pending.reject(new KosajiError("EXTENSION_DISCONNECTED", "The extension disconnected."));
+              pendingExtension.delete(id);
+            }
+          });
+        } else {
+          channel.socket.setTimeout?.(CLIENT_IDLE_TIMEOUT_MS, () => channel.destroy());
+          let requested = false;
+          channel.on("message", (request) => {
+            if (requested) { channel.destroy(); return; }
+            requested = true;
+            enqueueClientRequest(channel, request);
+          });
+        }
+        channel.send({
+          type: "ready",
+          role,
+          productVersion: PRODUCT_VERSION,
+          protocolVersion: BRIDGE_PROTOCOL_VERSION,
+          capabilities: BRIDGE_CAPABILITIES,
+        });
+      } catch (error) {
+        channel.send({ type: "error", error: publicError(error) });
+        channel.close();
+      }
+    };
+    channel.on("message", onFirstMessage);
+  }
+
+  async function route(method, params, context) {
+    if (method === "status") {
+      exactObject(params, [], "status params");
+      return {
+        bridge: "ready",
+        extension: extensionChannel ? "connected" : "disconnected",
+        protocolVersion: BRIDGE_PROTOCOL_VERSION,
+        productVersion: PRODUCT_VERSION,
+        zotero: await (options.zoteroStatus ?? zoteroStatus)(),
+      };
+    }
+    if (method === "requestStatus") {
+      exactObject(params, ["idempotencyKey"], "requestStatus params");
+      const keyHash = stableHash(idempotencyKey(params.idempotencyKey));
+      const entry = idempotency[keyHash];
+      const state = !entry ? "notStarted" : entry.state === "pending"
+        ? activeRequests.has(keyHash) ? "running" : "indeterminate" : "completed";
+      return { state, ...(state === "running" && activeRequests.get(keyHash)
+        ? { phase: activeRequests.get(keyHash) } : {}), ...(entry?.result ? { result: restoreReuseDecisions(entry.result) } : {}) };
+    }
+    if (method === "listDocuments") {
+      exactObject(params, ["pageToken"], "listDocuments params");
+      invariant(params.pageToken === undefined || (typeof params.pageToken === "string"
+        && params.pageToken.length > 0 && params.pageToken.length <= 4096),
+        "INVALID_REQUEST", "The document list page token is invalid.");
+      invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+      invariant(extensionCapabilities.has(DOCUMENT_DISCOVERY_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
+        "Update the Kosaji Cite extension to list authorized documents.");
+      try {
+        return sanitizeDocumentList(await callExtension("extension.listDocuments", params, context));
+      } catch (error) {
+        if (error?.code === "UNKNOWN_METHOD") throw new KosajiError("EXTENSION_UPDATE_REQUIRED",
+          "Reload the updated Kosaji Cite extension to list authorized documents.");
+        throw error;
+      }
+    }
+    if (method === "previewCitation") {
+      exactObject(params, ["selections", "replaceFieldId", "documentId", "reuseDocumentItems"], "previewCitation params");
+      const reuse = reuseDocumentItems(params.reuseDocumentItems);
+      await requireDocumentReuseExtension(context);
+      const items = await prepareItems({ selections: params.selections }, context);
+      const preview = sanitizePreviewResult(
+        await callExtension("extension.preview", {
+          items,
+          reuseDocumentItems: reuse,
+          ...(params.replaceFieldId === undefined ? {} : { replaceFieldId: fieldId(params.replaceFieldId) }),
+          ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
+        }, context),
+        items.length,
+      );
+      return { ...preview, itemKeys: items.map((item) => item.itemKey) };
+    }
+    if (method === "inspectDocument") {
+      exactObject(params, ["documentId"], "inspectDocument params");
+      const target = params.documentId === undefined ? {} : { documentId: documentId(params.documentId) };
+      await requireDocumentMetadataExtension(context);
+      try {
+        return sanitizeDocumentMetadata(await callExtension("extension.inspectDocument", target, context));
+      } catch (error) {
+        if (error?.code === "UNKNOWN_METHOD") throw new KosajiError("EXTENSION_UPDATE_REQUIRED",
+          "Reload the updated Kosaji Cite extension to inspect document metadata.");
+        throw error;
+      }
+    }
+    if (method === "listCitations") {
+      exactObject(params, ["documentId"], "listCitations params");
+      return sanitizeCitationList(await callExtension("extension.listCitations", {
+        ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
+      }, context));
+    }
+    if (method === "auditDuplicateItems") {
+      exactObject(params, ["documentId"], "auditDuplicateItems params");
+      await requireDocumentReuseExtension(context);
+      return sanitizeDuplicateAudit(await callExtension("extension.auditDuplicateItems", {
+        ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
+      }, context));
+    }
+    if (method === "insertCitation") return insertCitation(params, context);
+    if (method === "refreshCitations") {
+      return integrationMutation("refresh", "refreshCitations", params, context);
+    }
+    if (method === "insertBibliography") {
+      return integrationMutation("addEditBibliography", "insertBibliography", params, context);
+    }
+    throw new KosajiError("UNKNOWN_METHOD", "The bridge method is not allowed.");
+  }
+
+  async function prepareItems(params, context) {
+    exactObject(params, ["selections"], "citation params");
+    invariant(Array.isArray(params.selections) && params.selections.length > 0 && params.selections.length <= 32, "INVALID_REQUEST", "selections must contain 1–32 exact items.");
+    const selections = params.selections.map(citationSelection);
+    context.remaining();
+    return Promise.all(selections.map((selection) => selection.source === "document"
+      ? { itemKey: selection.itemKey, itemUri: `${selection.library.uri}/items/${selection.itemKey}`, source: "document", options: selection.options }
+      : getExactItem(selection, { signal: context.signal, timeoutMs: Math.min(10_000, context.remaining()) })));
+  }
+
+  async function requireDocumentReuseExtension(context) {
+    invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+    invariant(extensionCapabilities.has(DOCUMENT_ITEM_REUSE_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
+      "Update the Kosaji Cite extension for default document item reuse and its explicit opt-out.");
+    if (verifiedReuseChannel === extensionChannel) return;
+    const channel = extensionChannel;
+    let peer;
+    try { peer = await callExtension("extension.capabilities", {}, context); }
+    catch (error) {
+      if (error?.code !== "UNKNOWN_METHOD") throw error;
+      throw new KosajiError("EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension before using document item reuse.");
+    }
+    exactObject(peer, ["productVersion", "protocolVersion", "capabilities"], "extension capabilities");
+    invariant(compatibleBridgePeer(peer) && peer.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY),
+      "EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension before using document item reuse.");
+    invariant(extensionChannel === channel, "EXTENSION_DISCONNECTED", "The extension changed during capability verification.");
+    verifiedReuseChannel = channel;
+  }
+
+  async function requireDocumentMetadataExtension(context) {
+    invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+    invariant(extensionCapabilities.has(DOCUMENT_METADATA_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
+      "Update the Kosaji Cite extension to inspect document metadata.");
+    if (verifiedMetadataChannel === extensionChannel) return;
+    const channel = extensionChannel;
+    let peer;
+    try { peer = await callExtension("extension.capabilities", {}, context); }
+    catch (error) {
+      if (error?.code !== "UNKNOWN_METHOD") throw error;
+      throw new KosajiError("EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension to inspect document metadata.");
+    }
+    exactObject(peer, ["productVersion", "protocolVersion", "capabilities"], "extension capabilities");
+    invariant(compatibleBridgePeer(peer) && peer.capabilities.includes(DOCUMENT_METADATA_CAPABILITY),
+      "EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension to inspect document metadata.");
+    invariant(extensionChannel === channel, "EXTENSION_DISCONNECTED", "The extension changed during capability verification.");
+    verifiedMetadataChannel = channel;
+  }
+
+  async function insertCitation(params, context) {
+    exactObject(
+      params,
+      ["selections", "idempotencyKey", "citationNumber", "styleId", "superscript", "documentTabId", "documentId", "replaceFieldId", "anchorText", "reuseDocumentItems"],
+      "insertCitation params",
+    );
+    const key = idempotencyKey(params.idempotencyKey);
+    const reuse = reuseDocumentItems(params.reuseDocumentItems);
+    const exactAnchorText = params.anchorText === undefined ? undefined : anchorText(params.anchorText);
+    invariant(exactAnchorText === undefined || params.replaceFieldId === undefined,
+      "INVALID_REQUEST", "anchorText and replaceFieldId cannot be used together.");
+    const keyHash = stableHash(key);
+    const requestHash = stableHash(canonicalJson({
+      selections: params.selections,
+      citationNumber: params.citationNumber ?? 1,
+      styleId: params.styleId,
+      superscript: params.superscript,
+      documentTabId: params.documentTabId,
+      documentId: params.documentId,
+      replaceFieldId: params.replaceFieldId,
+      anchorText: exactAnchorText,
+      reuseDocumentItems: reuse,
+    }));
+    const itemKeys = auditItemKeys(params.selections);
+    const replay = replayIdempotency(idempotency, keyHash, requestHash);
+    if (replay) {
+      return {
+        ...restoreReuseDecisions(replay),
+        itemKeys,
+        renderedCitation: String(params.citationNumber ?? 1),
+        idempotentReplay: true,
+      };
+    }
+    pruneIdempotencyStore(idempotency);
+    ensureIdempotencyCapacity(idempotency);
+    const auditId = randomUUID();
+    const transaction = new CitationTransaction(auditId);
+    try {
+      const result = await transaction.run({
+        prepare: async () => {
+          await requireDocumentReuseExtension(context);
+          const items = await prepareItems({ selections: params.selections }, context);
+          invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+          invariant(exactAnchorText === undefined || extensionCapabilities.has(ANCHOR_TEXT_CAPABILITY),
+            "EXTENSION_UPDATE_REQUIRED", "Update the Kosaji Cite extension before using anchorText.");
+          return {
+            items,
+            citationNumber: integer(params.citationNumber ?? 1, "citationNumber", 1, 999999),
+            styleId: params.styleId === undefined ? undefined : citationStyleId(params.styleId),
+            superscript: optionalBoolean(params.superscript, "superscript"),
+            documentTabId: params.documentTabId === undefined ? undefined : documentTabId(params.documentTabId),
+            documentId: params.documentId === undefined ? undefined : documentId(params.documentId),
+            replaceFieldId: params.replaceFieldId === undefined ? undefined : fieldId(params.replaceFieldId),
+            anchorText: exactAnchorText,
+            reuseDocumentItems: reuse,
+          };
+        },
+        beforeExecute: async () => {
+          context.remaining();
+          activeRequests.set(keyHash, undefined);
+          idempotency[keyHash] = pendingIdempotency(requestHash);
+          persistIdempotency(idempotency);
+        },
+        execute: async (prepared) => sanitizeInsertionResult(
+          await callExtension("extension.insertCitation", prepared, context),
+          prepared.items.length,
+        ),
+        commit: async (result) => {
+          idempotency[keyHash] = completedIdempotency(requestHash, {
+            document: result.document,
+            activeFieldId: result.activeFieldId,
+            compatibility: result.compatibility,
+            bibliographyUpdated: result.bibliographyUpdated,
+            writeControl: result.writeControl,
+            reuseDecisions: result.reusedItems.map(entry => ({ requested: durableItemIdentity(entry.requested),
+              used: durableItemIdentity(entry.used), reason: entry.reason })),
+          });
+          persistIdempotency(idempotency);
+        },
+      });
+      const auditRecorded = tryAppendAudit({
+        operation: "insertCitation",
+        itemKeys,
+        status: "success",
+        idempotencyHash: keyHash,
+        auditId,
+        documentHash: result.document?.idHash,
+      });
+      return {
+        ...result,
+        itemKeys,
+        idempotentReplay: false,
+        ...(!auditRecorded ? {
+          warnings: [...(result.warnings ?? []), "The local audit record could not be written."],
+        } : {}),
+      };
+    } catch (error) {
+      tryAppendAudit({
+        operation: "insertCitation",
+        itemKeys,
+        status: "failure",
+        idempotencyHash: keyHash,
+        auditId,
+        documentHash: typeof params.documentId === "string" ? stableHash(params.documentId) : undefined,
+        errorCode: publicError(error).code,
+      });
+      throw error;
+    } finally { activeRequests.delete(keyHash); }
+  }
+
+  async function integrationMutation(command, operation, params, context) {
+    exactObject(params, ["idempotencyKey", "documentId", "fieldId",
+      ...(operation === "refreshCitations" ? ["reapplyPreferences"] : ["anchorText"])], `${operation} params`);
+    const exactAnchorText = params.anchorText === undefined ? undefined : anchorText(params.anchorText);
+    invariant(exactAnchorText === undefined || (params.documentId !== undefined && params.fieldId === undefined),
+      "INVALID_REQUEST", "Bibliography anchorText requires documentId and cannot be combined with fieldId.");
+    invariant(params.reapplyPreferences === undefined || typeof params.reapplyPreferences === "boolean",
+      "INVALID_REQUEST", "reapplyPreferences must be a boolean.");
+    // Explicit opt-in uses the documented native preferences workflow to
+    // regenerate field text. Zotero may retain paragraph formatting when the
+    // style is unchanged; never reset opaque stored data to force a repair.
+    const citingCommand = params.reapplyPreferences === true ? "setDocPrefs" : command;
+    const key = idempotencyKey(params.idempotencyKey);
+    const keyHash = stableHash(key);
+    const validatedDocumentId = params.documentId === undefined ? undefined : documentId(params.documentId);
+    const targetFieldId = params.fieldId === undefined ? undefined : fieldId(params.fieldId);
+    const requestHash = stableHash(canonicalJson({
+      command: citingCommand,
+      documentId: validatedDocumentId,
+      fieldId: targetFieldId,
+      ...(exactAnchorText === undefined ? {} : { anchorText: exactAnchorText }),
+    }));
+    const replay = replayIdempotency(idempotency, keyHash, requestHash);
+    if (replay) return { ...replay, idempotentReplay: true };
+    pruneIdempotencyStore(idempotency);
+    ensureIdempotencyCapacity(idempotency);
+    const auditId = randomUUID();
+    const transaction = new CitationTransaction(auditId);
+    let integrationStarted = false;
+    let adapterDispatched = false;
+    try {
+      const result = await transaction.run({
+        prepare: async () => {
+          invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+          if (exactAnchorText !== undefined) {
+            invariant(extensionCapabilities.has(BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
+              "Update the Kosaji Cite extension before inserting a bibliography at exact text.");
+            let peer;
+            try { peer = await callExtension("extension.capabilities", {}, context); }
+            catch (error) {
+              if (error?.code !== "UNKNOWN_METHOD") throw error;
+              throw new KosajiError("EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension before inserting a bibliography at exact text.");
+            }
+            exactObject(peer, ["productVersion", "protocolVersion", "capabilities"], "extension capabilities");
+            invariant(compatibleBridgePeer(peer) && peer.capabilities.includes(BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY),
+              "EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension before inserting a bibliography at exact text.");
+          }
+          const opened = await callExtension("extension.beginIntegration", {
+            ...(validatedDocumentId ? { documentId: validatedDocumentId } : {}),
+            ...(targetFieldId ? { targetFieldId } : {}),
+            ...(exactAnchorText === undefined ? {} : { anchorText: exactAnchorText }),
+          }, context);
+          exactObject(opened, ["documentId"], "integration document");
+          const activeId = documentId(opened.documentId);
+          invariant(
+            validatedDocumentId === undefined || validatedDocumentId === activeId,
+            "DOCUMENT_MISMATCH",
+            "The selected Google Doc is not the requested document.",
+          );
+          integrationStarted = true;
+          return { documentId: activeId };
+        },
+        beforeExecute: async () => {
+          context.remaining();
+          activeRequests.set(keyHash, "zoteroProcessing");
+          idempotency[keyHash] = pendingIdempotency(requestHash);
+          persistIdempotency(idempotency);
+        },
+        execute: async ({ documentId: activeId }) => {
+          const citingDeadlineAt = Math.min(context.deadlineAt, Date.now() + ZOTERO_CITING_TIMEOUT_MS);
+          const citingContext = {
+            ...context,
+            deadlineAt: citingDeadlineAt,
+            remaining: () => remainingTime(citingDeadlineAt, context.signal),
+          };
+          const protocol = await runCitingCommand(
+            citingCommand,
+            activeId,
+            async (processorCommand, argumentsValue) => {
+              adapterDispatched = true;
+              const confirmation = processorCommand === "Document.displayAlert";
+              if (confirmation) activeRequests.set(keyHash, "awaitingUserConfirmation");
+              try {
+                return await callExtension("extension.integrationCommand",
+                  { command: processorCommand, arguments: argumentsValue }, citingContext);
+              } finally {
+                if (confirmation && activeRequests.has(keyHash)) activeRequests.set(keyHash, "zoteroProcessing");
+              }
+            },
+            { signal: context.signal, timeoutMs: citingContext.remaining() },
+          );
+          const fields = sanitizeCitationList(await callExtension("extension.listCitations", { documentId: activeId }, context));
+          return {
+            document: fields.document,
+            citationCount: fields.citations.length,
+            bibliographyCount: fields.bibliographies.length,
+            officialZoteroCompleted: protocol.completed === true,
+            ...(protocol.outcome ? { outcome: protocol.outcome } : {}),
+          };
+        },
+        commit: async (value) => {
+          idempotency[keyHash] = completedIdempotency(requestHash, value);
+          persistIdempotency(idempotency);
+        },
+        release: async () => {
+          if (integrationStarted) {
+            await callExtension("extension.endIntegration", {});
+            integrationStarted = false;
+          }
+        },
+      });
+      if (integrationStarted) {
+        await callExtension("extension.endIntegration", {});
+        integrationStarted = false;
+      }
+      tryAppendAudit({
+        operation,
+        itemKeys: [],
+        status: result.officialZoteroCompleted ? "success" : result.outcome === "cancelled" ? "cancelled" : "notConfirmed",
+        idempotencyHash: keyHash,
+        auditId,
+        documentHash: result.document.idHash,
+      });
+      return { ...result, idempotentReplay: false };
+    } catch (error) {
+      // Only the initial, confirmed 503 is known not to have started. A busy
+      // response after adapter dispatch or a lost HTTP response stays pending.
+      if (!adapterDispatched && error?.code === "ZOTERO_BUSY"
+        && error.details?.zoteroTransactionStarted === false) {
+        delete idempotency[keyHash];
+        persistIdempotency(idempotency);
+      }
+      if (integrationStarted) {
+        try {
+          await callExtension("extension.endIntegration", {});
+        } catch {
+          // Preserve the integration failure.
+        }
+      }
+      tryAppendAudit({
+        operation,
+        itemKeys: [],
+        status: "failure",
+        idempotencyHash: keyHash,
+        auditId,
+        documentHash: validatedDocumentId ? stableHash(validatedDocumentId) : undefined,
+        errorCode: publicError(error).code,
+      });
+      throw error;
+    } finally { activeRequests.delete(keyHash); }
+  }
+
+  function tryAppendAudit(record) {
+    try {
+      recordAudit(record);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function durableItemIdentity(identity) {
+    const [, libraryType, libraryId] = /^http:\/\/zotero\.org\/(users|groups)\/([1-9][0-9]*)$/.exec(identity.libraryUri);
+    return { libraryType, libraryId, itemKey: identity.itemKey };
+  }
+
+  function restoreReuseDecisions(result) {
+    if (!result.reuseDecisions) return result;
+    const { reuseDecisions, ...rest } = result;
+    const identity = item => ({ libraryUri: `http://zotero.org/${item.libraryType}/${item.libraryId}`, itemKey: item.itemKey });
+    return { ...rest, reusedItems: reuseDecisions.map(entry => ({ requested: identity(entry.requested), used: identity(entry.used), reason: entry.reason })) };
+  }
+
+  function callExtension(method, params, context = cleanupContext()) {
+    context.remaining();
+    invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+    const channel = extensionChannel;
+    const id = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        pendingExtension.delete(id);
+        cancel();
+        context.signal?.removeEventListener("abort", cancel);
+        reject(new KosajiError("EXTENSION_TIMEOUT", "The extension did not respond; reconcile the request outcome before retrying."));
+      }, context.remaining());
+      const cancel = () => {
+        try { channel.send({ type: "kosaji.cancelRequest", requestId: id }); } catch { /* Connection already ended. */ }
+      };
+      context.signal?.addEventListener("abort", cancel, { once: true });
+      pendingExtension.set(id, {
+        channel,
+        resolve: (value) => {
+          clearTimeout(timeout);
+          context.signal?.removeEventListener("abort", cancel);
+          // Socket readiness can beat a delayed timer callback. Check the
+          // wall-clock budget before persisting an acknowledged mutation.
+          // Early client disconnect alone must still permit reconciliation.
+          if (Date.now() >= context.deadlineAt) {
+            cancel();
+            reject(new KosajiError("EXTENSION_TIMEOUT", "The extension replied after the request deadline; reconcile the request outcome before retrying."));
+            return;
+          }
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timeout);
+          context.signal?.removeEventListener("abort", cancel);
+          reject(error);
+        },
+      });
+      try { channel.send({ id, method, params, deadlineAt: context.deadlineAt }); }
+      catch (error) {
+        const pending = pendingExtension.get(id);
+        pendingExtension.delete(id);
+        pending.reject(error);
+      }
+    });
+  }
+
+  function receiveExtensionResponse(channel, message) {
+    const pending = pendingExtension.get(message?.id);
+    if (!pending || pending.channel !== channel) return;
+    pendingExtension.delete(message.id);
+    if (message.ok) pending.resolve(message.result);
+    else pending.reject(new KosajiError(message.error?.code ?? "EXTENSION_ERROR", message.error?.message ?? "Extension operation failed."));
+  }
+
+  function cleanupContext() {
+    const deadlineAt = Date.now() + CLEANUP_TIMEOUT_MS;
+    return { deadlineAt, remaining: () => remainingTime(deadlineAt) };
+  }
+
+  function integer(value, label, minimum, maximum) {
+    invariant(Number.isInteger(value) && value >= minimum && value <= maximum, "INVALID_REQUEST", `${label} is invalid.`);
+    return value;
+  }
+
+  function optionalBoolean(value, label) {
+    if (value === undefined) return undefined;
+    invariant(typeof value === "boolean", "INVALID_REQUEST", `${label} must be boolean.`);
+    return value;
+  }
+
+  function fieldId(value) {
+    invariant(
+      typeof value === "string" && /^[A-Za-z0-9]{6}$/.test(value),
+      "INVALID_FIELD_ID",
+      "fieldId is invalid.",
+    );
+    return value;
+  }
+
+  async function zoteroStatus() {
+    return new Promise((resolve) => {
+      const socket = createConnection({ host: "127.0.0.1", port: 23119 });
+      let settled = false;
+      const finish = (status) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve(status);
+      };
+      socket.setTimeout(1500);
+      socket.once("connect", () => finish("ready"));
+      socket.once("timeout", () => finish("unavailable"));
+      socket.once("error", () => finish("unavailable"));
+    });
+  }
+
+  function shutdown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    stopIdempotencyPruning();
+    process.off("SIGINT", shutdown);
+    process.off("SIGTERM", shutdown);
+    for (const channel of connections) channel.destroy();
+    connections.clear();
+    server.close();
+    // The listening server owns socket cleanup; never unlink another path.
+  }
+
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  return { server, shutdown };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startBridge();

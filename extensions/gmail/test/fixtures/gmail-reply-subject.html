@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kosaji Reply Subject Fixture</title>
+    <style>
+      body { max-width: 780px; margin: 36px auto; padding: 0 20px; color: #202124; font: 15px/1.5 system-ui, sans-serif; }
+      section { padding: 20px; margin: 16px 0; border: 1px solid #dadce0; border-radius: 12px; }
+      input { font: inherit; padding: 6px; max-width: 90%; }
+      .editable { min-height: 100px; margin: 15px 0; padding: 10px; border: 1px solid #dadce0; }
+      [role="button"], [role="menuitem"] { cursor: pointer; padding: 8px; }
+      [role="menu"] { border: 1px solid #dadce0; background: white; box-shadow: 0 4px 16px #0002; }
+      .J-JN-M-I-Jm img { width: 1px; height: 1px; }
+      [hidden] { display: none !important; }
+      .chip { padding: 3px 8px; border-radius: 12px; background: #e8f0fe; }
+      #result { padding: 12px; background: #edf3fa; border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Kosaji 返信件名・統合テスト</h1>
+    <p id="result" role="status">検証中…</p>
+    <p>ローカルの疑似Gmail画面です。メールは送信されません。</p>
+    <section id="reply" class="M9" role="dialog" aria-label="Reply fixture">
+      <h2>返信下書き</h2>
+      <div class="Un J-JN-M-I" role="button" tabindex="0" aria-label="返信の種類" aria-haspopup="true" aria-expanded="false" aria-controls="response-menu">
+        <span class="J-JN-M-I-Jm"><img class="mL" alt=""></span>返信 ▼
+      </div>
+      <div name="to">To: <span email="recipient@example.com" class="chip">recipient@example.com</span><input aria-label="To" name="to" value=""></div>
+      <div name="bcc">Bcc: <input name="bcc" aria-label="Bcc" value=""></div>
+      <label id="subject-row" hidden>件名 <input name="subjectbox" aria-label="件名" value="Fixture subject"></label>
+      <div class="editable" g_editable="true" contenteditable="true" role="textbox" aria-label="Message Body">Fixture reply text</div>
+      <div class="ajR"><button class="ajT" type="button">引用文を表示</button></div>
+      <blockquote id="quoted" hidden>Fixture quoted text</blockquote>
+    </section>
+    <section id="forward" class="M9" role="dialog" aria-label="Forward fixture">
+      <h2>転送（件名欄の自動表示対象外）</h2>
+      <div class="Un J-JN-M-I" role="button" tabindex="0" aria-label="返信の種類" aria-haspopup="true">
+        <span class="J-JN-M-I-Jm"><img class="mI" alt=""></span>転送 ▼
+      </div>
+      <div class="editable" contenteditable="true" role="textbox" aria-label="Forward body">Forward fixture text</div>
+    </section>
+    <div id="response-menu" role="menu" hidden>
+      <div role="menuitem" tabindex="0">件名を編集</div>
+    </div>
+    <script>
+      const fixtureParams = new URLSearchParams(location.search);
+      const subjectEnabled = fixtureParams.get("subject") !== "off";
+      const quotesEnabled = fixtureParams.get("quotes") !== "off";
+      const copyEnabled = fixtureParams.get("copy") !== "off";
+      const storageListeners = [];
+      const stored = {
+        kosajiInboxGuardOptions: { autoExpandQuotedText: quotesEnabled, autoEditReplySubject: subjectEnabled },
+        copyRulesForGmailSettings: {
+          enabled: copyEnabled, guardBeforeSend: false, showStatus: false,
+          rules: [{ id: "fixture-bcc", mode: "bcc", recipient: "copy@example.com", enabled: true }]
+        }
+      };
+      window.chrome = {
+        runtime: { lastError: null },
+        storage: {
+          sync: { get(_keys, callback) { callback(stored); } },
+          onChanged: { addListener(callback) { storageListeners.push(callback); } }
+        }
+      };
+      const menu = document.getElementById("response-menu");
+      if (fixtureParams.get("lang") === "en") {
+        document.querySelector('#reply [role="button"]').setAttribute("aria-label", "Type of response");
+        menu.querySelector('[role="menuitem"]').textContent = "Edit subject";
+      }
+      let menuOpens = 0;
+      let subjectEdits = 0;
+      let bccAdds = 0;
+      let forwardClicks = 0;
+
+      function wireCompose() {
+        const root = document.getElementById("reply");
+        root.querySelector('[role="button"]').addEventListener("click", event => {
+          menuOpens += 1;
+          event.currentTarget.setAttribute("aria-expanded", "true");
+          setTimeout(() => { menu.hidden = false; }, 30);
+        });
+        root.querySelector('input[name="bcc"]').addEventListener("keydown", event => {
+          if (event.key !== "Enter") { return; }
+          const input = event.currentTarget;
+          const value = input.value.replace(/[,;]+$/, "");
+          if (!value) { return; }
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          chip.setAttribute("email", value);
+          chip.textContent = value;
+          input.before(chip);
+          input.value = "";
+          bccAdds += 1;
+        });
+        const toggle = root.querySelector(".ajT");
+        if (toggle) {
+          toggle.addEventListener("click", () => {
+            root.querySelector("blockquote").hidden = false;
+            toggle.closest(".ajR").remove();
+          });
+        }
+      }
+
+      wireCompose();
+      menu.querySelector('[role="menuitem"]').addEventListener("click", () => {
+        subjectEdits += 1;
+        menu.hidden = true;
+        const oldRoot = document.getElementById("reply");
+        const replacement = oldRoot.cloneNode(true);
+        oldRoot.replaceWith(replacement);
+        replacement.querySelector('[role="button"]').setAttribute("aria-expanded", "false");
+        replacement.querySelector("#subject-row").hidden = false;
+        wireCompose();
+        replacement.querySelector('[name="subjectbox"]').focus();
+      });
+      menu.addEventListener("keydown", event => {
+        if (event.key === "Escape") { menu.hidden = true; }
+      });
+      document.querySelector('#forward [role="button"]').addEventListener("click", () => { forwardClicks += 1; });
+
+      setTimeout(() => {
+        const root = document.getElementById("reply");
+        const checks = {
+          subjectShown: root.querySelector("#subject-row").hidden !== subjectEnabled,
+          subjectPreserved: root.querySelector('[name="subjectbox"]').value === "Fixture subject",
+          bodyPreserved: root.querySelector(".editable").textContent === "Fixture reply text",
+          quoteExpanded: root.querySelector("blockquote").hidden !== quotesEnabled,
+          nativeActionOnce: menuOpens === Number(subjectEnabled) && subjectEdits === Number(subjectEnabled),
+          bccOnce: bccAdds === Number(copyEnabled) && root.querySelectorAll('[name="bcc"] .chip').length === Number(copyEnabled),
+          bodyFocused: document.activeElement === root.querySelector(".editable"),
+          forwardIgnored: forwardClicks === 0,
+          pendingCleared: !document.documentElement.hasAttribute("data-kosaji-reply-subject-pending")
+        };
+        const pass = Object.values(checks).every(Boolean);
+        document.documentElement.dataset.fixtureResult = pass ? "pass" : "fail";
+        document.getElementById("result").textContent = pass
+          ? "PASS: 件名表示・本文保持・引用文展開・BCC重複防止・フォーカス保持を確認"
+          : `FAIL: ${JSON.stringify(checks)}`;
+      }, 2000);
+    </script>
+    <script src="../../src/guard-core.js"></script>
+    <script src="../../src/copy-rules/settings.js"></script>
+    <script src="../../src/copy-rules/recipient-state.js"></script>
+    <script src="../../src/copy-rules/account-context.js"></script>
+    <script src="../../src/copy-rules/content.js"></script>
+    <script src="../../src/reply-subject.js"></script>
+    <script src="../../src/reply-view.js"></script>
+  </body>
+</html>

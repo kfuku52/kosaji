@@ -1,0 +1,11 @@
+{
+  "roots": [
+    "src"
+  ],
+  "exclusions": {},
+  "minimum": {
+    "lines": 84,
+    "functions": 93,
+    "branches": 70
+  }
+}

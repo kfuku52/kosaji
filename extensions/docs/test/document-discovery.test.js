@@ -1,0 +1,207 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BRIDGE_CAPABILITIES, BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION } from "../packages/core/src/version.js";
+
+test("authorized document discovery and multi-selection preserve exact targets across tab switches", async (t) => {
+  const first = "1Abcdefghijklmnop", second = "2OtherDocumentId", closed = "3ClosedDocumentId";
+  let bridgeListener, runtimeListener;
+  let selected = [first, second], callbackOverride, denied;
+  let fetchOverride;
+  let activeId = 7;
+  let page = { files: [
+    { id: first, name: "Fixture Alpha", capabilities: { canEdit: true } },
+    { id: second, name: "Fixture Beta", capabilities: { canEdit: true } },
+    { id: closed, name: "Fixture Read Only", capabilities: { canEdit: false } },
+  ], nextPageToken: "opaque+/=&token" };
+  const created = [], focused = [], calls = [], replies = [], flows = [], tokenCalls = [];
+  const tabs = [{ id: 7 }, { id: 9 }, { id: 11 }, { id: 12, discarded: true }];
+  const contexts = new Map([[7, first], [9, second], [11, "4UnselectedDocId"], [12, closed]]);
+  const previousChrome = globalThis.chrome, previousFetch = globalThis.fetch;
+  globalThis.chrome = {
+    runtime: { onInstalled: { addListener() {} }, onStartup: { addListener() {} },
+      onMessage: { addListener(fn) { runtimeListener = fn; } },
+      connectNative() { return { onMessage: { addListener(fn) { bridgeListener = fn; } },
+        onDisconnect: { addListener() {} }, postMessage(value) { replies.push(value); } }; } },
+    tabs: {
+      async query(filter) { return filter?.active ? [{ id: activeId }] : tabs; },
+      async sendMessage(tabId, message) {
+        assert.equal(message.type, "kosaji.documentContext");
+        const documentId = contexts.get(tabId);
+        return documentId ? { ok: true, documentId } : { ok: false };
+      },
+      async create(value) { created.push(value); },
+      async update(tabId, options) { focused.push({ tabId, options }); activeId = tabId; return { id: tabId }; },
+    },
+    identity: {
+      async getAuthToken(value) { tokenCalls.push(value); return { token: "synthetic-token-value" }; },
+      async removeCachedAuthToken() {},
+      getRedirectURL(path) { return `https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/${path}`; },
+      async launchWebAuthFlow({ url }) {
+        flows.push(url);
+        const params = new URLSearchParams(new URL(url).hash.slice(1));
+        assert.equal(params.get("multiselect"), "1");
+        const response = new URL(params.get("redirect_uri"));
+        response.searchParams.set("state", params.get("state"));
+        for (const id of selected) response.searchParams.append("document_id", id);
+        return callbackOverride ? callbackOverride(response) : response.toString();
+      },
+    },
+  };
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: new URL(url), init });
+    if (fetchOverride) return fetchOverride(url, init);
+    const isDrive = new URL(url).hostname === "www.googleapis.com";
+    return new Response(JSON.stringify(isDrive ? page : { documentId: first }), {
+      status: String(url).includes(`/documents/${denied}?`) ? 403 : 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => { globalThis.chrome = previousChrome; globalThis.fetch = previousFetch; });
+  await import("../packages/extension/src/background.js");
+  await bridgeListener({ type: "kosaji.bridgeReady", productVersion: PRODUCT_VERSION,
+    protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES });
+  const request = async (method, params = {}) => {
+    const id = `request-${replies.length}`;
+    await bridgeListener({ id, method, params, deadlineAt: Date.now() + 20_000 });
+    return replies.find(r => r.id === id);
+  };
+  const picker = () => new Promise(resolve => runtimeListener({ type: "kosaji.openPicker" }, {}, resolve));
+
+  await t.test("multi-selection verifies grants, reuses loaded tabs and opens only missing documents", async () => {
+    assert.equal((await picker()).ok, true);
+    assert.deepEqual(created, []);
+    assert.deepEqual(focused, []);
+    assert.deepEqual(calls.map(c => c.url.searchParams.get("fields")), ["documentId", "documentId"]);
+    selected = [second, first];
+    assert.equal((await picker()).ok, true);
+    assert.deepEqual(focused, [{ tabId: 9, options: { active: true } }]);
+    assert.equal(created.length, 0);
+    selected = [closed];
+    assert.equal((await picker()).ok, true);
+    assert.deepEqual(created.at(-1), { url: `https://docs.google.com/document/d/${closed}/edit` });
+    denied = second; selected = [first, second];
+    const count = created.length;
+    assert.equal((await picker()).code, "DOCUMENT_ACCESS_DENIED");
+    assert.equal(created.length, count);
+    selected = ["5NewDocumentId", "6NewDocumentId"];
+    assert.equal((await picker()).ok, true);
+    assert.deepEqual(created.slice(-2), selected.map((id, index) => ({ url: `https://docs.google.com/document/d/${id}/edit`, active: index === 0 })));
+    activeId = 7;
+    denied = undefined;
+  });
+
+  await t.test("malformed callback identities, origins, states and mixed errors never open tabs", async () => {
+    const count = created.length;
+    for (const ids of [[], [first, first], [first, "../invalid"], Array.from({ length: 33 }, (_, i) => `FixtureDocument${i}`)]) {
+      selected = ids;
+      assert.equal((await picker()).code, "INVALID_DOCUMENT_ID");
+    }
+    selected = [first];
+    for (const [mutate, code] of [
+      [url => { url.host = "example.com"; }, "INVALID_PICKER_ORIGIN"],
+      [url => { url.searchParams.append("state", "duplicate"); }, "PICKER_STATE_MISMATCH"],
+      [url => { url.searchParams.set("error", "cancelled"); }, "INVALID_PICKER_RESPONSE"],
+      [url => { url.searchParams.set("access_token", "private"); }, "INVALID_PICKER_RESPONSE"],
+    ]) {
+      callbackOverride = url => { mutate(url); return url.toString(); };
+      assert.equal((await picker()).code, code);
+    }
+    callbackOverride = undefined;
+    assert.equal(created.length, count);
+  });
+
+  await t.test("Drive grants determine discovery, including closed docs, without authorizing other open tabs", async () => {
+    const count = flows.length;
+    const response = await request("extension.listDocuments");
+    assert.equal(response.ok, true);
+    assert.deepEqual(response.result, { documents: [
+      { documentId: first, title: "Fixture Alpha", canEdit: true, open: true, active: true },
+      { documentId: second, title: "Fixture Beta", canEdit: true, open: true, active: false },
+      { documentId: closed, title: "Fixture Read Only", canEdit: false, open: false, active: false },
+    ], incompleteSearch: false, nextPageToken: "opaque+/=&token" });
+    const driveCall = calls.at(-1);
+    assert.equal(driveCall.url.pathname, "/drive/v3/files");
+    assert.equal(driveCall.url.searchParams.get("q"), "mimeType = 'application/vnd.google-apps.document' and trashed = false");
+    assert.equal(driveCall.url.searchParams.get("pageSize"), "100");
+    assert.equal(driveCall.url.searchParams.get("fields"), "nextPageToken,incompleteSearch,files(id,name,capabilities(canEdit))");
+    assert.equal(tokenCalls.at(-1).interactive, false);
+    activeId = 9;
+    assert.equal((await request("extension.listDocuments")).result.documents[1].active, true);
+    const original = page;
+    page = { files: [], nextPageToken: "continue-after-empty", incompleteSearch: true };
+    const empty = await request("extension.listDocuments", { pageToken: original.nextPageToken });
+    assert.deepEqual(empty.result, { documents: [], incompleteSearch: true, nextPageToken: "continue-after-empty" });
+    assert.equal(calls.at(-1).url.searchParams.get("pageToken"), original.nextPageToken);
+    page = { files: [original.files[0]] }; // Revoked grants disappear; no local cache retains them.
+    assert.equal((await request("extension.listDocuments")).result.documents.length, 1);
+    page = original;
+    assert.equal(flows.length, count);
+  });
+
+  await t.test("tab focus and explicit document IDs switch targets without Picker", async () => {
+    const count = flows.length;
+    for (const [tabId, documentId] of [[7, first], [9, second]]) {
+      activeId = tabId;
+      assert.equal((await request("extension.status")).result.documentId, documentId);
+    }
+    activeId = 11; // An unrelated foreground tab must not override an explicit ID.
+    for (const documentId of [first, second, first]) {
+      const opened = await request("extension.beginIntegration", { documentId });
+      assert.deepEqual(opened.result, { documentId });
+      await request("extension.endIntegration");
+    }
+    assert.equal(flows.length, count);
+  });
+
+  await t.test("invalid page tokens and malformed provider results fail without exposing raw data", async () => {
+    const count = calls.length;
+    for (const params of [{ pageToken: "" }, { pageToken: 5 }, { pageToken: "x".repeat(4097) }, { q: "private" }]) {
+      assert.equal((await request("extension.listDocuments", params)).ok, false);
+    }
+    assert.equal(calls.length, count);
+    for (const bad of [null, [], "private-provider-data", {}, { files: [page.files[0], page.files[0]] }, { files: [{ ...page.files[0], id: "../bad" }] },
+      { files: [{ ...page.files[0], capabilities: {} }] }, { files: [], nextPageToken: "" },
+      { files: [{ ...page.files[0], name: "x".repeat(1025) }] },
+      { files: [], incompleteSearch: "private" }]) {
+      page = bad;
+      const result = await request("extension.listDocuments");
+      assert.equal(result.ok, false);
+      assert.doesNotMatch(JSON.stringify(result), /Fixture Alpha|synthetic-token|\.\.\/bad/);
+    }
+  });
+
+  await t.test("oversized metadata and cancellation during a hung request do not block subsequent reads", async () => {
+    page = { files: [] };
+    fetchOverride = () => new Response("{}", { headers: { "content-length": String(1024 * 1024 + 1) } });
+    assert.equal((await request("extension.listDocuments")).error.code, "DOCS_RESPONSE_TOO_LARGE");
+    const started = Promise.withResolvers(), late = Promise.withResolvers();
+    fetchOverride = () => { started.resolve(); return late.promise; };
+    const id = "cancel-discovery-fetch";
+    const pending = bridgeListener({ id, method: "extension.listDocuments", params: {}, deadlineAt: Date.now() + 20_000 });
+    await started.promise;
+    await bridgeListener({ type: "kosaji.cancelRequest", requestId: id });
+    await pending;
+    assert.equal(replies.find(r => r.id === id).error.code, "CANCELLED");
+    late.resolve(new Response(JSON.stringify({ files: [] })));
+    await new Promise(resolve => setImmediate(resolve));
+    fetchOverride = undefined;
+    assert.equal((await request("extension.listDocuments")).ok, true);
+  });
+
+  await t.test("Drive setup and authorization failures return actionable codes without private provider details", async () => {
+    for (const [status, reason, code] of [[401, "private", "GOOGLE_AUTH_REQUIRED"],
+      [403, "SERVICE_DISABLED", "DRIVE_API_NOT_ENABLED"], [403, "accessNotConfigured", "DRIVE_API_NOT_ENABLED"],
+      [403, "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "GOOGLE_AUTH_REQUIRED"], [403, "insufficientPermissions", "GOOGLE_AUTH_REQUIRED"],
+      [403, "private-provider-reason", "DRIVE_API_ERROR"], [500, "private-provider-reason", "DRIVE_API_ERROR"]]) {
+      for (const field of ["errors", "details"]) {
+        fetchOverride = () => new Response(JSON.stringify({ error: { message: "private document data", [field]: [{ reason }] } }), { status });
+        const result = await request("extension.listDocuments");
+        assert.equal(result.error.code, code);
+        assert.doesNotMatch(JSON.stringify(result), /private document data|private-provider-reason/);
+      }
+    }
+    fetchOverride = () => new Response("private invalid provider body", { status: 403 });
+    assert.equal((await request("extension.listDocuments")).error.code, "DRIVE_API_ERROR");
+    fetchOverride = undefined;
+  });
+});

@@ -1,0 +1,272 @@
+"use strict";
+const test = require("node:test"), assert = require("node:assert/strict"), vm = require("node:vm");
+const { runSource } = require("../../../packages/shared/vm-source.cjs");
+const { installUiLocale } = require("./helpers/ui-locale.cjs");
+const api = require("../src/github-reactions/shared.js");
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const account = { id: 17, login: "fixture" };
+const saved = { enabled: true, account, auto: true, counts: true };
+const target = { owner: "org", repo: "tool", kind: "issues", number: "1", comment: "8000000001" };
+const counts = Object.fromEntries(Object.keys(api.EMOJI).map(c => [c, Number(c === "eyes")]));
+const github = { protocol: 1, mine: ["eyes"], counts };
+const options = { id: "ext", frameId: 0, url: "chrome-extension://ext/src/options.html#github-reactions" };
+const gmail = { ...options, url: "https://mail.google.com/mail/u/1/" };
+const list = { action: "list", accountId: account.id, target };
+const check = { action: "status" };
+
+function worker(initial = saved) {
+  let listen, timeout;
+  const state = { settings: initial, permission: true, posted: [], mode: "ok", account };
+  const chrome = {
+    storage: { local: {
+      async get() { return { [api.KEY]: state.settings }; },
+      async set(items) { if (state.failSave) throw new Error(); state.settings = items[api.KEY]; }
+    } },
+    permissions: { async contains() { return state.permission; } },
+    runtime: { id: "ext", onMessage: { addListener(fn) { listen = fn; } }, connectNative() {
+      let receive, disconnect;
+      return {
+        onMessage: { addListener(fn) { receive = fn; } }, onDisconnect: { addListener(fn) { disconnect = fn; } },
+        disconnect() {},
+        postMessage(request) {
+          state.posted.push(request);
+          const result = { ok: true, id: request.id, github: request.action === "status" ? { protocol: 1, account: state.account } : github };
+          if (state.mode === "disconnect") return disconnect();
+          if (state.mode === "timeout") return timeout();
+          if (state.mode === "id") result.id = "invalid";
+          if (state.mode === "malformed") result.github = { protocol: 1 };
+          if (state.mode === "old") result.github = {};
+          if (state.mode === "failed") { result.ok = false; result.error = "access"; }
+          receive(result);
+        }
+      };
+    } }
+  };
+  runSource("src/github-reactions/background.js", vm.createContext({
+    KosajiGitHub: api, KosajiReplyDraft: { HOST: "fixture" }, chrome, URL, crypto,
+    setTimeout(fn) { timeout = fn; }, clearTimeout() {}
+  }));
+  state.send = (message, sender = gmail) => new Promise(resolve => {
+    if (!listen({ channel: api.CHANNEL, ...message }, sender, resolve)) resolve(null);
+  });
+  return state;
+}
+
+test("worker validates sender, channel, binding, permissions and data crossing the native boundary", async () => {
+  const w = worker();
+  assert.equal(await w.send({ channel: "other" }), null);
+  for (const sender of [options, { ...gmail, frameId: 7 }, { ...gmail, id: "foreign" }, { ...gmail, url: "https://mail.google.com.invalid/mail/" }]) {
+    assert.equal((await w.send(list, sender)).ok, false);
+  }
+  for (const message of [check, { action: "save" }, { ...list, accountId: 37 },
+    { ...list, target: { ...target, comment: "x" } }, { ...list, action: "add", content: "bad" }]) {
+    assert.equal((await w.send(message)).ok, false);
+  }
+  w.permission = false;
+  assert.equal((await w.send(list)).error, "permission");
+  assert.equal(w.posted.length, 0);
+  w.permission = true;
+  assert.deepEqual((await w.send({ ...list, action: "remove", content: "eyes", email_token: "secret", body: "private" })).mine, ["eyes"]);
+  assert.deepEqual(Object.keys(w.posted[0]).sort(), ["account", "action", "content", "id", "target", "type", "version"]);
+  for (const [mode, error] of Object.entries({ old: "update", malformed: "update", id: "update", timeout: "timeout", failed: "access", disconnect: "helper" })) {
+    w.mode = mode;
+    assert.equal((await w.send(list)).error, error);
+  }
+});
+test("settings writes serialize, verify the selected account and allow disabling without CLI access", async () => {
+  const w = worker(api.settings());
+  const save = { action: "save", expected: api.settings(), next: saved };
+  assert.equal((await w.send(list)).ok, false);
+  assert.deepEqual((await w.send(check, options)).account, account);
+  w.account = { ...account, id: 18 };
+  assert.equal((await w.send(save, options)).error, "mismatch");
+  w.account = account;
+  w.failSave = true;
+  assert.equal((await w.send(save, options)).error, "storage");
+  w.failSave = false;
+  const [first, stale] = await Promise.all([w.send(save, options), w.send(save, options)]);
+  assert.equal(first.ok, true);
+  assert.equal(stale.error, "conflict");
+  assert.equal((await w.send({ action: "save", expected: saved, next: { ...saved, account: { ...account, id: 18 } } }, options)).error, "mismatch");
+  w.permission = false;
+  assert.equal((await w.send({ action: "save", expected: saved, next: api.settings() }, options)).ok, true);
+  assert.equal(w.settings.account, null);
+});
+
+class Element {
+  constructor() { this.children = []; this.events = {}; this.isConnected = true; }
+  addEventListener(name, fn) { this.events[name] = fn; }
+  click(trusted = true) { return this.events.click({ isTrusted: trusted, preventDefault() {}, stopPropagation() {} }); }
+  append(...items) { this.children.push(...items); }
+  setAttribute(name, value) { this[name] = value; }
+  getAttribute(name) { return this[name]; }
+  closest() { return null; }
+  remove() { this.isConnected = false; }
+  after(el) { this.nextElementSibling = el; }
+  getClientRects() { return this.hidden ? [] : [1]; }
+}
+
+test("localized settings require explicit permission, display login, and refuse silent rebinding", async () => {
+  const fields = {}, w = worker(api.settings());
+  const get = name => fields["github-" + name];
+  const context = vm.createContext({
+    KosajiGitHub: api, document: { getElementById: id => fields[id] = new Element() },
+    chrome: { storage: { local: { async get() { return {}; } } },
+      permissions: { request: async () => w.permission }, runtime: { sendMessage: msg => w.send(msg, options) } }
+  });
+  installUiLocale(context);
+  runSource("src/github-reactions/options.js", context);
+  await tick();
+  assert.ok(get("enabled").disabled);
+  w.permission = false;
+  await get("check").click();
+  assert.ok(get("status").textContent);
+  assert.equal(w.posted.length, 0);
+  w.permission = true;
+  await get("check").click();
+  assert.equal(get("account").textContent, "@fixture");
+  get("enabled").checked = get("counts").checked = true;
+  get("enabled").events.change();
+  await get("save").click();
+  assert.deepEqual(w.settings, saved);
+  w.account = { ...account, id: 50 };
+  await get("check").click();
+  assert.ok(get("save").disabled);
+  assert.match(get("status").textContent, /アカウント/);
+  get("enabled").checked = false;
+  get("enabled").events.change();
+  await get("save").click();
+  assert.equal(w.settings.enabled, false);
+});
+
+function anchor(href, textContent, quoted = false) { return { href, textContent, closest: () => quoted }; }
+const link = api.link(target);
+const header = anchor(link, "(Org/Tool#1)");
+const footer = anchor(link.replace("#", "?email_source=notifications_mention&email_token=hidden#"), "view it on GitHub");
+async function content(settings = saved) {
+  let changed, schedule, mutate;
+  const msg = new Element(), body = new Element(), sender = new Element();
+  const state = { body, sender, anchors: [header, footer], calls: [], response: { ok: true, ...github } };
+  sender.matches = () => !state.wrong;
+  sender.closest = selector => selector === ".adn" ? msg : null;
+  msg.querySelector = () => body;
+  body.closest = selector => selector.includes(".adn") ? msg : null;
+  body.querySelectorAll = () => state.anchors;
+  const context = vm.createContext({
+    KosajiGitHub: api, document: { body, querySelectorAll: () => [sender], createElement: () => new Element() },
+    chrome: {
+      runtime: { async sendMessage(message) { state.calls.push(message); return state.response; } },
+      storage: { onChanged: { addListener(fn) { changed = fn; } }, local: { async get() { return { [api.KEY]: settings }; } } }
+    },
+    location: { href: gmail.url }, URL, getComputedStyle: () => ({ visibility: "visible" }),
+    MutationObserver: class { constructor(fn) { mutate = fn; } disconnect() {} observe() {} },
+    setTimeout(fn) { schedule = fn; return 1; }, clearTimeout() { schedule = null; }
+  });
+  installUiLocale(context, "en");
+  runSource("src/github-reactions/content.js", context);
+  await tick();
+  state.configure = next => changed({ [api.KEY]: { newValue: next } }, "local");
+  state.mutate = record => {
+    mutate([record]);
+    return !!schedule;
+  };
+  state.scan = async () => {
+    state.mutate({ type: "childList", target: body, addedNodes: [], removedNodes: [] });
+    const run = schedule;
+    schedule = null;
+    run();
+    await tick();
+  };
+  state.root = () => body.nextElementSibling;
+  await state.scan();
+  return state;
+}
+test("Gmail reads the matched notification only, isolates settings and revalidates the target before clicks", async () => {
+  const f = await content();
+  const root = f.root(), eyes = root.children[8];
+  assert.equal(eyes.textContent, "👀 1");
+  assert.equal(eyes["aria-pressed"], "true");
+  assert.equal(root.children[10].href, link);
+  assert.doesNotMatch(JSON.stringify(f.calls), /email_token|hidden/);
+  eyes.click(false);
+  assert.equal(f.calls.length, 1);
+  f.response = { ok: false, error: "access" };
+  eyes.click();
+  eyes.click();
+  await tick();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1].action, "remove");
+  assert.match(root.children.at(-1).textContent, /repository/);
+  assert.equal(eyes["aria-pressed"], "true");
+  f.anchors = [header];
+  eyes.click();
+  await f.scan();
+  assert.equal(f.calls.length, 2);
+  assert.equal(root.isConnected, false);
+  f.anchors = [header, footer];
+  f.configure({ ...saved, auto: false, counts: false });
+  await f.scan();
+  assert.equal(f.calls.length, 2);
+  f.response = { ok: true, ...github };
+  f.root().children[9].click();
+  await tick();
+  assert.equal(f.calls.at(-1).action, "list");
+  assert.equal(f.root().children[8].textContent, "👀");
+  f.root().children[1].click();
+  await tick();
+  assert.equal(f.calls.at(-1).action, "add");
+  f.wrong = true;
+  await f.scan();
+  assert.equal(f.root().isConnected, false);
+  f.wrong = false;
+  await f.scan();
+  f.configure(api.settings());
+  assert.equal(f.root().isConnected, false);
+});
+test("Gmail ignores ambiguous, quoted, malformed and foreign URLs but accepts Google's encoded link", async () => {
+  const f = await content({ ...saved, auto: false });
+  const other = anchor(link + "2", "view it on GitHub");
+  for (const links of [[header, other], [header, footer, other], [header, anchor(link, "view it on GitHub", true)],
+    [footer], [header, anchor("invalid", "view it on GitHub")], [header, anchor(link.replace("github.com", "github.com.example.test"), "view it on GitHub")],
+    [header, anchor(link.replace("issuecomment", "discussion_r"), "view it on GitHub")]]) {
+    f.anchors = links;
+    await f.scan();
+    assert.equal(f.root().isConnected, false);
+  }
+  f.anchors = [anchor("https://www.google.com/url?q=" + encodeURIComponent(link), "Org/Tool#1"), anchor(link, "reference"), footer];
+  await f.scan();
+  assert.equal(f.root().isConnected, true);
+  f.body.hidden = true;
+  await f.scan();
+  assert.equal(f.root().isConnected, false);
+});
+
+test("only message changes, moved notifications and ancestor visibility schedule a Gmail rescan", async () => {
+  const f = await content();
+  const pane = new Element();
+  pane.querySelector = () => null;
+  assert.equal(f.mutate({ type: "attributes", target: pane }), false);
+  const text = { nodeType: 3 }, unrelated = { nodeType: 1, matches: () => false, querySelector: () => null };
+  const change = { type: "childList", target: pane, addedNodes: [text, unrelated], removedNodes: [] };
+  assert.equal(f.mutate(change), false);
+  const own = new Element();
+  own.closest = () => f.root();
+  assert.equal(f.mutate({ type: "attributes", target: own }), false);
+  assert.equal(f.mutate({ ...change, removedNodes: [{ ...unrelated, querySelector: () => f.sender }] }), true);
+  await f.scan();
+  assert.equal(f.mutate({ ...change, addedNodes: [{ nodeType: 1, matches: () => true }] }), true);
+  await f.scan();
+  pane.querySelector = () => f.sender;
+  assert.equal(f.mutate({ type: "attributes", target: pane }), true);
+  await f.scan();
+  assert.equal(f.calls.length, 1);
+});
+
+test("a failed connection after an asynchronous update keeps the previous GitHub selection", async () => {
+  const f = await content();
+  f.response = Promise.reject(new Error("unavailable"));
+  f.root().children[8].click();
+  await tick();
+  assert.equal(f.root().children[8]["aria-pressed"], "true");
+  assert.match(f.root().children.at(-1).textContent, /Refresh reactions/);
+});

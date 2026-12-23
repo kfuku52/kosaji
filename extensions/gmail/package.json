@@ -1,0 +1,52 @@
+{
+  "name": "kosaji-mail",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Integrated Gmail workflow tools for safer inbox actions, copy rules, and clearer replies.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:coverage": "node ../../packages/shared/coverage.cjs",
+    "test:browser": "node scripts/run-browser-smoke.js",
+    "check:syntax": "node scripts/check-syntax.js",
+    "check:types": "tsc -p tsconfig.check.json && tsc -p tsconfig.boundaries.json",
+    "check:debug": "node scripts/check-no-debug.js",
+    "check:version": "node scripts/check-version.js",
+    "check:package-safety": "node scripts/check-package-safety.js",
+    "validate": "npm run test:tooling && npm run test:coverage && npm run test:browser && npm run test:extension && npm run test:reply-draft:browser && npm run test:calendar:browser && npm run test:github-reactions:browser && npm run check:syntax && npm run check:types && npm run check:debug && npm run check:version && npm run check:package-safety",
+    "package": "npm run validate && npm run check:release-version && npm run package:build",
+    "check:release-version": "node scripts/check-version.js --release",
+    "package:build": "node scripts/package-extension.js",
+    "package:validation": "npm run validate && npm run package:build",
+    "test:tooling": "node --test ../../packages/shared/version-policy.test.cjs",
+    "test:extension": "node scripts/test-extension.cjs",
+    "prototype:reply:build": "node prototype/ai-reply/build.cjs",
+    "prototype:reply:install-host": "node prototype/ai-reply/install-host.cjs",
+    "prototype:reply:smoke": "node prototype/ai-reply/smoke-cli.cjs",
+    "prototype:reply:test": "node --test test/ai-reply-prototype.test.js && node prototype/ai-reply/test-browser.cjs",
+    "reply-draft:install-host": "node prototype/ai-reply/install-host.cjs",
+    "test:reply-draft": "node --test test/ai-reply-prototype.test.js test/reply-draft.test.js test/reply-attachments.test.js test/reply-zoom.test.js && npm run test:reply-draft:browser",
+    "test:reply-draft:native": "node scripts/test-reply-native.cjs",
+    "test:reply-draft:browser": "node scripts/test-reply-draft.cjs && node scripts/test-reply-polish.cjs && node scripts/test-reply-attachments.cjs && node scripts/test-reply-zoom.cjs",
+    "validate:quick": "npm run test:tooling && npm run check:syntax && npm run check:types && npm run check:debug && npm run check:version && npm run check:package-safety",
+    "calendar:control": "node scripts/calendar-control.cjs",
+    "test:github-reactions:browser": "node scripts/test-github-reactions.cjs",
+    "test:calendar": "node --test test/calendar-*.test.js",
+    "test:calendar:browser": "node scripts/test-calendar-registration.cjs",
+    "benchmark:calendar": "node --disable-warning=ExperimentalWarning scripts/benchmark-calendar-registration.cjs",
+    "package:mac-helper": "npm run validate && npm run check:release-version && node scripts/package-mac-helper.cjs"
+  },
+  "keywords": [
+    "chrome-extension",
+    "gmail",
+    "productivity",
+    "safety"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "npm@11.9.0",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

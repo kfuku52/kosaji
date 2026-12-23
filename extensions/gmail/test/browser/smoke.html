@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Kosaji Gmail browser smoke</title></head>
+  <body>
+    <table><tbody><tr class="zA" role="row" data-legacy-thread-id="thread-smoke">
+      <td email="sender@example.com">Sender</td><td>Subject</td>
+      <td><button id="delete" type="button" aria-label="Delete">Delete</button></td>
+    </tr></tbody></table>
+    <script src="../../src/guard-defaults.js"></script>
+    <script src="../../src/guard-core.js"></script>
+    <script src="../../src/sender-rules-storage.js"></script>
+    <script>
+      try {
+        const context = globalThis.Kosaji.getActionContext(document.getElementById("delete"));
+        const merged = globalThis.Kosaji.mergeOptions({ rapidDeleteThreshold: 999 });
+        if (context && context.actionType === "delete" &&
+            context.rowSignature === "data-legacy-thread-id:thread-smoke" &&
+            merged.rapidDeleteThreshold === 50) {
+          document.documentElement.dataset.kosajiSmoke = "passed";
+        }
+      } catch (error) {
+        document.body.textContent = String(error && error.stack || error);
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,92 @@
+{
+  "src/attachment-content.js": {
+    "lines": 80,
+    "functions": 100,
+    "branches": 68
+  },
+  "src/attachment-core.js": {
+    "lines": 92,
+    "functions": 100,
+    "branches": 78
+  },
+  "src/background.js": {
+    "lines": 83,
+    "functions": 89,
+    "branches": 78
+  },
+  "src/comment-ai/background.js": {
+    "lines": 96,
+    "functions": 92,
+    "branches": 86
+  },
+  "src/comment-ai/client.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "src/comment-ai/content.js": {
+    "lines": 99,
+    "functions": 91,
+    "branches": 84
+  },
+  "src/comment-ai/options.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 72
+  },
+  "src/comment-ai/shared.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 96
+  },
+  "src/content.js": {
+    "lines": 79,
+    "functions": 89,
+    "branches": 62
+  },
+  "src/download-permission.js": {
+    "lines": 83,
+    "functions": 100,
+    "branches": 70
+  },
+  "src/i18n.js": {
+    "lines": 96,
+    "functions": 100,
+    "branches": 68
+  },
+  "src/options.js": {
+    "lines": 85,
+    "functions": 95,
+    "branches": 69
+  },
+  "src/popup.js": {
+    "lines": 81,
+    "functions": 82,
+    "branches": 74
+  },
+  "src/quick-replies-core.js": {
+    "lines": 87,
+    "functions": 100,
+    "branches": 75
+  },
+  "src/quick-replies.js": {
+    "lines": 80,
+    "functions": 89,
+    "branches": 50
+  },
+  "src/settings.js": {
+    "lines": 90,
+    "functions": 90,
+    "branches": 81
+  },
+  "src/storage-change-guard.js": {
+    "lines": 93,
+    "functions": 100,
+    "branches": 54
+  },
+  "src/timeline-core.js": {
+    "lines": 88,
+    "functions": 100,
+    "branches": 72
+  }
+}

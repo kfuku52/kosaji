@@ -1,0 +1,1103 @@
+import {
+  ANCHOR_TEXT_CAPABILITY,
+  BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY,
+  DOCUMENT_ITEM_REUSE_CAPABILITY,
+  DOCUMENT_METADATA_CAPABILITY,
+  exactObject,
+  BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_CAPABILITIES,
+  auditDuplicateDocumentItems,
+  documentCitationItems,
+  resolveDocumentCitationItems,
+  reuseDocumentItems,
+  anchorText,
+  buildReplaceFieldTextRequests,
+  buildActiveFieldBatch,
+  buildCitationField,
+  existingDocumentDataString,
+  inspectDocumentMetadata,
+  buildRetargetDocumentDataRequests,
+  buildPreserveDocumentDataRequests,
+  findTextRanges,
+  listActiveFields,
+  locateUniqueText,
+  PRODUCT_VERSION,
+  UNMANAGED_CITATION_COUNT_CAPABILITY,
+  safeFieldSummary,
+  textStyleAt,
+  remainingTime,
+  requireDocsRevisionId,
+  validateDeadline,
+  withinDeadline,
+  compatibleBridgePeer,
+} from "./lib/core.js";
+import { GoogleDocsIntegration } from "./google-docs-integration.js";
+import { commitAnchor, markAnchorWriteStarted, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
+
+const NATIVE_HOST = "com.kosaji.docs.bridge";
+const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,256}$/;
+const DOCS_RESPONSE_LIMIT = 32 * 1024 * 1024;
+const DOCUMENT_LIST_RESPONSE_LIMIT = 1024 * 1024;
+const DOCS_TIMEOUT_MS = 20_000;
+const TAB_DISCOVERY_TIMEOUT_MS = 1500;
+const CURSOR_ANCHOR_READ_ATTEMPTS = 5;
+const CURSOR_ANCHOR_READ_DELAY_MS = 250;
+const PICKER_URL = "https://picker.example.invalid/picker/";
+const PICKER_REDIRECT_PATH = "picker";
+const PICKER_STATE_BYTES = 32;
+// A Google write error may echo a named-range value containing citation metadata.
+// Forward only familiar structural vocabulary after redacting request values.
+const SAFE_DOCS_REASON_WORDS = new Set((
+  "a already an and are as at attribute be before between by can cannot character characters "
+  + "contain contains content document documents does empty end endindex equal exceeds exist exists "
+  + "expected field fields final for from greater has in index inside insert invalid is less length "
+  + "limit location long longer many maximum minimum missing more must name named newline no not null "
+  + "number of one only or outside paragraph property provided range redacted request required "
+  + "same segment set shorter should specified start startindex style tab tabid text than the "
+  + "to too unsupported valid value within"
+).split(" "));
+const SAFE_DOCS_REQUEST_FIELDS = new Set((
+  "range startindex endindex tabid segmentid name text location textstyle link url fields "
+  + "bold italic underline baselineoffset"
+).split(" "));
+// With includeTabsContent=true, document content lives under tabs. Keep childTabs
+// unmasked so deeper nested tabs retain the same content needed by the reader.
+const DOCUMENT_FIELDS = "revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)";
+let nativePort;
+let bridgeInfo;
+let bridgeRequestActive;
+const integration = new GoogleDocsIntegration({
+  chromeApi: chrome,
+  getContext: (expected) => expected ? pinnedDocumentContext(expected) : activeDocumentContext(),
+  getToken: googleToken,
+  getDocument,
+  request: docsRequest,
+});
+
+chrome.runtime.onInstalled.addListener(connectBridge);
+chrome.runtime.onStartup.addListener(connectBridge);
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "kosaji.popupStatus") {
+    popupStatus()
+      .then(sendResponse)
+      .catch((error) => sendResponse({ connected: false, errorCode: error?.code ?? "STATUS_FAILED" }));
+    return true;
+  }
+  if (message?.type === "kosaji.authorizeGoogle") {
+    authorizeGoogle()
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({
+        ok: false,
+        code: typeof error?.code === "string" ? error.code : "GOOGLE_AUTH_FAILED",
+        message: typeof error?.message === "string" ? error.message : "Google authorization failed.",
+      }));
+    return true;
+  }
+  if (message?.type === "kosaji.createDocument") {
+    createKosajiDocument()
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({
+        ok: false,
+        code: typeof error?.code === "string" ? error.code : "DOCUMENT_CREATE_FAILED",
+        message: typeof error?.message === "string" ? error.message : "Could not create the Google document.",
+      }));
+    return true;
+  }
+  if (message?.type === "kosaji.openPicker") {
+    openPicker()
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse(safeFailure(error, "PICKER_OPEN_FAILED", "Could not open Google Drive Picker.")));
+    return true;
+  }
+  if (message?.type === "kosaji.diagnostics") {
+    collectDiagnostics()
+      .then((report) => sendResponse({ ok: true, report }))
+      .catch((error) => sendResponse(safeFailure(error, "DIAGNOSTICS_FAILED", "Could not create diagnostics.")));
+    return true;
+  }
+});
+connectBridge();
+
+function connectBridge() {
+  if (nativePort) return;
+  try {
+    const port = chrome.runtime.connectNative(NATIVE_HOST);
+    nativePort = port;
+    port.onMessage.addListener((message) => nativePort === port ? handleBridgeMessage(message) : undefined);
+    port.onDisconnect.addListener(() => {
+      // Chrome reports an unchecked error unless lastError is read in this callback.
+      // The connection state and retry below handle the disconnect without logging it.
+      void chrome.runtime.lastError;
+      if (nativePort !== port) return;
+      bridgeRequestActive?.controller.abort();
+      integration.end();
+      nativePort = undefined;
+      bridgeInfo = undefined;
+      setTimeout(connectBridge, 1500);
+    });
+  } catch {
+    nativePort = undefined;
+  }
+}
+
+async function handleBridgeMessage(message) {
+  if (message?.type === "kosaji.bridgeReady") {
+    bridgeInfo = undefined;
+    if (compatibleBridgePeer(message)) {
+      bridgeInfo = {
+        productVersion: message.productVersion,
+        protocolVersion: message.protocolVersion,
+        capabilities: message.capabilities,
+      };
+    }
+    return;
+  }
+  if (message?.type === "kosaji.cancelRequest") {
+    if (bridgeRequestActive?.id === message.requestId) {
+      bridgeRequestActive.controller.abort();
+      integration.end();
+    }
+    return;
+  }
+  if (!nativePort || typeof message?.id !== "string") return;
+  const port = nativePort;
+  const respond = (response) => {
+    try { port.postMessage(response); } catch { /* A disconnected caller recovers through requestStatus. */ }
+  };
+  if (bridgeRequestActive) {
+    respond({ id: message.id, ok: false, error: { code: "EXTENSION_BUSY", message: "A document command is still running." } });
+    return;
+  }
+  const controller = new AbortController();
+  bridgeRequestActive = { id: message.id, controller };
+  try {
+    const deadlineAt = validateDeadline(message.deadlineAt);
+    if (!bridgeInfo) throw codedError("VERSION_MISMATCH", "A compatible Kosaji bridge handshake is required.");
+    remainingTime(deadlineAt);
+    const result = await route(message.method, message.params ?? {}, deadlineAt, controller.signal);
+    respond({ id: message.id, ok: true, result });
+  } catch (error) {
+    respond({
+      id: message.id,
+      ok: false,
+      error: {
+        code: typeof error?.code === "string" ? error.code : "EXTENSION_ERROR",
+        message: typeof error?.message === "string" ? error.message : "Extension operation failed.",
+      },
+    });
+  } finally {
+    bridgeRequestActive = undefined;
+  }
+}
+
+async function route(method, params, deadlineAt, signal) {
+  if (method === "extension.capabilities") return { productVersion: PRODUCT_VERSION,
+    protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES };
+  if (method === "extension.status") return activeDocumentContext({ deadlineAt, signal });
+  if (method === "extension.listDocuments") return listDocuments(params, { deadlineAt, signal });
+  if (method === "extension.preview") {
+    return previewCitation(params, { deadlineAt, signal });
+  }
+  if (method === "extension.listCitations") return listCitations(params, { deadlineAt, signal });
+  if (method === "extension.inspectDocument") return inspectDocument(params, { deadlineAt, signal });
+  if (method === "extension.auditDuplicateItems") return auditDuplicateItems(params, { deadlineAt, signal });
+  if (method === "extension.insertCitation") return insertCitation(params, deadlineAt, signal);
+  if (method === "extension.beginIntegration") {
+    exactObject(params, ["documentId", "targetFieldId", "anchorText"], "integration params");
+    if (params.anchorText !== undefined) {
+      if (!bridgeInfo?.capabilities.includes(BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY)) {
+        throw codedError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion before inserting a bibliography at exact text.");
+      }
+      if (params.documentId === undefined || params.targetFieldId !== undefined) {
+        throw codedError("INVALID_REQUEST", "Bibliography anchorText requires documentId and cannot be combined with fieldId.");
+      }
+      anchorText(params.anchorText);
+    }
+    const context = await resolveDocumentContext(params.documentId, { deadlineAt, signal });
+    remainingTime(deadlineAt, signal);
+    integration.begin(context, deadlineAt, params.targetFieldId);
+    if (params.anchorText !== undefined) {
+      try { await integration.prepareTextBibliography(params.anchorText); }
+      catch (error) { integration.end(); throw error; }
+    }
+    return { documentId: context.documentId };
+  }
+  if (method === "extension.integrationCommand") {
+    return integration.execute(params.command, params.arguments);
+  }
+  if (method === "extension.endIntegration") {
+    integration.end();
+    return { ended: true };
+  }
+  throw codedError("UNKNOWN_METHOD", "The extension method is not allowed.");
+}
+
+async function insertCitation(params, deadlineAt, signal) {
+  checkDocumentReusePeer(params);
+  if (params.anchorText !== undefined) {
+    if (params.replaceFieldId !== undefined) {
+      throw codedError("INVALID_REQUEST", "anchorText and replaceFieldId cannot be used together.");
+    }
+    if (!bridgeInfo?.capabilities.includes(ANCHOR_TEXT_CAPABILITY)) {
+      throw codedError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion before using anchorText.");
+    }
+    const text = anchorText(params.anchorText);
+    const documentId = await resolveReadDocumentId(params.documentId, { deadlineAt, signal });
+    const token = await withinDeadline(() => googleToken(false), { deadlineAt, signal });
+    return insertCitationAtText(documentId, token, text, params, deadlineAt, signal);
+  }
+  const context = await resolveDocumentContext(params.documentId, { deadlineAt, signal });
+  const token = await withinDeadline(() => googleToken(false), { deadlineAt, signal });
+  if (params.replaceFieldId !== undefined) {
+    const document = await getDocument(context.documentId, token, { deadlineAt, signal });
+    return replaceCitation(context, token, document, params, deadlineAt, signal);
+  }
+  remainingTime(deadlineAt, signal);
+  const anchorResponse = await withinDeadline(() => chrome.tabs.sendMessage(context.chromeTabId, { type: "kosaji.captureAnchor", documentId: context.documentId, deadlineAt }), { deadlineAt, signal });
+  if (!anchorResponse?.ok || typeof anchorResponse.anchor !== "string") {
+    throw codedError(anchorResponse?.code ?? "CURSOR_UNAVAILABLE", anchorResponse?.message ?? "Could not capture the cursor.");
+  }
+  let response;
+  let field;
+  let reuseResult;
+  let remoteWriteAttempted = false;
+  try {
+    const { document, anchor } = await readCursorAnchorSnapshot(context, token, anchorResponse.anchor,
+      params.documentTabId, { deadlineAt, signal });
+    const resolution = resolveItemsInDocument(params, document);
+    reuseResult = resolution.result;
+    const storedDocumentData = existingDocumentDataString(document);
+    field = buildCitationField(resolution.items, {
+      citationNumber: params.citationNumber,
+      renderedText: params.renderedText,
+      styleId: params.styleId,
+      superscript: params.superscript,
+      documentData: storedDocumentData ?? params.documentData,
+    });
+    const batch = buildActiveFieldBatch(anchor, field, {
+      requiredRevisionId: requireDocsRevisionId(document.revisionId),
+      superscript: params.superscript,
+      textStyle: textStyleAt(document, anchor),
+      includeDocumentData: storedDocumentData === undefined,
+    });
+    preserveInsertionPreferences(document, anchor, field, batch);
+    await assertDocumentContext(context, { deadlineAt, signal });
+    remainingTime(deadlineAt, signal);
+    await markAnchorWriteStarted(chrome, context, anchorResponse.anchor, { deadlineAt, signal });
+    await assertDocumentContext(context, { deadlineAt, signal });
+    remainingTime(deadlineAt, signal);
+    remoteWriteAttempted = true;
+    response = await docsRequest(
+      `https://docs.googleapis.com/v1/documents/${encodeURIComponent(context.documentId)}:batchUpdate`,
+      token,
+      { method: "POST", body: JSON.stringify(batch), deadlineAt, signal },
+    );
+  } catch (error) {
+    const rolledBack = await rollbackAnchor(context, token, anchorResponse.anchor, remoteWriteAttempted);
+    if (!rolledBack) {
+      throw codedError(
+        "ROLLBACK_INCOMPLETE",
+        "Citation insertion failed and the temporary cursor anchor could not be removed. Remove the visible Kosaji anchor before retrying.",
+      );
+    }
+    throw error;
+  }
+  await commitAnchor(chrome, context, anchorResponse.anchor);
+  return {
+    document: { source: "activeGoogleDocsTab", idHash: await sha256(context.documentId) },
+    anchor: { source: "currentCursor", shortLived: true },
+    renderedCitation: field.renderedText,
+    activeFieldId: field.fieldId,
+    compatibility: {
+      officialConnectorChecksPassed: false,
+      state: "pending",
+    },
+    warnings: ["Run the official Connector compatibility checks before release."],
+    bibliographyUpdated: false,
+    writeControl: response.writeControl ?? null,
+    ...reuseResult,
+  };
+}
+
+async function readCursorAnchorSnapshot(context, token, ownedAnchor, documentTabId, options) {
+  // A textbox echo can precede Google Docs' server synchronization. Retry only
+  // absence of this newly captured token; errors and ambiguity are terminal.
+  for (let attempt = 0; attempt < CURSOR_ANCHOR_READ_ATTEMPTS; attempt++) {
+    remainingTime(options.deadlineAt, options.signal);
+    await assertDocumentContext(context, options);
+    const document = await getDocument(context.documentId, token, options);
+    await assertDocumentContext(context, options);
+    remainingTime(options.deadlineAt, options.signal);
+    const matches = findTextRanges(document, ownedAnchor, documentTabId);
+    if (matches.length === 1) return { document, anchor: matches[0] };
+    if (matches.length > 1 || attempt === CURSOR_ANCHOR_READ_ATTEMPTS - 1) {
+      throw codedError("ANCHOR_EXPIRED", "The cursor anchor is missing or ambiguous.");
+    }
+    let timer;
+    try {
+      await withinDeadline(() => new Promise(resolve => {
+        timer = setTimeout(resolve, CURSOR_ANCHOR_READ_DELAY_MS);
+      }), options);
+    } finally { clearTimeout(timer); }
+  }
+}
+
+async function insertCitationAtText(documentId, token, text, params, deadlineAt, signal) {
+  let fieldIdentity;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const document = await getDocument(documentId, token, { deadlineAt, signal });
+    const resolution = resolveItemsInDocument(params, document);
+    let target;
+    try {
+      target = locateUniqueText(document, text, params.documentTabId);
+    } catch (error) {
+      if (error?.code === "ANCHOR_EXPIRED") {
+        throw codedError("ANCHOR_TEXT_MISMATCH", "The specified text must occur exactly once in the selected document tab.");
+      }
+      throw error;
+    }
+    if (listActiveFields(document).some((field) => field.range.tabId === target.tabId
+      && field.range.segmentId === target.segmentId
+      && field.range.startIndex < target.endIndex && target.startIndex < field.range.endIndex)) {
+      throw codedError("ANCHOR_TEXT_OVERLAPS_FIELD", "The specified text overlaps an existing Zotero field.");
+    }
+    const revisionId = requireDocsRevisionId(document.revisionId);
+    const storedDocumentData = existingDocumentDataString(document);
+    const field = buildCitationField(resolution.items, {
+      ...fieldIdentity,
+      citationNumber: params.citationNumber,
+      renderedText: params.renderedText,
+      styleId: params.styleId,
+      superscript: params.superscript,
+      documentData: storedDocumentData ?? params.documentData,
+    });
+    fieldIdentity = { fieldId: field.fieldId, citationId: field.citationId };
+    const batch = buildActiveFieldBatch(target, field, {
+      requiredRevisionId: revisionId,
+      superscript: params.superscript,
+      textStyle: textStyleAt(document, target),
+      includeDocumentData: storedDocumentData === undefined,
+    });
+    preserveInsertionPreferences(document, target, field, batch);
+    remainingTime(deadlineAt, signal);
+    let response;
+    try {
+      response = await docsRequest(
+        `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}:batchUpdate`,
+        token,
+        { method: "POST", body: JSON.stringify(batch), deadlineAt, signal },
+      );
+    } catch (error) {
+      if (error?.code === "DOCS_REVISION_MISMATCH" && attempt === 0) continue;
+      throw error;
+    }
+    return {
+      document: { source: "activeGoogleDocsTab", idHash: await sha256(documentId) },
+      anchor: { source: "existingDocumentText", shortLived: false },
+      renderedCitation: field.renderedText,
+      activeFieldId: field.fieldId,
+      compatibility: { officialConnectorChecksPassed: false, state: "pending" },
+      warnings: ["Run the official Connector compatibility checks before release."],
+      bibliographyUpdated: false,
+      writeControl: response.writeControl ?? null,
+      ...resolution.result,
+    };
+  }
+  throw codedError("DOCS_REVISION_MISMATCH", "Google Docs changed during citation insertion.");
+}
+
+function preserveInsertionPreferences(document, target, field, batch) {
+  const preferences = buildPreserveDocumentDataRequests(document, target,
+    { ...target, endIndex: target.startIndex + field.renderedText.length });
+  batch.requests = [...preferences.beforeRequests, ...batch.requests, ...preferences.afterRequests];
+}
+
+async function replaceCitation(context, token, document, params, deadlineAt, signal) {
+  const resolution = resolveItemsInDocument(params, document);
+  const current = listActiveFields(document).find((field) => field.fieldId === params.replaceFieldId);
+  if (!current || current.kind !== "citation") {
+    throw codedError("FIELD_NOT_FOUND", "The citation selected for replacement was not found.");
+  }
+  const field = buildCitationField(resolution.items, {
+    fieldId: current.fieldId,
+    citationNumber: params.citationNumber,
+    renderedText: params.renderedText,
+    styleId: params.styleId,
+    superscript: params.superscript,
+    documentData: existingDocumentDataString(document) ?? params.documentData,
+  });
+  const replacement = buildReplaceFieldTextRequests(
+    { ...current, code: field.fieldCode },
+    field.formattedCitation,
+    { textStyle: textStyleAt(document, current.range) },
+  );
+  const preferences = buildRetargetDocumentDataRequests(document, replacement.range);
+  await assertDocumentContext(context, { deadlineAt, signal });
+  const response = await docsRequest(
+    `https://docs.googleapis.com/v1/documents/${encodeURIComponent(context.documentId)}:batchUpdate`,
+    token,
+    {
+      method: "POST",
+      deadlineAt,
+      signal,
+      body: JSON.stringify({
+        requests: [...preferences.beforeRequests, ...replacement.requests, ...preferences.afterRequests],
+        writeControl: { requiredRevisionId: requireDocsRevisionId(document.revisionId) },
+      }),
+    },
+  );
+  return {
+    document: { source: "activeGoogleDocsTab", idHash: await sha256(context.documentId) },
+    anchor: { source: "existingActiveField", shortLived: false },
+    renderedCitation: field.renderedText,
+    activeFieldId: field.fieldId,
+    compatibility: { officialConnectorChecksPassed: false, state: "pending" },
+    warnings: ["Run Zotero Refresh to confirm style-specific rendering."],
+    bibliographyUpdated: false,
+    writeControl: response.writeControl ?? null,
+    ...resolution.result,
+  };
+}
+
+async function previewCitation(params, options) {
+  checkDocumentReusePeer(params);
+  const itemCount = Array.isArray(params.items) ? params.items.length : 0;
+  let document;
+  if (bridgeInfo?.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY) || params.replaceFieldId !== undefined) {
+    const documentId = await resolveReadDocumentId(params.documentId, options);
+    const token = await withinDeadline(() => googleToken(false), options);
+    document = await getDocument(documentId, token, options);
+  }
+  const resolution = resolveItemsInDocument(params, document);
+  if (params.replaceFieldId === undefined) {
+    return {
+      itemCount,
+      activeField: true,
+      fallback: "none",
+      replacement: false,
+      existingItemKeys: [],
+      ...resolution.result,
+    };
+  }
+  const field = listActiveFields(document)
+    .find((entry) => entry.fieldId === params.replaceFieldId);
+  if (!field || field.kind !== "citation") {
+    throw codedError("FIELD_NOT_FOUND", "The citation selected for replacement was not found.");
+  }
+  return {
+    itemCount,
+    activeField: true,
+    fallback: "none",
+    replacement: true,
+    existingItemKeys: field.items.map((item) => item.itemKey),
+    ...resolution.result,
+  };
+}
+
+function checkDocumentReusePeer(params) {
+  if (!bridgeInfo?.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY)
+    && (params.reuseDocumentItems !== undefined || params.items?.some(item => item.source === "document"))) {
+    throw codedError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion before using document items.");
+  }
+}
+
+function resolveItemsInDocument(params, document) {
+  const supported = bridgeInfo?.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY);
+  if (!supported) return { items: params.items, result: {} };
+  const resolution = resolveDocumentCitationItems(params.items, documentCitationItems(document), reuseDocumentItems(params.reuseDocumentItems));
+  return { items: resolution.items, result: { reusedItems: resolution.reusedItems } };
+}
+
+async function auditDuplicateItems(params, options) {
+  if (!bridgeInfo?.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY)) {
+    throw codedError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion before auditing duplicate items.");
+  }
+  const documentId = await resolveReadDocumentId(params.documentId, options);
+  const token = await withinDeadline(() => googleToken(false), options);
+  const document = await getDocument(documentId, token, options);
+  return { document: { source: "activeGoogleDocsTab", idHash: await sha256(documentId) },
+    duplicateGroups: auditDuplicateDocumentItems(documentCitationItems(document)) };
+}
+
+async function listCitations(params, options) {
+  const documentId = await resolveReadDocumentId(params.documentId, options);
+  const token = await withinDeadline(() => googleToken(false), options);
+  const fields = listActiveFields(await getDocument(documentId, token, options));
+  return {
+    document: { source: "activeGoogleDocsTab", idHash: await sha256(documentId) },
+    citations: fields.filter((field) => field.kind === "citation").map(safeFieldSummary),
+    bibliographies: fields.filter((field) => field.kind === "bibliography").map((field) => ({
+      fieldId: field.fieldId,
+      documentTabId: field.range.tabId,
+    })),
+    ...(bridgeInfo?.capabilities.includes(UNMANAGED_CITATION_COUNT_CAPABILITY)
+      ? { unmanagedCitationCount: fields.filter((field) => field.kind === "unmanagedCitation").length }
+      : {}),
+  };
+}
+
+async function inspectDocument(params, options) {
+  exactObject(params, ["documentId"], "inspectDocument params");
+  if (!bridgeInfo?.capabilities.includes(DOCUMENT_METADATA_CAPABILITY)) {
+    throw codedError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion to inspect document metadata.");
+  }
+  const documentId = await resolveReadDocumentId(params.documentId, options);
+  const token = await withinDeadline(() => googleToken(false), options);
+  return inspectDocumentMetadata(await getDocument(documentId, token, options));
+}
+
+function rollbackAnchor(context, token, anchor, remoteWriteAttempted) {
+  return rollbackCursorAnchor({
+    chromeApi: chrome, context, token, anchor, remoteWriteAttempted, getDocument,
+    batchUpdate: (documentId, accessToken, requests, revisionId, options) => docsRequest(
+      `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}:batchUpdate`,
+      accessToken,
+      { ...options, method: "POST", body: JSON.stringify({ requests, writeControl: { requiredRevisionId: revisionId } }) },
+    ),
+  });
+}
+
+async function assertDocumentContext(expected, options) {
+  await pinnedDocumentContext(expected, options);
+}
+
+function resolveDocumentContext(documentId, options) {
+  if (documentId === undefined) return activeDocumentContext(options);
+  if (typeof documentId !== "string" || !DOCUMENT_ID.test(documentId)) {
+    throw codedError("INVALID_DOCUMENT_ID", "The requested Google document ID is invalid.");
+  }
+  return withinDeadline(async () => {
+    // Tab URL/title are deliberately not inspected: the declared content script
+    // reports the identity of each loaded Docs tab without broad tabs permission.
+    const contexts = await loadedDocumentContexts(options);
+    const matches = contexts.filter((context) => context?.documentId === documentId)
+      .sort((left, right) => left.chromeTabId - right.chromeTabId);
+    if (matches.length === 0) {
+      throw codedError("DOCUMENT_TAB_NOT_FOUND", "Open the requested Google Doc in a loaded Chrome tab first.");
+    }
+    // Prefer the matching foreground tab; otherwise pick a stable tab ID.
+    // Once chosen, later checks address this exact tab, never another copy.
+    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    return matches.find((context) => context.chromeTabId === activeTab?.id) ?? matches[0];
+  }, options);
+}
+
+async function loadedDocumentContexts(options) {
+  const tabs = await withinDeadline(() => chrome.tabs.query({}), options);
+  return Promise.all(tabs.filter((tab) => Number.isInteger(tab.id) && !tab.discarded)
+    .map((tab) => withinDeadline(() => readTabDocumentContext(tab.id), {
+      deadlineAt: Math.min(options.deadlineAt, Date.now() + TAB_DISCOVERY_TIMEOUT_MS),
+      signal: options.signal,
+    }).catch(() => null)));
+}
+
+async function listDocuments(params, options) {
+  exactObject(params, ["pageToken"], "listDocuments params");
+  validatePageToken(params.pageToken);
+  const token = await withinDeadline(() => googleToken(false), options);
+  const url = new URL("https://www.googleapis.com/drive/v3/files");
+  url.search = new URLSearchParams({
+    q: "mimeType = 'application/vnd.google-apps.document' and trashed = false",
+    spaces: "drive", pageSize: "100", orderBy: "name",
+    fields: "nextPageToken,incompleteSearch,files(id,name,capabilities(canEdit))",
+    supportsAllDrives: "true", includeItemsFromAllDrives: "true",
+    ...(params.pageToken === undefined ? {} : { pageToken: params.pageToken }),
+  }).toString();
+  // drive.file supplies the durable per-file registration. Do not cache identities
+  // or names locally, or let open tabs grant access to previously unselected files.
+  const page = await withinDeadline(() => docsRequest(url.toString(), token, options, "Drive", DOCUMENT_LIST_RESPONSE_LIMIT), options);
+  if (!page || typeof page !== "object" || Array.isArray(page)
+    || !Array.isArray(page.files) || page.files.length > 100
+    || (page.incompleteSearch !== undefined && typeof page.incompleteSearch !== "boolean")) {
+    throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned an invalid document list.");
+  }
+  validatePageToken(page.nextPageToken);
+  const contexts = await loadedDocumentContexts(options);
+  const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
+  const documents = page.files.map((file) => {
+    if (typeof file?.id !== "string" || !DOCUMENT_ID.test(file.id)
+      || typeof file.name !== "string" || file.name.length > 1024
+      || typeof file.capabilities?.canEdit !== "boolean") {
+      throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned invalid document metadata.");
+    }
+    const matches = contexts.filter((context) => context?.documentId === file.id);
+    return { documentId: file.id, title: file.name, canEdit: file.capabilities.canEdit,
+      open: matches.length > 0, active: matches.some((context) => context.chromeTabId === activeTab?.id) };
+  });
+  if (new Set(documents.map((document) => document.documentId)).size !== documents.length) {
+    throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned duplicate document identities.");
+  }
+  return { documents, incompleteSearch: page.incompleteSearch ?? false,
+    ...(page.nextPageToken === undefined ? {} : { nextPageToken: page.nextPageToken }) };
+}
+
+function validatePageToken(value) {
+  if (value !== undefined && (typeof value !== "string" || value.length < 1 || value.length > 4096)) {
+    throw codedError("INVALID_PAGE_TOKEN", "The document list page token is invalid.");
+  }
+}
+
+async function resolveReadDocumentId(documentId, options) {
+  if (documentId === undefined) return (await activeDocumentContext(options)).documentId;
+  if (typeof documentId !== "string" || !DOCUMENT_ID.test(documentId)) {
+    throw codedError("INVALID_DOCUMENT_ID", "The requested Google document ID is invalid.");
+  }
+  return documentId;
+}
+
+function pinnedDocumentContext(expected, options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS }) {
+  return withinDeadline(async () => {
+    const current = await readTabDocumentContext(expected.chromeTabId);
+    if (current?.documentId !== expected.documentId) {
+      throw codedError("DOCUMENT_MISMATCH", "The selected Google Docs tab changed or closed before the command.");
+    }
+    return current;
+  }, options);
+}
+
+function activeDocumentContext(options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS }) {
+  return withinDeadline(readActiveDocumentContext, options);
+}
+
+async function readActiveDocumentContext() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!Number.isInteger(tab?.id)) {
+    throw codedError("NO_ACTIVE_DOCUMENT", "Open an editable Google Docs document first.");
+  }
+  const context = await readTabDocumentContext(tab.id);
+  if (!context) throw codedError("NO_ACTIVE_DOCUMENT", "Open an editable Google Docs document first.");
+  return context;
+}
+
+async function readTabDocumentContext(tabId) {
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, { type: "kosaji.documentContext" });
+    if (response?.ok === true && typeof response.documentId === "string" && DOCUMENT_ID.test(response.documentId)) {
+      return { documentId: response.documentId, chromeTabId: tabId };
+    }
+  } catch {
+    // Non-Docs, discarded, and closed tabs do not have our content script.
+  }
+  return null;
+}
+
+async function authorizeGoogle() {
+  const token = await googleToken(true);
+  const context = await activeDocumentContext();
+  await verifyDocumentAccess(context.documentId, token);
+}
+
+async function createKosajiDocument() {
+  const token = await googleToken(true);
+  const document = await docsRequest(
+    "https://docs.googleapis.com/v1/documents",
+    token,
+    { method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
+  );
+  if (typeof document.documentId !== "string" || !DOCUMENT_ID.test(document.documentId)) {
+    throw codedError("DOCUMENT_CREATE_FAILED", "Google did not return a valid document ID.");
+  }
+  await chrome.tabs.create({ url: `https://docs.google.com/document/d/${document.documentId}/edit` });
+}
+
+async function googleToken(interactive) {
+  const result = await chrome.identity.getAuthToken({ interactive });
+  const token = typeof result === "string" ? result : result?.token;
+  if (!token) {
+    throw codedError(
+      "GOOGLE_AUTH_REQUIRED",
+      interactive
+        ? "Google authorization was not granted."
+        : "Authorize Google access from the Kosaji Cite popup first.",
+    );
+  }
+  return token;
+}
+
+async function freshGoogleToken() {
+  const cachedToken = await googleToken(true);
+  await chrome.identity.removeCachedAuthToken({ token: cachedToken });
+  return googleToken(true);
+}
+
+function getDocument(documentId, token, options) {
+  return docsRequest(
+    `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}`
+      + `?includeTabsContent=true&fields=${encodeURIComponent(DOCUMENT_FIELDS)}`,
+    token,
+    options,
+  );
+}
+
+function verifyDocumentAccess(documentId, token, options) {
+  return docsRequest(
+    `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}?fields=documentId`,
+    token,
+    options,
+  );
+}
+
+async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = DOCS_RESPONSE_LIMIT) {
+  const { deadlineAt, signal, ...requestInit } = init;
+  const timeout = requestTimeout(deadlineAt === undefined ? DOCS_TIMEOUT_MS : Math.min(DOCS_TIMEOUT_MS, remainingTime(deadlineAt, signal)));
+  try {
+    const response = await fetch(url, {
+      ...requestInit,
+      signal: signal ? AbortSignal.any([timeout.signal, signal]) : timeout.signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...(init.headers ?? {}),
+      },
+    });
+    if (!response.ok) {
+      if (response.status === 401) await chrome.identity.removeCachedAuthToken({ token });
+      const detail = api === "Docs" && response.status === 400
+        ? await safeDocsBadRequestDetail(response, url.endsWith(":batchUpdate") && requestInit.method === "POST"
+          ? requestInit.body : undefined)
+        : undefined;
+      throw codedError(
+        api === "Drive" ? await safeDriveErrorCode(response)
+          : detail?.code ?? (response.status === 403 ? "DOCUMENT_ACCESS_DENIED" : "DOCS_API_ERROR"),
+        `Google ${api} API returned HTTP ${response.status}${detail ? ` (${detail.message})` : ""}.`,
+      );
+    }
+    const value = await readBoundedJson(response, responseLimit);
+    if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);
+    return value;
+  } catch (error) {
+    if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);
+    if (typeof error?.code === "string") throw error;
+    if (timeout.signal.aborted) {
+      throw codedError("DOCS_API_TIMEOUT", `Google ${api} API did not respond in time.`);
+    }
+    throw codedError("DOCS_API_UNAVAILABLE", `Google ${api} API is unavailable.`);
+  } finally {
+    timeout.cancel();
+  }
+}
+
+async function safeDriveErrorCode(response) {
+  if (response.status === 401) return "GOOGLE_AUTH_REQUIRED";
+  if (response.status === 403) {
+    try {
+      const payload = await readBoundedJson(response, 8 * 1024);
+      const reasons = [
+        ...(Array.isArray(payload?.error?.errors) ? payload.error.errors : []),
+        ...(Array.isArray(payload?.error?.details) ? payload.error.details : []),
+      ].map(entry => entry?.reason);
+      if (reasons.some(reason => ["SERVICE_DISABLED", "accessNotConfigured"].includes(reason))) return "DRIVE_API_NOT_ENABLED";
+      if (reasons.some(reason => ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"].includes(reason))) return "GOOGLE_AUTH_REQUIRED";
+    } catch { /* Provider error bodies may contain private values; never forward them. */ }
+  }
+  return "DRIVE_API_ERROR";
+}
+
+async function safeDocsBadRequestDetail(response, batchBody) {
+  try {
+    if (!response.body?.getReader) return { message: "invalid request" };
+    const payload = await readBoundedJson(response, 8 * 1024);
+    const message = typeof payload?.error?.message === "string" ? payload.error.message : "";
+    const batchDetail = safeBatchUpdateDetail(message, batchBody);
+    if (batchDetail) return batchDetail;
+    if (/field mask|field selection/i.test(message)) return { message: "field mask rejected" };
+    if (/too large|size limit|exceeds? (?:the )?(?:document|response) limit/i.test(message)) {
+      return { message: "document too large" };
+    }
+    const status = payload?.error?.status;
+    if (["INVALID_ARGUMENT", "FAILED_PRECONDITION", "RESOURCE_EXHAUSTED"].includes(status)) return { message: status };
+  } catch {
+    // Never return a raw Google error body: it can contain document identifiers.
+  }
+  return { message: "invalid request" };
+}
+
+function safeBatchUpdateDetail(message, body) {
+  if (typeof body !== "string") return undefined;
+  let batch;
+  try { batch = JSON.parse(body); } catch { return undefined; }
+  if (typeof batch.writeControl?.requiredRevisionId === "string"
+    && /(?:required[ _-]*revision(?:[ _-]*id)?|revision[ _-]*id)/i.test(message)
+    && /(?:mismatch|does not match|not (?:the )?(?:latest|current)|has changed|was changed|out of date|stale)/i.test(message)) {
+    return { code: "DOCS_REVISION_MISMATCH", message: "required revision mismatch" };
+  }
+  const match = /^Invalid requests\[(\d{1,3})\]\.([A-Za-z][A-Za-z0-9]*): /.exec(message);
+  if (!match) return safeInvalidValueDetail(message, batch);
+  const index = Number(match[1]);
+  if (!Array.isArray(batch.requests) || index >= batch.requests.length
+    || !Object.hasOwn(batch.requests[index] ?? {}, match[2])) return undefined;
+  const location = `Invalid requests[${index}].${match[2]}`;
+  let reason = message.slice(match[0].length);
+  if (!reason || reason.length > 512 || /[\r\n]/.test(reason)) return { message: location };
+  const requestValues = new Set();
+  const visit = (value) => {
+    if (typeof value === "string" && value.length >= 4) requestValues.add(value);
+    else if (Array.isArray(value)) value.forEach(visit);
+    else if (value && typeof value === "object") Object.values(value).forEach(visit);
+  };
+  visit(batch.requests[index]);
+  for (const value of [...requestValues].sort((left, right) => right.length - left.length)) {
+    reason = reason.replaceAll(value, "[redacted]");
+  }
+  reason = reason.replace(/"[^"\r\n]*"|'[^'\r\n]*'|`[^`\r\n]*`/g, "[redacted]");
+  reason = reason.replace(/https?:\/\/\S+|\b\S+@\S+\b|\b[A-Za-z0-9_-]{32,}\b/g, "[redacted]");
+  if (reason.length > 256 || !/^[\x20-\x7e]+$/.test(reason) || /["'`{}\\]/.test(reason)) return { message: location };
+  if ([...reason.matchAll(/[A-Za-z][A-Za-z0-9]*/g)]
+    .some(([word]) => !SAFE_DOCS_REASON_WORDS.has(word.toLowerCase()))) return { message: location };
+  return { message: `${location}: ${reason}` };
+}
+
+function safeInvalidValueDetail(message, batch) {
+  const match = /^Invalid value at ['"]requests\[(\d{1,3})\]\.([A-Za-z][A-Za-z0-9_]*)([A-Za-z0-9_.\[\]]*)['"]/.exec(message);
+  if (!match) return undefined;
+  const index = Number(match[1]);
+  const operation = match[2].replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+  if (!Array.isArray(batch.requests) || index >= batch.requests.length
+    || !Object.hasOwn(batch.requests[index] ?? {}, operation)) return undefined;
+  const location = `Invalid value at requests[${index}].${operation}`;
+  const suffix = match[3];
+  if (suffix.length > 96 || !/^(?:\.[A-Za-z][A-Za-z0-9_]*|\[\d{1,3}\])*$/.test(suffix)) return { message: location };
+  const fieldNames = suffix.match(/[A-Za-z][A-Za-z0-9_]*/g) ?? [];
+  if (fieldNames.some((field) => !SAFE_DOCS_REQUEST_FIELDS.has(field.replaceAll("_", "").toLowerCase()))) {
+    return { message: location };
+  }
+  return { message: `${location}${suffix}` };
+}
+
+function requestTimeout(milliseconds) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), milliseconds);
+  return {
+    signal: controller.signal,
+    cancel: () => clearTimeout(timer),
+  };
+}
+
+async function readBoundedJson(response, limit = DOCS_RESPONSE_LIMIT) {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > limit) {
+    throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return response.json();
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    bytes += value.byteLength;
+    if (bytes > limit) {
+      await reader.cancel();
+      throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  text += decoder.decode();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw codedError("DOCS_API_ERROR", "Google Docs API returned invalid JSON.");
+  }
+}
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+async function sha256(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function popupStatus() {
+  let activeDocument = false;
+  let documentAuthorized = false;
+  let googleAuthorized = false;
+  try {
+    const context = await activeDocumentContext();
+    activeDocument = true;
+    try {
+      const token = await googleToken(false);
+      googleAuthorized = true;
+      await verifyDocumentAccess(context.documentId, token);
+      documentAuthorized = true;
+    } catch {
+      // Status collection must not trigger consent or expose document identity.
+    }
+  } catch {
+    try {
+      await googleToken(false);
+      googleAuthorized = true;
+    } catch {
+      // No cached Google authorization is a normal onboarding state.
+    }
+  }
+  return {
+    connected: Boolean(nativePort),
+    bridgeVersionCompatible: compatibleBridgePeer(bridgeInfo),
+    productVersion: PRODUCT_VERSION,
+    locale: chrome.i18n?.getUILanguage?.() ?? "unknown",
+    googleAuthorized,
+    activeDocument,
+    documentAuthorized,
+    pickerConfigured: pickerIsConfigured(),
+  };
+}
+
+async function openPicker() {
+  if (!pickerIsConfigured()) {
+    throw codedError(
+      "PICKER_NOT_CONFIGURED",
+      "This build does not contain a valid Google Picker page URL.",
+    );
+  }
+  const oauthToken = await freshGoogleToken();
+  const redirectUri = chrome.identity.getRedirectURL(PICKER_REDIRECT_PATH);
+  const state = randomPickerState();
+  const pickerUrl = new URL(PICKER_URL);
+  pickerUrl.hash = new URLSearchParams({
+    access_token: oauthToken,
+    redirect_uri: redirectUri,
+    state,
+    hl: chrome.i18n?.getUILanguage?.() ?? "en",
+    multiselect: "1",
+  }).toString();
+  let responseUrl;
+  try {
+    responseUrl = await chrome.identity.launchWebAuthFlow({
+      url: pickerUrl.toString(),
+      interactive: true,
+    });
+  } catch {
+    throw codedError(
+      "PICKER_OPEN_FAILED",
+      "Google Drive Picker did not complete. Reopen it and try again.",
+    );
+  }
+  if (typeof responseUrl !== "string") {
+    throw codedError("PICKER_NO_RESPONSE", "Google Drive Picker did not return a document.");
+  }
+  const documentIds = selectedDocumentIds(responseUrl, redirectUri, state);
+  const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
+  const token = await withinDeadline(() => googleToken(false), options);
+  for (const documentId of documentIds) {
+    await withinDeadline(() => verifyDocumentAccess(documentId, token, options), options);
+  }
+  // Verify the entire selection before opening tabs. Later selections add grants;
+  // they do not replace grants for documents selected in earlier Picker sessions.
+  const contexts = (await loadedDocumentContexts(options)).filter(Boolean)
+    .sort((left, right) => left.chromeTabId - right.chromeTabId);
+  const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
+  for (const [index, documentId] of documentIds.entries()) {
+    const matches = contexts.filter(context => context.documentId === documentId);
+    const existing = matches.find(context => context.chromeTabId === activeTab?.id) ?? matches[0];
+    if (existing) {
+      if (index === 0 && existing.chromeTabId !== activeTab?.id) {
+        await pinnedDocumentContext(existing, options);
+        await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
+      }
+      continue;
+    }
+    await withinDeadline(() => chrome.tabs.create({
+      url: `https://docs.google.com/document/d/${encodeURIComponent(documentId)}/edit`,
+      ...(documentIds.length === 1 ? {} : { active: index === 0 }),
+    }), options);
+  }
+}
+
+function randomPickerState() {
+  const bytes = crypto.getRandomValues(new Uint8Array(PICKER_STATE_BYTES));
+  let value = "";
+  for (const byte of bytes) value += String.fromCharCode(byte);
+  return btoa(value).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function selectedDocumentIds(responseUrl, redirectUri, expectedState) {
+  let response;
+  let expected;
+  try {
+    response = new URL(responseUrl);
+    expected = new URL(redirectUri);
+  } catch {
+    throw codedError("INVALID_PICKER_RESPONSE", "Google Picker returned an invalid callback URL.");
+  }
+  if (
+    response.origin !== expected.origin
+    || response.pathname !== expected.pathname
+    || response.username
+    || response.password
+    || response.hash
+  ) {
+    throw codedError("INVALID_PICKER_ORIGIN", "Google Picker returned from an unrecognized origin.");
+  }
+  const stateValues = response.searchParams.getAll("state");
+  if (stateValues.length !== 1 || stateValues[0] !== expectedState) {
+    throw codedError("PICKER_STATE_MISMATCH", "Google Picker response verification failed.");
+  }
+  const errorValues = response.searchParams.getAll("error");
+  const documentValues = response.searchParams.getAll("document_id");
+  const allowedKeys = new Set(["state", errorValues.length ? "error" : "document_id"]);
+  if ([...response.searchParams.keys()].some((key) => !allowedKeys.has(key))) {
+    throw codedError("INVALID_PICKER_RESPONSE", "Google Picker returned unexpected response data.");
+  }
+  if (errorValues.length === 1 && documentValues.length === 0) {
+    throw codedError(
+      errorValues[0] === "cancelled" ? "PICKER_CANCELLED" : "PICKER_FAILED",
+      errorValues[0] === "cancelled"
+        ? "No Google document was selected."
+        : "Google Drive Picker could not complete the selection.",
+    );
+  }
+  if (
+    errorValues.length !== 0
+    || documentValues.length < 1 || documentValues.length > 32
+    || new Set(documentValues).size !== documentValues.length
+    || documentValues.some((value) => !DOCUMENT_ID.test(value))
+  ) {
+    throw codedError("INVALID_DOCUMENT_ID", "Google Picker returned an invalid document identity.");
+  }
+  return documentValues;
+}
+
+function pickerIsConfigured() {
+  try {
+    const pickerUrl = new URL(PICKER_URL);
+    return pickerUrl.protocol === "https:"
+      && pickerUrl.username === ""
+      && pickerUrl.password === ""
+      && pickerUrl.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+async function collectDiagnostics() {
+  const status = await popupStatus();
+  const lines = [
+    "Kosaji Cite diagnostics",
+    `Extension version: ${status.productVersion}`,
+    `UI locale: ${status.locale}`,
+    `Local bridge: ${status.connected ? "connected" : "disconnected"}`,
+    `Bridge version: ${status.bridgeVersionCompatible ? "compatible" : status.connected ? "unknown or incompatible" : "unavailable"}`,
+    `Google authorization: ${status.googleAuthorized ? "available" : "not granted"}`,
+    `Active Google Doc: ${status.activeDocument ? "yes" : "no"}`,
+    `Active document access: ${status.documentAuthorized ? "authorized" : "not authorized"}`,
+    `Google Picker page URL: ${status.pickerConfigured ? "configured (live service not checked)" : "not configured"}`,
+    "Zotero status: checked by the local MCP status tool",
+    "",
+    "This report excludes document IDs, tab URLs, manuscript text, item metadata, citation contents, tokens, and personal identities.",
+  ];
+  return lines.join("\n");
+}
+
+function safeFailure(error, code, message) {
+  return {
+    ok: false,
+    code: typeof error?.code === "string" ? error.code : code,
+    message: typeof error?.message === "string" ? error.message : message,
+  };
+}

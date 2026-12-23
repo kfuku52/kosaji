@@ -1,0 +1,909 @@
+import { decodeNamedRanges, documentDataShape, encodeNamedRanges, existingDocumentDataString, randomIdentifier, validateDocumentDataString } from "./citation-field.js";
+import { invariant } from "./errors.js";
+import { buildClearTextLinkRequest } from "./docs-request.js";
+import { validateDocsInsertText } from "./validate.js";
+
+export { validateDocumentDataString } from "./citation-field.js";
+
+const FIELD_NAME = /^Z_F([A-Za-z0-9]{6})([0-9]{3})([\s\S]*)$/;
+const DOCUMENT_NAME = /^Z_D([0-9]{3})([\s\S]*)$/;
+const ITEM_CODE_PREFIX = "ITEM CSL_CITATION ";
+const EXACT_ITEM_URI = /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/;
+const MAX_FIELD_CODE = 1024 * 1024;
+const TEXT_RUN_CACHE = new WeakMap();
+
+export function listActiveFields(document) {
+  const entries = collectNamedRanges(document);
+  const tabOrder = documentTabOrder(document);
+  const grouped = new Map();
+  for (const entry of entries) {
+    const match = entry.name.match(FIELD_NAME);
+    if (!match) continue;
+    const [, fieldId] = match;
+    const group = grouped.get(fieldId) ?? [];
+    group.push(entry);
+    grouped.set(fieldId, group);
+  }
+  return [...grouped]
+    .map(([fieldId, group]) => decodeField(fieldId, group))
+    .sort((left, right) => compareRanges(left.range, right.range, tabOrder));
+}
+
+export function documentDataRecord(document) {
+  const entries = collectNamedRanges(document).filter((entry) => DOCUMENT_NAME.test(entry.name));
+  if (entries.length === 0) return undefined;
+  const names = [...new Set(entries.map((entry) => entry.name))];
+  const value = decodeNamedRanges("Z_D", names);
+  try {
+    validateDocumentDataString(value);
+    return {
+      value,
+      entries,
+    };
+  } catch (error) {
+    invariant(false, "INVALID_DOCUMENT_DATA", `Citation document data is invalid (stored ${documentDataShape(value)}).`);
+  }
+}
+
+// Internal read model only. Never include this CSL data in a public summary.
+export function documentCitationItems(document) {
+  return listActiveFields(document)
+    .filter(field => ["citation", "unmanagedCitation"].includes(field.kind))
+    .flatMap(field => JSON.parse(field.code.slice(ITEM_CODE_PREFIX.length)).citationItems.flatMap(item => {
+      const uris = [...new Set((Array.isArray(item?.uris) ? item.uris : []).filter(uri => typeof uri === "string" && EXACT_ITEM_URI.test(uri)))];
+      return uris.map(itemUri => ({ fieldId: field.fieldId, itemUri, processorId: item.id,
+        itemData: item.itemData, uris: [...item.uris] }));
+    }));
+}
+
+export function safeFieldSummary(field) {
+  return {
+    fieldId: field.fieldId,
+    kind: field.kind,
+    documentTabId: field.range.tabId,
+    noteIndex: 0,
+    itemKeys: field.items.map((item) => item.itemKey),
+    selections: field.items.map((item) => ({
+      libraryUri: item.libraryUri,
+      itemKey: item.itemKey,
+      ...(Object.keys(item.options).length > 0 ? { options: item.options } : {}),
+    })),
+  };
+}
+
+export function buildSetFieldCodeRequests(field, code) {
+  invariant(typeof code === "string" && code.length <= MAX_FIELD_CODE, "INVALID_FIELD_CODE", "Field code is invalid.");
+  return [
+    ...deleteNamedRangeRequests(field.entries),
+    ...encodeNamedRanges(`Z_F${field.fieldId}`, code).map((name) => ({
+      createNamedRange: { name, range: field.range },
+    })),
+  ];
+}
+
+export function buildSetDocumentDataRequests(document, data, fallbackRange) {
+  validateDocumentDataString(data);
+  const current = documentDataRecord(document);
+  const range = current?.entries[0]?.ranges[0] ?? fallbackRange;
+  invariant(range, "NO_ACTIVE_FIELD", "Document preferences require an active citation field.");
+  return [
+    ...deleteNamedRangeRequests(current?.entries ?? []),
+    ...encodeNamedRanges("Z_D", data).map((name) => ({
+      createNamedRange: { name, range },
+    })),
+  ];
+}
+
+// Replacing a field can remove the range carrying document preferences. Delete
+// the old carriers before replacing text, then recreate the same opaque data on
+// the replacement's final range, all in the caller's one revision-guarded batch.
+export function buildRetargetDocumentDataRequests(document, newRange, options = {}) {
+  const range = documentPreferenceRange(newRange);
+  const current = retargetDocumentDataRecord(document);
+  // Only an explicit native setDocumentData command supplies a replacement
+  // string. The default keeps the original opaque preferences unchanged.
+  const value = options.documentData === undefined ? current?.value : validateDocumentDataString(options.documentData);
+  if (value === undefined) return { beforeRequests: [], afterRequests: [] };
+  return {
+    beforeRequests: deleteNamedRangeRequests(current?.entries ?? []),
+    afterRequests: encodeNamedRanges("Z_D", value).map(name => ({
+      createNamedRange: { name, range: { ...range } },
+    })),
+  };
+}
+
+// Ordinary text writes need to move preferences only when their deletion can
+// affect a carrier in the same document tab and segment.
+export function buildPreserveDocumentDataRequests(document, deletedRange, newRange) {
+  const deleted = documentPreferenceRange(deletedRange);
+  const current = retargetDocumentDataRecord(document);
+  const affected = current?.entries.some(entry => entry.ranges.some(range => (
+    (range.tabId ?? "") === (deleted.tabId ?? "")
+      && (range.segmentId ?? "") === (deleted.segmentId ?? "")
+      && range.startIndex < deleted.endIndex && range.endIndex > deleted.startIndex
+  )));
+  return affected ? buildRetargetDocumentDataRequests(document, newRange) : { beforeRequests: [], afterRequests: [] };
+}
+
+function documentPreferenceRange(newRange) {
+  invariant(
+    Number.isSafeInteger(newRange?.startIndex)
+      && Number.isSafeInteger(newRange?.endIndex)
+      && newRange.startIndex >= 0
+      && newRange.endIndex > newRange.startIndex
+      && (newRange.tabId === undefined || typeof newRange.tabId === "string")
+      && (newRange.segmentId === undefined || typeof newRange.segmentId === "string"),
+    "INVALID_FIELD_RANGE",
+    "The replacement document preference range is invalid.",
+  );
+  return normalizedRange(newRange);
+}
+
+function retargetDocumentDataRecord(document) {
+  const value = existingDocumentDataString(document);
+  const current = documentDataRecord(document);
+  if (value === undefined && current === undefined) {
+    return undefined;
+  }
+  invariant(
+    current && current.value === value && current.entries.length > 0
+      && current.entries.every(entry => entry.namedRangeId.length > 0 && entry.ranges.length > 0),
+    "INVALID_DOCUMENT_DATA",
+    "Existing document preferences cannot be safely retargeted.",
+  );
+  return current;
+}
+
+export function buildReplaceFieldTextRequests(field, html, options = {}) {
+  const richText = parseSafeHtml(html);
+  invariant(richText.text.length > 0, "INVALID_FIELD_TEXT", "Zotero returned empty field text.");
+  const start = field.range.startIndex;
+  const range = { ...field.range, endIndex: start + richText.text.length };
+  const requests = [
+    ...deleteNamedRangeRequests(field.entries),
+    { deleteContentRange: { range: field.range } },
+    {
+      insertText: {
+        location: locationFromRange(field.range),
+        text: richText.text,
+      },
+    },
+    buildClearTextLinkRequest(range, options.textStyle),
+    {
+      updateTextStyle: {
+        range,
+        textStyle: {
+          link: { url: field.linkUrl },
+          // Keep active-field text black when Docs reapplies link styling.
+          foregroundColor: { color: { rgbColor: { red: 0, green: 0, blue: 0 } } },
+        },
+        fields: "link,foregroundColor",
+      },
+    },
+  ];
+  // Docs insertText inherits adjacent styling. Reset only the properties
+  // controlled by this HTML adapter before applying individual rich-text runs.
+  requests.push({ updateTextStyle: {
+    range,
+    textStyle: { bold: false, italic: false, underline: false, baselineOffset: "NONE" },
+    fields: "bold,italic,underline,baselineOffset",
+  } });
+  for (const run of richText.runs) {
+    const textStyle = {};
+    const fields = [];
+    if (run.bold !== undefined) {
+      textStyle.bold = run.bold;
+      fields.push("bold");
+    }
+    if (run.italic !== undefined) {
+      textStyle.italic = run.italic;
+      fields.push("italic");
+    }
+    if (run.underline !== undefined) {
+      textStyle.underline = run.underline;
+      fields.push("underline");
+    }
+    if (run.superscript) {
+      textStyle.baselineOffset = "SUPERSCRIPT";
+      fields.push("baselineOffset");
+    }
+    if (run.subscript) {
+      textStyle.baselineOffset = "SUBSCRIPT";
+      fields.push("baselineOffset");
+    }
+    if (run.superscript === false && run.subscript === false) {
+      textStyle.baselineOffset = "NONE";
+      fields.push("baselineOffset");
+    }
+    if (fields.length === 0 || run.end <= run.start) continue;
+    requests.push({
+      updateTextStyle: {
+        range: {
+          ...field.range,
+          startIndex: start + run.start,
+          endIndex: start + run.end,
+        },
+        textStyle,
+        fields: fields.join(","),
+      },
+    });
+  }
+  for (const name of encodeNamedRanges(`Z_F${field.fieldId}`, field.code)) {
+    requests.push({ createNamedRange: { name, range } });
+  }
+  return { requests, range, text: richText.text };
+}
+
+export function buildInsertRichTextRequests(anchor, html, options = {}) {
+  const richText = parseSafeHtml(html);
+  invariant(richText.text.length > 0, "INVALID_FIELD_TEXT", "Zotero returned empty inserted text.");
+  const start = anchor.startIndex;
+  const range = { ...anchor, endIndex: start + richText.text.length };
+  const requests = [
+    { deleteContentRange: { range: anchor } },
+    {
+      insertText: {
+        location: locationFromRange(anchor),
+        text: richText.text,
+      },
+    },
+    buildClearTextLinkRequest(range, options.textStyle),
+  ];
+  // Docs insertText inherits adjacent styling. Reset only the properties
+  // controlled by this HTML adapter before applying individual rich-text runs.
+  requests.push({ updateTextStyle: {
+    range,
+    textStyle: { bold: false, italic: false, underline: false, baselineOffset: "NONE" },
+    fields: "bold,italic,underline,baselineOffset",
+  } });
+  for (const run of richText.runs) {
+    const textStyle = {};
+    const fields = [];
+    if (run.bold !== undefined) {
+      textStyle.bold = run.bold;
+      fields.push("bold");
+    }
+    if (run.italic !== undefined) {
+      textStyle.italic = run.italic;
+      fields.push("italic");
+    }
+    if (run.underline !== undefined) {
+      textStyle.underline = run.underline;
+      fields.push("underline");
+    }
+    if (run.superscript) {
+      textStyle.baselineOffset = "SUPERSCRIPT";
+      fields.push("baselineOffset");
+    }
+    if (run.subscript) {
+      textStyle.baselineOffset = "SUBSCRIPT";
+      fields.push("baselineOffset");
+    }
+    if (run.superscript === false && run.subscript === false) {
+      textStyle.baselineOffset = "NONE";
+      fields.push("baselineOffset");
+    }
+    if (run.linkUrl) {
+      textStyle.link = { url: run.linkUrl };
+      textStyle.foregroundColor = { color: { rgbColor: { red: 0, green: 0, blue: 0 } } };
+      textStyle.underline = run.underline ?? false;
+      fields.push("link", "foregroundColor");
+      if (!fields.includes("underline")) fields.push("underline");
+    }
+    if (fields.length === 0 || run.end <= run.start) continue;
+    requests.push({
+      updateTextStyle: {
+        range: {
+          ...anchor,
+          startIndex: start + run.start,
+          endIndex: start + run.end,
+        },
+        textStyle,
+        fields: fields.join(","),
+      },
+    });
+  }
+  return { requests, range, text: richText.text };
+}
+
+export function listCitationPlaceholders(document, requestedIds) {
+  invariant(
+    Array.isArray(requestedIds)
+      && requestedIds.length <= 1000
+      && requestedIds.every((value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value))
+      && new Set(requestedIds).size === requestedIds.length,
+    "INVALID_ZOTERO_COMMAND",
+    "Citation placeholder identities are invalid.",
+  );
+  const requested = new Set(requestedIds);
+  const runs = [];
+  walkStyledTextRuns(document, undefined, undefined, runs);
+  const matches = [];
+  for (const run of runs) {
+    const placeholderId = placeholderIdFromLink(run.linkUrl);
+    if (!placeholderId || !requested.has(placeholderId)) continue;
+    const previous = matches[matches.length - 1];
+    if (
+      previous
+      && previous.placeholderId === placeholderId
+      && previous.range.tabId === run.tabId
+      && previous.range.segmentId === run.segmentId
+      && previous.range.endIndex === run.startIndex
+    ) {
+      previous.range.endIndex = run.endIndex;
+      if (run.textStyle?.underline === true) previous.underlinedRanges.push({ ...previous.range, startIndex: run.startIndex, endIndex: run.endIndex });
+      continue;
+    }
+    matches.push({
+      placeholderId,
+      range: {
+        ...(run.tabId ? { tabId: run.tabId } : {}),
+        ...(run.segmentId ? { segmentId: run.segmentId } : {}),
+        startIndex: run.startIndex,
+        endIndex: run.endIndex,
+      },
+      underlinedRanges: run.textStyle?.underline === true ? [{
+        ...(run.tabId ? { tabId: run.tabId } : {}),
+        ...(run.segmentId ? { segmentId: run.segmentId } : {}),
+        startIndex: run.startIndex, endIndex: run.endIndex,
+      }] : [],
+    });
+  }
+  invariant(
+    requestedIds.every((placeholderId) => (
+      matches.filter((entry) => entry.placeholderId === placeholderId).length === 1
+    )),
+    "PLACEHOLDER_NOT_FOUND",
+    "A citation placeholder is missing or ambiguous.",
+  );
+  const tabOrder = documentTabOrder(document);
+  return matches.sort((left, right) => compareRanges(left.range, right.range, tabOrder));
+}
+
+export function buildConvertPlaceholdersRequests(placeholders, fields) {
+  invariant(
+    Array.isArray(placeholders)
+      && Array.isArray(fields)
+      && placeholders.length === fields.length,
+    "INVALID_ZOTERO_COMMAND",
+    "Citation placeholder conversion is invalid.",
+  );
+  const requests = [];
+  for (let index = placeholders.length - 1; index >= 0; index -= 1) {
+    const placeholder = placeholders[index];
+    const field = fields[index];
+    requests.push({
+      updateTextStyle: {
+        range: placeholder.range,
+        textStyle: {
+          link: { url: field.linkUrl },
+          foregroundColor: { color: { rgbColor: { red: 0, green: 0, blue: 0 } } },
+          underline: false,
+        },
+        fields: "link,foregroundColor,underline",
+      },
+    });
+    for (const range of placeholder.underlinedRanges ?? []) {
+      requests.push({ updateTextStyle: { range, textStyle: { underline: true }, fields: "underline" } });
+    }
+    for (const name of [...field.fieldRangeNames, ...field.documentRangeNames]) {
+      requests.push({ createNamedRange: { name, range: placeholder.range } });
+    }
+  }
+  return requests;
+}
+
+export function buildDeleteFieldRequests(field) {
+  return [
+    ...deleteNamedRangeRequests(field.entries),
+    { deleteContentRange: { range: field.range } },
+  ];
+}
+
+export function buildRemoveFieldCodeRequests(field, document) {
+  const runs = document ? styledRunsInRange(document, field.range) : [{ range: field.range, textStyle: {} }];
+  invariant(runs.length > 0, "INVALID_FIELD_RANGE", "The field has no text to unlink.");
+  return [
+    ...runs.filter(run => !document || run.textStyle.link?.url === field.linkUrl)
+      .map(run => buildClearTextLinkRequest(run.range, run.textStyle)),
+    ...deleteNamedRangeRequests(field.entries),
+  ];
+}
+
+/** @returns {import("./docs-request.js").DocsTextStyle} */
+export function textStyleAt(document, range) {
+  return styledRunsInRange(document, range)[0]?.textStyle ?? {};
+}
+
+function styledRunsInRange(document, range) {
+  const tabId = range.tabId ?? document.tabs?.[0]?.tabProperties?.tabId;
+  const runs = [];
+  walkStyledTextRuns(document, tabId, range.segmentId, runs);
+  return runs.filter(run => run.tabId === tabId && run.segmentId === range.segmentId
+    && run.startIndex < range.endIndex && run.endIndex > range.startIndex)
+    .map(run => ({
+      range: { ...range, startIndex: Math.max(range.startIndex, run.startIndex), endIndex: Math.min(range.endIndex, run.endIndex) },
+      textStyle: run.textStyle ?? {},
+    }));
+}
+
+export function fieldText(document, field) {
+  const { runs, ordered } = cachedTextRuns(document, field.range.tabId, field.range.segmentId);
+  const searchable = ordered && Number.isInteger(field.range.startIndex) && Number.isInteger(field.range.endIndex);
+  let first = 0;
+  if (searchable) {
+    let limit = runs.length;
+    while (first < limit) {
+      const middle = Math.floor((first + limit) / 2);
+      if (runs[middle].endIndex <= field.range.startIndex) first = middle + 1;
+      else limit = middle;
+    }
+  }
+  const text = [];
+  for (let index = first; index < runs.length; index += 1) {
+    const run = runs[index];
+    if (searchable && run.startIndex >= field.range.endIndex) break;
+    const start = Math.max(run.startIndex, field.range.startIndex);
+    const end = Math.min(run.endIndex, field.range.endIndex);
+    if (end <= start) continue;
+    text.push(run.content.slice(start - run.startIndex, end - run.startIndex));
+  }
+  return text.join("");
+}
+
+function cachedTextRuns(document, tabId, segmentId) {
+  if (!document || typeof document !== "object") return { runs: [], ordered: true };
+  let documentCache = TEXT_RUN_CACHE.get(document);
+  if (!documentCache) {
+    documentCache = new Map();
+    TEXT_RUN_CACHE.set(document, documentCache);
+  }
+  const key = `${tabId ?? ""}\u0000${segmentId ?? ""}`;
+  if (!documentCache.has(key)) {
+    const runs = [];
+    walkTextRuns(document, tabId, segmentId, runs);
+    // Only ordered Docs runs support range pruning; retain traversal order for
+    // malformed or overlapping structures with nonmonotonic range boundaries.
+    const ordered = runs.every((run, index) => index === 0 || (
+      run.startIndex >= runs[index - 1].startIndex && run.endIndex >= runs[index - 1].endIndex
+    ));
+    documentCache.set(key, { runs, ordered });
+  }
+  return documentCache.get(key);
+}
+
+export function bibliographyParagraphStyleRequests(range, style) {
+  if (!style) return [];
+  invariant(style.tabStops.length === 0, "UNSUPPORTED_BIBLIOGRAPHY_STYLE", "Google Docs API cannot set custom bibliography tab stops.");
+  const points = (twips) => Math.max(-720, Math.min(720, twips / 20));
+  const paragraphStyle = {
+    // Zotero's first-line offset is relative to the body indent; Docs expects
+    // the complete first-line indent, not the hanging-indent offset alone.
+    indentFirstLine: { magnitude: points(style.firstLineIndent + style.indent), unit: "PT" },
+    indentStart: { magnitude: points(style.indent), unit: "PT" },
+    lineSpacing: Math.max(50, Math.min(500, style.lineSpacing ? style.lineSpacing / 2.4 : 100)),
+    spaceBelow: { magnitude: Math.max(0, points(style.entrySpacing)), unit: "PT" },
+  };
+  return [{
+    updateParagraphStyle: {
+      range,
+      paragraphStyle,
+      // tabStops is read-only, including an attempt to clear it with [].
+      fields: "indentFirstLine,indentStart,lineSpacing,spaceBelow",
+    },
+  }];
+}
+
+export function buildEmptyField(fieldId = randomIdentifier(6), documentData) {
+  invariant(/^[A-Za-z0-9]{6}$/.test(fieldId), "INVALID_FIELD_ID", "fieldId must be six alphanumeric characters.");
+  if (documentData !== undefined) validateDocumentDataString(documentData);
+  return {
+    fieldId,
+    code: "",
+    renderedText: "\u2060",
+    linkUrl: `https://www.zotero.org/google-docs/?${fieldId}`,
+    fieldRangeNames: encodeNamedRanges(`Z_F${fieldId}`, ""),
+    documentRangeNames: documentData === undefined ? [] : encodeNamedRanges("Z_D", documentData),
+  };
+}
+
+export function parseSafeHtml(value) {
+  invariant(typeof value === "string" && value.length <= MAX_FIELD_CODE, "INVALID_FIELD_TEXT", "Zotero field text is invalid.");
+  const text = [];
+  const runs = [];
+  const stack = [];
+  let position = 0;
+  const tokens = value.match(/<[^>]*>|[^<]+/g) ?? [];
+  const isBlockBoundary = (token) => /^<\s*\/?\s*(?:div|p|li)(?:\s[^>]*)?>$/i.test(token ?? "");
+  const appendText = (raw) => {
+    const decoded = decodeEntities(raw).replace(/\r\n?/g, "\n");
+    if (!decoded) return;
+    const style = mergedStyle(stack);
+    const start = position;
+    text.push(decoded);
+    position += decoded.length;
+    if (Object.keys(style).length > 0) runs.push({ start, end: position, ...style });
+  };
+  let lastExplicitBreak = -1;
+  const appendBreak = (explicit = false) => {
+    if (!explicit && (position === 0 || text[text.length - 1]?.endsWith("\n"))) return;
+    text.push("\n");
+    position += 1;
+    if (explicit) lastExplicitBreak = position;
+  };
+  for (const [index, token] of tokens.entries()) {
+    if (!token.startsWith("<")) {
+      // Pretty-printed block HTML must not create extra bibliography paragraphs.
+      // Keep inline whitespace, nonbreaking spaces and literal text newlines.
+      if (/^[\t\n\f\r ]+$/.test(token)
+        && (isBlockBoundary(tokens[index - 1]) || isBlockBoundary(tokens[index + 1]))) continue;
+      appendText(token);
+      continue;
+    }
+    const closing = token.match(/^<\s*\/\s*([a-zA-Z0-9]+)\s*>$/);
+    if (closing) {
+      const tag = closing[1].toLowerCase();
+      for (let index = stack.length - 1; index >= 0; index -= 1) {
+        if (stack[index].tag !== tag) continue;
+        stack.splice(index, 1);
+        break;
+      }
+      if (["div", "p", "li"].includes(tag)) appendBreak();
+      continue;
+    }
+    const opening = token.match(/^<\s*([a-zA-Z0-9]+)(?:\s[^>]*)?\s*\/?>$/);
+    if (!opening) continue;
+    const tag = opening[1].toLowerCase();
+    if (["br", "hr"].includes(tag)) {
+      appendBreak(true);
+      continue;
+    }
+    if (["div", "p", "li"].includes(tag) && position > 0) appendBreak();
+    const style = styleForTag(tag, token);
+    stack.push({ tag, ...style });
+  }
+  const rawText = text.join("");
+  // Clip styling to the actual UTF-16 output, retaining intentional <br> runs.
+  const end = Math.max(rawText.replace(/\n+$/, "").length, lastExplicitBreak);
+  validateDocsInsertText(rawText.slice(0, end), "INVALID_FIELD_TEXT");
+  return {
+    text: rawText.slice(0, end),
+    runs: mergeRuns(runs.map(run => ({ ...run, end: Math.min(run.end, end) }))
+      .filter(run => run.end > run.start)),
+  };
+}
+
+function decodeField(fieldId, entries) {
+  const names = [...new Set(entries.map((entry) => entry.name))];
+  const code = decodeNamedRanges(`Z_F${fieldId}`, names);
+  invariant(code.length <= MAX_FIELD_CODE, "INVALID_FIELD_CODE", "Active field data is too large.");
+  const ranges = entries.flatMap((entry) => entry.ranges);
+  invariant(ranges.length > 0, "INVALID_FIELD_RANGE", "Active field has no document range.");
+  const range = normalizedRange(ranges[0]);
+  invariant(
+    ranges.every((entry) => sameRange(range, normalizedRange(entry))),
+    "INVALID_FIELD_RANGE",
+    "Active field chunks do not share one document range.",
+  );
+  const field = {
+    fieldId,
+    code,
+    kind: code.startsWith(ITEM_CODE_PREFIX) ? "citation" : code.startsWith("BIBL") ? "bibliography" : "unknown",
+    items: [],
+    entries,
+    range,
+    linkUrl: `https://www.zotero.org/google-docs/?${fieldId}`,
+  };
+  if (field.kind === "citation") {
+    const items = parseCitationItems(code.slice(ITEM_CODE_PREFIX.length));
+    if (items) field.items = items;
+    else field.kind = "unmanagedCitation";
+  }
+  return field;
+}
+
+function parseCitationItems(value) {
+  let citation;
+  try {
+    citation = JSON.parse(value);
+  } catch {
+    invariant(false, "INVALID_FIELD_CODE", "Citation field data is invalid.");
+  }
+  invariant(Array.isArray(citation?.citationItems), "INVALID_FIELD_CODE", "Citation field data is invalid.");
+  const items = [];
+  for (const item of citation.citationItems) {
+    let match;
+    for (const uri of Array.isArray(item?.uris) ? item.uris : []) {
+      if (typeof uri !== "string") continue;
+      match = EXACT_ITEM_URI.exec(uri);
+      if (match) break;
+    }
+    if (!match) return undefined;
+    const options = {};
+    if (typeof item.locator === "string") options.locator = item.locator;
+    if (typeof item.label === "string") options.label = item.label;
+    if (typeof item.prefix === "string") options.prefix = item.prefix;
+    if (typeof item.suffix === "string") options.suffix = item.suffix;
+    if (typeof item["suppress-author"] === "boolean") options.suppressAuthor = item["suppress-author"];
+    items.push({ libraryUri: match[1], itemKey: match[2], options });
+  }
+  return items.length > 0 ? items : undefined;
+}
+
+function collectNamedRanges(document) {
+  const result = [];
+  collectNamedRangeMap(document.namedRanges, undefined, result);
+  walkTabs(document.tabs ?? [], result);
+  return result;
+}
+
+function walkTabs(tabs, result) {
+  for (const tab of tabs) {
+    const tabId = tab.tabProperties?.tabId;
+    collectNamedRangeMap(tab.documentTab?.namedRanges, tabId, result);
+    walkTabs(tab.childTabs ?? [], result);
+  }
+}
+
+function walkTextRuns(document, requestedTabId, requestedSegmentId, result) {
+  if (Array.isArray(document.tabs)) {
+    walkTextTabs(document.tabs, requestedTabId ?? document.tabs[0]?.tabProperties?.tabId, requestedSegmentId, result);
+    return;
+  }
+  walkDocumentText(document, requestedSegmentId, result);
+}
+
+function walkStyledTextRuns(document, requestedTabId, requestedSegmentId, result) {
+  if (Array.isArray(document.tabs)) {
+    walkStyledTextTabs(document.tabs, requestedTabId, requestedSegmentId, result);
+    return;
+  }
+  walkStyledDocumentText(document, undefined, requestedSegmentId, result);
+}
+
+function walkStyledTextTabs(tabs, requestedTabId, requestedSegmentId, result) {
+  for (const tab of tabs) {
+    const tabId = tab.tabProperties?.tabId;
+    if (!requestedTabId || tabId === requestedTabId) {
+      walkStyledDocumentText(tab.documentTab ?? {}, tabId, requestedSegmentId, result);
+    }
+    walkStyledTextTabs(tab.childTabs ?? [], requestedTabId, requestedSegmentId, result);
+  }
+}
+
+function walkStyledDocumentText(document, tabId, requestedSegmentId, result) {
+  if (!requestedSegmentId) {
+    walkStyledStructuralText(document.body?.content ?? [], tabId, undefined, result);
+  }
+  for (const collection of [document.headers, document.footers, document.footnotes]) {
+    for (const [segmentId, segment] of Object.entries(collection ?? {})) {
+      if (!requestedSegmentId || segmentId === requestedSegmentId) {
+        walkStyledStructuralText(segment.content ?? [], tabId, segmentId, result);
+      }
+    }
+  }
+}
+
+function walkStyledStructuralText(elements, tabId, segmentId, result) {
+  for (const element of elements) {
+    for (const paragraphElement of element.paragraph?.elements ?? []) {
+      if (
+        typeof paragraphElement.textRun?.content === "string"
+        && Number.isInteger(paragraphElement.startIndex)
+        && Number.isInteger(paragraphElement.endIndex)
+      ) {
+        result.push({
+          tabId,
+          segmentId,
+          startIndex: paragraphElement.startIndex,
+          endIndex: paragraphElement.endIndex,
+          linkUrl: paragraphElement.textRun.textStyle?.link?.url,
+          textStyle: paragraphElement.textRun.textStyle,
+        });
+      }
+    }
+    for (const row of element.table?.tableRows ?? []) {
+      for (const cell of row.tableCells ?? []) {
+        walkStyledStructuralText(cell.content ?? [], tabId, segmentId, result);
+      }
+    }
+    walkStyledStructuralText(element.tableOfContents?.content ?? [], tabId, segmentId, result);
+  }
+}
+
+function walkTextTabs(tabs, requestedTabId, requestedSegmentId, result) {
+  for (const tab of tabs) {
+    const tabId = tab.tabProperties?.tabId;
+    if (!requestedTabId || tabId === requestedTabId) {
+      walkDocumentText(tab.documentTab ?? {}, requestedSegmentId, result);
+    }
+    walkTextTabs(tab.childTabs ?? [], requestedTabId, requestedSegmentId, result);
+  }
+}
+
+function walkDocumentText(document, requestedSegmentId, result) {
+  if (!requestedSegmentId) {
+    walkStructuralText(document.body?.content ?? [], result);
+    return;
+  }
+  for (const collection of [document.headers, document.footers, document.footnotes]) {
+    for (const [segmentId, segment] of Object.entries(collection ?? {})) {
+      if (!requestedSegmentId || segmentId === requestedSegmentId) {
+        walkStructuralText(segment.content ?? [], result);
+      }
+    }
+  }
+}
+
+function walkStructuralText(elements, result) {
+  for (const element of elements) {
+    for (const paragraphElement of element.paragraph?.elements ?? []) {
+      if (
+        typeof paragraphElement.textRun?.content === "string"
+        && Number.isInteger(paragraphElement.startIndex)
+        && Number.isInteger(paragraphElement.endIndex)
+      ) {
+        result.push({
+          startIndex: paragraphElement.startIndex,
+          endIndex: paragraphElement.endIndex,
+          content: paragraphElement.textRun.content,
+        });
+      }
+    }
+    for (const row of element.table?.tableRows ?? []) {
+      for (const cell of row.tableCells ?? []) walkStructuralText(cell.content ?? [], result);
+    }
+    walkStructuralText(element.tableOfContents?.content ?? [], result);
+  }
+}
+
+function collectNamedRangeMap(namedRanges, tabId, result) {
+  for (const value of Object.values(namedRanges ?? {})) {
+    for (const namedRange of value.namedRanges ?? []) {
+      if (typeof namedRange.name !== "string" || typeof namedRange.namedRangeId !== "string") continue;
+      result.push({
+        name: namedRange.name,
+        namedRangeId: namedRange.namedRangeId,
+        ranges: (namedRange.ranges ?? []).map((range) => normalizedRange({ ...range, ...(tabId ? { tabId } : {}) })),
+      });
+    }
+  }
+}
+
+function normalizedRange(range) {
+  invariant(
+    Number.isInteger(range?.startIndex)
+      && Number.isInteger(range?.endIndex)
+      && range.endIndex > range.startIndex,
+    "INVALID_FIELD_RANGE",
+    "Active field range is invalid.",
+  );
+  return {
+    ...(typeof range.tabId === "string" ? { tabId: range.tabId } : {}),
+    ...(typeof range.segmentId === "string" ? { segmentId: range.segmentId } : {}),
+    startIndex: range.startIndex,
+    endIndex: range.endIndex,
+  };
+}
+
+function sameRange(left, right) {
+  return left.tabId === right.tabId
+    && left.segmentId === right.segmentId
+    && left.startIndex === right.startIndex
+    && left.endIndex === right.endIndex;
+}
+
+function documentTabOrder(document) {
+  const order = new Map();
+  const visit = (tabs) => {
+    const sorted = tabs.map((tab, index) => ({ tab, index }))
+      .sort((a, b) => (a.tab.tabProperties?.index ?? a.index) - (b.tab.tabProperties?.index ?? b.index));
+    for (const { tab } of sorted) {
+      order.set(tab.tabProperties?.tabId, order.size);
+      visit(tab.childTabs ?? []);
+    }
+  };
+  visit(document.tabs ?? []);
+  return order;
+}
+
+function compareRanges(left, right, tabOrder) {
+  if ((left.tabId ?? "") !== (right.tabId ?? "")) {
+    return (tabOrder.get(left.tabId) ?? -1) - (tabOrder.get(right.tabId) ?? -1);
+  }
+  if ((left.segmentId ?? "") !== (right.segmentId ?? "")) {
+    return (left.segmentId ?? "").localeCompare(right.segmentId ?? "");
+  }
+  return left.startIndex - right.startIndex;
+}
+
+function deleteNamedRangeRequests(entries) {
+  return [...new Set(entries.map((entry) => entry.namedRangeId))]
+    .map((namedRangeId) => ({ deleteNamedRange: { namedRangeId } }));
+}
+
+function locationFromRange(range) {
+  return {
+    ...(range.tabId ? { tabId: range.tabId } : {}),
+    ...(range.segmentId ? { segmentId: range.segmentId } : {}),
+    index: range.startIndex,
+  };
+}
+
+function styleForTag(tag, source) {
+  const style = {};
+  if (["b", "strong"].includes(tag)) style.bold = true;
+  if (["i", "em"].includes(tag)) style.italic = true;
+  if (tag === "u") style.underline = true;
+  if (tag === "sup") Object.assign(style, { superscript: true, subscript: false });
+  if (tag === "sub") Object.assign(style, { superscript: false, subscript: true });
+  const inlineStyle = source.match(/\bstyle\s*=\s*["']([^"']*)["']/i)?.[1] ?? "";
+  for (const declaration of inlineStyle.split(";")) {
+    const [property, raw] = declaration.split(":");
+    const value = raw?.trim().toLowerCase();
+    if (property.trim().toLowerCase() === "font-style" && ["italic", "normal"].includes(value)) style.italic = value === "italic";
+    if (property.trim().toLowerCase() === "font-weight" && /^(?:bold|normal|[1-9]00)$/.test(value)) style.bold = value === "bold" || Number(value) >= 600;
+    if (["text-decoration", "text-decoration-line"].includes(property.trim().toLowerCase()) && ["underline", "none"].includes(value)) style.underline = value === "underline";
+    if (property.trim().toLowerCase() === "vertical-align" && ["super", "sub", "baseline"].includes(value)) {
+      Object.assign(style, { superscript: value === "super", subscript: value === "sub" });
+    }
+  }
+  if (tag === "a") {
+    const linkUrl = source.match(/\bhref\s*=\s*["']([^"']*)["']/i)?.[1];
+    if (placeholderIdFromLink(linkUrl)) style.linkUrl = linkUrl;
+  }
+  return style;
+}
+
+function placeholderIdFromLink(value) {
+  if (typeof value !== "string") return undefined;
+  const match = value.match(/^https:\/\/www\.zotero\.org\/\?([A-Za-z0-9_-]{1,128})$/);
+  return match?.[1];
+}
+
+function mergedStyle(stack) {
+  return Object.assign({}, ...stack.map(({ tag: _tag, ...style }) => style));
+}
+
+function mergeRuns(runs) {
+  const result = [];
+  for (const run of runs) {
+    const previous = result[result.length - 1];
+    if (
+      previous
+      && previous.end === run.start
+      && JSON.stringify({ ...previous, start: 0, end: 0 }) === JSON.stringify({ ...run, start: 0, end: 0 })
+    ) {
+      previous.end = run.end;
+    } else {
+      result.push({ ...run });
+    }
+  }
+  return result;
+}
+
+function decodeEntities(value) {
+  const named = {
+    amp: "&",
+    apos: "'",
+    gt: ">",
+    lt: "<",
+    nbsp: "\u00a0",
+    quot: '"',
+  };
+  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity) => {
+    if (/^#x/i.test(entity)) return safeCodePoint(Number.parseInt(entity.slice(2), 16), match);
+    if (entity.startsWith("#")) return safeCodePoint(Number.parseInt(entity.slice(1), 10), match);
+    return named[entity.toLowerCase()] ?? match;
+  });
+}
+
+function safeCodePoint(value, fallback) {
+  try {
+    return Number.isInteger(value) && value >= 0 && value <= 0x10ffff
+      ? String.fromCodePoint(value)
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}

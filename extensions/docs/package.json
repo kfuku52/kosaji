@@ -1,0 +1,51 @@
+{
+  "name": "kosaji-cite",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first Zotero-compatible active citations for Google Docs.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:coverage": "node ../../packages/shared/coverage.cjs",
+    "check:syntax": "node scripts/check-syntax.js",
+    "check:licenses": "node scripts/check-licenses.js",
+    "check:privacy": "node scripts/check-package-safety.js",
+    "check:version": "node scripts/check-version.js",
+    "build:extension": "node scripts/build-extension.js",
+    "build:extension:local": "node scripts/build-local-extension.js",
+    "build:picker-site": "node scripts/build-picker-site.js",
+    "build:picker-site:hosted": "node scripts/build-hosted-picker-site.js",
+    "build:validation": "node scripts/build-validation-artifacts.js",
+    "check:picker-deploy": "node scripts/verify-hosted-picker-deploy.js",
+    "validate": "npm run test:tooling && npm run test:coverage && npm run check:syntax && npm run check:types && npm run check:licenses && npm run check:privacy && npm run check:version && npm run build:validation",
+    "package:extension:build": "node scripts/clear-extension-package.js && KOSAJI_DOCS_REQUIRE_PRODUCTION_CONFIG=1 KOSAJI_DOCS_EXTENSION_OUTPUT_DIR=dist/release/extension node scripts/build-extension.js && KOSAJI_DOCS_EXTENSION_BUILD_DIR=dist/release/extension node scripts/package-extension.js",
+    "package:extension": "npm run validate && npm run check:release-version && npm run package:extension:build",
+    "package:extension:local:build": "node scripts/clear-extension-package.js && npm run build:extension:local && node scripts/package-extension.js",
+    "package:extension:local": "npm run validate && npm run package:extension:local:build",
+    "package:companion:build": "node scripts/package-companion.js",
+    "package:companion": "npm run validate && npm run check:release-version && npm run package:companion:build",
+    "package:companion:manual:build": "node scripts/package-manual-companion.js",
+    "package:companion:manual": "npm run validate && npm run check:release-version && npm run package:companion:manual:build",
+    "package": "npm run validate && npm run check:release-version && npm run package:extension:build && npm run package:companion:build",
+    "feasibility:request": "node scripts/generate-feasibility-request.js",
+    "check:release-version": "node scripts/check-version.js --release",
+    "check:types": "tsc -p tsconfig.check.json",
+    "test:tooling": "node --test ../../packages/shared/version-policy.test.cjs",
+    "validate:quick": "npm run test:tooling && npm run check:syntax && npm run check:types && npm run check:licenses && npm run check:privacy && npm run check:version"
+  },
+  "keywords": [
+    "chrome-extension",
+    "google-docs",
+    "zotero",
+    "citations",
+    "mcp"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "npm@11.9.0",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

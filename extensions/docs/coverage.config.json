@@ -1,0 +1,13 @@
+{
+  "roots": [
+    "packages"
+  ],
+  "exclusions": {
+    "packages/extension/src/lib/core.js": "Development-only re-export shim; shipped core modules are measured separately."
+  },
+  "minimum": {
+    "lines": 84,
+    "functions": 87,
+    "branches": 73
+  }
+}

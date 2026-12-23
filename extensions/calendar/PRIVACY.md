@@ -1,0 +1,48 @@
+# Privacy Policy for Kosaji Calendar
+
+Last updated: August 25, 2026
+
+Kosaji Calendar is a local-first Chrome extension that reads upcoming
+Google Calendar events to show a compact day view, warn about meeting risks, and
+open supported meeting links at a user-selected time.
+
+## Data access
+
+Kosaji requests read-only access to Google Calendar events. It uses this access
+to read event times, response states, locations, conference links, descriptions,
+and the minimum attendee state needed for its user-facing features. It does not
+request or cache Calendar attachment links.
+
+## Local storage
+
+Settings may be stored in Chrome sync storage. A short-lived cache of normalized
+upcoming events, scheduled alarms, skipped/opened meeting identifiers,
+short-lived launch claims, and sanitized diagnostics is stored in Chrome local
+storage.
+
+Normalized events, scheduled launch records, launch claims, and opened/skipped
+meeting identifiers are removed no later than 24 hours after the last successful
+Calendar refresh. A simultaneous-meeting choice expires after at most two hours.
+Sanitized diagnostic entries are retained for at most 30 days and are also
+bounded to the latest 100 entries.
+
+Diagnostics do not include event titles, attendee details, meeting URLs, or event
+descriptions. They can be exported only through an explicit user action.
+
+## Data sharing
+
+Kosaji does not operate a developer server, transmit calendar data to Kosaji,
+sell data, use data for advertising, or include telemetry or remote code. Google
+Calendar requests are sent directly from Chrome to Google APIs.
+
+Opening a meeting link sends data to that meeting provider in the same way as
+opening the link manually.
+
+## Data removal
+
+Disconnecting Google in the extension clears cached authorization tokens and
+local calendar state. Removing the extension removes its Chrome storage.
+
+## Contact
+
+For questions, use GitHub Issues. See the security policy in the repository for sensitive reports.

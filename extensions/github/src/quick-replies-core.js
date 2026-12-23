@@ -1,0 +1,271 @@
+(function initKosajiGithubQuickRepliesCore() {
+  "use strict";
+
+  if (readGlobalProperty("KosajiGithubQuickRepliesCore")) return;
+
+  const COMPOSER_SELECTOR = [
+    '[data-testid="comment-composer"] textarea',
+    "#react-issue-comment-composer textarea",
+    "textarea#new_comment_field",
+    'textarea[name="comment[body]"]',
+    'form[action*="/issues/"][action$="/comments"] textarea'
+  ].join(",");
+  const EXISTING_COMMENT_SELECTOR = [
+    '[id^="issuecomment-"]',
+    '[data-testid^="comment-viewer-outer-box-"]',
+    ".js-comment-container",
+    ".review-comment",
+    "[data-review-comment-id]"
+  ].join(",");
+
+  function readGlobalProperty(propertyName) {
+    try {
+      return globalThis[propertyName];
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  function isConversationPath(pathname) {
+    return /^\/[^/]+\/[^/]+\/(?:issues|pull)\/\d+\/?$/.test(String(pathname || ""));
+  }
+
+  function readAttribute(element, name) {
+    try {
+      return element && typeof element.getAttribute === "function"
+        ? element.getAttribute(name)
+        : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function closest(element, selector) {
+    try {
+      return element && typeof element.closest === "function" ? element.closest(selector) : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function isEditableTextarea(element) {
+    const tagName = String(element && element.tagName || "").toLowerCase();
+    return tagName === "textarea" && isEditable(element);
+  }
+
+  function isEditableTitle(element) {
+    return element?.tagName === "INPUT" && element.type === "text" && isEditable(element);
+  }
+
+  function isEditable(element) {
+    return !isEffectivelyDisabled(element) &&
+      !element.readOnly &&
+      !element.hidden &&
+      readAttribute(element, "aria-hidden") !== "true" &&
+      isRendered(element);
+  }
+
+  function isEffectivelyDisabled(element) {
+    if (!element || element.disabled) return true;
+    try {
+      if (typeof element.matches === "function" && element.matches(":disabled")) {
+        return true;
+      }
+    } catch (_error) {
+      // The fieldset fallback covers older or test DOM implementations.
+    }
+    const fieldset = closest(element, "fieldset");
+    return Boolean(fieldset && fieldset.disabled);
+  }
+
+  function isRendered(element) {
+    try {
+      return typeof element.getClientRects !== "function" || element.getClientRects().length > 0;
+    } catch (_error) {
+      return true;
+    }
+  }
+
+  function isMainCommentComposer(textarea) {
+    const id = String(textarea && (textarea.id || readAttribute(textarea, "id")) || "");
+    const form = closest(textarea, "form");
+    const formId = String(form && (form.id || readAttribute(form, "id")) || "");
+    const formClass = String(form && (form.className || readAttribute(form, "class")) || "");
+    const formAction = String(form && (form.action || readAttribute(form, "action")) || "");
+    return id === "new_comment_field" ||
+      formId === "new_comment" ||
+      formId === "new_comment_form" ||
+      /\bjs-new-comment-form\b/.test(formClass) ||
+      /\/issues\/\d+\/comments(?:[?#].*)?$/.test(formAction) ||
+      /\/pull\/\d+\/comment(?:[?#].*)?$/.test(formAction) ||
+      Boolean(closest(textarea, "#react-issue-comment-composer"));
+  }
+
+  function isExistingCommentEditor(textarea) {
+    return !isMainCommentComposer(textarea) && Boolean(closest(textarea, EXISTING_COMMENT_SELECTOR));
+  }
+
+  function composerScore(textarea) {
+    if (
+      !isEditableTextarea(textarea) ||
+      !isMainCommentComposer(textarea) ||
+      isExistingCommentEditor(textarea)
+    ) return -1;
+    let score = 0;
+    const id = String(textarea.id || readAttribute(textarea, "id") || "");
+    const name = String(textarea.name || readAttribute(textarea, "name") || "");
+    const form = closest(textarea, "form");
+    const formId = String(form && (form.id || readAttribute(form, "id")) || "");
+    const formAction = String(form && (form.action || readAttribute(form, "action")) || "");
+    const formClass = String(form && (form.className || readAttribute(form, "class")) || "");
+
+    if (closest(textarea, '[data-testid="comment-composer"]')) score += 120;
+    if (closest(textarea, "#react-issue-comment-composer")) score += 110;
+    if (id === "new_comment_field") score += 100;
+    if (formId === "new_comment") score += 80;
+    if (/\bjs-new-comment-form\b/.test(formClass)) score += 70;
+    if (/\/issues\/\d+\/comments(?:[?#].*)?$/.test(formAction)) score += 60;
+    if (name === "comment[body]") score += 30;
+    return score;
+  }
+
+  function findCommentComposer(documentObject) {
+    let candidates = [];
+    try {
+      candidates = Array.from(documentObject.querySelectorAll(COMPOSER_SELECTOR));
+    } catch (_error) {
+      return null;
+    }
+    let best = null;
+    let bestScore = -1;
+    candidates.forEach((candidate) => {
+      const score = composerScore(candidate);
+      if (score >= bestScore && score >= 0) {
+        best = candidate;
+        bestScore = score;
+      }
+    });
+    return best;
+  }
+
+  function containsComposerCandidate(node, selector = COMPOSER_SELECTOR) {
+    if (!node || Number(node.nodeType || 1) !== 1) return false;
+    try {
+      if (typeof node.matches === "function" && node.matches(selector)) return true;
+      return typeof node.querySelector === "function" && Boolean(node.querySelector(selector));
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function findToolbarAnchor(textarea) {
+    return closest(textarea, "fieldset") || textarea;
+  }
+
+  function boundedSelection(value, maximum, fallback) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.min(maximum, Math.max(0, Math.round(number)));
+  }
+
+  function setNativeValue(field, value) {
+    try {
+      const view = field.ownerDocument?.defaultView;
+      const prototype = (field.tagName === "INPUT" ? view?.HTMLInputElement : view?.HTMLTextAreaElement)?.prototype;
+      const descriptor = prototype && Object.getOwnPropertyDescriptor(prototype, "value");
+      if (descriptor && typeof descriptor.set === "function") {
+        descriptor.set.call(field, value);
+        return;
+      }
+    } catch (_error) {
+      // Direct assignment remains compatible with non-React and test fields.
+    }
+    field.value = value;
+  }
+
+  function createInputEvent(field, insertedText) {
+    const view = field.ownerDocument && field.ownerDocument.defaultView;
+    try {
+      if (view && typeof view.InputEvent === "function") {
+        return new view.InputEvent("input", {
+          bubbles: true,
+          cancelable: false,
+          composed: true,
+          data: insertedText,
+          inputType: "insertText"
+        });
+      }
+    } catch (_error) {
+      // A plain bubbling event is sufficient for older GitHub/browser combinations.
+    }
+    try {
+      const EventConstructor = view && view.Event || Event;
+      return new EventConstructor("input", { bubbles: true, composed: true });
+    } catch (_error) {
+      return { type: "input", bubbles: true };
+    }
+  }
+
+  function insertQuickReply(textarea, replyText) {
+    return isEditableTextarea(textarea) && writeDraft(textarea, replyText, false);
+  }
+
+  function replaceCommentDraft(textarea, body, canReplace) {
+    return isEditableTextarea(textarea) && writeDraft(textarea, body, true, canReplace);
+  }
+
+  function replaceIssueTitle(input, title, canReplace) {
+    return isEditableTitle(input) && writeDraft(input, title, true, canReplace);
+  }
+
+  function writeDraft(field, replyText, replace, canReplace = () => true) {
+    const insertedText = String(replyText == null ? "" : replyText);
+    if (!insertedText) return false;
+    try {
+      if (typeof field.focus === "function") field.focus();
+      if (!canReplace()) return false;
+      let nextValue = insertedText;
+      let nextCaret = insertedText.length;
+      if (!replace) {
+        const currentValue = String(field.value || "");
+        const start = boundedSelection(field.selectionStart, currentValue.length, currentValue.length);
+        const end = boundedSelection(field.selectionEnd, currentValue.length, start);
+        nextValue = currentValue.slice(0, Math.min(start, end)) + insertedText + currentValue.slice(Math.max(start, end));
+        nextCaret += Math.min(start, end);
+      }
+      setNativeValue(field, nextValue);
+      if (typeof field.setSelectionRange === "function") {
+        field.setSelectionRange(nextCaret, nextCaret);
+      } else {
+        field.selectionStart = nextCaret;
+        field.selectionEnd = nextCaret;
+      }
+      if (typeof field.dispatchEvent === "function") {
+        field.dispatchEvent(createInputEvent(field, insertedText));
+      }
+      return true;
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  try {
+    globalThis.KosajiGithubQuickRepliesCore = Object.freeze({
+      COMPOSER_SELECTOR,
+      EXISTING_COMMENT_SELECTOR,
+      containsComposerCandidate,
+      findCommentComposer,
+      findToolbarAnchor,
+      replaceCommentDraft,
+      replaceIssueTitle,
+      isEditableTitle,
+      insertQuickReply,
+      isConversationPath,
+      isEditableTextarea,
+      isRendered,
+      isMainCommentComposer
+    });
+  } catch (_error) {
+    return;
+  }
+})();

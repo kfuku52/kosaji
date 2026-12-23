@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kosaji Fixture</title>
+    <link rel="stylesheet" href="../../src/content.css">
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      body {
+        margin: 32px;
+        color: #202124;
+      }
+
+      .toolbar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 18px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      table {
+        width: min(900px, 100%);
+        border-collapse: collapse;
+        border: 1px solid #dadce0;
+      }
+
+      tr[role="row"] {
+        height: 42px;
+        border-bottom: 1px solid #eee;
+      }
+
+      td {
+        padding: 0 12px;
+      }
+
+      .sender {
+        width: 180px;
+        font-weight: 600;
+      }
+
+      .action-cell {
+        width: 88px;
+        text-align: center;
+      }
+
+      .row-actions {
+        display: flex;
+        justify-content: center;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .archive-button,
+      .delete-button {
+        display: inline-flex;
+        width: 30px;
+        height: 30px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        cursor: pointer;
+      }
+
+      .delete-button::before {
+        content: "Del";
+      }
+
+      .archive-button::before {
+        content: "Arc";
+      }
+
+      .archive-button:hover,
+      .delete-button:hover {
+        background: #f1f3f4;
+      }
+
+      #log {
+        margin-top: 18px;
+        width: min(900px, 100%);
+        min-height: 120px;
+        padding: 12px;
+        border: 1px solid #dadce0;
+        white-space: pre-wrap;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Kosaji Fixture</h1>
+    <div class="toolbar">
+      <button id="insert">Insert new row now</button>
+      <button id="remove">Remove another row now</button>
+      <label>
+        <input id="shift-next" type="checkbox">
+        Insert a new row during the next row-action click
+      </label>
+      <label>
+        <input id="remove-next" type="checkbox">
+        Remove another row during the next row-action click
+      </label>
+    </div>
+    <table aria-label="Inbox">
+      <tbody id="list">
+        <tr class="zA" role="row">
+          <td class="sender" data-legacy-thread-id="thread-a">Ada</td>
+          <td data-legacy-thread-id="thread-a">Quarterly report</td>
+          <td class="action-cell"><ul class="row-actions bqY" role="toolbar"><li class="archive-button bqX brq" data-tooltip="Archive"></li><li class="delete-button bqX bru" data-tooltip="Delete"></li></ul></td>
+        </tr>
+        <tr class="zA" role="row">
+          <td class="sender" data-legacy-thread-id="thread-b">Grace</td>
+          <td data-legacy-thread-id="thread-b">Lab notes</td>
+          <td class="action-cell"><ul class="row-actions bqY" role="toolbar"><li class="archive-button bqX brq" data-tooltip="Archive"></li><li class="delete-button bqX bru" data-tooltip="Delete"></li></ul></td>
+        </tr>
+        <tr class="zA" role="row">
+          <td class="sender" data-legacy-thread-id="thread-c">Katherine</td>
+          <td data-legacy-thread-id="thread-c">Launch checklist</td>
+          <td class="action-cell"><ul class="row-actions bqY" role="toolbar"><li class="archive-button bqX brq" data-tooltip="Archive"></li><li class="delete-button bqX bru" data-tooltip="Delete"></li></ul></td>
+        </tr>
+      </tbody>
+    </table>
+    <div id="log" aria-live="polite"></div>
+
+    <script src="../../src/guard-core.js"></script>
+    <script src="../../src/sender-rules-storage.js"></script>
+    <script src="../../src/content.js"></script>
+    <script>
+      const list = document.getElementById("list");
+      const log = document.getElementById("log");
+      const shiftNext = document.getElementById("shift-next");
+      const removeNext = document.getElementById("remove-next");
+      let insertedCount = 0;
+
+      function write(message) {
+        log.textContent = `${new Date().toLocaleTimeString()} ${message}\n${log.textContent}`;
+      }
+
+      function createRow() {
+        insertedCount += 1;
+        const row = document.createElement("tr");
+        row.className = "zA";
+        row.setAttribute("role", "row");
+        row.innerHTML = `
+          <td class="sender" data-legacy-thread-id="thread-new-${insertedCount}">New Sender ${insertedCount}</td>
+          <td data-legacy-thread-id="thread-new-${insertedCount}">Newly arrived message</td>
+          <td class="action-cell"><ul class="row-actions bqY" role="toolbar"><li class="archive-button bqX brq" data-tooltip="Archive"></li><li class="delete-button bqX bru" data-tooltip="Delete"></li></ul></td>
+        `;
+        return row;
+      }
+
+      function insertNewRow() {
+        list.insertBefore(createRow(), list.firstElementChild);
+        write("Inserted a new row.");
+      }
+
+      function removeAnotherRow(targetRow) {
+        const rows = Array.from(list.querySelectorAll("tr.zA"));
+        const row = rows.find((candidate) => candidate !== targetRow);
+
+        if (!row) {
+          write("No other row was available to remove.");
+          return;
+        }
+
+        const identityNode = row.querySelector("[data-legacy-thread-id]");
+        const id = identityNode ? identityNode.getAttribute("data-legacy-thread-id") : "unknown row";
+        row.remove();
+        write(`Removed ${id}.`);
+      }
+
+      document.getElementById("insert").addEventListener("click", insertNewRow);
+      document.getElementById("remove").addEventListener("click", () => removeAnotherRow(null));
+
+      document.addEventListener(
+        "pointerdown",
+        (event) => {
+          const button = event.target.closest("[data-tooltip='Delete'], [data-tooltip='Archive']");
+
+          if (!button) {
+            return;
+          }
+
+          if (shiftNext.checked) {
+            shiftNext.checked = false;
+            setTimeout(insertNewRow, 0);
+          }
+
+          if (removeNext.checked) {
+            const targetRow = button.closest("tr.zA");
+            removeNext.checked = false;
+            setTimeout(() => removeAnotherRow(targetRow), 0);
+          }
+        },
+        true
+      );
+
+      document.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-tooltip='Delete'], [data-tooltip='Archive']");
+
+        if (!button) {
+          return;
+        }
+
+        const row = button.closest("tr.zA");
+        const identityNode = row.querySelector("[data-legacy-thread-id]");
+        const id = identityNode ? identityNode.getAttribute("data-legacy-thread-id") : "unknown row";
+        const action = button.getAttribute("data-tooltip").toLowerCase();
+        write(`Fixture ${action} handler ran for ${id}.`);
+        row.remove();
+      });
+    </script>
+  </body>
+</html>

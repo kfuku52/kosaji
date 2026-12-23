@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "lib": [
+      "DOM",
+      "ES2022"
+    ],
+    "module": "CommonJS",
+    "noEmit": true,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "strict": false,
+    "target": "ES2022"
+  },
+  "files": [
+    "types/browser-globals.d.ts",
+    "src/guard-defaults.js",
+    "src/copy-rules/account-context.js",
+    "src/copy-rules/settings.js",
+    "src/copy-rules/recipient-state.js",
+    "src/diagnostics.js",
+    "src/storage-change-guard.js",
+    "src/copy-rules/editor-model.js"
+  ]
+}

@@ -1,0 +1,1036 @@
+(function () {
+  "use strict";
+  const api = globalThis.KosajiReplyDraft;
+  const { message: t, getUiLocale } = KosajiI18n;
+  const locale = getUiLocale();
+  const BODY = ".a3s";
+  const EDITOR = globalThis.KosajiGmailComposeBodySelector;
+  const EXPAND_ALL = /^(?:expand all|alle (?:maximieren|ausklappen|erweitern)|expandir tod[oa]s?|développer tout|tout développer|espandi tutto|모두 펼치기|모두 펼치기\s*버튼|alles (?:uitvouwen|uitklappen)|развернуть вс[её]|展开全部|全部展开|展開全部|全部展開|すべて展開|すべてのメールを展開|すべて開く)$/iu;
+  const REPLY_ALL = /^(?:reply(?: to)? all|全員(?:に|へ)返信)(?:$|\s|：|:)|^(?:allen antworten|responder a todos|répondre à tous|rispondi a tutti|allen beantwoorden|ответить всем|전체\s?답장|回复全部|全部回复|全部回覆|回覆所有人)$/iu;
+  const REPLY = /^(?:返信|reply)(?:$|\s+(?:to\b|へ)|：|:)|^(?:antworten|responder|répondre|rispondi|beantwoorden|ответить|답장|回复|回覆)$/iu;
+  const SIGNATURE = '.gmail_signature, [data-smartmail="gmail_signature"]';
+  const QUOTE = '.gmail_quote, .gmail_extra, blockquote, [type="cite"]';
+  // Gmail can render the signature separator outside the signature element.
+  const REPLY_FOOTER = `${SIGNATURE}, .gmail_signature_prefix, ${QUOTE}`;
+  const PROTECTED_REPLY = `${REPLY_FOOTER}, [contenteditable="false"], [hidden], [aria-hidden="true"]`;
+  const MAIL_CONTEXT = '.a3s, .adn, [data-message-id], [data-legacy-message-id], .adx, h2.hP';
+  const ACCOUNT_CONTEXT = 'a[href*="accounts.google.com"], [data-ogsr-up]';
+  let config = api.settings(), loaded = false, operation = null, scanTimer;
+  const controls = new Map();
+  const deferredReplies = new Map();
+  const polishPreviews = new Map();
+  const polishEditorViews = new WeakMap();
+  const editorRevisions = new WeakMap(), composingEditors = new WeakSet();
+  let polishTarget, polishRefreshTimer;
+  let listFormat;
+  function formatList(values) {
+    listFormat ??= new Intl.ListFormat(locale, { type: "conjunction" });
+    return listFormat.format(values);
+  }
+  const MAX_DEFERRED_REPLIES = 10;
+  const backgroundProgress = t("reply_draft_drafting_reply_you_can_open_another");
+  const errors = {
+    extension_reloaded: "reply_draft_error_extension_reloaded",
+    background_unavailable: "reply_draft_error_background_unavailable",
+    native_permission_missing: "reply_draft_error_native_permission_missing",
+    native_api_unavailable: "reply_draft_error_native_api_unavailable",
+    permission_check_failed: "reply_draft_error_permission_check_failed",
+    host_not_found: "reply_draft_error_host_not_found",
+    host_forbidden: "reply_draft_error_host_forbidden",
+    host_start_failed: "reply_draft_error_host_start_failed",
+    host_exited: "reply_draft_error_host_exited",
+    host_io_error: "reply_draft_error_host_io_error",
+    host_unavailable: "reply_draft_error_host_unavailable",
+    cli_missing: "reply_draft_error_cli_missing",
+    not_authenticated: "reply_draft_error_not_authenticated",
+    cli_failed: "reply_draft_error_cli_failed",
+    zoom_auth_required: "reply_draft_error_zoom_auth_required",
+    zoom_access_denied: "reply_draft_error_zoom_access_denied",
+    zoom_api_rejected: "reply_draft_error_zoom_api_rejected",
+    zoom_unavailable: "reply_draft_error_zoom_unavailable",
+    zoom_invalid_plan: "reply_draft_error_zoom_invalid_plan",
+    zoom_creation_uncertain: "reply_draft_error_zoom_creation_uncertain",
+    zoom_meeting_changed: "reply_draft_error_zoom_meeting_changed",
+    zoom_storage_failed: "reply_draft_error_zoom_storage_failed",
+    zoom_busy: "reply_draft_error_zoom_busy",
+    model_unavailable: "reply_draft_error_model_unavailable",
+    helper_update_required: "reply_draft_error_helper_update_required",
+    gmail_cli_missing: "reply_draft_error_gmail_cli_missing",
+    gmail_auth_required: "reply_draft_error_gmail_auth_required",
+    gmail_access_denied: "reply_draft_error_gmail_access_denied",
+    gmail_unavailable: "reply_draft_error_gmail_unavailable",
+    gmail_account_unknown: "reply_draft_error_gmail_account_unknown",
+    gmail_account_mismatch: "reply_draft_error_gmail_account_mismatch",
+    attachment_not_found: "reply_draft_error_attachment_not_found",
+    attachment_missing: "reply_draft_error_attachment_missing",
+    attachment_changed: "reply_draft_error_attachment_changed",
+    attachment_too_large: "reply_draft_error_attachment_too_large",
+    attachment_already_present: "reply_draft_error_attachment_already_present",
+    attachment_editor_changed: "reply_draft_error_attachment_editor_changed",
+    attachment_upload_failed: "reply_draft_error_attachment_upload_failed",
+    cancelled: "reply_draft_error_cancelled",
+    invalid_output: "reply_draft_error_invalid_output",
+    timeout: "reply_draft_error_timeout",
+    too_large: "reply_draft_error_too_large",
+    polish_too_large: "reply_draft_error_polish_too_large",
+    instructions_too_large: "reply_draft_error_instructions_too_large",
+    history_incomplete: "reply_draft_error_history_incomplete",
+    settings_changed: "reply_draft_error_settings_changed",
+    busy: "reply_draft_error_busy",
+    another_draft_open: "reply_draft_another_draft_is_open_close_it",
+    reply_button_missing: "reply_draft_could_not_find_the_reply_button",
+    editor_not_open: "reply_draft_the_reply_editor_did_not_open",
+    polish_reply_unknown: "reply_draft_could_not_identify_the_reply_to",
+    polish_composing: "reply_draft_finish_typing_before_polishing",
+    polish_empty: "reply_draft_enter_some_text_in_the_reply",
+    attachment_selection_empty: "reply_draft_select_the_files_to_attach_update",
+    reply_editor_not_empty: "reply_draft_the_reply_editor_already_contains_text"
+  };
+  // Retain the localized notice even after a reload invalidates Chrome APIs in this tab.
+  const extensionReloaded = t(errors.extension_reloaded);
+  const draftError = code => Object.hasOwn(errors, code) ? t(errors[code]) : "";
+  function visible(el) { return el?.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden"; }
+  function headings(scope) {
+    return [...scope.querySelectorAll("h2.hP")].filter(el => visible(el) && !el.closest(BODY) && !el.closest('[contenteditable="true"]'));
+  }
+  function threadContext(message) {
+    // Gmail keeps earlier threads in hidden DOM caches after navigation.
+    for (let scope = message?.parentElement; scope && scope !== document.body; scope = scope.parentElement) {
+      const found = headings(scope);
+      if (found.length === 1) return { scope, heading: found[0] };
+      if (found.length > 1) return null;
+    }
+    return null;
+  }
+  function subjectIn(thread) { return thread?.heading.textContent.slice(0, 1000) || ""; }
+  function editors() { return [...document.querySelectorAll(EDITOR)].filter(editor => visible(editor) && !editor.closest(BODY)); }
+  function isOnlyEditor(editor) {
+    const open = editors();
+    return open.length === 1 && open[0] === editor;
+  }
+  function hasAuthoredText(editor) {
+    const { SHOW_ELEMENT, SHOW_TEXT, SHOW_CDATA_SECTION, FILTER_ACCEPT, FILTER_REJECT, FILTER_SKIP } = NodeFilter;
+    const walker = document.createTreeWalker(editor, SHOW_ELEMENT | SHOW_TEXT | SHOW_CDATA_SECTION, {
+      acceptNode(node) {
+        if (node.nodeType === 1) return node.matches(REPLY_FOOTER) ? FILTER_REJECT : FILTER_SKIP;
+        return /[^\s\u200b]/u.test(node.data) ? FILTER_ACCEPT : FILTER_SKIP;
+      }
+    });
+    return walker.nextNode() !== null;
+  }
+  function validSource(op, account) {
+    return !op.cancelled && location.href === op.url && visible(op.message) && op.source.isConnected &&
+      messageFor(op.source) === op.message && op.source.innerText === op.sourceText && (account ?? ownAccount()) === op.userEmail &&
+      (!op.identity || guidanceIdentity(op.source, op.userEmail) === op.identity);
+  }
+  function validContext(op, account) {
+    if (!validSource(op, account)) return false;
+    if (!op.history) return true;
+    const thread = threadContext(op.message);
+    if ((thread?.scope ?? null) !== op.scope || subjectIn(thread) !== op.subject) return false;
+    const roots = historyRoots(op.scope || document.body), index = roots.indexOf(op.message);
+    if (!op.scope && roots.length !== 1) return false;
+    if (index + 1 !== op.history.length || !op.history.every((item, i) => item.message === roots[i])) return false;
+    return unchangedHistory(op.history);
+  }
+  function unchangedHistory(history) {
+    return history.every(item => item.body.isConnected && messageFor(item.body) === item.message &&
+      senderLabel(sourceSender(item.message)) === item.sender && messageText(item.body) === item.text);
+  }
+  function messageFor(body) { return body.closest(".adn, [data-message-id], [data-legacy-message-id]"); }
+  function receivedBodies() {
+    return [...document.querySelectorAll(BODY)].filter(body => visible(body) && !body.parentElement.closest(BODY) && !body.closest('[contenteditable="true"]') && messageFor(body));
+  }
+  function historyRoots(scope) {
+    return [...scope.querySelectorAll(".adn, [data-message-id], [data-legacy-message-id], .adx")].filter(el => visible(el) && !el.closest(BODY) && !el.closest('[contenteditable="true"]') && !el.parentElement.closest(".adn, [data-message-id], [data-legacy-message-id], .adx"));
+  }
+  function sourceBody(message) { return [...message.querySelectorAll(BODY)].find(body => visible(body) && messageFor(body) === message && !body.parentElement.closest(BODY) && !body.closest('[contenteditable="true"]')); }
+  function sourceSender(message) {
+    return [...message.querySelectorAll(".gD[email], [email]")].find(el => messageFor(el) === message && !el.closest(BODY) && !el.closest('[contenteditable="true"]'));
+  }
+  function senderLabel(sender) { return (sender?.getAttribute("email")?.trim() || sender?.textContent || "").slice(0, 500); }
+  async function loadHistory(op) {
+    const scope = threadContext(op.message)?.scope;
+    if (!scope) {
+      const roots = historyRoots(document.body);
+      if (roots.length !== 1 || roots[0] !== op.message) throw new Error("history_incomplete");
+      return;
+    }
+    const deadline = Date.now() + 15000, clicked = new Set(); let expandedAll = false;
+    while (validContext(op) && Date.now() < deadline) {
+      const roots = historyRoots(scope), selected = roots.indexOf(op.message);
+      if (selected < 0 || threadContext(op.message)?.scope !== scope) throw new Error("history_incomplete");
+      const earlier = roots.slice(0, selected + 1);
+      if (earlier.length > api.MAX_MESSAGES) throw new Error("too_large");
+      const missing = earlier.filter(el => el.matches(".adx") || !sourceBody(el));
+      if (!missing.length) return;
+      op.ui.status.textContent = t("reply_draft_loading_earlier_messages");
+      // Native controls only: never follow a link or button inside email text.
+      const expandAll = [...scope.querySelectorAll('[role="button"], button')].filter(el => visible(el) && !el.closest(BODY) && !el.closest('[contenteditable="true"]') && !el.closest('.kosaji-draft-tools') && EXPAND_ALL.test((el.getAttribute("aria-label") || el.getAttribute("data-tooltip") || "").replace(/\s+/g, " ").trim()));
+      if (expandAll.length === 1 && !clicked.has(expandAll[0])) { clicked.add(expandAll[0]); expandedAll = true; expandAll[0].click(); }
+      else if (!expandedAll) {
+        for (const message of missing) {
+          if (message.matches(".adx")) throw new Error("history_incomplete");
+          const headers = [...message.querySelectorAll(".aju")].filter(el => visible(el) && messageFor(el) === message && !el.closest(BODY));
+          if (headers.length !== 1) throw new Error("history_incomplete");
+          if (!clicked.has(headers[0])) { clicked.add(headers[0]); headers[0].click(); }
+        }
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (!op.cancelled) throw new Error("history_incomplete");
+  }
+  function ownAccount() {
+    const detector = globalThis.KosajiGmailAccountContext;
+    if (!detector) return "";
+    const account = detector.detectCurrentGmailAccount({ querySelectorAll(selector) { return [...document.querySelectorAll(selector)].filter(el => !el.closest(BODY) && !el.closest('[contenteditable="true"]') && !el.closest('.kosaji-draft-tools')); } }, location);
+    return account.status === "found" ? account.email.trim().toLowerCase() : "";
+  }
+  function guidanceIdentity(body, account) {
+    if (!account) return "";
+    const message = messageFor(body);
+    const id = message?.getAttribute("data-legacy-message-id") || message?.getAttribute("data-message-id");
+    return id && /^[#\w:-]{1,200}$/.test(id) ? JSON.stringify([account, id]) : "";
+  }
+  async function guidanceStorageKey(identity) {
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+    return `kosajiReplyGuidance:${[...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
+  }
+  async function restoreGuidance(account, entries) {
+    try {
+      const keys = await Promise.all(entries.map(([, ui]) => ui.guidanceKey));
+      const saved = await chrome.storage.local.get(keys);
+      if (ownAccount() !== account) return;
+      for (const [index, [body, ui]] of entries.entries()) {
+        if (ui.guidanceEdited || !body.isConnected || controls.get(body) !== ui || guidanceIdentity(body, account) !== ui.identity) continue;
+        const value = saved[keys[index]];
+        if (typeof value === "string" && value.length <= ui.instructions.maxLength) ui.instructions.value = value;
+      }
+    } catch {
+      // The fields still work if local storage is unavailable.
+    } finally {
+      for (const [body, ui] of entries) {
+        ui.restoring = false;
+        updateDraftControls(body, ui);
+      }
+    }
+  }
+  function saveGuidance(body, ui) {
+    if (!ui.guidanceKey || !body.isConnected || guidanceIdentity(body, ownAccount()) !== ui.identity) return;
+    const value = ui.instructions.value;
+    if (value.length > ui.instructions.maxLength) return;
+    void ui.guidanceKey.then(key => value ? chrome.storage.local.set({ [key]: value }) : chrome.storage.local.remove(key))
+      .catch(() => { /* Keep the live input even if the extension was reloaded. */ });
+  }
+  function closingExcerpt(body) {
+    let text = body.innerText;
+    for (const quote of body.querySelectorAll('.gmail_quote, blockquote, [type="cite"]')) {
+      const quoted = quote.innerText?.trim(), index = quoted ? text.indexOf(quoted) : -1;
+      if (index >= 0) text = text.slice(0, index);
+    }
+    const quotedLine = /^(?:\s*>|On .+wrote:|.+さんは書きました:)/m.exec(text);
+    if (quotedLine) text = text.slice(0, quotedLine.index);
+    return text.trim().slice(-800);
+  }
+  function quotedText(node, excluded) {
+    if (node.nodeType === 3) return node.textContent;
+    if (node.nodeType && node.nodeType !== 1) return "";
+    if (node.matches?.('script, style, button, [role="button"], .kosaji-draft-tools') || excluded && node.matches?.(excluded)) return "";
+    if (node.tagName === "BR") return "\n";
+    if (!excluded) {
+      const text = node.childNodes ? [...node.childNodes].map(child => quotedText(child)).join("") : node.textContent;
+      return /^(?:DIV|P|LI|BLOCKQUOTE|TR|H[1-6])$/.test(node.tagName) ? `${text}\n` : text;
+    }
+    if (hiddenDraftElement(node)) return "";
+    let text = "";
+    for (const child of node.childNodes || []) {
+      const part = quotedText(child, excluded);
+      if (part && text && !text.endsWith("\n") && /^(?:DIV|P|LI|TR|H[1-6])$/.test(child.tagName)) text += "\n";
+      text += part;
+    }
+    if (!node.childNodes) text = node.textContent;
+    return /^(?:DIV|P|LI|TR|H[1-6])$/.test(node.tagName) && !text.endsWith("\n") ? `${text}\n` : text;
+  }
+  function messageText(body) {
+    const hidden = [...body.querySelectorAll('.gmail_quote, .gmail_extra, blockquote')].filter(quote => !visible(quote));
+    const hiddenQuotes = hidden.filter(quote => !hidden.some(parent => parent !== quote && parent.contains(quote)));
+    const history = hiddenQuotes.map(quote => quotedText(quote)).filter(text => text.trim());
+    return body.innerText.trim() + (history.length ? `\n\nQuoted history:\n${history.join("\n\n")}` : "");
+  }
+  function context(op) {
+    const thread = threadContext(op.message), scope = thread?.scope ?? null;
+    const roots = scope ? historyRoots(scope) : [op.message], index = roots.indexOf(op.message);
+    if (index < 0) throw new Error("history_incomplete");
+    const account = op.userEmail;
+    op.history = []; op.scope = scope;
+    op.subject = subjectIn(thread);
+    return roots.slice(0, index + 1).map(message => {
+      const body = sourceBody(message);
+      if (!body) throw new Error("history_incomplete");
+      const sender = sourceSender(message), label = senderLabel(sender);
+      const email = (sender?.getAttribute("email") || "").trim(), fromUser = !!account && !!sender?.matches('.gD[email]') && email.toLowerCase() === account;
+      const text = messageText(body);
+      op.history.push({ body, text, message, sender: label });
+      return { sender: label, body: text, fromUser, ...(fromUser ? { signatureClosing: closingExcerpt(body) } : {}) };
+    });
+  }
+  function findReply(message) {
+    function replyType(el) {
+      if (!visible(el) || el.disabled || el.getAttribute("aria-disabled") === "true" || el.closest(".kosaji-draft-tools") || el.closest(BODY) || el.closest('[contenteditable="true"]')) return 0;
+      const label = (el.getAttribute("aria-label") || el.getAttribute("data-tooltip") || el.textContent).replace(/\s+/g, " ").trim();
+      if (REPLY_ALL.test(label)) return 2;
+      return REPLY.test(label) ? 1 : 0;
+    }
+    function choose(candidates) {
+      if (candidates.length === 1) return candidates[0];
+      // Gmail can repeat the same action in a message's header and footer.
+      return candidates.find(el => (el.hasAttribute("aria-label") || el.hasAttribute("data-tooltip")) && messageFor(el) === message) || null;
+    }
+    const candidates = [...message.querySelectorAll('[role="button"], [role="link"], button')].filter(el => messageFor(el) === message && replyType(el));
+    const all = candidates.filter(el => replyType(el) === 2);
+    if (all.length) return choose(all);
+    // Reply all preserves Gmail's To/Cc recipients regardless of its default
+    // reply setting. Check the thread footer before choosing a header Reply.
+    // Only use a thread footer for its last message, including collapsed ones;
+    // an older expanded message must never reply to a newer collapsed message.
+    let footer = [];
+    const selector = message.matches(".adn") ? ".adn" : message.matches("[data-message-id]") ? "[data-message-id]" : "[data-legacy-message-id]";
+    for (let scope = message.parentElement; scope && scope !== document.body; scope = scope.parentElement) {
+      if (headings(scope).length !== 1) continue;
+      const messages = [...scope.querySelectorAll(selector)].filter(el => visible(el) && !el.closest(BODY) && !el.closest('[contenteditable="true"]'));
+      if (messages.at(-1) !== message) break;
+      footer = [...scope.querySelectorAll('.amn [role="link"], .amn [role="button"], .amn button')].filter(el => (!messageFor(el) || messageFor(el) === message) && replyType(el));
+      break;
+    }
+    const footerAll = footer.filter(el => replyType(el) === 2);
+    if (footerAll.length) return choose(footerAll);
+    return choose(candidates) || choose(footer);
+  }
+  function send(request) {
+    return new Promise(resolve => {
+      const connectionError = error => ({ ok: false, error: /extension context invalidated/i.test(error?.message || "") ? "extension_reloaded" : "background_unavailable" });
+      try { chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", request }, result => {
+        const error = chrome.runtime.lastError;
+        resolve(error ? connectionError(error) : result || { ok: false, error: "background_unavailable" });
+      }); } catch (error) { resolve(connectionError(error)); }
+    });
+  }
+  function cancel(reason) {
+    const op = operation;
+    if (!op || op.cancelled) return;
+    const activeControls = [...controls].filter(([body, ui]) => activeDraft(body, ui) === op);
+    const notice = reason + (op.zoomFlow && op.sent ? t("reply_draft_zoom_may_already_have_created_the") : "");
+    op.cancelled = true;
+    op.ui.status.textContent = notice;
+    operation = null;
+    updateDraftControls(op.source, op.ui);
+    for (const [body, ui] of activeControls) {
+      ui.status.textContent = notice;
+      updateDraftControls(body, ui);
+    }
+    scheduleScan();
+    if (op.sent) {
+      try { chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", cancel: true, request: { id: op.id } }, () => { void chrome.runtime.lastError; }); }
+      catch { /* A reloaded extension has already closed its native connection. */ }
+    }
+  }
+  function checkDraftContext(op, account) {
+    if (operation !== op || op.cancelled) return false;
+    account ??= ownAccount();
+    // Gmail can replace a thread without unloading the tab. Keep the request,
+    // but never let its result write to an editor after that transition.
+    if (op.waitingInBackground && (location.href !== op.url || !visible(op.source))) {
+      if (op.identity && (!account || account === op.userEmail) && location.href.split(/[?#]/, 1)[0] === op.url.split(/[?#]/, 1)[0]) {
+        op.deferInsertion = true;
+        return true;
+      }
+    } else if (validContext(op, account)) return true;
+    cancel(t("reply_draft_the_email_changed_or_different_email"));
+    return false;
+  }
+  function listenForEdits(event) {
+    const op = operation, editor = event.target.closest?.(EDITOR);
+    if (!editor) return;
+    if (event.type === "compositionstart") composingEditors.add(editor);
+    if (event.type === "compositionend") composingEditors.delete(editor);
+    if (editorRevisions.has(editor)) editorRevisions.set(editor, editorRevisions.get(editor) + 1);
+    if (polishTarget?.editor === editor) {
+      const { body, ui } = polishTarget;
+      if (event.type === "input" || event.type === "compositionend") invalidatePolishEditor(editor);
+      else if (event.type === "compositionstart") updateDraftControls(body, ui);
+      if (ui.polishPanel?.entry.editor.deref() === editor) {
+        ui.polishPanel.apply.disabled = true;
+        const note = t("reply_draft_the_draft_was_edited_you_can");
+        if (ui.polishPanel.note.textContent !== note) ui.polishPanel.note.textContent = note;
+      }
+    }
+    if (!op || op.inserting || op.kind === "polish") return;
+    if (op.waitingInBackground && (editor !== op.editor || !validSource(op))) {
+      op.deferInsertion = true;
+      return;
+    }
+    cancel(t("reply_draft_drafting_stopped_because_the_reply_was"));
+  }
+  for (const type of ["beforeinput", "input", "compositionstart", "paste", "drop"]) document.addEventListener(type, listenForEdits, true);
+  document.addEventListener("compositionend", listenForEdits, true);
+  document.addEventListener("pointerdown", event => {
+    if (!operation || !event.isTrusted || operation.ui.root.contains(event.target)) return;
+    if (operation.waitingInBackground) operation.deferInsertion = true;
+    else cancel(t("reply_draft_drafting_stopped_because_another_action_started"));
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (!operation || !event.isTrusted) return;
+    if (operation.waitingInBackground) operation.deferInsertion = true;
+    else cancel(t("reply_draft_drafting_stopped_after_keyboard_input_your"));
+  }, true);
+  document.addEventListener("visibilitychange", () => {
+    if (operation?.waitingInBackground && document.hidden) operation.deferInsertion = true;
+  });
+  window.addEventListener("hashchange", () => {
+    if (operation?.waitingInBackground) {
+      operation.deferInsertion = true;
+      checkDraftContext(operation);
+    } else cancel(t("reply_draft_drafting_stopped_because_different_email_opened"));
+    scheduleScan();
+  });
+  window.addEventListener("pagehide", () => cancel(t("reply_draft_drafting_stopped_because_you_left_the")));
+  function existingReplyEditor(message, source, ui, existing) {
+    if (existing.length !== 1 || !message) return null;
+    const editor = existing[0];
+    if (editor.closest(BODY)) return null;
+    // Gmail restores inline drafts next to .adn inside the same message item.
+    // Require that item to contain just this message before accepting its editor.
+    if (message.contains(editor)) return editor;
+    const item = message.closest('.h7[role="listitem"]');
+    if (item?.contains(editor) && item.querySelectorAll(".adn").length === 1 && item.querySelector(".adn") === message) return editor;
+    // A failed connection can leave the reply we opened outside the message.
+    // Retry only that exact editor while its original source is unchanged.
+    return ui.editor === editor && ui.editorUrl === location.href && ui.editorSource === source.innerText ? editor : null;
+  }
+  async function getEditor(op) {
+    const existing = editors();
+    if (existing.length && !existingReplyEditor(op.message, op.source, op.ui, existing)) throw new Error("another_draft_open");
+    if (!existing.length) {
+      const reply = findReply(op.message);
+      if (!reply) throw new Error("reply_button_missing");
+      reply.click();
+    }
+    let last = null, html = "", stableSince = 0;
+    const deadline = Date.now() + 5000;
+    // Mail mutations trigger context checks, and the caller revalidates the
+    // exchange before dispatch. Poll only for compose readiness and navigation.
+    while (Date.now() < deadline && !op.cancelled && location.href === op.url) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const found = editors();
+      if (found.length !== 1) { last = null; continue; }
+      const pending = ["data-kosaji-reply-subject-pending", "data-kosaji-copy-rules-pending"].some(name => document.documentElement.getAttribute(name) === "true");
+      const nextHtml = found[0].innerHTML;
+      if (found[0] !== last || nextHtml !== html || pending) { last = found[0]; html = nextHtml; stableSince = Date.now(); }
+      if (!pending && Date.now() - stableSince >= 1000) return last;
+    }
+    throw new Error("editor_not_open");
+  }
+  function preserveResult(ui, body, reason = t("reply_draft_the_reply_editor_changed_so_the")) {
+    ui.status.textContent = reason + t("reply_draft_you_can_review_and_copy_the");
+    ui.result?.remove();
+    const area = document.createElement("textarea"); area.readOnly = true; area.value = body;
+    area.setAttribute("aria-label", t("reply_draft_generated_reply")); ui.result = area; ui.root.append(area);
+  }
+  function showDeferredReply(ui, reply) {
+    if (ui.shownReply?.entry === reply) return;
+    if (reply.body) preserveResult(ui, reply.body, reply.reason);
+    else ui.status.textContent = reply.reason;
+    ui.shownReply = { entry: reply, area: reply.body ? ui.result : null, status: ui.status.textContent };
+  }
+  function syncDeferredReply(body, ui) {
+    const shown = ui.shownReply, reply = deferredReplies.get(ui.identity) || shown?.entry;
+    if (!reply || !visible(body)) return;
+    if (matchesDeferredSource(body, reply)) {
+      showDeferredReply(ui, reply);
+    } else if (shown) {
+      if (shown.area && ui.result === shown.area) {
+        shown.area.remove();
+        ui.result = null;
+      }
+      if (ui.status.textContent === shown.status) ui.status.textContent = t("reply_draft_the_original_email_changed_the_generated");
+      ui.shownReply = null;
+    }
+  }
+  function matchesDeferredSource(body, reply) {
+    if (body.innerText !== reply.sourceText) return false;
+    const message = messageFor(body);
+    if (senderLabel(sourceSender(message)) !== reply.sender) return false;
+    return subjectIn(threadContext(message)) === reply.subject && messageText(body) === reply.messageText;
+  }
+  function deferReply(op, reason, body) {
+    const selected = op.history.at(-1);
+    const reply = { sourceText: op.sourceText, subject: op.subject, sender: selected.sender, messageText: selected.text, reason, body };
+    if (op.identity) {
+      const previous = deferredReplies.get(op.identity);
+      if (!body && previous?.messageText === reply.messageText && previous.sender === reply.sender && previous.subject === reply.subject) reply.body = previous.body;
+      rememberPreview(deferredReplies, op.identity, reply);
+      scheduleScan();
+    }
+    if (validSource(op) && op.ui.root.isConnected) showDeferredReply(op.ui, reply);
+  }
+  function rememberPreview(cache, identity, entry) {
+    cache.delete(identity);
+    cache.set(identity, entry);
+    if (cache.size > MAX_DEFERRED_REPLIES) cache.delete(cache.keys().next().value);
+  }
+  function activeDraft(body, ui) {
+    const op = operation;
+    if (op?.ui === ui) return op;
+    if (op?.waitingInBackground && op.identity && op.identity === ui.identity && op.sourceText === body.innerText) return op;
+    return null;
+  }
+  function updateDraftControls(body, ui) {
+    const op = activeDraft(body, ui);
+    const disabled = Boolean(ui.restoring || ui.connectionInvalid || op);
+    if (ui.button.disabled !== disabled) ui.button.disabled = disabled;
+    const label = op?.kind === "draft" ? t("reply_draft_drafting") : t("reply_draft_action");
+    if (ui.button.textContent !== label) ui.button.textContent = label;
+    const polishDisabled = disabled || !ui.hasPolishText || composingEditors.has(ui.polishEditor);
+    if (ui.polish.disabled !== polishDisabled) ui.polish.disabled = polishDisabled;
+    const polishLabel = op?.kind === "polish" ? t("reply_draft_polishing") : t("reply_draft_polish_action");
+    if (ui.polish.textContent !== polishLabel) ui.polish.textContent = polishLabel;
+    if (ui.stop.hidden !== !op) ui.stop.hidden = !op;
+    const progress = op?.kind === "polish" ? t("reply_draft_polishing_your_reply_you_can_open") : backgroundProgress;
+    if (op && op.ui !== ui && ui.status.textContent !== progress) ui.status.textContent = progress;
+  }
+  function polishText(editor) {
+    return quotedText(editor, PROTECTED_REPLY).trim();
+  }
+  function hiddenDraftElement(node) {
+    const style = getComputedStyle(node);
+    return style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
+      style.opacity === "0" || style.contentVisibility === "hidden";
+  }
+  function hasDraftText(text) { return !!text.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim(); }
+  function plainReplyNode(node) {
+    if (node.nodeType === 3) return true;
+    if (node.nodeType !== 1 || !node.matches("div, p, br, span") || hiddenDraftElement(node)) return false;
+    if (node.attributes.length) {
+      const marker = node.textContent;
+      return node.tagName === "SPAN" && node.attributes.length === 1 && node.style.length === 2 &&
+        node.style.color === "rgb(197, 34, 31)" && node.style.fontWeight === "700" &&
+        node.childNodes.length === 1 && node.firstChild.nodeType === 3 && api.replyMarkers(marker)[0] === marker;
+    }
+    return [...node.childNodes].every(plainReplyNode);
+  }
+  function polishPrefix(editor) {
+    const nodes = [...editor.childNodes];
+    let end = nodes.length;
+    for (const [index, node] of nodes.entries()) {
+      if (node.nodeType === 1 && (node.matches(PROTECTED_REPLY) || node.querySelector(PROTECTED_REPLY))) {
+        // A wrapper containing both draft text and a signature has no safe
+        // top-level boundary. Keep the preview available for manual copying.
+        if (hasDraftText(polishText(node))) return null;
+        if (end === nodes.length) end = index;
+      } else if (!plainReplyNode(node) || index >= end && hasDraftText(polishText(node))) return null;
+    }
+    while (end > 0 && !hasDraftText(polishText(nodes[end - 1]))) end--;
+    if (!end) return null;
+    const snapshot = JSON.stringify(nodes.slice(0, end).map(node => node.nodeType === 3 ? node.data : [node.outerHTML]));
+    return snapshot.length <= 120000 ? { end, snapshot } : null;
+  }
+  function polishEditorView(editor) {
+    let view = polishEditorViews.get(editor);
+    if (!view) {
+      view = { hasText: hasDraftText(polishText(editor)) };
+      polishEditorViews.set(editor, view);
+    }
+    return view;
+  }
+  function cachedPolishPrefix(editor) {
+    const view = polishEditorView(editor);
+    if (!Object.hasOwn(view, "prefix")) view.prefix = polishPrefix(editor);
+    return view.prefix;
+  }
+  function invalidatePolishEditor(editor) {
+    polishEditorViews.delete(editor);
+    if (polishRefreshTimer) return;
+    polishRefreshTimer = setTimeout(() => {
+      polishRefreshTimer = null;
+      const target = polishTarget;
+      if (!target || !config.enabled) return;
+      if (!visible(target.editor)) { scheduleScan(); return; }
+      refreshPolishButton(target.body, target.ui, target.editor);
+      if (target.ui.polishPanel) syncPolishPreview(target.body, target.ui, target.editor, ownAccount());
+    }, 0);
+  }
+  function observePolishTarget(target) {
+    if (polishTarget?.editor !== target?.editor) {
+      polishObserver.disconnect();
+      if (target) polishObserver.observe(target.editor, { childList: true, subtree: true, characterData: true, attributes: true });
+    }
+    polishTarget = target;
+  }
+  function refreshPolishButton(body, ui, editor) {
+    ui.polishEditor = editor;
+    ui.hasPolishText = !!editor && polishEditorView(editor).hasText;
+    if (ui.polish.hidden !== !editor) ui.polish.hidden = !editor;
+    updateDraftControls(body, ui);
+  }
+  function polishChange(entry, editor, readPrefix = cachedPolishPrefix) {
+    if (entry.markersChanged) return t("reply_draft_confirmation_markers_changed_review_the_suggestion");
+    if (entry.numbersChanged) return t("reply_draft_numbers_such_as_dates_or_amounts");
+    if (!entry.identity) return t("reply_draft_could_not_verify_the_email_and");
+    if (!entry.prefix) return t("reply_draft_copy_the_suggestion_to_preserve_the");
+    if (!editor || entry.editor.deref() !== editor || composingEditors.has(editor) ||
+        editorRevisions.get(editor) !== entry.revision || readPrefix(editor)?.snapshot !== entry.prefix.snapshot) {
+      return t("reply_draft_the_original_reply_editor_changed_you");
+    }
+    return "";
+  }
+  function currentPolishSource(body, ui, entry, account) {
+    return visible(body) && controls.get(body) === ui && ui.root.parentElement === body.parentElement && location.href === entry.url &&
+      account === entry.account && guidanceIdentity(body, account) === entry.identity && matchesPolishMail(body, entry);
+  }
+  function matchesPolishMail(body, entry) {
+    if (body.innerText !== entry.sourceText) return false;
+    const message = messageFor(body);
+    return senderLabel(sourceSender(message)) === entry.sender && subjectIn(threadContext(message)) === entry.subject;
+  }
+  function closePolishPreview(ui, entry) {
+    if (polishPreviews.get(entry.identity) === entry) polishPreviews.delete(entry.identity);
+    if (ui.polishEntry === entry) ui.polishEntry = null;
+    ui.polishPanel?.root.remove();
+    ui.polishPanel = null;
+  }
+  function applyPolish(body, ui, entry) {
+    if (operation || !chrome.runtime?.id) return;
+    if (!currentPolishSource(body, ui, entry, ownAccount())) { scheduleScan(); return; }
+    const find = () => existingReplyEditor(messageFor(body), body, ui, editors());
+    const editor = find();
+    if (polishChange(entry, editor, polishPrefix)) { if (editor) polishEditorViews.delete(editor); syncPolishPreview(body, ui, editor, entry.account); return; }
+    editor.focus();
+    if (!currentPolishSource(body, ui, entry, ownAccount()) || find() !== editor || polishChange(entry, editor, polishPrefix)) {
+      polishEditorViews.delete(editor);
+      syncPolishPreview(body, ui, find(), ownAccount());
+      return;
+    }
+    const range = document.createRange();
+    const first = editor.childNodes[0], last = editor.childNodes[entry.prefix.end - 1];
+    range.setStart(first, 0);
+    range.setEnd(last, last.nodeType === 3 ? last.data.length : last.childNodes.length);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    // A single native edit preserves Gmail/Chrome's undo history. The range
+    // ends inside the last authored node so Chrome cannot merge the following
+    // signature block into the replacement.
+    const { html } = api.replyMarkup(entry.proposal);
+    const changed = document.execCommand("insertHTML", false, html);
+    if (!changed) {
+      ui.polishPanel.note.textContent = t("reply_draft_could_not_apply_the_suggestion_you");
+      return;
+    }
+    closePolishPreview(ui, entry);
+    ui.status.textContent = t("reply_draft_suggestion_applied_use_or_ctrl_to");
+    polishEditorViews.delete(editor);
+    refreshPolishButton(body, ui, editor);
+  }
+  function syncPolishPreview(body, ui, editor, account) {
+    const entry = ui.identity ? polishPreviews.get(ui.identity) : ui.polishEntry;
+    if (!entry || !currentPolishSource(body, ui, entry, account)) {
+      if (ui.status.textContent === ui.polishNotice?.reason ||
+          ui.polishPanel && ui.status.textContent === t("reply_draft_suggested_revision_is_ready")) {
+        ui.status.textContent = t("reply_draft_the_suggestion_was_hidden_because_the");
+      }
+      ui.polishNotice = null;
+      ui.polishPanel?.root.remove();
+      ui.polishPanel = null;
+      return;
+    }
+    if (entry.notice && ui.polishNotice !== entry.notice && !activeDraft(body, ui)) {
+      ui.polishNotice = entry.notice;
+      ui.status.textContent = entry.notice.reason;
+    }
+    if (!entry.proposal) { ui.polishPanel?.root.remove(); ui.polishPanel = null; return; }
+    if (ui.polishPanel?.entry !== entry) {
+      ui.polishPanel?.root.remove();
+      const root = document.createElement("section");
+      root.className = "kosaji-polish-preview";
+      root.setAttribute("aria-label", t("reply_draft_suggested_reply_revision"));
+      const original = document.createElement("textarea"), proposal = document.createElement("textarea");
+      original.value = entry.original;
+      proposal.value = entry.proposal;
+      for (const [title, field] of [[t("reply_draft_original_text"), original], [t("reply_draft_suggested_revision"), proposal]]) {
+        const label = document.createElement("label"), caption = document.createElement("span");
+        caption.textContent = title; field.readOnly = true;
+        label.append(caption, field); root.append(label);
+      }
+      const actions = document.createElement("div"), copyStatus = document.createElement("span"), note = document.createElement("p");
+      const apply = document.createElement("button"), copy = document.createElement("button"), dismiss = document.createElement("button");
+      actions.className = "kosaji-polish-actions";
+      apply.type = copy.type = dismiss.type = "button";
+      apply.textContent = t("reply_draft_apply_to_draft"); copy.textContent = t("reply_draft_polish_copy"); dismiss.textContent = t("reply_draft_close_suggestion");
+      copyStatus.setAttribute("role", "status");
+      note.setAttribute("aria-live", "polite");
+      apply.addEventListener("click", event => { if (event.isTrusted && ui.polishPanel?.entry === entry) applyPolish(body, ui, entry); });
+      const isCurrent = () => root.isConnected && ui.polishPanel?.root === root && currentPolishSource(body, ui, entry, ownAccount());
+      copy.addEventListener("click", async event => {
+        if (!event.isTrusted || !isCurrent()) return;
+        copyStatus.textContent = "";
+        try {
+          await navigator.clipboard.writeText(entry.proposal);
+          copyStatus.textContent = t("reply_draft_polish_copied");
+        } catch {
+          if (!isCurrent()) return;
+          proposal.focus();
+          proposal.select();
+          copyStatus.textContent = t("reply_draft_suggestion_selected_press_or_ctrl_to");
+        }
+      });
+      dismiss.addEventListener("click", event => { if (event.isTrusted && ui.polishPanel?.entry === entry) closePolishPreview(ui, entry); });
+      actions.append(apply, copy, dismiss, copyStatus);
+      root.append(actions, note); ui.root.append(root);
+      ui.polishPanel = { entry, root, apply, note };
+      if (!entry.notice && !activeDraft(body, ui)) ui.status.textContent = t("reply_draft_suggested_revision_is_ready");
+    }
+    const reason = polishChange(entry, editor);
+    const { apply, note } = ui.polishPanel;
+    apply.disabled = !!reason || !!operation;
+    const text = reason || t("reply_draft_review_the_suggestion_then_select_apply");
+    if (note.textContent !== text) note.textContent = text;
+  }
+  function insert(editor, text) {
+    editor.focus();
+    // An explicit paragraph keeps Chrome from inserting into the existing
+    // signature's first block, even when the selection starts at editor offset 0.
+    const paragraph = document.createElement("div"); paragraph.append(document.createElement("br"));
+    editor.insertBefore(paragraph, editor.firstChild);
+    const range = document.createRange(); range.selectNodeContents(paragraph); range.collapse(true);
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    const before = editor.innerHTML;
+    const markup = api.replyMarkup(text), html = `${markup.html}<br><br>`;
+    const done = document.execCommand(markup.count ? "insertHTML" : "insertText", false, markup.count ? html : `${text}\n\n`);
+    if (!done && editor.innerHTML === before) {
+      // Only our escaped formatter creates HTML; generated text cannot create
+      // links, images, scripts, or arbitrary attributes in the Gmail editor.
+      const template = document.createElement("template"); template.innerHTML = html;
+      range.insertNode(template.content);
+    }
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+    return markup.count;
+  }
+  function clearAttachmentChoices(ui) { ui.attachmentChoices?.remove(); ui.attachmentChoices = null; ui.choicesContext = null; }
+  function showAttachmentChoices(op, result) {
+    const candidates = KosajiReplyAttachments.catalog(result.candidates);
+    clearAttachmentChoices(op.ui);
+    const group = document.createElement("fieldset"), legend = document.createElement("legend");
+    group.className = "kosaji-draft-attachments"; legend.textContent = t("reply_draft_select_files_to_attach"); group.append(legend);
+    for (const item of candidates) {
+      const label = document.createElement("label"), check = document.createElement("input"), text = document.createElement("span");
+      check.type = "checkbox"; check.value = item.key;
+      check.addEventListener("change", () => { if (operation?.ui === op.ui) cancel(t("reply_draft_the_attachment_selection_changed_retry_with")); });
+      text.textContent = `${item.filename}（${(item.size / 1024).toFixed(1)} KB） — ${item.subject} ／ ${item.sender} ／ ${item.date}`;
+      label.append(check, text); group.append(label);
+    }
+    op.ui.attachmentChoices = group; op.ui.choicesContext = { source: op.sourceText, url: op.url, guidance: op.replyInstructions, settings: JSON.stringify(config) };
+    op.ui.root.append(group);
+    op.ui.status.textContent = t("reply_draft_the_ai_could_not_identify_the");
+  }
+  function startOperation(source, ui, event, kind) {
+    if (!event.isTrusted || operation || !loaded || !config.enabled || ui.restoring) return;
+    const account = ownAccount();
+    if (guidanceIdentity(source, account) !== ui.identity) { scheduleScan(); return; }
+    // Reloading an extension leaves its injected DOM and event handlers in
+    // existing Gmail tabs, but invalidates their runtime. Stop before opening
+    // a reply or expanding mail; only a full tab reload can reconnect them.
+    if (!chrome.runtime?.id) {
+      ui.connectionInvalid = true;
+      ui.status.textContent = extensionReloaded;
+      updateDraftControls(source, ui);
+      return;
+    }
+    const op = { id: crypto.randomUUID(), kind, source, sourceText: source.innerText, message: messageFor(source), url: location.href, ui, identity: ui.identity, userEmail: account, replyInstructions: ui.instructions.value, cancelled: false, sent: false };
+    operation = op; updateDraftControls(source, ui);
+    if (ui.polishPanel) ui.polishPanel.apply.disabled = true;
+    return op;
+  }
+  function finishOperation(op) {
+    if (operation === op) operation = null;
+    updateDraftControls(op.source, op.ui);
+    scheduleScan();
+  }
+  function aiRequest(op) {
+    return { version: 1, type: op.kind, id: op.id, provider: config.provider, model: config.models[config.provider], effort: config.efforts[config.provider],
+      instructions: config.instructions, replyInstructions: op.replyInstructions };
+  }
+  function rememberPolishFailure(entry, reason) {
+    const { identity, url, account, sourceText, sender, subject } = entry;
+    const previous = polishPreviews.get(identity);
+    const sameMessage = previous && previous.url === url && previous.sourceText === sourceText &&
+      previous.sender === sender && previous.subject === subject;
+    const cached = sameMessage ? previous : { identity, url, account, sourceText, sender, subject };
+    cached.notice = { reason };
+    rememberPreview(polishPreviews, identity, cached);
+  }
+  async function polish(source, ui, event) {
+    const op = startOperation(source, ui, event, "polish");
+    if (!op) return;
+    let entry;
+    try {
+      const editor = existingReplyEditor(op.message, source, ui, editors());
+      if (!editor || sourceBody(op.message) !== source || ui.root.parentElement !== source.parentElement) throw new Error("polish_reply_unknown");
+      if (composingEditors.has(editor)) throw new Error("polish_composing");
+      const original = polishText(editor);
+      if (!hasDraftText(original)) throw new Error("polish_empty");
+      const request = { ...aiRequest(op), draftBody: original };
+      api.nativeRequest(request);
+      const revision = editorRevisions.get(editor) ?? 0;
+      editorRevisions.set(editor, revision);
+      entry = { original, revision, editor: new WeakRef(editor), prefix: polishPrefix(editor), account: op.userEmail,
+        identity: op.identity, url: op.url, sourceText: op.sourceText, sender: senderLabel(sourceSender(op.message)),
+        subject: subjectIn(threadContext(op.message)) };
+      if (!checkDraftContext(op)) return;
+      op.waitingInBackground = true;
+      op.sent = true;
+      ui.status.textContent = t("reply_draft_polishing_the_reply") + (op.identity ? t("reply_draft_you_can_open_another_email_while") : "");
+      const result = await send(request);
+      if (!checkDraftContext(op)) return;
+      if (validSource(op) && !matchesPolishMail(source, entry)) {
+        ui.status.textContent = t("reply_draft_polishing_stopped_because_the_original_email");
+        return;
+      }
+      if (!result.ok) throw new Error(result.error);
+      if (result.polishProtocol !== 1) throw new Error("helper_update_required");
+      entry.proposal = result.body;
+      entry.markersChanged = JSON.stringify(api.replyMarkers(original).sort()) !== JSON.stringify(api.replyMarkers(result.body).sort());
+      const numbers = text => text.normalize("NFKC").match(/\p{Nd}+(?:[.,:/-]\p{Nd}+)*/gu) || [];
+      entry.numbersChanged = JSON.stringify(numbers(original)) !== JSON.stringify(numbers(result.body));
+      if (entry.identity) rememberPreview(polishPreviews, entry.identity, entry);
+      else ui.polishEntry = entry;
+    } catch (error) {
+      if (!op.cancelled) {
+        const reason = draftError(error.message === "too_large" ? "polish_too_large" : error.message) || t("reply_draft_could_not_polish_the_reply");
+        ui.status.textContent = reason;
+        if (op.sent && entry?.identity) rememberPolishFailure(entry, reason);
+      }
+    } finally { finishOperation(op); }
+  }
+  async function generate(source, ui, event) {
+    const op = startOperation(source, ui, event, "draft");
+    if (!op) return;
+    ui.status.textContent = t("reply_draft_opening_the_reply_editor");
+    try {
+      api.draftInstructions(config.instructions, op.replyInstructions);
+      await loadHistory(op);
+      if (!checkDraftContext(op)) return;
+      const messages = context(op);
+      // Validate before opening a compose window, without dropping older mail.
+      const request = { ...aiRequest(op), subject: op.subject, messages, ...(op.userEmail ? { userEmail: op.userEmail } : {}) };
+      if (api.zoomIntent(api.draftInstructions(config.instructions, op.replyInstructions))) {
+        request.zoomContext = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${op.url}\n${op.sourceText}`)))].map(byte => byte.toString(16).padStart(2, "0")).join("");
+        request.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        op.zoomFlow = true;
+      }
+      const native = api.nativeRequest(request);
+      if (native.attachmentSearch) {
+        if (!globalThis.KosajiReplyAttachments || !globalThis.KosajiReplyAttachmentUpload) throw new Error("helper_update_required");
+        request.attachmentSearch = true; request.attachmentProtocol = 1; op.attachmentFlow = true;
+        if (ui.attachmentChoices) {
+          const context = ui.choicesContext;
+          if (context.source !== op.sourceText || context.url !== op.url || context.guidance !== op.replyInstructions || context.settings !== JSON.stringify(config)) clearAttachmentChoices(ui);
+          else {
+            const selected = [...ui.attachmentChoices.querySelectorAll("input")].filter(input => input.checked).map(input => input.value);
+            if (!selected.length) throw new Error("attachment_selection_empty");
+            if (selected.length > KosajiReplyAttachments.MAX_FILES) throw new Error("attachment_too_large");
+            request.attachmentSelection = KosajiReplyAttachments.selection(selected);
+          }
+        }
+      }
+      if (!checkDraftContext(op)) return;
+      op.editor = await getEditor(op);
+      if (!checkDraftContext(op)) return;
+      ui.editor = op.editor; ui.editorSource = op.sourceText; ui.editorUrl = op.url;
+      if (hasAuthoredText(op.editor)) throw new Error("reply_editor_not_empty");
+      request.signaturePresent = [...op.editor.querySelectorAll(SIGNATURE)].some(el =>
+        !el.closest(QUOTE) && (el.textContent.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim() || el.querySelector("img[src]")));
+      if (!request.signaturePresent) request.signatureProtocol = 1;
+      op.html = op.editor.innerHTML;
+      op.waitingInBackground = !op.zoomFlow && !op.attachmentFlow;
+      const progress = t("reply_draft_drafting_with_using_messages", api.PROVIDERS[request.provider], messages.length);
+      ui.status.textContent = op.zoomFlow ? t("reply_draft_checking_the_email_and_instructions_for") : op.attachmentFlow ? t("reply_draft_searching_for_attachments_and_comparing_matches") : progress + (op.identity ? t("reply_draft_you_can_open_another_email_while_2") : "");
+      op.sent = true;
+      const result = await send(request);
+      if (!checkDraftContext(op)) return;
+      if (op.waitingInBackground && (op.deferInsertion || document.hidden)) {
+        if (result.ok) {
+          const recipients = result.recipientPlan;
+          const reason = recipients?.unresolved || recipients?.recipients.length
+            ? t("reply_draft_the_reply_is_ready_review_the")
+            : t("reply_draft_the_reply_is_ready");
+          deferReply(op, reason, result.body);
+        } else deferReply(op, draftError(result.error) || t("reply_draft_could_not_draft_reply"));
+        return;
+      }
+      op.waitingInBackground = false;
+      if (!result.ok) throw new Error(result.error);
+      if (request.attachmentSearch && result.attachmentProtocol !== 1) throw new Error("helper_update_required");
+      if (op.zoomFlow && result.zoomProtocol !== 1) throw new Error("helper_update_required");
+      if (result.zoomMissing) {
+        const labels = { topic: t("reply_draft_meeting_title"), date: t("reply_draft_date"), time: t("reply_draft_start_time"), duration: t("reply_draft_duration"), timezone: t("reply_draft_time_zone") };
+        ui.status.textContent = t("reply_draft_zoom_needs_more_information_add_it", formatList(result.zoomMissing.map(field => labels[field]))); return;
+      }
+      if (result.candidates) { showAttachmentChoices(op, result); return; }
+      if (!isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(ui, result.body); return; }
+      const plan = result.recipientPlan;
+      if (plan?.unresolved) {
+        preserveResult(ui, result.body, t("reply_draft_could_not_identify_the_recipients_add")); return;
+      }
+      if (plan?.recipients.length) {
+        ui.status.textContent = t("reply_draft_adding_recipients_in_gmail");
+        const current = () => validContext(op) && isOnlyEditor(op.editor) && op.editor.innerHTML === op.html;
+        for (const recipient of plan.recipients) {
+          const outcome = await globalThis.KosajiGmailRecipients?.add(op.editor, recipient, current);
+          if (op.cancelled) return;
+          if (!current()) { preserveResult(ui, result.body); return; }
+          if (outcome !== "added" && outcome !== "exists") {
+            preserveResult(ui, result.body, t("reply_draft_could_not_confirm_in_the_field", recipient.target, recipient.mode.toUpperCase())); return;
+          }
+        }
+      }
+      let attached = [];
+      if (request.attachmentSearch) {
+        if (!Array.isArray(result.attachments) || result.attachments.length > KosajiReplyAttachments.MAX_FILES) throw new Error("helper_update_required");
+        ui.uploadedAttachments ||= new Map();
+        ui.status.textContent = result.attachments.length ? t("reply_draft_attaching_files_to_the_gmail_draft", result.attachments.length) : t("reply_draft_preparing_the_reply_body");
+        attached = await KosajiReplyAttachmentUpload.attach(op.editor, result.attachments, {
+          current: () => validContext(op) && isOnlyEditor(op.editor) && op.editor.innerHTML === op.html && !hasAuthoredText(op.editor),
+          uploaded: ui.uploadedAttachments,
+          dispatch(action) { op.inserting = true; try { action(); } finally { op.inserting = false; } }
+        });
+        if (!validContext(op) || !isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(ui, result.body); return; }
+      }
+      op.inserting = true; const count = insert(op.editor, result.body);
+      ui.result?.remove();
+      ui.shownReply = null;
+      deferredReplies.delete(op.identity);
+      clearAttachmentChoices(ui);
+      const notices = [];
+      if (result.zoomMeeting) {
+        const time = result.zoomMeeting.type === 3 ? t("reply_draft_no_fixed_time") : new Date(result.zoomMeeting.start_time).toLocaleString(locale);
+        notices.push(t("reply_draft_inserted_the_zoom_link", time));
+      }
+      if (attached.length) notices.push(t("reply_draft_attached", formatList(attached)));
+      notices.push(count ? t("reply_draft_draft_inserted_fill_in_the_red", count) : t("reply_draft_draft_inserted_review_the_reply_before"));
+      ui.status.textContent = notices.join(" ");
+    } catch (error) {
+      if (!op.cancelled) ui.status.textContent = draftError(error.message) || t("reply_draft_could_not_draft_reply");
+    } finally { finishOperation(op); }
+  }
+  function scan() {
+    scanTimer = null;
+    const pending = operation;
+    const account = loaded && config.enabled ? ownAccount() : "";
+    if (pending) checkDraftContext(pending, account);
+    for (const [body, ui] of controls) {
+      if (!body.isConnected || !config.enabled || ui.identity !== guidanceIdentity(body, account)) {
+        ui.root.remove(); controls.delete(body);
+      }
+      // Gmail may remove injected siblings while keeping the message body.
+      // Reattach the same field so the user's unsaved guidance stays intact.
+      else if (!ui.root.isConnected && visible(body)) body.after(ui.root);
+    }
+    if (!loaded || !config.enabled) return;
+    const restorations = [];
+    for (const body of receivedBodies()) {
+      if (controls.has(body)) continue;
+      const root = document.createElement("div"); root.className = "kosaji-draft-tools"; root.lang = locale;
+      const guidance = document.createElement("label"); guidance.className = "kosaji-draft-guidance";
+      const caption = document.createElement("span"); caption.textContent = t("reply_draft_guidance");
+      const instructions = document.createElement("textarea"); instructions.rows = 2; instructions.maxLength = 4000;
+      instructions.placeholder = t("reply_draft_for_example_thank_them_and_politely");
+      guidance.append(caption, instructions);
+      const button = document.createElement("button"); button.type = "button"; button.textContent = t("reply_draft_action");
+      const polishButton = document.createElement("button"); polishButton.type = "button"; polishButton.className = "kosaji-polish"; polishButton.hidden = true; polishButton.textContent = t("reply_draft_polish_action");
+      const stop = document.createElement("button"); stop.type = "button"; stop.className = "kosaji-draft-stop"; stop.hidden = true; stop.textContent = t("reply_draft_stop");
+      const label = document.createElement("span"); label.textContent = api.PROVIDERS[config.provider];
+      const settings = document.createElement("button"); settings.type = "button"; settings.className = "kosaji-draft-settings"; settings.textContent = t("reply_draft_reply_draft_settings");
+      const status = document.createElement("span"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
+      // Preserve the cancellation notice when the same body gets new controls.
+      if (pending?.cancelled && pending.source === body) status.textContent = pending.ui.status.textContent;
+      root.append(guidance, button, polishButton, label, settings, status, stop); body.after(root);
+      const ui = { root, button, polish: polishButton, stop, label, status, instructions, identity: guidanceIdentity(body, account) }; controls.set(body, ui);
+      if (ui.identity) {
+        ui.restoring = button.disabled = true;
+        ui.guidanceKey = guidanceStorageKey(ui.identity);
+        restorations.push([body, ui]);
+      }
+      instructions.addEventListener("input", event => {
+        ui.guidanceEdited = true;
+        if (event.isTrusted) saveGuidance(body, ui);
+        clearAttachmentChoices(ui);
+        if (activeDraft(body, ui)) cancel(t("reply_draft_the_reply_instructions_changed_run_again"));
+      });
+      button.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void generate(body, ui, event); });
+      polishButton.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); void polish(body, ui, event); });
+      stop.addEventListener("click", event => {
+        if (!event.isTrusted || !activeDraft(body, ui)) return;
+        event.preventDefault(); event.stopPropagation();
+        cancel(t("reply_draft_reply_drafting_stopped"));
+      });
+      settings.addEventListener("click", event => {
+        event.preventDefault(); event.stopPropagation();
+        if (!event.isTrusted) return;
+        const failed = () => { status.textContent = t("reply_draft_could_not_open_reply_draft_settings"); };
+        try {
+          chrome.runtime.sendMessage({ channel: "kosaji-reply-draft-open-settings" }, result => {
+            if (chrome.runtime.lastError || !result?.ok) failed();
+          });
+        } catch { failed(); }
+      });
+    }
+    if (restorations.length) void restoreGuidance(account, restorations);
+    const openEditors = controls.size ? editors() : [];
+    let nextPolishTarget = null;
+    for (const [body, ui] of controls) {
+      if (ui.label.textContent !== api.PROVIDERS[config.provider]) ui.label.textContent = api.PROVIDERS[config.provider];
+      const message = messageFor(body);
+      const candidate = existingReplyEditor(message, body, ui, openEditors);
+      const editor = candidate && sourceBody(message) === body ? candidate : null;
+      if (editor) {
+        if (polishTarget?.editor !== editor) polishEditorViews.delete(editor);
+        nextPolishTarget = { body, ui, editor };
+      }
+      refreshPolishButton(body, ui, editor);
+      syncPolishPreview(body, ui, editor, account);
+      if (!activeDraft(body, ui)) syncDeferredReply(body, ui);
+    }
+    observePolishTarget(nextPolishTarget);
+  }
+  function scheduleScan() { if (!scanTimer) scanTimer = setTimeout(scan, 120); }
+  function onMutations(records) {
+    const relevant = records.some(record => {
+      const target = record.target.nodeType === 3 ? record.target.parentElement : record.target;
+      if (target?.closest?.('.kosaji-draft-tools')) return false;
+      const editor = target?.closest?.(EDITOR);
+      if (editor) return record.type === "attributes" && target === editor && editor !== polishTarget?.editor;
+      if (target && target === polishTarget?.editor) return true;
+      if (record.type === "attributes") return !!target?.closest?.(MAIL_CONTEXT) || !!target?.querySelector?.(BODY) || !!target?.closest?.(ACCOUNT_CONTEXT);
+      // Text outside received mail cannot add controls or change the source.
+      // Keep structural changes: they may replace messages or remove our UI.
+      const textOnly = record.type === "characterData" || record.type === "childList" && ![...record.addedNodes, ...record.removedNodes].some(node => node.nodeType === 1);
+      return !textOnly || !!target?.closest?.(`${MAIL_CONTEXT}, button, [role="button"]`);
+    });
+    if (relevant) scheduleScan();
+  }
+  const polishObserver = new MutationObserver(() => {
+    if (polishTarget) invalidatePolishEditor(polishTarget.editor);
+  });
+  chrome.storage.local.get(api.KEY, values => {
+    if (chrome.runtime.lastError || loaded) return;
+    config = api.settings(values[api.KEY]); loaded = true; scheduleScan();
+  });
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes[api.KEY]) return;
+    loaded = true;
+    cancel(t("reply_draft_generation_stopped_because_the_settings_changed")); config = api.settings(changes[api.KEY].newValue); scheduleScan();
+    if (!config.enabled) { deferredReplies.clear(); polishPreviews.clear(); observePolishTarget(null); }
+    for (const ui of controls.values()) clearAttachmentChoices(ui);
+  });
+  new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden", "email", "data-email", "aria-label", "title", "href", "data-ogsr-up", "data-message-id", "data-legacy-message-id", "contenteditable", "g_editable", "role"] });
+})();

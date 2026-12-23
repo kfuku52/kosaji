@@ -1,0 +1,42 @@
+{
+  "fixture": "Kosaji-created disposable black-box observation",
+  "fieldId": "Ab3xY9",
+  "itemKey": "HVG8QRU8",
+  "itemUri": "http://zotero.org/users/123456/items/HVG8QRU8",
+  "renderedText": "1",
+  "linkUrl": "https://www.zotero.org/google-docs/?Ab3xY9",
+  "fieldCodeShape": {
+    "prefix": "ITEM CSL_CITATION ",
+    "citationProperties": [
+      "unsorted",
+      "formattedCitation",
+      "plainCitation",
+      "noteIndex"
+    ],
+    "citationItemProperties": [
+      "id",
+      "uris",
+      "itemData"
+    ]
+  },
+  "namedRangePrefixes": {
+    "field": "Z_FAb3xY9",
+    "document": "Z_D",
+    "chunkIndexWidth": 3,
+    "maximumNameUtf16Length": 255
+  },
+  "documentDataShape": {
+    "styleId": "http://www.zotero.org/styles/nature",
+    "fieldType": "Http",
+    "dataVersion": 4
+  },
+  "excluded": [
+    "Google document ID",
+    "Google identity",
+    "real Zotero account ID",
+    "OAuth token",
+    "clipboard token",
+    "private URL",
+    "non-disposable library data"
+  ]
+}

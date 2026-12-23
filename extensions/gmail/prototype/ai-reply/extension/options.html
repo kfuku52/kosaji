@@ -1,0 +1,19 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kosaji 返信ドラフトの設定</title><link rel="stylesheet" href="options.css"></head><body><main>
+<h1>返信ドラフト</h1><p>個人用のMac試作版</p>
+<p>「返信をドラフト」を押すと、選んだメールと表示済みの直前5件までの本文・送信者・件名を、MacのCLI経由で選択したAIサービスへ渡します。添付ファイルは含みません。生成した文を返信欄へ入れ、送信は自分で行います。</p>
+<form id="settings"><label><input id="enabled" type="checkbox">返信ボタンを表示する</label>
+<label>返信を作成するサービス<select id="provider"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="copilot">GitHub Copilot</option></select></label>
+<p>モデルと推論強度はサービスごとに保存します。「CLIの標準」は、CLI側の既定値を使います。</p>
+<fieldset><legend>Codex</legend><div class="model-settings"><label>モデル<select id="codex-model" aria-describedby="model-note codex-note"></select></label><label>推論強度<select id="codex-effort" aria-describedby="effort-note codex-note"></select></label></div><p id="codex-note" class="note"></p></fieldset>
+<fieldset><legend>Claude Code</legend><div class="model-settings"><label>モデル<select id="claude-model" aria-describedby="model-note claude-note"></select></label><label>推論強度<select id="claude-effort" aria-describedby="effort-note claude-note"></select></label></div><p id="claude-note" class="note"></p></fieldset>
+<fieldset><legend>GitHub Copilot</legend><div class="model-settings"><label>モデル<select id="copilot-model" aria-describedby="model-note copilot-note"></select></label><label>推論強度<select id="copilot-effort" aria-describedby="effort-note copilot-note"></select></label></div><p id="copilot-note" class="note"></p></fieldset>
+<p id="model-note" class="note">モデル候補は2026年10月14日時点の一覧です。利用できるモデルは契約・組織の設定・CLIのバージョンによって異なります。Claudeの「最新」はCLIが対応する最新モデルを使います。</p>
+<p id="effort-note" class="note">推論強度を高くすると、生成時間と使用量が増える場合があります。モデルを変更すると対応する強度だけを表示し、未対応の選択は「CLIの標準」に戻します。</p>
+<label>返信の方針<textarea id="instructions" rows="5" maxlength="4000"></textarea></label>
+<button type="submit" id="save" disabled>保存</button></form>
+<p id="status" role="status" aria-live="polite">設定を読み込んでいます…</p>
+<h2>Macとの接続</h2><p>補助プログラムをインストールし、使用するCLIにターミナルでログインしてください。CLI・サブスクリプションの利用条件と上限が適用されます。</p>
+<p>この試作版の拡張ID：<code id="extension-id"></code></p><button type="button" id="check">接続をチェック</button><p id="connection" role="status" aria-live="polite"></p>
+<p>Mac側の補助プログラムは本文・生成文を保存しません。CodexとClaudeには会話を保存しない指定を渡します。Copilotや各サービス側の履歴・保持は、そのCLIとアカウントの設定が適用されます。</p>
+<p>この拡張は返信ドラフト機能だけを追加します。Inbox Guard・Copy Rules・Reply Viewは通常のKosajiの設定を使います。</p>
+</main><script src="shared.js"></script><script src="options.js"></script></body></html>

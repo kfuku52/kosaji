@@ -1,0 +1,28 @@
+#reply-draft > p { margin: 12px 0; }
+#reply-draft h3 { margin-top: 24px; }
+#reply-draft .reply-draft-form > label, #reply-draft details label { display: block; margin: 16px 0; }
+#reply-draft select, #reply-draft textarea, #reply-draft input:not([type="checkbox"]) { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--surface); }
+#reply-draft fieldset { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 8px; }
+#reply-draft legend { font-weight: 650; }
+#reply-draft .model-settings { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+#reply-draft .model-settings label { display: block; margin: 8px 0; }
+#reply-draft .note { margin: 10px 0; font-size: 12px; }
+#reply-draft .note:empty { display: none; }
+#reply-draft code { overflow-wrap: anywhere; }
+#reply-draft details { margin: 20px 0; }
+#reply-draft summary { cursor: pointer; font-weight: 650; }
+#reply-draft details p { margin-top: 12px; }
+#reply-draft .model-availability { font-size: 13px; font-weight: 650; }
+#reply-draft [data-availability="available"] { color: #137333; }
+#reply-draft [data-availability="unavailable"] { color: #b3261e; }
+#reply-draft .copilot-models { margin: 14px 0 0; }
+#reply-draft .model-table-scroll { overflow-x: auto; }
+#reply-draft .copilot-models table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; text-align: left; }
+#reply-draft .copilot-models th, #reply-draft .copilot-models td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+#reply-draft .copilot-models th:nth-child(2), #reply-draft .copilot-models td:nth-child(2) { white-space: nowrap; }
+#reply-draft .reference-link { border: 0; padding: 0; background: transparent; color: var(--accent, #1a73e8); font: inherit; text-decoration: underline; cursor: pointer; }
+#reply-draft .helper-update-link { display: inline-block; margin-left: 8px; color: var(--accent, #1a73e8); text-decoration: underline; }
+#reply-draft #reply-draft-helper-update li { margin: 10px 0; }
+#reply-draft #reply-draft-helper-update pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#reply-draft #reply-draft-gmail-setup pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 540px) { #reply-draft .model-settings { grid-template-columns: 1fr; gap: 0; } }

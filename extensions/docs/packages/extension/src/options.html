@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="settings_title">Kosaji Cite setup</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="assets/icon-48.png" alt="">
+        <div>
+          <h1>Kosaji Cite</h1>
+          <p data-i18n="brand_tagline"></p>
+        </div>
+      </header>
+      <section>
+        <h2 data-i18n="setup_heading"></h2>
+        <p data-i18n="setup_description"></p>
+        <dl id="setup-status" aria-live="polite"></dl>
+        <div class="actions">
+          <button id="choose" class="primary" type="button" data-i18n="choose_document"></button>
+          <button id="create" type="button" data-i18n="create_document"></button>
+        </div>
+      </section>
+      <section>
+        <h2 data-i18n="diagnostics_heading"></h2>
+        <p data-i18n="diagnostics_description"></p>
+        <button id="diagnostics" type="button" data-i18n="copy_diagnostics"></button>
+        <span id="diagnostics-status" role="status" aria-live="polite"></span>
+        <textarea id="diagnostics-output" rows="12" readonly hidden></textarea>
+      </section>
+      <section>
+        <h2 data-i18n="privacy_heading"></h2>
+        <p data-i18n="privacy_description"></p>
+      </section>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+.kosaji-draft-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px 0; font:13px/1.5 system-ui,sans-serif; color:#3c4043; }
+.kosaji-draft-tools button { border:1px solid #dadce0; border-radius:18px; background:#e8f0fe; color:#174ea6; padding:7px 16px; cursor:pointer; font:inherit; }
+.kosaji-draft-tools button:disabled { opacity:.6; cursor:wait; }
+.kosaji-draft-tools a { color:#174ea6; }
+.kosaji-draft-tools [role=status] { max-width:560px; white-space:normal; }
+.kosaji-draft-tools textarea { width:100%; min-height:160px; font:inherit; }

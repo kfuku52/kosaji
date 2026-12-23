@@ -1,0 +1,26 @@
+.kosaji-github-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 14px 0 10px;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+.kosaji-github-reactions strong { margin-inline-end: 5px; font-weight: 600; }
+.kosaji-github-reactions button {
+  min-width: 34px;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid #dadce0;
+  border-radius: 16px;
+  background: #fff;
+  color: #3c4043;
+  cursor: pointer;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+.kosaji-github-reactions button:hover { background: #f1f5fb; border-color: #91a4bf; }
+.kosaji-github-reactions button[aria-pressed="true"] { background: #d3e3fd; color: #0b458f; border-color: #1a73e8; }
+.kosaji-github-reactions button:focus-visible { outline: 2px solid #1a73e8; outline-offset: 2px; }
+.kosaji-github-reactions button:disabled { cursor: wait; opacity: .65; }
+.kosaji-github-reactions a { margin-inline-start: 5px; color: inherit; text-underline-offset: 2px; }
+.kosaji-github-reactions [role="status"]:not(:empty) { margin-inline-start: 6px; }

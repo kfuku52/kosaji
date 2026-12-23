@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kosaji Reply View Fixture</title>
+    <style>
+      body {
+        max-width: 760px;
+        margin: 40px auto;
+        padding: 0 20px;
+        color: #202124;
+        font: 15px/1.5 Arial, sans-serif;
+      }
+
+      .fixture {
+        margin-top: 20px;
+        padding: 18px;
+        border: 1px solid #dadce0;
+        border-radius: 8px;
+      }
+
+      .ajR {
+        display: inline-flex;
+        margin-top: 12px;
+      }
+
+      .ajT {
+        min-width: 42px;
+        min-height: 28px;
+      }
+
+      blockquote {
+        margin-left: 0;
+        padding-left: 12px;
+        border-left: 3px solid #dadce0;
+        color: #5f6368;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Kosaji Reply View Fixture</h1>
+    <p id="result" role="status">Waiting for Reply View...</p>
+
+    <section class="fixture M9">
+      <h2>Editable reply draft</h2>
+      <div class="editable" contenteditable="true" role="textbox" aria-label="Message Body">
+        <p>Draft reply</p>
+      </div>
+      <div class="ajR" style="user-select: none;">
+        <button class="ajT" type="button" aria-label="Show trimmed content">...</button>
+      </div>
+      <blockquote id="quoted" hidden>Earlier message content</blockquote>
+    </section>
+
+    <section class="fixture">
+      <h2>Received message control</h2>
+      <div class="ajR" style="user-select: none;">
+        <button id="outside-toggle" class="ajT" type="button" aria-label="Show trimmed content">...</button>
+      </div>
+    </section>
+
+    <script>
+      const draftToggle = document.querySelector('.M9 > .ajR > .ajT');
+      const outsideToggle = document.getElementById("outside-toggle");
+      const quoted = document.getElementById("quoted");
+      const result = document.getElementById("result");
+      let outsideClicks = 0;
+
+      draftToggle.addEventListener("click", () => {
+        quoted.hidden = false;
+        draftToggle.closest(".ajR").remove();
+      });
+      outsideToggle.addEventListener("click", () => {
+        outsideClicks += 1;
+      });
+
+      setTimeout(() => {
+        const expanded = quoted.hidden === false;
+        const outsideIgnored = outsideClicks === 0;
+        result.textContent = expanded && outsideIgnored
+          ? "PASS: reply quote expanded and received-message control ignored"
+          : "FAIL: Reply View fixture did not reach the expected state";
+        document.documentElement.dataset.fixtureResult = expanded && outsideIgnored ? "pass" : "fail";
+      }, 250);
+    </script>
+    <script src="../../src/reply-view.js"></script>
+  </body>
+</html>

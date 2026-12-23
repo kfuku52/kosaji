@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { LineChannel } from "../packages/bridge/src/line-channel.js";
+
+class FakeSocket extends EventEmitter {
+  setEncoding() {}
+
+  write(value) {
+    this.written = (this.written ?? "") + value;
+  }
+
+  end() {
+    this.ended = true;
+  }
+
+  destroy(error) {
+    this.destroyedWith = error;
+    this.destroyed = true;
+    this.emit("error", error);
+  }
+}
+
+test("accepts multiple individually bounded messages in one large chunk", () => {
+  const socket = new FakeSocket();
+  const channel = new LineChannel(socket);
+  const messages = [];
+  channel.on("message", (message) => messages.push(message));
+  const first = JSON.stringify({ value: "a".repeat(600_000) });
+  const second = JSON.stringify({ value: "b".repeat(600_000) });
+  socket.emit("data", `${first}\n${second}\n`);
+  assert.equal(messages.length, 2);
+  assert.equal(socket.destroyedWith, undefined);
+});
+
+test("closes oversized and malformed local messages without crashing", () => {
+  const oversizedSocket = new FakeSocket();
+  new LineChannel(oversizedSocket);
+  oversizedSocket.emit("data", "a".repeat(1024 * 1024 + 1));
+  assert.equal(oversizedSocket.destroyedWith?.code, "MESSAGE_TOO_LARGE");
+
+  const malformedSocket = new FakeSocket();
+  new LineChannel(malformedSocket);
+  malformedSocket.emit("data", "{broken}\n");
+  assert.equal(malformedSocket.destroyedWith?.code, "INVALID_JSON");
+});
+
+test("supports graceful close and forced shutdown", () => {
+  const gracefulSocket = new FakeSocket();
+  const graceful = new LineChannel(gracefulSocket);
+  graceful.close();
+  assert.equal(gracefulSocket.ended, true);
+
+  const forcedSocket = new FakeSocket();
+  const forced = new LineChannel(forcedSocket);
+  forced.destroy();
+  assert.equal(forcedSocket.destroyed, true);
+});
+
+test("fragmented lines preserve UTF-8, split surrogates, empty lines, and the public buffer", () => {
+  const expected = [{ value: "日本語🦊" }, { value: "second" }];
+  const text = `\n${expected.map((value) => JSON.stringify(value)).join("\n")}\n\n`;
+  for (const size of [1, 2, 3, 7, 16]) {
+    const socket = new FakeSocket();
+    const channel = new LineChannel(socket);
+    const messages = [];
+    channel.on("message", (value) => messages.push(value));
+    socket.emit("data", "");
+    for (let offset = 0; offset < text.length; offset += size) {
+      const chunk = text.slice(offset, offset + size);
+      socket.emit("data", chunk);
+      const consumed = text.slice(0, offset + chunk.length);
+      assert.equal(channel.buffer, consumed.slice(consumed.lastIndexOf("\n") + 1));
+    }
+    assert.deepEqual(messages, expected);
+    assert.equal(channel.buffer, "");
+    assert.equal(socket.destroyed, undefined);
+  }
+});
+
+test("fragmented lines preserve exact UTF-8 byte limits across a split surrogate pair", () => {
+  const limit = 1024 * 1024;
+  for (const extra of [0, 1]) {
+    const socket = new FakeSocket();
+    const channel = new LineChannel(socket);
+    const messages = [];
+    channel.on("message", (value) => messages.push(value));
+    const text = `"${"x".repeat(limit - 6 + extra)}🦊"`;
+    assert.equal(Buffer.byteLength(text), limit + extra);
+    // The first chunk ends with a high surrogate; the next starts with its low surrogate.
+    const highSurrogate = text.indexOf("🦊");
+    socket.emit("data", text.slice(0, highSurrogate + 1));
+    socket.emit("data", "");
+    socket.emit("data", `${text.slice(highSurrogate + 1)}\n`);
+    if (extra) {
+      assert.equal(socket.destroyedWith?.code, "MESSAGE_TOO_LARGE");
+      assert.deepEqual(messages, []);
+    } else {
+      assert.equal(socket.destroyed, undefined);
+      assert.deepEqual(messages, [JSON.parse(text)]);
+    }
+  }
+});
+
+test("partial multi-byte lines fail at the existing byte limit before a newline", () => {
+  const socket = new FakeSocket();
+  const channel = new LineChannel(socket);
+  const text = `"${"日".repeat(349_525)}`;
+  assert.equal(Buffer.byteLength(text), 1024 * 1024);
+  for (let offset = 0; offset < text.length; offset += 16384) {
+    socket.emit("data", text.slice(offset, offset + 16384));
+  }
+  assert.equal(socket.destroyed, undefined);
+  assert.equal(channel.buffer, text);
+  socket.emit("data", "x");
+  assert.equal(socket.destroyedWith?.code, "MESSAGE_TOO_LARGE");
+});

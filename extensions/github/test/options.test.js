@@ -1,0 +1,779 @@
+const { runSource } = require("../../../packages/shared/vm-source.cjs");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(path.resolve(__dirname, "../src/options.js"), "utf8");
+const settingsSource = fs.readFileSync(path.resolve(__dirname, "../src/settings.js"), "utf8");
+const downloadPermissionSource = fs.readFileSync(
+  path.resolve(__dirname, "../src/download-permission.js"),
+  "utf8"
+);
+const storageGuardSource = fs.readFileSync(path.resolve(__dirname, "../src/storage-change-guard.js"), "utf8");
+
+function createElement(initial = {}) {
+  const element = Object.assign({
+    checked: false,
+    children: [],
+    classList: {
+      toggle() {}
+    },
+    className: "",
+    dataset: {},
+    disabled: false,
+    listeners: {},
+    parentElement: null,
+    tagName: "DIV",
+    textContent: "",
+    value: "",
+    addEventListener(type, callback) {
+      this.listeners[type] = callback;
+    },
+    appendChild(child) {
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const index = this.children.indexOf(child);
+      if (index >= 0) this.children.splice(index, 1);
+      child.parentElement = null;
+      return child;
+    },
+    replaceChildren(...children) {
+      this.children.forEach((child) => { child.parentElement = null; });
+      this.children = [];
+      children.forEach((child) => this.appendChild(child));
+    },
+    querySelectorAll(selector) {
+      const tags = new Set(selector.split(",").map((part) => part.trim().toUpperCase()));
+      const result = [];
+      function visit(candidate) {
+        if (tags.has(candidate.tagName)) result.push(candidate);
+        candidate.children.forEach(visit);
+      }
+      this.children.forEach(visit);
+      return result;
+    },
+    setAttribute(name, value) {
+      if (!this.attributes) this.attributes = {};
+      this.attributes[name] = String(value);
+    }
+  }, initial);
+  Object.defineProperty(element, "firstChild", {
+    configurable: true,
+    get() { return this.children[0] || null; }
+  });
+  return element;
+}
+
+function runOptionsPage(options = {}) {
+  const pendingGets = [];
+  const pendingSets = [];
+  const pendingSetCallbacks = [];
+  const pendingRemoves = [];
+  const localSets = [];
+  const createdTabs = [];
+  const timers = [];
+  const windowListeners = {};
+  const storageChangeListeners = [];
+  let nextTimerId = 1;
+  let permissionGranted = options.permissionGranted === true;
+  const elements = {
+    "options-form": createElement(),
+    "timeline-loader-enabled": createElement({ type: "checkbox" }),
+    "auto-scroll-to-latest-enabled": createElement({ type: "checkbox" }),
+    "load-delay": createElement({ tagName: "SELECT" }),
+    "auto-expand-item-limit": createElement({ type: "number" }),
+    "manual-batch-size": createElement({ type: "number" }),
+    "attachment-filename-preservation-enabled": createElement({ type: "checkbox" }),
+    "attachment-permission-status": createElement(),
+    "quick-replies-list": createElement(),
+    "quick-replies-count": createElement(),
+    "add-quick-reply": createElement({ tagName: "BUTTON" }),
+    save: createElement(),
+    reset: createElement(),
+    status: createElement(),
+    version: createElement()
+  };
+  const context = {
+    console,
+    document: {
+      createElement(tagName) {
+        return createElement({ tagName: String(tagName).toUpperCase() });
+      },
+      getElementById(id) {
+        return elements[id] || null;
+      }
+    },
+    chrome: {
+      runtime: {
+        lastError: null,
+        getManifest() {
+          return { version: "0.1.0" };
+        }
+      },
+      i18n: {
+        getUILanguage() {
+          return options.language || "en";
+        }
+      },
+      permissions: {
+        contains(_details, callback) {
+          callback(permissionGranted);
+        },
+        request(_details, callback) {
+          permissionGranted = options.permissionRequestGranted === true;
+          callback(permissionGranted);
+        },
+        remove(_details, callback) {
+          if (options.permissionRemoveFails) {
+            callback(false);
+            return;
+          }
+          permissionGranted = false;
+          callback(true);
+        }
+      },
+      storage: {
+        onChanged: {
+          addListener(listener) {
+            storageChangeListeners.push(listener);
+          }
+        },
+        local: {
+          get(key, callback) {
+            callback({
+              [key]: options.attachmentEnabled === true
+            });
+          },
+          set(value, callback) {
+            localSets.push(value);
+            callback();
+          }
+        },
+        sync: {
+          get(key, callback) {
+            pendingGets.push({ key, callback });
+          },
+          set(value, callback) {
+            if (options.throwOnSet) {
+              throw new Error("write failed");
+            }
+            pendingSets.push(value);
+            if (options.deferSetCallbacks) {
+              pendingSetCallbacks.push(callback);
+            } else {
+              callback();
+            }
+          },
+          remove(keys, callback) {
+            if (options.throwOnRemove) {
+              throw new Error("remove failed");
+            }
+            pendingRemoves.push(keys);
+            callback();
+          }
+        }
+      },
+      tabs: {
+        create(value) {
+          createdTabs.push(value);
+        }
+      }
+    },
+    KosajiI18n: {
+      t(_name, _substitutions, fallback) {
+        return fallback;
+      }
+    },
+    setTimeout(callback, delay) {
+      const timer = { callback, cleared: false, delay, id: nextTimerId++ };
+      timers.push(timer);
+      return timer.id;
+    },
+    clearTimeout(id) {
+      const timer = timers.find((candidate) => candidate.id === id);
+      if (timer) {
+        timer.cleared = true;
+      }
+    },
+    addEventListener(type, callback) {
+      windowListeners[type] = callback;
+    }
+  };
+
+  vm.createContext(context);
+  runSource("src/settings.js", context);
+  runSource("src/download-permission.js", context);
+  runSource("src/storage-change-guard.js", context);
+  runSource("src/options.js", context);
+
+  return {
+    context,
+    createdTabs,
+    elements,
+    localSets,
+    pendingGets,
+    pendingSetCallbacks,
+    pendingRemoves,
+    pendingSets,
+    timers,
+    storageChangeListeners,
+    windowListeners
+  };
+}
+
+function finishLoad(runtime, settings, additionalStorage = {}) {
+  const api = runtime.context.KosajiGithubSettings;
+  runtime.pendingGets.shift().callback({
+    ...additionalStorage,
+    [api.STORAGE_KEY]: settings || api.DEFAULT_SETTINGS
+  });
+}
+
+function latestActiveTimer(runtime, delay) {
+  return runtime.timers.filter((timer) => (
+    !timer.cleared && (delay === undefined || timer.delay === delay)
+  )).at(-1);
+}
+
+test("attachment permission outcomes preserve pending settings edits", () => {
+  for (const options of [
+    { permissionRequestGranted: true },
+    { permissionRequestGranted: false },
+    { permissionGranted: true, attachmentEnabled: true }
+  ]) {
+    const runtime = runOptionsPage(options);
+    finishLoad(runtime);
+    const api = runtime.context.KosajiGithubSettings;
+    const limit = runtime.elements["auto-expand-item-limit"];
+    limit.value = "321";
+    runtime.elements["options-form"].listeners.input({ target: limit });
+    const checkbox = runtime.elements["attachment-filename-preservation-enabled"];
+    checkbox.checked = !checkbox.checked;
+    checkbox.listeners.change();
+    assert.equal(limit.value, "321");
+    latestActiveTimer(runtime).callback();
+    assert.equal(runtime.pendingSets.at(-1)[api.SYNC_STORAGE_KEYS.autoExpandItemLimit], 321);
+  }
+});
+
+test("an attachment toggle during a save preserves edits made after that save started", () => {
+  const runtime = runOptionsPage({ deferSetCallbacks: true });
+  finishLoad(runtime);
+  const api = runtime.context.KosajiGithubSettings;
+  const limit = runtime.elements["auto-expand-item-limit"];
+  limit.value = "111";
+  runtime.elements["options-form"].listeners.input({ target: limit });
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  limit.value = "321";
+  runtime.elements["options-form"].listeners.input({ target: limit });
+  const checkbox = runtime.elements["attachment-filename-preservation-enabled"];
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal(limit.value, "321");
+  assert.equal(checkbox.checked, false);
+  runtime.pendingSetCallbacks.shift()();
+  latestActiveTimer(runtime).callback();
+  assert.equal(runtime.pendingSets.at(-1)[api.SYNC_STORAGE_KEYS.autoExpandItemLimit], 321);
+});
+
+test("external reads preserve newer scalar and reply drafts and block stale saves", () => {
+  for (const fieldName of ["auto-expand-item-limit", "reply"]) {
+    const runtime = runOptionsPage();
+    finishLoad(runtime);
+    const api = runtime.context.KosajiGithubSettings;
+    runtime.storageChangeListeners[0]({
+      [api.SYNC_STORAGE_KEYS.manualBatchSize]: { newValue: 75 }
+    }, "sync");
+    const field = fieldName === "reply" ? quickReplyInput(runtime, 0, "body") : runtime.elements[fieldName];
+    field.value = fieldName === "reply" ? "Unsaved reply draft" : "654";
+    runtime.elements["options-form"].listeners.input({ target: field });
+    finishLoad(runtime, { ...api.DEFAULT_SETTINGS, manualBatchSize: 75 });
+    assert.equal(field.value, fieldName === "reply" ? "Unsaved reply draft" : "654");
+    assert.equal(runtime.elements.save.disabled, true);
+    assert.match(runtime.elements.status.textContent, /Settings changed in another tab/);
+    assert.equal(latestActiveTimer(runtime), undefined);
+    assert.equal(runtime.pendingSets.length, 0);
+  }
+});
+
+test("a late external read cannot replace a newer settings snapshot", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const api = runtime.context.KosajiGithubSettings;
+  for (const value of [75, 90]) {
+    runtime.storageChangeListeners[0]({ [api.SYNC_STORAGE_KEYS.manualBatchSize]: { newValue: value } }, "sync");
+  }
+  const older = runtime.pendingGets.shift();
+  const newer = runtime.pendingGets.shift();
+  newer.callback({ [api.STORAGE_KEY]: { ...api.DEFAULT_SETTINGS, manualBatchSize: 90 } });
+  older.callback({ [api.STORAGE_KEY]: { ...api.DEFAULT_SETTINGS, manualBatchSize: 75 } });
+  assert.equal(runtime.elements["manual-batch-size"].value, "90");
+  assert.equal(runtime.elements.save.disabled, false);
+});
+
+test("options page blocks stale local writes after an external settings change", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  runtime.elements["timeline-loader-enabled"].checked = true;
+  runtime.elements["options-form"].listeners.input({ target: runtime.elements["timeline-loader-enabled"] });
+
+  const api = runtime.context.KosajiGithubSettings;
+  runtime.storageChangeListeners[0]({
+    [api.STORAGE_KEY]: { newValue: { ...api.DEFAULT_SETTINGS, timelineLoaderEnabled: false } }
+  }, "sync");
+
+  assert.equal(runtime.elements.status.textContent, "Settings changed in another tab. Reload this page before editing again.");
+  assert.equal(runtime.elements.status.classList.toggle instanceof Function, true);
+  assert.equal(runtime.elements.save.disabled, true);
+  assert.equal(runtime.pendingSets.length, 0);
+});
+
+test("options page keeps settings disabled until storage has loaded", () => {
+  const runtime = runOptionsPage();
+
+  assert.equal(runtime.elements["timeline-loader-enabled"].disabled, true);
+  assert.equal(runtime.elements["load-delay"].disabled, true);
+  assert.equal(runtime.elements.save.disabled, true);
+  assert.equal(runtime.elements.reset.disabled, true);
+
+  finishLoad(runtime, {
+    timelineLoaderEnabled: false,
+    autoScrollToLatestEnabled: true,
+    loadDelayMs: 2000,
+    autoExpandItemLimit: 250,
+    manualBatchSize: 75
+  });
+
+  assert.equal(runtime.elements["timeline-loader-enabled"].checked, false);
+  assert.equal(runtime.elements["auto-scroll-to-latest-enabled"].checked, true);
+  assert.equal(runtime.elements["load-delay"].value, "2000");
+  assert.equal(runtime.elements["auto-expand-item-limit"].value, "250");
+  assert.equal(runtime.elements["manual-batch-size"].value, "75");
+  assert.equal(runtime.elements["timeline-loader-enabled"].disabled, false);
+  assert.equal(runtime.elements.save.disabled, false);
+  assert.equal(runtime.elements.reset.disabled, false);
+});
+
+test("options page grants and removes the optional download permission with the feature", () => {
+  const runtime = runOptionsPage({ permissionRequestGranted: true });
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+  const checkbox = runtime.elements["attachment-filename-preservation-enabled"];
+
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal(
+    runtime.localSets[0][api.ATTACHMENT_FILENAME_STORAGE_KEY],
+    true
+  );
+  assert.equal(checkbox.checked, true);
+  assert.equal(runtime.elements.status.textContent, "Saved.");
+
+  checkbox.checked = false;
+  checkbox.listeners.change();
+  assert.equal(
+    runtime.localSets[1][api.ATTACHMENT_FILENAME_STORAGE_KEY],
+    false
+  );
+  assert.equal(checkbox.checked, false);
+});
+
+test("options page keeps attachment filenames off when permission is denied", () => {
+  const runtime = runOptionsPage({ permissionRequestGranted: false });
+  finishLoad(runtime);
+  const checkbox = runtime.elements["attachment-filename-preservation-enabled"];
+
+  checkbox.checked = true;
+  checkbox.listeners.change();
+
+  assert.equal(runtime.localSets.length, 0);
+  assert.equal(checkbox.checked, false);
+  assert.equal(runtime.elements.status.textContent, "Download permission was not granted.");
+});
+
+test("options page auto-saves typed values after a quota-safe debounce", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+
+  runtime.elements["auto-expand-item-limit"].value = "230";
+  runtime.elements["options-form"].listeners.input({
+    target: runtime.elements["auto-expand-item-limit"]
+  });
+
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.elements.status.textContent, "Saving...");
+  const timer = latestActiveTimer(runtime);
+  assert.equal(timer.delay, 5000);
+  timer.callback();
+
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.pendingSets[0][api.SYNC_STORAGE_KEYS.autoExpandItemLimit], 230);
+  assert.equal(runtime.elements.status.textContent, "Saved.");
+});
+
+test("options page auto-saves checkbox and select changes without a typing delay", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+
+  runtime.elements["timeline-loader-enabled"].checked = true;
+  runtime.elements["options-form"].listeners.change({
+    target: runtime.elements["timeline-loader-enabled"]
+  });
+
+  const checkboxTimer = latestActiveTimer(runtime);
+  assert.equal(checkboxTimer.delay, 0);
+  checkboxTimer.callback();
+  assert.equal(runtime.pendingSets[0][api.SYNC_STORAGE_KEYS.timelineLoaderEnabled], true);
+  const firstReplyRefs = runtime.pendingSets[0][api.QUICK_REPLIES_INDEX_KEY].replies;
+
+  runtime.elements["load-delay"].value = "2000";
+  runtime.elements["options-form"].listeners.change({
+    target: runtime.elements["load-delay"]
+  });
+
+  const selectTimer = latestActiveTimer(runtime);
+  assert.equal(selectTimer.delay, 0);
+  selectTimer.callback();
+  assert.equal(runtime.pendingSets[1][api.SYNC_STORAGE_KEYS.loadDelayMs], 2000);
+  assert.equal(Object.hasOwn(runtime.pendingSets[1], api.SYNC_STORAGE_KEYS.timelineLoaderEnabled), false);
+  const secondReplyRefs = runtime.pendingSets[1][api.QUICK_REPLIES_INDEX_KEY].replies;
+  assert.deepEqual(
+    Array.from(secondReplyRefs, (reference) => reference.token),
+    Array.from(firstReplyRefs, (reference) => reference.token)
+  );
+  assert.equal(runtime.pendingRemoves.length, 0);
+});
+
+test("options page debounces repeated input into one save", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+
+  runtime.elements["manual-batch-size"].value = "60";
+  runtime.elements["options-form"].listeners.input({
+    target: runtime.elements["manual-batch-size"]
+  });
+  const firstTimer = latestActiveTimer(runtime);
+
+  runtime.elements["manual-batch-size"].value = "70";
+  runtime.elements["options-form"].listeners.input({
+    target: runtime.elements["manual-batch-size"]
+  });
+  const secondTimer = latestActiveTimer(runtime);
+
+  assert.equal(firstTimer.cleared, true);
+  assert.equal(secondTimer.delay, 5000);
+  secondTimer.callback();
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.pendingSets[0][api.SYNC_STORAGE_KEYS.manualBatchSize], 70);
+});
+
+test("options page keeps fields responsive and queues edits during an auto-save", () => {
+  const runtime = runOptionsPage({ deferSetCallbacks: true });
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+
+  runtime.elements["timeline-loader-enabled"].checked = false;
+  runtime.elements["options-form"].listeners.change({
+    target: runtime.elements["timeline-loader-enabled"]
+  });
+  latestActiveTimer(runtime, 0).callback();
+
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.elements["timeline-loader-enabled"].disabled, false);
+  assert.equal(runtime.elements["manual-batch-size"].disabled, false);
+
+  runtime.elements["manual-batch-size"].value = "80";
+  runtime.elements["options-form"].listeners.input({
+    target: runtime.elements["manual-batch-size"]
+  });
+  latestActiveTimer(runtime, 5000).callback();
+  assert.equal(runtime.pendingSets.length, 1);
+
+  runtime.pendingSetCallbacks.shift()();
+  latestActiveTimer(runtime, 0).callback();
+  assert.equal(runtime.pendingSets.length, 2);
+  assert.equal(runtime.pendingSets[1][api.SYNC_STORAGE_KEYS.manualBatchSize], 80);
+
+  runtime.pendingSetCallbacks.shift()();
+  assert.equal(runtime.elements.status.textContent, "Saved.");
+});
+
+test("options page warns before leaving only while a save is pending", () => {
+  const runtime = runOptionsPage();
+  let preventDefaultCalls = 0;
+  finishLoad(runtime);
+
+  runtime.elements["manual-batch-size"].value = "90";
+  runtime.elements["options-form"].listeners.input({
+    target: runtime.elements["manual-batch-size"]
+  });
+  const event = {
+    preventDefault() {
+      preventDefaultCalls += 1;
+    },
+    returnValue: undefined
+  };
+
+  runtime.windowListeners.beforeunload(event);
+  assert.equal(preventDefaultCalls, 1);
+  assert.equal(event.returnValue, "");
+
+  latestActiveTimer(runtime).callback();
+  runtime.windowListeners.beforeunload({
+    preventDefault() {
+      preventDefaultCalls += 1;
+    }
+  });
+  assert.equal(preventDefaultCalls, 1);
+});
+
+test("options page preserves edited values when auto-save fails", () => {
+  const runtime = runOptionsPage({ throwOnSet: true });
+  finishLoad(runtime);
+
+  runtime.elements["auto-expand-item-limit"].value = "333";
+  runtime.elements["options-form"].listeners.input({
+    target: runtime.elements["auto-expand-item-limit"]
+  });
+  latestActiveTimer(runtime).callback();
+
+  assert.equal(runtime.elements["auto-expand-item-limit"].value, "333");
+  assert.equal(runtime.elements["auto-expand-item-limit"].disabled, false);
+  assert.equal(runtime.elements.save.disabled, false);
+  assert.equal(runtime.elements.reset.disabled, false);
+  assert.equal(runtime.elements.status.textContent, "Could not save settings.");
+});
+
+test("options reset locks fields during its write and renders defaults on success", () => {
+  const runtime = runOptionsPage({ deferSetCallbacks: true });
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime, {
+    timelineLoaderEnabled: true,
+    autoScrollToLatestEnabled: true,
+    loadDelayMs: 2000,
+    autoExpandItemLimit: 300,
+    manualBatchSize: 90
+  });
+
+  runtime.elements.reset.listeners.click();
+
+  assert.equal(runtime.elements["timeline-loader-enabled"].disabled, true);
+  assert.equal(runtime.elements["manual-batch-size"].disabled, true);
+  assert.deepEqual(
+    api.settingsFromStorage(runtime.pendingSets[0]),
+    api.normalizeSettings(api.DEFAULT_SETTINGS)
+  );
+
+  runtime.pendingSetCallbacks.shift()();
+  assert.equal(runtime.elements["timeline-loader-enabled"].checked, false);
+  assert.equal(runtime.elements["auto-scroll-to-latest-enabled"].checked, false);
+  assert.equal(runtime.elements["manual-batch-size"].value, "50");
+  assert.equal(runtime.elements["timeline-loader-enabled"].disabled, false);
+  assert.equal(runtime.elements.status.textContent, "Reset to defaults.");
+});
+
+function quickReplyCard(runtime, index) {
+  return runtime.elements["quick-replies-list"].children[index];
+}
+
+function quickReplyInput(runtime, index, field) {
+  const card = quickReplyCard(runtime, index);
+  const fields = card.children[1];
+  return fields.children[field === "label" ? 0 : 1].children[1];
+}
+
+function quickReplyAction(runtime, index, actionIndex) {
+  return quickReplyCard(runtime, index).children[0].children[1].children[actionIndex];
+}
+
+function writtenQuickReplyRefs(runtime, writeIndex) {
+  const api = runtime.context.KosajiGithubSettings;
+  return runtime.pendingSets[writeIndex][api.QUICK_REPLIES_INDEX_KEY].replies;
+}
+
+test("options render localized starter replies and expose the configured button count", () => {
+  const runtime = runOptionsPage({ language: "ja-JP" });
+  finishLoad(runtime);
+
+  assert.equal(runtime.elements["quick-replies-count"].textContent, "4 / 10");
+  assert.equal(runtime.elements["quick-replies-list"].children.length, 4);
+  assert.equal(quickReplyInput(runtime, 0, "label").value, "確認します");
+  assert.equal(quickReplyInput(runtime, 0, "body").value, "ご報告ありがとうございます。内容を確認します。");
+  assert.equal(quickReplyAction(runtime, 0, 0).disabled, true);
+  assert.equal(quickReplyAction(runtime, 3, 1).disabled, true);
+  assert.equal(quickReplyCard(runtime, 0).attributes["aria-labelledby"], "quick-reply-heading-0");
+  assert.equal(quickReplyAction(runtime, 0, 2).attributes["aria-label"], "Delete: Reply 1: 確認します");
+});
+
+test("editing a quick reply saves its order and body in separate sync items", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+  const label = quickReplyInput(runtime, 0, "label");
+  const body = quickReplyInput(runtime, 0, "body");
+
+  label.value = "Investigating";
+  runtime.elements["options-form"].listeners.input({ target: label });
+  body.value = "We are investigating this now.";
+  runtime.elements["options-form"].listeners.input({ target: body });
+  latestActiveTimer(runtime, 5000).callback();
+
+  const references = writtenQuickReplyRefs(runtime, 0);
+  assert.equal(runtime.pendingSets[0][api.QUICK_REPLIES_INDEX_KEY].version, 2);
+  assert.deepEqual(Array.from(references, (reference) => reference.id), [
+    "checking", "details", "duplicate", "fixed"
+  ]);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(runtime.pendingSets[0][
+      api.quickReplyStorageKey("checking", references[0].token)
+    ])),
+    { label: "Investigating", body: "We are investigating this now." }
+  );
+  assert.equal(quickReplyInput(runtime, 0, "body"), body);
+});
+
+test("maximum Unicode quick replies replace old generations without a transient sync quota spike", () => {
+  const runtime = runOptionsPage({ language: "ja" });
+  const api = runtime.context.KosajiGithubSettings;
+  const replies = Array.from({ length: api.MAX_QUICK_REPLIES }, (_value, index) => ({
+    id: `reply-${index}`,
+    label: `返信${index}`,
+    body: "旧".repeat(api.MAX_QUICK_REPLY_BODY_LENGTH)
+  }));
+  const refs = replies.map((reply, index) => ({
+    id: reply.id,
+    token: `old-generation-${index}`
+  }));
+  const previousEntries = api.quickReplyStorageEntries(replies, "ja", refs);
+  finishLoad(runtime, api.DEFAULT_SETTINGS, previousEntries);
+
+  for (let index = 0; index < replies.length; index += 1) {
+    const body = quickReplyInput(runtime, index, "body");
+    body.value = "新".repeat(api.MAX_QUICK_REPLY_BODY_LENGTH);
+    runtime.elements["options-form"].listeners.input({ target: body });
+  }
+  latestActiveTimer(runtime, 5000).callback();
+
+  const payload = runtime.pendingSets[0];
+  for (const reference of refs) {
+    assert.equal(payload[api.quickReplyStorageKey(reference.id, reference.token)], null);
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(payload), "utf8") < 102400);
+});
+
+test("quick replies can be reordered and deleted with stale sync entries removed", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  const replies = [
+    { id: "one", label: "One", body: "First" },
+    { id: "two", label: "Two", body: "Second" }
+  ];
+  finishLoad(runtime, api.DEFAULT_SETTINGS, api.quickReplyStorageEntries(replies));
+
+  runtime.elements["quick-replies-list"].listeners.click({
+    target: quickReplyAction(runtime, 0, 1)
+  });
+  latestActiveTimer(runtime, 0).callback();
+  const reorderedRefs = writtenQuickReplyRefs(runtime, 0);
+  assert.deepEqual(Array.from(reorderedRefs, (reference) => reference.id), ["two", "one"]);
+  assert.equal(runtime.pendingSets[0][api.quickReplyStorageKey("one")], null);
+  assert.equal(runtime.pendingSets[0][api.quickReplyStorageKey("two")], null);
+  assert.deepEqual(Array.from(runtime.pendingRemoves[0]), [
+    api.quickReplyStorageKey("one"),
+    api.quickReplyStorageKey("two")
+  ]);
+
+  runtime.elements["quick-replies-list"].listeners.click({
+    target: quickReplyAction(runtime, 0, 2)
+  });
+  latestActiveTimer(runtime, 0).callback();
+  const remainingRefs = writtenQuickReplyRefs(runtime, 1);
+  assert.deepEqual(Array.from(remainingRefs, (reference) => reference.id), ["one"]);
+  assert.equal(remainingRefs[0].token, reorderedRefs[1].token);
+  assert.equal(
+    runtime.pendingSets[1][api.quickReplyStorageKey("two", reorderedRefs[0].token)],
+    null
+  );
+  assert.deepEqual(Array.from(runtime.pendingRemoves.at(-1)), [
+    api.quickReplyStorageKey("two", reorderedRefs[0].token)
+  ]);
+});
+
+test("adding a reply requires both fields before auto-save can persist it", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+
+  runtime.elements["add-quick-reply"].listeners.click();
+  assert.equal(runtime.elements["quick-replies-count"].textContent, "5 / 10");
+  assert.equal(runtime.pendingSets.length, 0);
+
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.elements.status.textContent, "Reply 5 needs a button label.");
+
+  const label = quickReplyInput(runtime, 4, "label");
+  const body = quickReplyInput(runtime, 4, "body");
+  label.value = "Custom";
+  runtime.elements["options-form"].listeners.input({ target: label });
+  body.value = "Custom body";
+  runtime.elements["options-form"].listeners.input({ target: body });
+  latestActiveTimer(runtime, 5000).callback();
+
+  const references = writtenQuickReplyRefs(runtime, 0);
+  assert.equal(references.length, 5);
+  const customId = references[4].id;
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(runtime.pendingSets[0][
+      api.quickReplyStorageKey(customId, references[4].token)
+    ])),
+    { label: "Custom", body: "Custom body" }
+  );
+});
+
+test("deleting the final reply persists an empty index and hides the configured list", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  const replies = [{ id: "only", label: "Only", body: "Body" }];
+  finishLoad(runtime, api.DEFAULT_SETTINGS, api.quickReplyStorageEntries(replies));
+
+  runtime.elements["quick-replies-list"].listeners.click({
+    target: quickReplyAction(runtime, 0, 2)
+  });
+  latestActiveTimer(runtime, 0).callback();
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(runtime.pendingSets[0][api.QUICK_REPLIES_INDEX_KEY])),
+    { version: 2, replies: [] }
+  );
+  assert.equal(runtime.elements["quick-replies-count"].textContent, "0 / 10");
+  assert.equal(runtime.elements["quick-replies-list"].children[0].className, "quick-replies-empty");
+  assert.deepEqual(Array.from(runtime.pendingRemoves[0]), [api.quickReplyStorageKey("only")]);
+});
+
+test("a stale-entry removal failure keeps the saved value and reports pending cleanup", () => {
+  const runtime = runOptionsPage({ throwOnRemove: true });
+  const api = runtime.context.KosajiGithubSettings;
+  const replies = [{ id: "only", label: "Only", body: "Body" }];
+  finishLoad(runtime, api.DEFAULT_SETTINGS, api.quickReplyStorageEntries(replies));
+
+  runtime.elements["quick-replies-list"].listeners.click({
+    target: quickReplyAction(runtime, 0, 2)
+  });
+  latestActiveTimer(runtime, 0).callback();
+
+  assert.equal(
+    runtime.elements.status.textContent,
+    "Saved, but old synchronized reply data could not be removed. It will be retried on the next save."
+  );
+  assert.equal(runtime.elements["add-quick-reply"].disabled, false);
+  assert.equal(runtime.elements.save.disabled, false);
+});

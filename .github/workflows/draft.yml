@@ -1,0 +1,42 @@
+name: Prepare a draft release
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Extension directory
+        type: choice
+        options: [gmail, github, calendar, docs]
+        required: true
+permissions:
+  contents: read
+jobs:
+  bundle:
+    if: github.repository == 'kfuku52/kosaji' && !github.event.repository.private && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      PRODUCT: ${{ inputs.product }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: |
+          git merge-base --is-ancestor HEAD origin/main
+          npm install --global npm@11.9.0 --ignore-scripts
+          npm run setup -- "$PRODUCT"
+          npm run validate -- "$PRODUCT"
+          npm run bundle -- "$PRODUCT"
+      - name: Upload for manual review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "dist/$GITHUB_REF_NAME"
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes "See the installation and privacy notes for this product before use." ./*.zip SHA256SUMS

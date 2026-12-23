@@ -1,0 +1,10 @@
+declare const chrome: any;
+declare var KosajiRecipientState: any;
+declare const module: { exports: any };
+declare function require(path: string): any;
+declare var KosajiCopyRules: any;
+declare var CopyRulesForGmail: any;
+declare var KosajiDiagnostics: any;
+declare var KosajiGuardDefaults: any;
+declare var KosajiStorageChangeGuard: any;
+declare var KosajiCopyRulesEditorModel: any;

@@ -1,0 +1,62 @@
+# Privacy
+
+Kosaji Cite processes Google Docs and Zotero data only for citation actions you explicitly request. There is no Kosaji document server, telemetry, advertising, or analytics.
+
+## Scope and single purpose
+
+Kosaji Cite inserts and maintains Zotero-compatible active citations and bibliographies in Google Docs. It processes data only to provide that user-facing citation workflow. Kosaji Cite is not affiliated with or endorsed by Google, Zotero, or the Corporation for Digital Scholarship.
+
+## Data used temporarily
+
+The token and document content are used in memory for the requested operation and are not written to Kosaji audit or diagnostic records.
+
+- The active or explicitly selected Google document ID and tab.
+- Names and edit capabilities of authorized Google Docs, returned temporarily to a requesting agent for document selection; not saved in audit or diagnostic records.
+- A short-lived cursor anchor and active-field metadata.
+- Exact Zotero library and item keys and citation options.
+- Citation metadata needed for the requested active field.
+- A short-lived Google OAuth token managed by Chrome.
+
+## Data stored locally
+
+The macOS companion stores only operational records on the user's computer:
+
+- operation type, time, result status, and a non-content audit ID;
+- a one-way hash of the Google document ID;
+- exact Zotero item keys used for the operation; and
+- an idempotency-key hash used to prevent duplicate writes.
+
+Audit and diagnostic records exclude manuscript prose, rendered citations, titles, authors, document URLs, OAuth tokens, Zotero library contents, and personal identities. The local bridge capability is kept in the macOS Keychain.
+
+## Data flows and disclosure
+
+Google Docs API, Google Drive metadata API and Google Picker requests go directly to Google under the user's authorization. The extension opens a static Picker page on an HTTPS origin selected at build time. The OAuth token, callback value, and random request state stay in the URL fragment, are not included in the page request, and are removed before Picker loads. The page has no analytics, telemetry, storage, or Kosaji data endpoint and returns only the selected document IDs directly to the extension.
+
+Zotero requests go directly to Zotero Desktop on the same computer. Extension-to-companion traffic stays on the local computer through Chrome Native Messaging and a user-private local socket.
+
+No manuscript text or Zotero library data is sent to Kosaji-operated infrastructure. Kosaji does not sell user data, use it for advertising or credit decisions, transfer it to data brokers, or make it available for routine human review.
+
+## Google access and Limited Use
+
+Kosaji requests the narrow `drive.file` scope. It can create a new document or access an existing Google Doc only after the user explicitly selects it through Google Picker. It does not request access to every Google Drive file.
+
+Kosaji's use and transfer of information received from Google APIs adheres to the Google API Services User Data Policy and the Chrome Web Store User Data Policy, including their Limited Use requirements.
+
+- [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy)
+- [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/limited-use/)
+
+## Retention, control, and deletion
+
+Operational records remain only on the user's computer. Audit records are rotated when the current log reaches 5 MiB, and only the current and immediately previous logs are retained. Completed idempotency records are removed after 30 days and limited to the 5,000 most recent entries. Pending records are retained because deleting an unresolved outcome could allow a duplicate document write.
+
+Removing the Chrome extension stops browser access. Running the companion's Uninstall command removes its Native Messaging registration, LaunchAgent, all local audit and idempotency records, socket, bundled runtime, and Keychain capability.
+
+Removing Kosaji does not delete Google Docs or Zotero items created or selected by the user. Those remain under the user's Google and Zotero controls.
+
+## Security and contact
+
+Kosaji uses revision-guarded document writes, strict local message schemas, an authenticated local bridge, minimum platform permissions, and fail-closed citation behavior. No method of processing is risk-free. See the repository security policy for confidential reports.
+
+For questions, use GitHub Issues. See the security policy in the repository for sensitive reports.
+
+Last updated: October 2, 2026.

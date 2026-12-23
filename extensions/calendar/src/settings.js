@@ -1,0 +1,152 @@
+(function initKosajiCalendarSettings(root, factory) {
+  "use strict";
+
+  const api = factory();
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+  }
+  try {
+    root.KosajiCalendarSettings = api;
+  } catch (_error) {
+    return;
+  }
+})(typeof globalThis === "object" ? globalThis : this, function createSettingsApi() {
+  "use strict";
+
+  const STORAGE_KEY = "kosajiCalendarSettings";
+  const DEFAULT_SETTINGS = Object.freeze({
+    todayDeckEnabled: true,
+    meetingGuardEnabled: true,
+    meetingLaunchEnabled: true,
+    leadTimeMinutes: 3,
+    includeTentative: false,
+    workingDayStart: "09:00",
+    workingDayEnd: "18:00",
+    minimumFreeBlockMinutes: 30,
+    maximumLateMinutes: 2,
+    pausedUntil: null
+  });
+
+  function read(value, propertyName) {
+    try {
+      return value == null ? undefined : value[propertyName];
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  function booleanValue(value, fallback) {
+    return typeof value === "boolean" ? value : fallback;
+  }
+
+  function boundedInteger(value, fallback, minimum, maximum) {
+    if (value === null || value === undefined || value === "") {
+      return fallback;
+    }
+    const number = Number(value);
+    if (!Number.isFinite(number)) {
+      return fallback;
+    }
+    return Math.min(maximum, Math.max(minimum, Math.round(number)));
+  }
+
+  function timeValue(value, fallback) {
+    return typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
+      ? value
+      : fallback;
+  }
+
+  function normalizeNullableDate(value) {
+    if (typeof value !== "string") {
+      return null;
+    }
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+
+  function normalizeSettings(value) {
+    const settings = {
+      todayDeckEnabled: booleanValue(
+        read(value, "todayDeckEnabled"),
+        DEFAULT_SETTINGS.todayDeckEnabled
+      ),
+      meetingGuardEnabled: booleanValue(
+        read(value, "meetingGuardEnabled"),
+        DEFAULT_SETTINGS.meetingGuardEnabled
+      ),
+      meetingLaunchEnabled: booleanValue(
+        read(value, "meetingLaunchEnabled"),
+        DEFAULT_SETTINGS.meetingLaunchEnabled
+      ),
+      leadTimeMinutes: boundedInteger(
+        read(value, "leadTimeMinutes"),
+        DEFAULT_SETTINGS.leadTimeMinutes,
+        0,
+        10
+      ),
+      includeTentative: booleanValue(
+        read(value, "includeTentative"),
+        DEFAULT_SETTINGS.includeTentative
+      ),
+      workingDayStart: timeValue(
+        read(value, "workingDayStart"),
+        DEFAULT_SETTINGS.workingDayStart
+      ),
+      workingDayEnd: timeValue(
+        read(value, "workingDayEnd"),
+        DEFAULT_SETTINGS.workingDayEnd
+      ),
+      minimumFreeBlockMinutes: boundedInteger(
+        read(value, "minimumFreeBlockMinutes"),
+        DEFAULT_SETTINGS.minimumFreeBlockMinutes,
+        15,
+        120
+      ),
+      maximumLateMinutes: boundedInteger(
+        read(value, "maximumLateMinutes"),
+        DEFAULT_SETTINGS.maximumLateMinutes,
+        0,
+        10
+      ),
+      pausedUntil: normalizeNullableDate(read(value, "pausedUntil"))
+    };
+
+    if (!isWorkingDayValid(settings.workingDayStart, settings.workingDayEnd)) {
+      settings.workingDayStart = DEFAULT_SETTINGS.workingDayStart;
+      settings.workingDayEnd = DEFAULT_SETTINGS.workingDayEnd;
+    }
+
+    return settings;
+  }
+
+  function isWorkingDayValid(start, end) {
+    return Boolean(timeValue(start, null) && timeValue(end, null) && start < end);
+  }
+
+  function isPaused(settings, now = new Date()) {
+    const pausedUntil = normalizeNullableDate(settings && settings.pausedUntil);
+    return Boolean(pausedUntil && new Date(pausedUntil).getTime() > now.getTime());
+  }
+
+  function isLaunchTimingValid(settings) {
+    return !settings.meetingLaunchEnabled
+      || settings.leadTimeMinutes > 0
+      || settings.maximumLateMinutes > 0;
+  }
+
+  function pauseUntilTomorrow(now = new Date()) {
+    const tomorrow = new Date(now);
+    tomorrow.setHours(24, 0, 0, 0);
+    return tomorrow.toISOString();
+  }
+
+  return Object.freeze({
+    DEFAULT_SETTINGS,
+    STORAGE_KEY,
+    isLaunchTimingValid,
+    isPaused,
+    isWorkingDayValid,
+    normalizeSettings,
+    pauseUntilTomorrow
+  });
+});

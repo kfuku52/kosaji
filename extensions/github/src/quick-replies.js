@@ -1,0 +1,325 @@
+(function initKosajiGithubQuickReplies() {
+  "use strict";
+
+  const INSTALL_KEY = "__KosajiGithubQuickRepliesInstalled";
+  const TOOLBAR_ID = "kosaji-quick-replies";
+  const settingsApi = readGlobalProperty("KosajiGithubSettings");
+  const quickRepliesApi = readGlobalProperty("KosajiGithubQuickRepliesCore");
+  const commentAi = readGlobalProperty("KosajiGithubCommentAi");
+
+  if (
+    readGlobalProperty(INSTALL_KEY) ||
+    !settingsApi ||
+    !quickRepliesApi ||
+    typeof settingsApi.readStoredQuickReplies !== "function" ||
+    typeof quickRepliesApi.findCommentComposer !== "function" ||
+    typeof quickRepliesApi.insertQuickReply !== "function"
+  ) return;
+
+  try {
+    globalThis[INSTALL_KEY] = true;
+  } catch (_error) {
+    return;
+  }
+
+  let settingsRead = 0;
+  let activeReplies = settingsApi.defaultQuickReplies(uiLanguage());
+  let currentUrl = "";
+  let mountedComposer = null;
+  let toolbar = null;
+  let scanTimer = null;
+
+  function readGlobalProperty(propertyName) {
+    try {
+      return globalThis[propertyName];
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  function t(messageName, fallback) {
+    try {
+      return chrome.i18n.getMessage(messageName) || fallback;
+    } catch (_error) {
+      return fallback;
+    }
+  }
+
+  function uiLanguage() {
+    try {
+      return chrome.i18n.getUILanguage() || "en";
+    } catch (_error) {
+      return "en";
+    }
+  }
+
+  function isEligiblePage() {
+    try {
+      return quickRepliesApi.isConversationPath(location.pathname);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function clearScheduledScan() {
+    if (scanTimer === null) return;
+    try {
+      clearTimeout(scanTimer);
+    } catch (_error) {
+      // The next page mutation can schedule another scan.
+    }
+    scanTimer = null;
+  }
+
+  function scheduleScan() {
+    if (scanTimer !== null) return;
+    try {
+      const timer = setTimeout(() => {
+        if (scanTimer !== timer) return;
+        scanTimer = null;
+        scan();
+      }, 0);
+      scanTimer = timer;
+    } catch (_error) {
+      scanTimer = null;
+      scan();
+    }
+  }
+
+  function removeToolbar() {
+    if (toolbar) {
+      try {
+        toolbar.remove();
+      } catch (_error) {
+        // GitHub may already have replaced the comment editor.
+      }
+    }
+    toolbar = null;
+    mountedComposer = null;
+  }
+
+  function resetForNavigation() {
+    let nextUrl = "";
+    try {
+      nextUrl = location.href;
+    } catch (_error) {
+      return;
+    }
+    if (nextUrl === currentUrl) return;
+    if (nextUrl.split(/[?#]/)[0] !== currentUrl.split(/[?#]/)[0]) commentAi?.mount(null);
+    currentUrl = nextUrl;
+    removeToolbar();
+  }
+
+  function createToolbar(composer) {
+    const root = document.createElement("div");
+    root.id = TOOLBAR_ID;
+    root.setAttribute("role", "group");
+    root.setAttribute("aria-label", t("quick_replies_toolbar_aria_label", "Kosaji quick replies"));
+
+    const brand = document.createElement("span");
+    brand.className = "kosaji-quick-replies__brand";
+    brand.textContent = "Kosaji";
+    root.appendChild(brand);
+
+    activeReplies.forEach((reply) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "kosaji-quick-replies__button";
+      button.textContent = reply.label;
+      button.title = reply.label;
+      button.setAttribute(
+        "aria-label",
+        `${t("quick_reply_insert_aria_label", "Insert quick reply")}: ${reply.label}`
+      );
+      button.addEventListener("click", () => {
+        const target = mountedComposer && mountedComposer.isConnected !== false
+          ? mountedComposer
+          : quickRepliesApi.findCommentComposer(document);
+        if (!target) return;
+        if (quickRepliesApi.insertQuickReply(target, reply.body)) {
+          mountedComposer = target;
+        }
+      });
+      root.appendChild(button);
+    });
+
+    const settingsButton = document.createElement("button");
+    settingsButton.type = "button";
+    settingsButton.className = "kosaji-quick-replies__button";
+    settingsButton.textContent = t("quick_replies_settings_button", "Reply settings");
+    settingsButton.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      try {
+        chrome.runtime.sendMessage({ type: "kosaji-open-quick-reply-settings" }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch (_error) {
+        // A GitHub tab left open across an extension reload has a stale context.
+      }
+    });
+    root.appendChild(settingsButton);
+
+    const anchor = typeof quickRepliesApi.findToolbarAnchor === "function"
+      ? quickRepliesApi.findToolbarAnchor(composer)
+      : composer;
+    try {
+      if (anchor && typeof anchor.insertAdjacentElement === "function") {
+        anchor.insertAdjacentElement("beforebegin", root);
+      } else if (anchor && anchor.parentElement && typeof anchor.parentElement.insertBefore === "function") {
+        anchor.parentElement.insertBefore(root, anchor);
+      } else {
+        return null;
+      }
+    } catch (_error) {
+      return null;
+    }
+    return root;
+  }
+
+  function scan() {
+    resetForNavigation();
+    const composer = isEligiblePage() ? quickRepliesApi.findCommentComposer(document) : null;
+    if (!composer || !activeReplies.length) {
+      removeToolbar();
+    } else if (!toolbar || toolbar.isConnected === false || mountedComposer !== composer) {
+      removeToolbar();
+      document.getElementById(TOOLBAR_ID)?.remove();
+      const nextToolbar = createToolbar(composer);
+      if (nextToolbar) {
+        toolbar = nextToolbar;
+        mountedComposer = composer;
+      }
+    }
+    commentAi?.scan(composer);
+  }
+
+  function loadQuickReplies() {
+    const read = ++settingsRead;
+    try {
+      chrome.storage.sync.get(null, (result) => {
+        if (chrome.runtime?.lastError || read !== settingsRead) return;
+        try {
+          const nextReplies = settingsApi.readStoredQuickReplies(result || {}, uiLanguage());
+          if (
+            toolbar?.isConnected && mountedComposer?.isConnected &&
+            nextReplies.length === activeReplies.length &&
+            nextReplies.every(({ label, body }, index) => (
+              label === activeReplies[index].label && body === activeReplies[index].body
+            ))
+          ) return;
+
+          activeReplies = nextReplies;
+          removeToolbar();
+          scheduleScan();
+        } catch (_error) {
+          // Keep the last valid reply set if synchronized data is malformed.
+        }
+      });
+    } catch (_error) {
+      scheduleScan();
+    }
+  }
+
+  function installStorageListener() {
+    try {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== "sync" || !changes) return;
+        if (Object.keys(changes).some(settingsApi.isQuickReplyStorageKey)) {
+          loadQuickReplies();
+        }
+      });
+    } catch (_error) {
+      // Initial settings remain usable if live updates are unavailable.
+    }
+  }
+
+  function installNavigationListeners() {
+    ["popstate", "turbo:load", "pjax:end"].forEach((eventName) => {
+      try {
+        addEventListener(eventName, () => {
+          resetForNavigation();
+          scheduleScan();
+        });
+      } catch (_error) {
+        // Mutation observation still handles most GitHub navigation updates.
+      }
+    });
+  }
+
+  function installIssueFormFocusListener() {
+    if (!commentAi) return;
+    addEventListener("focusin", event => {
+      const selector = commentAi.issueFormSelector();
+      if (selector && event.target?.matches?.(selector)) scheduleScan();
+    });
+  }
+
+  function someMutationNodes(values, predicate, maximum = Infinity) {
+    const collection = !values ? [] : (
+      (Array.isArray(values) && values[Symbol.iterator] === Array.prototype[Symbol.iterator]) ||
+      (typeof NodeList !== "undefined" && values instanceof NodeList &&
+        values[Symbol.iterator] === NodeList.prototype[Symbol.iterator])
+        ? values
+        : Array.from(values)
+    );
+    const length = Math.min(collection.length, maximum);
+    for (let index = 0; index < length; index += 1) {
+      if (predicate(collection[index])) return true;
+    }
+    return false;
+  }
+
+  function mutationTouchesToolbar(mutation) {
+    try {
+      if (toolbar && toolbar.contains(mutation.target)) return true;
+      return someMutationNodes(mutation.addedNodes, (node) => node === toolbar);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function shouldScanAfterMutations(mutations, issueFormSelector = "") {
+    try {
+      if (location.href !== currentUrl) return true;
+    } catch (_error) {
+      return true;
+    }
+    const conversation = isEligiblePage();
+    if (!conversation && !issueFormSelector) return false;
+    const selector = conversation && issueFormSelector
+      ? `${quickRepliesApi.COMPOSER_SELECTOR},${issueFormSelector}` : issueFormSelector;
+    const contains = selector ? node => quickRepliesApi.containsComposerCandidate(node, selector)
+      : quickRepliesApi.containsComposerCandidate;
+    return someMutationNodes(mutations, (mutation) => {
+      if (mutationTouchesToolbar(mutation)) return false;
+      if (contains(mutation.target)) return true;
+      return ["addedNodes", "removedNodes"].some((propertyName) => (
+        someMutationNodes(mutation[propertyName], contains, 200)
+      ));
+    }, 200);
+  }
+
+  function installMutationObserver() {
+    try {
+      const observer = new MutationObserver((mutations) => {
+        if (shouldScanAfterMutations(mutations, commentAi?.issueFormSelector(true))) scheduleScan();
+      });
+      observer.observe(document, {
+        attributeFilter: ["aria-disabled", "aria-hidden", "aria-selected", "class", "disabled", "hidden", "inert", "readonly"],
+        attributes: true,
+        childList: true,
+        subtree: true
+      });
+    } catch (_error) {
+      // Initial scanning and navigation events remain available.
+    }
+  }
+
+  installStorageListener();
+  installNavigationListeners();
+  installIssueFormFocusListener();
+  installMutationObserver();
+  scheduleScan();
+  loadQuickReplies();
+})();

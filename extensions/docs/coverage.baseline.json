@@ -1,0 +1,177 @@
+{
+  "packages/bridge/src/audit.js": {
+    "lines": 91,
+    "functions": 100,
+    "branches": 75
+  },
+  "packages/bridge/src/client.js": {
+    "lines": 89,
+    "functions": 87,
+    "branches": 71
+  },
+  "packages/bridge/src/daemon.js": {
+    "lines": 86,
+    "functions": 88,
+    "branches": 66
+  },
+  "packages/bridge/src/idempotency.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 93
+  },
+  "packages/bridge/src/install.js": {
+    "lines": 91,
+    "functions": 100,
+    "branches": 64
+  },
+  "packages/bridge/src/line-channel.js": {
+    "lines": 92,
+    "functions": 100,
+    "branches": 85
+  },
+  "packages/bridge/src/manual-setup.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 78
+  },
+  "packages/bridge/src/native-host.js": {
+    "lines": 100,
+    "functions": 87,
+    "branches": 66
+  },
+  "packages/bridge/src/protocol.js": {
+    "lines": 70,
+    "functions": 69,
+    "branches": 84
+  },
+  "packages/bridge/src/request-dispatcher.js": {
+    "lines": 94,
+    "functions": 100,
+    "branches": 73
+  },
+  "packages/bridge/src/request-queue.js": {
+    "lines": 93,
+    "functions": 80,
+    "branches": 77
+  },
+  "packages/bridge/src/runtime.js": {
+    "lines": 39,
+    "functions": 33,
+    "branches": 100
+  },
+  "packages/bridge/src/socket-owner.js": {
+    "lines": 96,
+    "functions": 100,
+    "branches": 97
+  },
+  "packages/bridge/src/uninstall.js": {
+    "lines": 89,
+    "functions": 83,
+    "branches": 81
+  },
+  "packages/core/src/active-fields.js": {
+    "lines": 89,
+    "functions": 89,
+    "branches": 60
+  },
+  "packages/core/src/citation-field.js": {
+    "lines": 96,
+    "functions": 100,
+    "branches": 87
+  },
+  "packages/core/src/docs-request.js": {
+    "lines": 92,
+    "functions": 90,
+    "branches": 83
+  },
+  "packages/core/src/document-metadata.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 96
+  },
+  "packages/core/src/errors.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "packages/core/src/index.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "packages/core/src/request-deadline.js": {
+    "lines": 100,
+    "functions": 87,
+    "branches": 100
+  },
+  "packages/core/src/transaction.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "packages/core/src/validate.js": {
+    "lines": 96,
+    "functions": 92,
+    "branches": 93
+  },
+  "packages/core/src/version.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 92
+  },
+  "packages/core/src/zotero-citing-client.js": {
+    "lines": 87,
+    "functions": 100,
+    "branches": 65
+  },
+  "packages/core/src/zotero-local-api.js": {
+    "lines": 86,
+    "functions": 100,
+    "branches": 69
+  },
+  "packages/extension/src/anchor-transaction.js": {
+    "lines": 94,
+    "functions": 71,
+    "branches": 91
+  },
+  "packages/extension/src/background.js": {
+    "lines": 63,
+    "functions": 73,
+    "branches": 62
+  },
+  "packages/extension/src/content-script.js": {
+    "lines": 88,
+    "functions": 91,
+    "branches": 78
+  },
+  "packages/extension/src/document-session.js": {
+    "lines": 95,
+    "functions": 100,
+    "branches": 78
+  },
+  "packages/extension/src/google-docs-integration.js": {
+    "lines": 83,
+    "functions": 87,
+    "branches": 78
+  },
+  "packages/extension/src/i18n.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 80
+  },
+  "packages/extension/src/options.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 93
+  },
+  "packages/extension/src/popup.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "packages/mcp/src/server.js": {
+    "lines": 91,
+    "functions": 91,
+    "branches": 84
+  }
+}

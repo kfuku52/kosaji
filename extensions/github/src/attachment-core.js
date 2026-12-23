@@ -1,0 +1,296 @@
+(function initKosajiGithubAttachments() {
+  "use strict";
+
+  if (readGlobalProperty("KosajiGithubAttachments")) {
+    return;
+  }
+
+  const ATTACHMENT_MESSAGE_TYPE = "kosaji-download-github-attachment";
+  const ATTACHMENT_SUGGESTION_MESSAGE_TYPE = "kosaji-remember-github-attachment-filename";
+  const GITHUB_ORIGIN = "https://github.com";
+  const USER_ATTACHMENT_PATH_RE = /^\/user-attachments\/files\/\d+\/[^/]+$/;
+  const MAX_FILENAME_UTF8_BYTES = 240;
+  const MAX_ORIGINAL_FILENAME_UTF8_BYTES = 4096;
+  const TRUNCATION_MARKER = "…";
+  const INVALID_FILENAME_CHARACTER_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff<>:"/\\|?*]/g;
+  const TRAILING_DOT_OR_SPACE_RE = /[. ]+$/;
+
+  function readGlobalProperty(propertyName) {
+    try {
+      return globalThis[propertyName];
+    } catch (_error) {
+      return undefined;
+    }
+  }
+
+  function parseUrl(value, base = GITHUB_ORIGIN) {
+    if (typeof value !== "string" || !value.trim()) {
+      return null;
+    }
+    try {
+      return new URL(value, base);
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function isGithubPageUrl(value) {
+    if (typeof value !== "string" || !value) {
+      return false;
+    }
+    const url = parseUrl(value);
+    return Boolean(
+      url &&
+      url.origin === GITHUB_ORIGIN &&
+      !url.username &&
+      !url.password
+    );
+  }
+
+  function parseAttachmentUrl(value) {
+    const url = parseUrl(value);
+    if (
+      !url ||
+      url.origin !== GITHUB_ORIGIN ||
+      url.username ||
+      url.password ||
+      !USER_ATTACHMENT_PATH_RE.test(url.pathname)
+    ) {
+      return null;
+    }
+    return url;
+  }
+
+  function utf8ByteLength(value) {
+    let bytes = 0;
+    for (const character of String(value || "")) {
+      const codePoint = character.codePointAt(0);
+      if (codePoint <= 0x7f) bytes += 1;
+      else if (codePoint <= 0x7ff) bytes += 2;
+      else if (codePoint <= 0xffff) bytes += 3;
+      else bytes += 4;
+    }
+    return bytes;
+  }
+
+  function takeUtf8Prefix(value, maximumBytes) {
+    let result = "";
+    let usedBytes = 0;
+    for (const character of String(value || "")) {
+      const characterBytes = utf8ByteLength(character);
+      if (usedBytes + characterBytes > maximumBytes) break;
+      result += character;
+      usedBytes += characterBytes;
+    }
+    return result;
+  }
+
+  function takeUtf8Suffix(value, maximumBytes) {
+    const characters = Array.from(String(value || ""));
+    let result = "";
+    let usedBytes = 0;
+    for (let index = characters.length - 1; index >= 0; index -= 1) {
+      const character = characters[index];
+      const characterBytes = utf8ByteLength(character);
+      if (usedBytes + characterBytes > maximumBytes) break;
+      result = character + result;
+      usedBytes += characterBytes;
+    }
+    return result;
+  }
+
+  function filenameParts(value) {
+    const filename = String(value || "");
+    const dotIndex = filename.lastIndexOf(".");
+    if (dotIndex <= 0 || dotIndex === filename.length - 1) {
+      return { extension: "", stem: filename };
+    }
+    const extension = filename.slice(dotIndex);
+    return utf8ByteLength(extension) <= 32
+      ? { extension, stem: filename.slice(0, dotIndex) }
+      : { extension: "", stem: filename };
+  }
+
+  function truncateFilename(value, maximumBytes = MAX_FILENAME_UTF8_BYTES) {
+    const filename = String(value || "");
+    if (utf8ByteLength(filename) <= maximumBytes) return filename;
+
+    const { extension, stem } = filenameParts(filename);
+    const markerBytes = utf8ByteLength(TRUNCATION_MARKER);
+    const stemBudget = maximumBytes - utf8ByteLength(extension) - markerBytes;
+    if (stemBudget <= 0) return takeUtf8Prefix(filename, maximumBytes);
+
+    const suffixBudget = Math.min(72, Math.floor(stemBudget / 3));
+    const prefixBudget = stemBudget - suffixBudget;
+    const prefix = takeUtf8Prefix(stem, prefixBudget);
+    const suffix = takeUtf8Suffix(stem.slice(prefix.length), suffixBudget);
+    return `${prefix}${TRUNCATION_MARKER}${suffix}${extension}`;
+  }
+
+  function originalFilename(value) {
+    if (typeof value !== "string" || utf8ByteLength(value) > MAX_ORIGINAL_FILENAME_UTF8_BYTES) {
+      return null;
+    }
+    const filename = String(value || "")
+      .trim()
+      .replace(INVALID_FILENAME_CHARACTER_RE, "_")
+      .replace(TRAILING_DOT_OR_SPACE_RE, "");
+
+    if (!filename || filename === "." || filename === "..") {
+      return null;
+    }
+    return filename;
+  }
+
+  function sanitizeFilename(value) {
+    const filename = originalFilename(value);
+    if (!filename) return null;
+    const truncated = truncateFilename(filename).replace(TRAILING_DOT_OR_SPACE_RE, "");
+    return truncated && truncated !== "." && truncated !== ".." ? truncated : null;
+  }
+
+  function decodePathSegment(value) {
+    try {
+      return decodeURIComponent(value);
+    } catch (_error) {
+      return value;
+    }
+  }
+
+  function fileExtension(value) {
+    const filename = String(value || "");
+    const dotIndex = filename.lastIndexOf(".");
+    if (dotIndex < 0 || dotIndex === filename.length - 1) {
+      return "";
+    }
+    return filename.slice(dotIndex).toLowerCase();
+  }
+
+  function fileStem(value) {
+    const filename = String(value || "");
+    const extension = fileExtension(filename);
+    return extension ? filename.slice(0, -extension.length) : filename;
+  }
+
+  function asciiAlphanumericStem(value) {
+    return fileStem(value).replace(/[^a-z0-9]/gi, "").toLowerCase();
+  }
+
+  function filenamesPlausiblyMatch(filename, urlFilename) {
+    if (!Array.from(filename).some((character) => (
+      /[^\x00-\x7f]/.test(character) &&
+      !/\p{Default_Ignorable_Code_Point}/u.test(character) &&
+      !/\p{Separator}/u.test(character)
+    ))) {
+      return false;
+    }
+    const filenameExtension = fileExtension(filename);
+    const expectedExtension = fileExtension(urlFilename);
+    if (filenameExtension !== expectedExtension) {
+      return false;
+    }
+    return asciiAlphanumericStem(filename) === asciiAlphanumericStem(urlFilename);
+  }
+
+  function readLinkHref(link) {
+    try {
+      return link && (link.href || link.getAttribute("href"));
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function readLinkText(link) {
+    try {
+      return link && link.textContent;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function filenameRequestForLink(link, messageType) {
+    const attachmentUrl = parseAttachmentUrl(readLinkHref(link));
+    if (!attachmentUrl) {
+      return null;
+    }
+
+    const original = originalFilename(readLinkText(link));
+    const urlFilename = decodePathSegment(attachmentUrl.pathname.split("/").pop() || "");
+    if (!original || !filenamesPlausiblyMatch(original, urlFilename)) {
+      return null;
+    }
+
+    return Object.freeze({
+      filename: sanitizeFilename(original),
+      originalFilename: original,
+      type: messageType,
+      url: attachmentUrl.href
+    });
+  }
+
+  function downloadRequestForLink(link) {
+    return filenameRequestForLink(link, ATTACHMENT_MESSAGE_TYPE);
+  }
+
+  function filenameSuggestionForLink(link) {
+    return filenameRequestForLink(link, ATTACHMENT_SUGGESTION_MESSAGE_TYPE);
+  }
+
+  function normalizeFilenameMessage(message, expectedType) {
+    if (!message || message.type !== expectedType) {
+      return null;
+    }
+
+    const attachmentUrl = parseAttachmentUrl(message.url);
+    const original = originalFilename(message.originalFilename ?? message.filename);
+    const filename = sanitizeFilename(original);
+    if (!attachmentUrl || !original || !filename) {
+      return null;
+    }
+    // The original name proves correspondence with the URL. The bounded save
+    // name is derived from it, never accepted as a second, unrelated filename.
+    if (message.originalFilename !== undefined && message.filename !== filename) return null;
+
+    const urlFilename = decodePathSegment(attachmentUrl.pathname.split("/").pop() || "");
+    if (!filenamesPlausiblyMatch(original, urlFilename)) {
+      return null;
+    }
+
+    return Object.freeze({ filename, originalFilename: original, url: attachmentUrl.href });
+  }
+
+  function normalizeDownloadMessage(message) {
+    return normalizeFilenameMessage(message, ATTACHMENT_MESSAGE_TYPE);
+  }
+
+  function normalizeSuggestionMessage(message) {
+    return normalizeFilenameMessage(message, ATTACHMENT_SUGGESTION_MESSAGE_TYPE);
+  }
+
+  const api = Object.freeze({
+    ATTACHMENT_MESSAGE_TYPE,
+    ATTACHMENT_SUGGESTION_MESSAGE_TYPE,
+    GITHUB_ORIGIN,
+    MAX_FILENAME_UTF8_BYTES,
+    MAX_ORIGINAL_FILENAME_UTF8_BYTES,
+    USER_ATTACHMENT_PATH_RE,
+    asciiAlphanumericStem,
+    downloadRequestForLink,
+    fileExtension,
+    filenameSuggestionForLink,
+    filenamesPlausiblyMatch,
+    isGithubPageUrl,
+    normalizeDownloadMessage,
+    normalizeSuggestionMessage,
+    parseAttachmentUrl,
+    sanitizeFilename,
+    truncateFilename,
+    utf8ByteLength
+  });
+
+  try {
+    globalThis.KosajiGithubAttachments = api;
+  } catch (_error) {
+    return;
+  }
+})();

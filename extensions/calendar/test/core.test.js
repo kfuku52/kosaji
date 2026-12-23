@@ -1,0 +1,363 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const Core = require("../src/core.js");
+const Settings = require("../src/settings.js");
+
+test("overlap sweep preserves nested, touching, transparent and declined intervals without mutation", () => {
+  let seed = 42;
+  const random = max => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % max; };
+  for (let trial = 0; trial < 200; trial++) {
+    const events = Array.from({ length: random(80) }, (_, index) => {
+      const startMs = random(100);
+      return { startMs, endMs: startMs + 1 + random(80), flags: index % 7 ? [] : ["tentative"],
+        responseStatus: index % 13 ? "accepted" : "declined",
+        transparency: index % 11 ? "opaque" : "transparent" };
+    });
+    if (trial % 2) events.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    const original = structuredClone(events);
+    const busy = event => event.responseStatus !== "declined" && event.transparency !== "transparent";
+    const expected = events.map((event, index) => ({ ...event, flags: [...event.flags,
+      ...(busy(event) && events.some((other, otherIndex) => index !== otherIndex && busy(other)
+        && event.startMs < other.endMs && other.startMs < event.endMs) ? ["overlap"] : [])] }));
+    assert.deepEqual(Core.addScheduleFlags(events), expected);
+    assert.deepEqual(events, original);
+  }
+});
+
+test("HTML descriptions preserve Zoom password parameters", () => {
+  for (const separator of ["&amp;", "&#38;", "&#x26;"]) {
+    const link = Core.extractZoomLink({ description: `<a href="https://zoom.us/j/123456789?omn=1${separator}pwd=secret">Join</a>` });
+    assert.equal(new URL(link.url).searchParams.get("pwd"), "secret");
+  }
+});
+
+test("Zoom web-client meeting links preserve passwords without widening the allowlist", () => {
+  for (const host of ["zoom.us", "us02web.zoom.us", "zoomgov.com"]) {
+    const url = `https://${host}/wc/123456789/join?pwd=secret`;
+    assert.equal(Core.normalizeZoomUrl(url), url);
+  }
+  for (const url of [
+    "https://zoom.us.evil.example/wc/123456789/join",
+    "https://zoom.us/wc/not-a-meeting/join",
+    "https://zoom.us/wc/123456789/start",
+    "https://zoom.us/wc/123456789/join/../account",
+    "https://zoom.us/wc/123456789/join/unrelated"
+  ]) assert.equal(Core.normalizeZoomUrl(url), null, url);
+});
+
+test("zero lead and zero late allowance cannot produce an automatic alarm", () => {
+  const event = Core.normalizeEvent(timedEvent({ description: "https://zoom.us/j/123456789" }), Settings.DEFAULT_SETTINGS);
+  const settings = { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: 0, maximumLateMinutes: 0 };
+  assert.equal(Core.buildAlarmRecord(event, settings, new Date(event.startMs - 60_000)), null);
+});
+
+function timedEvent(overrides = {}) {
+  return {
+    id: "event-1",
+    status: "confirmed",
+    summary: "Design review",
+    start: { dateTime: "2026-07-30T10:00:00+09:00" },
+    end: { dateTime: "2026-07-30T11:00:00+09:00" },
+    organizer: { self: true },
+    attendees: [
+      { self: true, responseStatus: "accepted" },
+      { email: "colleague@example.invalid", responseStatus: "accepted" }
+    ],
+    ...overrides
+  };
+}
+
+function localDateTime(hours, minutes) {
+  return new Date(2026, 6, 30, hours, minutes, 0, 0);
+}
+
+test("Zoom extraction prefers structured conference data and keeps meeting passwords", () => {
+  const meeting = Core.extractZoomLink(timedEvent({
+    conferenceData: {
+      entryPoints: [
+        {
+          entryPointType: "video",
+          uri: "https://us02web.zoom.us/j/12345678901?pwd=abc123"
+        }
+      ]
+    },
+    description: "Fallback https://zoom.us/j/999999999"
+  }));
+
+  assert.deepEqual(meeting, {
+    provider: "zoom",
+    url: "https://us02web.zoom.us/j/12345678901?pwd=abc123"
+  });
+});
+
+test("Zoom URL allowlist rejects lookalike hosts and unrelated paths", () => {
+  assert.equal(
+    Core.normalizeZoomUrl("https://zoom.us.evil.example/j/123456789"),
+    null
+  );
+  assert.equal(
+    Core.normalizeZoomUrl("https://zoom.us/account/profile"),
+    null
+  );
+  assert.equal(
+    Core.normalizeZoomUrl("http://zoom.us/j/123456789"),
+    null
+  );
+  assert.equal(
+    Core.normalizeZoomUrl("https://example.zoom.us/j/123456789#fragment"),
+    "https://example.zoom.us/j/123456789"
+  );
+  for (const suffix of ["。", "）", "，", "،", "؟", "۔", "।", "；", "」"]) {
+    assert.equal(
+      Core.normalizeZoomUrl(`https://zoom.us/j/123456789${suffix}`),
+      "https://zoom.us/j/123456789",
+      suffix
+    );
+  }
+});
+
+test("Meeting Guard flags a remote-looking multi-person event with no link", () => {
+  const event = Core.normalizeEvent(timedEvent({
+    conferenceData: undefined,
+    description: "Weekly discussion",
+    location: ""
+  }), Settings.DEFAULT_SETTINGS);
+
+  assert.equal(event.flags.includes("missing_link"), true);
+  assert.equal(event.autoOpenEligible, false);
+});
+
+test("Meeting Guard does not flag an in-person location or a solo time block", () => {
+  const inPerson = Core.normalizeEvent(timedEvent({ location: "Conference Room A" }));
+  const solo = Core.normalizeEvent(timedEvent({
+    attendees: [{ self: true, responseStatus: "accepted" }],
+    organizer: { self: true }
+  }));
+
+  assert.equal(inPerson.flags.includes("missing_link"), false);
+  assert.equal(solo.flags.includes("missing_link"), false);
+});
+
+test("Meeting Guard recognizes remote words and physical map links", () => {
+  const plainZoom = Core.normalizeEvent(timedEvent({ location: "Zoom" }));
+  const onlineJapanese = Core.normalizeEvent(timedEvent({ location: "オンライン会議" }));
+  const mappedRoom = Core.normalizeEvent(timedEvent({
+    location: "https://maps.google.com/?q=Conference+Room+A"
+  }));
+
+  assert.equal(plainZoom.flags.includes("missing_link"), true);
+  assert.equal(onlineJapanese.flags.includes("missing_link"), true);
+  assert.equal(mappedRoom.flags.includes("missing_link"), false);
+});
+
+test("Meeting Guard recognizes remote locations across supported languages", () => {
+  for (const location of [
+    "En línea", "À distance", "Videoconferenza", "Op afstand", "Videoconferência",
+    "Видеоконференция", "Zdalnie", "Çevrimiçi", "Digitalt", "Jarak jauh",
+    "عن بعد", "ऑनलाइन", "การประชุมทางวิดีโอ", "화상 회의", "在线会议", "視訊會議"
+  ]) {
+    const event = Core.normalizeEvent(timedEvent({ location }));
+    assert.equal(event.flags.includes("missing_link"), true, location);
+  }
+});
+
+test("normalized cache omits unused Calendar and attachment links", () => {
+  const event = Core.normalizeEvent(timedEvent({
+    htmlLink: "https://calendar.google.com/calendar/event?eid=private",
+    attachments: [{ title: "Private", fileUrl: "https://drive.google.com/private" }]
+  }));
+
+  assert.equal(Object.hasOwn(event, "htmlLink"), false);
+  assert.equal(Object.hasOwn(event, "attachmentLinks"), false);
+});
+
+test("tentative meetings are visible but do not open unless opted in", () => {
+  const source = timedEvent({
+    conferenceData: {
+      entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/123456789" }]
+    },
+    attendees: [
+      { self: true, responseStatus: "tentative" },
+      { email: "colleague@example.invalid", responseStatus: "accepted" }
+    ]
+  });
+
+  const defaultEvent = Core.normalizeEvent(source, { includeTentative: false });
+  const optedInEvent = Core.normalizeEvent(source, { includeTentative: true });
+  assert.equal(defaultEvent.flags.includes("tentative"), true);
+  assert.equal(defaultEvent.autoOpenEligible, false);
+  assert.equal(optedInEvent.autoOpenEligible, true);
+});
+
+test("Today Deck counts schedule time, free blocks, and overlaps", () => {
+  const settings = {
+    ...Settings.DEFAULT_SETTINGS,
+    workingDayStart: "09:00",
+    workingDayEnd: "18:00",
+    minimumFreeBlockMinutes: 30
+  };
+  const normalized = Core.normalizeEvents([
+    timedEvent({
+      id: "first",
+      start: { dateTime: localDateTime(9, 0).toISOString() },
+      end: { dateTime: localDateTime(10, 0).toISOString() },
+      location: "Room 1"
+    }),
+    timedEvent({
+      id: "second",
+      start: { dateTime: localDateTime(9, 30).toISOString() },
+      end: { dateTime: localDateTime(10, 30).toISOString() },
+      location: "Room 2"
+    }),
+    timedEvent({
+      id: "third",
+      start: { dateTime: localDateTime(11, 0).toISOString() },
+      end: { dateTime: localDateTime(11, 30).toISOString() },
+      location: "Room 3"
+    })
+  ], settings);
+  const deck = Core.buildTodayDeck(
+    normalized,
+    localDateTime(8, 30),
+    settings
+  );
+
+  assert.equal(deck.eventCount, 3);
+  assert.equal(deck.totalMinutes, 150);
+  assert.equal(deck.events[0].flags.includes("overlap"), true);
+  assert.equal(deck.events[1].flags.includes("overlap"), true);
+  assert.equal(deck.freeBlocks.length, 2);
+  assert.equal(deck.freeBlocks[0].start, localDateTime(10, 30).toISOString());
+});
+
+test("Meeting Launch builds a three-minute alarm and rejects stale meetings", () => {
+  const event = Core.normalizeEvent(timedEvent({
+    conferenceData: {
+      entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/123456789" }]
+    }
+  }), Settings.DEFAULT_SETTINGS);
+  const now = new Date("2026-07-30T09:00:00+09:00");
+  const record = Core.buildAlarmRecord(event, Settings.DEFAULT_SETTINGS, now);
+
+  assert.equal(record.openAtMs, new Date("2026-07-30T09:57:00+09:00").getTime());
+  assert.match(record.alarmName, /^kosaji\.meeting\./u);
+  assert.equal(
+    Core.buildAlarmRecord(
+      event,
+      Settings.DEFAULT_SETTINGS,
+      new Date("2026-07-30T10:03:00+09:00")
+    ),
+    null
+  );
+});
+
+test("automatic alarms exclude ended meetings inside the late allowance", () => {
+  const event = Core.normalizeEvent(timedEvent({
+    end: { dateTime: "2026-07-30T10:01:00+09:00" },
+    location: "https://zoom.us/j/123456789"
+  }), Settings.DEFAULT_SETTINGS);
+  assert.equal(Core.buildAlarmRecord(event, Settings.DEFAULT_SETTINGS,
+    new Date("2026-07-30T10:01:00+09:00")), null);
+});
+
+test("manual Join remains available while an accepted meeting is in progress", () => {
+  const event = Core.normalizeEvent(timedEvent({
+    conferenceData: {
+      entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/123456789" }]
+    }
+  }), Settings.DEFAULT_SETTINGS);
+
+  const record = Core.buildManualRecord(
+    event,
+    new Date("2026-07-30T10:45:00+09:00")
+  );
+  assert.equal(record.eventId, event.id);
+  assert.equal(record.meetingUrl, "https://zoom.us/j/123456789");
+  assert.equal(
+    Core.buildManualRecord(event, new Date("2026-07-30T11:00:00+09:00")),
+    null
+  );
+});
+
+test("re-check comparison detects changed time and URL", () => {
+  const original = Core.normalizeEvent(timedEvent({
+    conferenceData: {
+      entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/123456789" }]
+    }
+  }), Settings.DEFAULT_SETTINGS);
+  const record = Core.buildAlarmRecord(
+    original,
+    Settings.DEFAULT_SETTINGS,
+    new Date("2026-07-30T09:00:00+09:00")
+  );
+  const changed = { ...original, meetingUrl: "https://zoom.us/j/987654321" };
+
+  assert.equal(Core.sameMeetingState(record, original), true);
+  assert.equal(Core.sameMeetingState(record, changed), false);
+});
+
+test("manual re-check rejects changed, declined, and ended meetings", () => {
+  const original = Core.normalizeEvent(timedEvent({
+    conferenceData: {
+      entryPoints: [{ entryPointType: "video", uri: "https://zoom.us/j/123456789" }]
+    }
+  }), Settings.DEFAULT_SETTINGS);
+  const record = Core.buildManualRecord(
+    original,
+    new Date("2026-07-30T09:30:00+09:00")
+  );
+
+  assert.equal(
+    Core.sameManualMeetingState(
+      record,
+      original,
+      new Date("2026-07-30T10:30:00+09:00")
+    ),
+    true
+  );
+  assert.equal(
+    Core.sameManualMeetingState(
+      record,
+      { ...original, meetingUrl: "https://zoom.us/j/987654321" },
+      new Date("2026-07-30T10:30:00+09:00")
+    ),
+    false
+  );
+  assert.equal(
+    Core.sameManualMeetingState(
+      record,
+      { ...original, responseStatus: "declined" },
+      new Date("2026-07-30T10:30:00+09:00")
+    ),
+    false
+  );
+  assert.equal(
+    Core.sameManualMeetingState(
+      record,
+      original,
+      new Date("2026-07-30T11:00:00+09:00")
+    ),
+    false
+  );
+});
+
+test("transparent events remain visible but do not block free time or report busy conflicts", () => {
+  const now = localDateTime(9, 0);
+  const transparent = timedEvent({ transparency: "transparent", start: { dateTime: localDateTime(10, 0).toISOString() }, end: { dateTime: localDateTime(11, 0).toISOString() } });
+  const settings = { workingDayStart: "09:00", workingDayEnd: "12:00" };
+  const deck = Core.buildTodayDeck(Core.normalizeEvents([transparent]), now, settings);
+  assert.equal(deck.events.length, 1);
+  assert.deepEqual(deck.freeBlocks, [{ start: now.toISOString(), end: localDateTime(12, 0).toISOString() }]);
+  for (const transparency of [undefined, "opaque"]) {
+    const busy = { ...transparent, id: "busy", transparency };
+    const mixed = Core.buildTodayDeck(Core.normalizeEvents([transparent, busy]), now, settings);
+    assert.equal(mixed.freeBlocks.length, 2);
+    assert.equal(mixed.events.some(event => event.flags.includes("overlap")), false);
+  }
+  const declined = { ...transparent, transparency: "opaque", attendees: [{ self: true, responseStatus: "declined" }] };
+  assert.deepEqual(Core.buildTodayDeck(Core.normalizeEvents([declined]), now, settings).freeBlocks, deck.freeBlocks);
+  const spanning = { ...transparent, start: { dateTime: new Date(now.getTime() - 86400000).toISOString() } };
+  assert.deepEqual(Core.buildTodayDeck(Core.normalizeEvents([spanning]), now, settings).freeBlocks, deck.freeBlocks);
+});

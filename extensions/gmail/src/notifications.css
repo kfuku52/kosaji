@@ -1,0 +1,46 @@
+[data-kosaji-notification-stack="true"] {
+  position: fixed;
+  right: 20px;
+  bottom: 54px;
+  z-index: 2147483647;
+  display: flex;
+  width: min(420px, calc(100vw - 40px));
+  max-height: calc(100vh - 80px);
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+[data-kosaji-inbox-guard-toast="true"],
+#kosaji-copy-rules-status {
+  display: none;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 12px 14px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 24px rgba(32, 33, 36, 0.24);
+  font: 500 13px/1.4 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+[data-kosaji-inbox-guard-toast="true"] {
+  background: #202124;
+  color: #fff;
+}
+
+#kosaji-copy-rules-status {
+  border: 1px solid #dadce0;
+  background: #fff;
+  color: #202124;
+}
+
+[data-kosaji-inbox-guard-toast="true"].is-visible,
+#kosaji-copy-rules-status.is-visible {
+  display: block;
+  opacity: 1;
+  transform: translateY(0);
+}

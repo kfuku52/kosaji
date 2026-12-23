@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "lib": [
+      "DOM",
+      "ES2022"
+    ],
+    "module": "CommonJS",
+    "noEmit": true,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "strict": false,
+    "target": "ES2022"
+  },
+  "files": [
+    "types/browser-globals.d.ts",
+    "src/settings.js",
+    "src/timeline-core.js",
+    "src/quick-replies-core.js",
+    "src/storage-change-guard.js",
+    "src/attachment-core.js"
+  ]
+}

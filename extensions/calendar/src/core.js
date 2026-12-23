@@ -1,0 +1,454 @@
+(function initKosajiCalendarCore(root, factory) {
+  "use strict";
+
+  const api = factory();
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+  }
+  try {
+    root.KosajiCalendarCore = api;
+  } catch (_error) {
+    return;
+  }
+})(typeof globalThis === "object" ? globalThis : this, function createCoreApi() {
+  "use strict";
+
+  const URL_PATTERN = /https:\/\/[^\s<>"']+/giu;
+  const TRAILING_PUNCTUATION = /[),.;!?}\]。，、；：！？）］｝】〉》」』〕〗〙〛…،؟؛۔।॥]+$/u;
+  const ZOOM_HOSTS = Object.freeze(["zoom.us", "zoomgov.com"]);
+  const ZOOM_PATHS = Object.freeze([
+    /^\/j\/\d{6,16}(?:\/|$)/u,
+    /^\/s\/\d{6,16}(?:\/|$)/u,
+    /^\/wc\/join\/\d{6,16}(?:\/|$)/u,
+    /^\/wc\/\d{6,16}\/join\/?$/u,
+    /^\/my\/[A-Za-z0-9._-]+(?:\/|$)/u
+  ]);
+  const REMOTE_LOCATION_PATTERN = /(?:\b(?:zoom|online|remote|virtual|webinar|teams?|webex|google\s*meet|video\s*conference|videoconference)\b|\ben\s+l[ií]nea\b|\ba\s+distancia\b|\bremot[oa]\b|\bvideoconferencia\b|en\s+ligne|[àa]\s+distance|virtuell?e?|webinaire|visioconf[ée]rence|vid[ée]oconf[ée]rence|da\s+remoto|virtuale|videoconferenza|op\s+afstand|virtueel|videoconferentie|on-?line|remot[oa]|webin[aá]rio|videoconfer[êe]ncia|онлайн|удал[её]нн|виртуальн|вебинар|видеоконференц|zdaln|wirtualn|wideokonferenc|çevrimiçi|uzaktan|sanal|görüntülü\s*toplantı|distans|digitalt|videomöte|secara\s+daring|jarak\s+jauh|konferensi\s*video|عبر\s*الإنترنت|عن\s*بعد|افتراضي|ندوة\s*عبر\s*الويب|مؤتمر\s*فيديو|ऑनलाइन|दूरस्थ|वर्चुअल|वेबिनार|वीडियो\s*कॉन्फ्रेंस|ออนไลน์|ระยะไกล|เสมือน|เว็บบินาร์|การประชุมทางวิดีโอ|オンライン|リモート|バーチャル|ウェビナー|ビデオ会議|オンライン会議|온라인|원격|가상|웨비나|화상\s*회의|在线|線上|远程|遠端|虚拟|虛擬|网络研讨会|網路研討會|视频会议|視訊會議)/iu;
+
+  function safeString(value) {
+    return typeof value === "string" ? value : "";
+  }
+
+  function dateTimeValue(value) {
+    const text = safeString(value);
+    if (!text) {
+      return null;
+    }
+    const date = new Date(text);
+    return Number.isFinite(date.getTime()) ? date : null;
+  }
+
+  function isZoomHostname(hostname) {
+    const normalized = safeString(hostname).toLowerCase().replace(/\.$/u, "");
+    return ZOOM_HOSTS.some((host) => normalized === host || normalized.endsWith(`.${host}`));
+  }
+
+  function normalizeZoomUrl(value) {
+    const candidate = safeString(value).trim().replace(TRAILING_PUNCTUATION, "");
+    if (!candidate) {
+      return null;
+    }
+
+    let url;
+    try {
+      url = new URL(candidate);
+    } catch (_error) {
+      return null;
+    }
+
+    if (
+      url.protocol !== "https:"
+      || url.username
+      || url.password
+      || !isZoomHostname(url.hostname)
+      || !ZOOM_PATHS.some((pattern) => pattern.test(url.pathname))
+    ) {
+      return null;
+    }
+
+    url.hash = "";
+    return url.toString();
+  }
+
+  function urlsInText(value) {
+    const text = safeString(value).replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[0-9a-f]+);/giu, (entity) => {
+      const name = entity.slice(1, -1).toLowerCase();
+      const named = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
+      if (named[name]) return named[name];
+      const point = name.startsWith("#x") ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+      return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
+    });
+    return text.match(URL_PATTERN) || [];
+  }
+
+  function entryPointUrls(event) {
+    const entryPoints = event
+      && event.conferenceData
+      && Array.isArray(event.conferenceData.entryPoints)
+      ? event.conferenceData.entryPoints
+      : [];
+
+    return entryPoints
+      .filter((entry) => !entry || !entry.entryPointType || entry.entryPointType === "video")
+      .map((entry) => entry && entry.uri)
+      .filter(Boolean);
+  }
+
+  function extractZoomLink(event) {
+    const candidates = [
+      ...entryPointUrls(event),
+      event && event.hangoutLink,
+      ...urlsInText(event && event.location),
+      ...urlsInText(event && event.description)
+    ];
+
+    for (const candidate of candidates) {
+      const url = normalizeZoomUrl(candidate);
+      if (url) {
+        return Object.freeze({ provider: "zoom", url });
+      }
+    }
+    return null;
+  }
+
+  function selfResponseStatus(event) {
+    const attendees = event && Array.isArray(event.attendees) ? event.attendees : [];
+    const self = attendees.find((attendee) => attendee && attendee.self);
+    if (self && typeof self.responseStatus === "string") {
+      return self.responseStatus;
+    }
+    if (event && event.organizer && event.organizer.self) {
+      return "accepted";
+    }
+    return attendees.length ? "needsAction" : "accepted";
+  }
+
+  function hasOtherAttendees(event) {
+    const attendees = event && Array.isArray(event.attendees) ? event.attendees : [];
+    return attendees.some((attendee) => attendee && !attendee.self && !attendee.resource);
+  }
+
+  function isPhysicalMapUrl(value) {
+    try {
+      const url = new URL(value);
+      const hostname = url.hostname.toLowerCase().replace(/\.$/u, "");
+      return (
+        hostname === "maps.apple.com"
+        || hostname === "maps.app.goo.gl"
+        || (hostname === "goo.gl" && url.pathname.startsWith("/maps"))
+        || (
+          (hostname === "google.com" || hostname.endsWith(".google.com"))
+          && (hostname.startsWith("maps.") || url.pathname.startsWith("/maps"))
+        )
+      );
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function hasPhysicalLocation(event) {
+    const location = safeString(event && event.location).trim();
+    if (!location || REMOTE_LOCATION_PATTERN.test(location)) {
+      return false;
+    }
+    const urls = urlsInText(location);
+    if (!urls.length) {
+      return true;
+    }
+    if (urls.every(isPhysicalMapUrl)) {
+      return true;
+    }
+    const nonUrlText = location.replace(URL_PATTERN, "").replace(/[\s,;:()\[\]{}-]+/gu, "");
+    return nonUrlText.length >= 3;
+  }
+
+  function normalizeEvent(event, settings = {}) {
+    if (!event || event.status === "cancelled" || !event.start || !event.end) {
+      return null;
+    }
+    if (event.start.date || event.end.date) {
+      return null;
+    }
+
+    const start = dateTimeValue(event.start.dateTime);
+    const end = dateTimeValue(event.end.dateTime);
+    if (!start || !end || end.getTime() <= start.getTime()) {
+      return null;
+    }
+
+    const responseStatus = selfResponseStatus(event);
+    const meeting = extractZoomLink(event);
+    const otherAttendees = hasOtherAttendees(event);
+    const flags = [];
+
+    if (responseStatus === "tentative") {
+      flags.push("tentative");
+    } else if (responseStatus === "needsAction") {
+      flags.push("needs_action");
+    }
+
+    if (
+      otherAttendees
+      && responseStatus !== "declined"
+      && !meeting
+      && !hasPhysicalLocation(event)
+    ) {
+      flags.push("missing_link");
+    }
+
+    const autoOpenEligible = Boolean(
+      meeting
+      && responseStatus !== "declined"
+      && (
+        responseStatus === "accepted"
+        || (responseStatus === "tentative" && settings.includeTentative)
+      )
+    );
+
+    return {
+      id: safeString(event.id),
+      title: safeString(event.summary).trim() || "Untitled event",
+      start: start.toISOString(),
+      end: end.toISOString(),
+      startMs: start.getTime(),
+      endMs: end.getTime(),
+      responseStatus,
+      transparency: event.transparency === "transparent" ? "transparent" : "opaque",
+      meetingUrl: meeting ? meeting.url : null,
+      provider: meeting ? meeting.provider : null,
+      autoOpenEligible,
+      otherAttendees,
+      flags
+    };
+  }
+
+  function normalizeEvents(events, settings = {}) {
+    return (Array.isArray(events) ? events : [])
+      .map((event) => normalizeEvent(event, settings))
+      .filter(Boolean)
+      .sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
+  }
+
+  function inStartOrder(events) {
+    const ordered = events.every((event, i) => !i || events[i - 1].startMs <= event.startMs);
+    return ordered ? events : [...events].sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
+  }
+
+  function addScheduleFlags(events) {
+    const decorated = events.map(event => ({ ...event, flags: [...event.flags] }));
+    let latestEnding = null;
+    for (const event of inStartOrder(decorated)) {
+      if (event.responseStatus === "declined" || event.transparency === "transparent" || !(event.endMs > event.startMs)) continue;
+      if (latestEnding && event.startMs < latestEnding.endMs) {
+        if (!latestEnding.flags.includes("overlap")) latestEnding.flags.push("overlap");
+        if (!event.flags.includes("overlap")) event.flags.push("overlap");
+      }
+      if (!latestEnding || event.endMs > latestEnding.endMs) latestEnding = event;
+    }
+    return decorated;
+  }
+
+  function localDayBounds(now = new Date()) {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    return { startMs: start.getTime(), endMs: end.getTime() };
+  }
+
+  function timeOnDay(now, value) {
+    const [hours, minutes] = safeString(value).split(":").map(Number);
+    const date = new Date(now);
+    date.setHours(hours, minutes, 0, 0);
+    return date.getTime();
+  }
+
+  function mergeBusyIntervals(events, rangeStart, rangeEnd) {
+    const intervals = events
+      .filter((event) => event.responseStatus !== "declined" && event.transparency !== "transparent")
+      .map((event) => [
+        Math.max(rangeStart, event.startMs),
+        Math.min(rangeEnd, event.endMs)
+      ])
+      .filter(([start, end]) => end > start)
+      .sort((left, right) => left[0] - right[0]);
+
+    const merged = [];
+    for (const interval of intervals) {
+      const last = merged[merged.length - 1];
+      if (!last || interval[0] > last[1]) {
+        merged.push([...interval]);
+      } else {
+        last[1] = Math.max(last[1], interval[1]);
+      }
+    }
+    return merged;
+  }
+
+  function freeBlocks(events, now, settings) {
+    const day = localDayBounds(now);
+    const workingStart = Math.max(
+      now.getTime(),
+      day.startMs,
+      timeOnDay(now, settings.workingDayStart || "09:00")
+    );
+    const workingEnd = Math.min(
+      day.endMs,
+      timeOnDay(now, settings.workingDayEnd || "18:00")
+    );
+    const minimum = Math.max(15, Number(settings.minimumFreeBlockMinutes) || 30) * 60_000;
+
+    if (workingEnd <= workingStart) {
+      return [];
+    }
+
+    const busy = mergeBusyIntervals(events, workingStart, workingEnd);
+    const blocks = [];
+    let cursor = workingStart;
+    for (const [start, end] of busy) {
+      if (start - cursor >= minimum) {
+        blocks.push({ start: new Date(cursor).toISOString(), end: new Date(start).toISOString() });
+      }
+      cursor = Math.max(cursor, end);
+    }
+    if (workingEnd - cursor >= minimum) {
+      blocks.push({ start: new Date(cursor).toISOString(), end: new Date(workingEnd).toISOString() });
+    }
+    return blocks;
+  }
+
+  function buildTodayDeck(events, now = new Date(), settings = {}) {
+    const decorated = addScheduleFlags(Array.isArray(events) ? events : []);
+    const day = localDayBounds(now);
+    const today = decorated.filter(
+      (event) => event.startMs < day.endMs && event.endMs > day.startMs
+    );
+    const active = today.filter((event) => event.responseStatus !== "declined");
+    const upcoming = inStartOrder(active.filter(event => event.endMs > now.getTime()));
+    const totalMinutes = Math.round(active.reduce((total, event) => {
+      const clippedStart = Math.max(day.startMs, event.startMs);
+      const clippedEnd = Math.min(day.endMs, event.endMs);
+      return total + Math.max(0, clippedEnd - clippedStart);
+    }, 0) / 60_000);
+
+    return {
+      now: now.toISOString(),
+      nextEvent: upcoming[0] || null,
+      events: upcoming,
+      eventCount: active.length,
+      totalMinutes,
+      freeBlocks: freeBlocks(today, now, settings),
+      alertCount: upcoming.reduce((count, event) => count + event.flags.length, 0),
+      alerts: upcoming
+        .filter((event) => event.flags.length)
+        .map((event) => ({ eventId: event.id, title: event.title, start: event.start, flags: event.flags }))
+    };
+  }
+
+  function stableHash(value) {
+    let hash = 2166136261;
+    const text = safeString(value);
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
+  }
+
+  function meetingKey(event) {
+    return `${stableHash(event.id)}:${event.startMs}`;
+  }
+
+  function alarmName(event) {
+    return `kosaji.meeting.${event.startMs}.${stableHash(event.id)}`;
+  }
+
+  function buildAlarmRecord(event, settings, now = new Date()) {
+    if (!event || !event.autoOpenEligible || !event.meetingUrl || !settings.meetingLaunchEnabled) {
+      return null;
+    }
+
+    const maximumLateMs = Math.max(0, Number(settings.maximumLateMinutes) || 0) * 60_000;
+    if (!(settings.leadTimeMinutes > 0 || maximumLateMs > 0)) {
+      return null;
+    }
+    if (now.getTime() >= event.endMs || now.getTime() > event.startMs + maximumLateMs) {
+      return null;
+    }
+
+    const requestedOpenMs = event.startMs - (Math.max(0, Number(settings.leadTimeMinutes) || 0) * 60_000);
+    const openAtMs = Math.max(now.getTime() + 500, requestedOpenMs);
+    return {
+      alarmName: alarmName(event),
+      key: meetingKey(event),
+      eventId: event.id,
+      title: event.title,
+      start: event.start,
+      startMs: event.startMs,
+      endMs: event.endMs,
+      openAtMs,
+      meetingUrl: event.meetingUrl,
+      provider: event.provider
+    };
+  }
+
+  function buildManualRecord(event, now = new Date()) {
+    if (!event || !event.meetingUrl || now.getTime() >= event.endMs) {
+      return null;
+    }
+    return {
+      alarmName: alarmName(event),
+      key: meetingKey(event),
+      eventId: event.id,
+      title: event.title,
+      start: event.start,
+      startMs: event.startMs,
+      endMs: event.endMs,
+      openAtMs: now.getTime(),
+      meetingUrl: event.meetingUrl,
+      provider: event.provider
+    };
+  }
+
+  function sameMeetingState(record, event) {
+    return Boolean(
+      record
+      && event
+      && record.eventId === event.id
+      && record.startMs === event.startMs
+      && record.meetingUrl === event.meetingUrl
+      && event.autoOpenEligible
+    );
+  }
+
+  function sameManualMeetingState(record, event, now = new Date()) {
+    return Boolean(
+      record
+      && event
+      && record.eventId === event.id
+      && record.startMs === event.startMs
+      && record.meetingUrl === event.meetingUrl
+      && event.responseStatus !== "declined"
+      && buildManualRecord(event, now)
+    );
+  }
+
+  return Object.freeze({
+    ZOOM_HOSTS,
+    addScheduleFlags,
+    alarmName,
+    buildAlarmRecord,
+    buildManualRecord,
+    buildTodayDeck,
+    extractZoomLink,
+    isZoomHostname,
+    localDayBounds,
+    meetingKey,
+    normalizeEvent,
+    normalizeEvents,
+    normalizeZoomUrl,
+    sameManualMeetingState,
+    sameMeetingState,
+    stableHash
+  });
+});

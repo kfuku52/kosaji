@@ -1,0 +1,123 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extension_name__",
+  "short_name": "Kosaji Mail",
+  "version": "0.1.0",
+  "description": "__MSG_extension_description__",
+  "default_locale": "en",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'self'; form-action 'self'"
+  },
+  "icons": {
+    "16": "assets/icon-16.png",
+    "32": "assets/icon-32.png",
+    "48": "assets/icon-48.png",
+    "128": "assets/icon-128.png"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "__MSG_action_title__",
+    "default_popup": "src/popup.html",
+    "default_icon": {
+      "16": "assets/icon-16.png",
+      "32": "assets/icon-32.png",
+      "48": "assets/icon-48.png",
+      "128": "assets/icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/i18n.js",
+        "src/gmail-compose-body.js",
+        "src/guard-defaults.js",
+        "src/guard-core.js",
+        "src/sender-rules-storage.js",
+        "src/content.js"
+      ],
+      "css": [
+        "src/notifications.css",
+        "src/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/copy-rules/settings.js",
+        "src/copy-rules/recipient-state.js",
+        "src/copy-rules/account-context.js",
+        "src/copy-rules/content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/reply-subject.js",
+        "src/reply-view.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/reply-draft/shared.js",
+        "src/reply-draft/attachments.js",
+        "src/reply-draft/attachment-upload.js",
+        "src/reply-draft/content.js"
+      ],
+      "css": [
+        "src/reply-draft/content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/github-reactions/shared.js",
+        "src/github-reactions/content.js"
+      ],
+      "css": [
+        "src/github-reactions/content.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/calendar-registration/shared.js",
+        "src/calendar-registration/ui.js"
+      ],
+      "css": [
+        "src/calendar-registration/ui.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_ui": {
+    "page": "src/options.html",
+    "open_in_tab": true
+  },
+  "optional_permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "src/reply-draft/background.js"
+  }
+}

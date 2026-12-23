@@ -1,0 +1,533 @@
+{
+  "extension_name": {
+    "message": "Kosaji Repo"
+  },
+  "extension_description": {
+    "message": "GitHubのタイムライン改善、定型コメント、添付ファイルのUnicode名保持を提供します。"
+  },
+  "action_title": {
+    "message": "Kosaji Repo"
+  },
+  "popup_quick_controls": {
+    "message": "GitHub クイック設定"
+  },
+  "modules_navigation_label": {
+    "message": "Kosaji モジュール"
+  },
+  "module_timeline_loader": {
+    "message": "タイムラインローダー"
+  },
+  "module_attachment_filenames": {
+    "message": "添付ファイル名"
+  },
+  "module_quick_replies": {
+    "message": "定型コメント"
+  },
+  "module_privacy": {
+    "message": "プライバシー"
+  },
+  "module_about": {
+    "message": "この拡張について"
+  },
+  "popup_timeline_description": {
+    "message": "手動の展開操作は常に利用でき、自動展開は任意で有効にできます。"
+  },
+  "popup_auto_scroll_title": {
+    "message": "最新コメントへスクロール"
+  },
+  "popup_auto_scroll_description": {
+    "message": "読み込み完了後、最新コメントへ即座に移動します。"
+  },
+  "popup_attachment_filename_description": {
+    "message": "GitHubの添付リンク用です。任意のダウンロード権限は有効化時だけ要求し、GitHub以外のダウンロードは即時に無視します。"
+  },
+  "status_loading_settings": {
+    "message": "設定を読み込んでいます..."
+  },
+  "popup_on": {
+    "message": "オン"
+  },
+  "popup_off": {
+    "message": "オフ"
+  },
+  "popup_open_settings": {
+    "message": "Kosajiの設定を開く"
+  },
+  "popup_could_not_open_options": {
+    "message": "設定を開けませんでした。"
+  },
+  "status_saving": {
+    "message": "保存しています..."
+  },
+  "status_saved": {
+    "message": "保存しました。"
+  },
+  "status_saved_cleanup_pending": {
+    "message": "保存しましたが、古い同期データを削除できませんでした。次回の保存時に再試行します。"
+  },
+  "status_settings_changed_elsewhere": {
+    "message": "別のタブで設定が変更されました。編集を続ける前にこのページを再読み込みしてください。"
+  },
+  "status_settings_updated_elsewhere": {
+    "message": "Chrome Syncから設定を更新しました。"
+  },
+  "status_reset": {
+    "message": "初期設定に戻しました。"
+  },
+  "status_settings_unavailable": {
+    "message": "設定を利用できません。"
+  },
+  "status_could_not_load_settings": {
+    "message": "設定を読み込めませんでした。"
+  },
+  "status_could_not_save_settings": {
+    "message": "設定を保存できませんでした。"
+  },
+  "status_could_not_reset_settings": {
+    "message": "設定をリセットできませんでした。"
+  },
+  "status_download_permission_requesting": {
+    "message": "ダウンロード権限の確認を待っています..."
+  },
+  "status_download_permission_denied": {
+    "message": "ダウンロード権限が許可されませんでした。"
+  },
+  "status_download_permission_remove_failed": {
+    "message": "機能はオフですが、Chromeからダウンロード権限を削除できませんでした。"
+  },
+  "options_page_title": {
+    "message": "Kosaji Repo 設定"
+  },
+  "options_subtitle": {
+    "message": "GitHubの作業を快適にする機能を提供します。"
+  },
+  "options_timeline_description": {
+    "message": "IssueとPull RequestでGitHubが省略したタイムライン項目を、手動または自動で開きます。"
+  },
+  "options_attachment_filename_description": {
+    "message": "GitHubのuser-attachments/filesリンクに表示されたUnicode名を保持します。ファイル名が表示されないインライン画像は対象外です。"
+  },
+  "options_enable_attachment_filenames": {
+    "message": "添付ファイルのUnicode名を保持する"
+  },
+  "options_enable_attachment_filenames_description": {
+    "message": "Chromeの任意ダウンロード権限では全ブラウザダウンロードの情報がKosajiに渡されます。KosajiはURLだけを端末内で確認し、対象外を即時に無視して外部送信しません。無効にすると権限を削除します。"
+  },
+  "options_enable_timeline_loader": {
+    "message": "タイムライン項目を自動展開する"
+  },
+  "options_enable_timeline_loader_description": {
+    "message": "有効にすると、設定した件数の上限まで自動展開します。無効でも手動の展開操作は利用できます。"
+  },
+  "options_auto_scroll_to_latest": {
+    "message": "最新コメントまで自動スクロールする"
+  },
+  "options_auto_scroll_to_latest_description": {
+    "message": "IssueまたはPull Requestを開いたとき、読み込み完了後に最新コメントへ即座に移動します。"
+  },
+  "options_auto_scroll_anchor_note": {
+    "message": "URLにアンカーが付いた直接リンクでは、指定位置を優先して自動スクロールしません。"
+  },
+  "options_load_delay": {
+    "message": "停滞時の再試行"
+  },
+  "options_load_delay_description": {
+    "message": "通常はGitHubの画面更新直後に続行します。更新を検知できなかった場合だけ、この時間後に再試行します。"
+  },
+  "options_auto_expand_limit": {
+    "message": "自動展開する件数の上限"
+  },
+  "options_auto_expand_limit_description": {
+    "message": "この件数に達すると停止し、タイムライン内に追加操作を表示します。"
+  },
+  "options_manual_batch_size": {
+    "message": "手動展開の初期件数"
+  },
+  "options_manual_batch_size_description": {
+    "message": "「上から」「下から」で使うN件の初期値です。"
+  },
+  "options_item_limit_note": {
+    "message": "GitHubはタイムライン項目を一定数ずつ読み込みます。Kosajiは読み込み後に上限到達を判定するため、表示件数が上限を少し超えることがあります。"
+  },
+  "options_quick_replies_description": {
+    "message": "IssueとPull Requestのメインコメント欄に、1クリックで挿入できる定型コメントボタンを追加します。"
+  },
+  "options_quick_replies_count": {
+    "message": "個のボタンを設定"
+  },
+  "options_add_quick_reply": {
+    "message": "定型コメントを追加"
+  },
+  "options_quick_replies_empty": {
+    "message": "定型コメントは未設定です。GitHub上のツールバーは表示されません。"
+  },
+  "options_quick_replies_note": {
+    "message": "ボタンはこの順序で表示されます。すべて削除するとGitHub上のツールバーを非表示にできます。"
+  },
+  "options_quick_replies_storage_note": {
+    "message": "定型コメントはChrome経由で同期され、ボタン10個、入力上のラベル40文字、本文2,000文字まで設定できます。絵文字などは2文字として数える場合があります。"
+  },
+  "options_quick_reply_heading": {
+    "message": "定型コメント"
+  },
+  "options_quick_reply_label": {
+    "message": "ボタンのラベル"
+  },
+  "options_quick_reply_label_placeholder": {
+    "message": "短いボタン名"
+  },
+  "options_quick_reply_body": {
+    "message": "コメント本文"
+  },
+  "options_quick_reply_body_placeholder": {
+    "message": "コメント欄へ挿入するMarkdown"
+  },
+  "options_move_quick_reply_up": {
+    "message": "上へ移動"
+  },
+  "options_move_quick_reply_down": {
+    "message": "下へ移動"
+  },
+  "options_delete_quick_reply": {
+    "message": "削除"
+  },
+  "status_quick_reply_complete_new": {
+    "message": "ボタンのラベルとコメント本文を入力してください。"
+  },
+  "status_quick_reply_label_required": {
+    "message": "定型コメントにボタンのラベルが必要です。"
+  },
+  "status_quick_reply_body_required": {
+    "message": "定型コメントにコメント本文が必要です。"
+  },
+  "status_quick_reply_label_too_long": {
+    "message": "定型コメントのボタンラベルが長すぎます。"
+  },
+  "status_quick_reply_body_too_long": {
+    "message": "定型コメントの本文が長すぎます。"
+  },
+  "status_quick_reply_item_too_large": {
+    "message": "定型コメントが大きすぎるためChrome経由で同期できません。"
+  },
+  "status_quick_reply_invalid": {
+    "message": "定型コメントの内容が不正です。"
+  },
+  "status_quick_reply_too_many": {
+    "message": "設定できる定型コメントの上限を超えています。"
+  },
+  "quick_replies_toolbar_aria_label": {
+    "message": "Kosaji 定型コメント"
+  },
+  "quick_reply_insert_aria_label": {
+    "message": "定型コメントを挿入"
+  },
+  "quick_replies_settings_button": {
+    "message": "定型コメントの設定"
+  },
+  "unit_items": {
+    "message": "件"
+  },
+  "timeline_control_aria_label": {
+    "message": "Kosaji タイムライン操作"
+  },
+  "timeline_control_heading": {
+    "message": "Kosajiが自動展開を一時停止しました"
+  },
+  "timeline_control_auto_limit": {
+    "message": "自動上限"
+  },
+  "timeline_control_remaining": {
+    "message": "残り"
+  },
+  "timeline_control_remaining_unknown": {
+    "message": "残件数を取得できません"
+  },
+  "timeline_control_batch_size": {
+    "message": "展開する件数"
+  },
+  "timeline_control_from_top": {
+    "message": "上から展開"
+  },
+  "timeline_control_from_bottom": {
+    "message": "下から展開"
+  },
+  "timeline_control_all": {
+    "message": "残りをすべて展開"
+  },
+  "timeline_control_batch_note": {
+    "message": "GitHubの読み込み単位により、指定件数を少し超えることがあります。"
+  },
+  "timeline_control_status_disabled": {
+    "message": "自動展開はオフです。手動の展開操作は引き続き利用できます。"
+  },
+  "timeline_control_status_limit": {
+    "message": "自動展開の上限に達しました。"
+  },
+  "timeline_control_status_loading_top": {
+    "message": "上から指定件数を展開しています..."
+  },
+  "timeline_control_status_loading_bottom": {
+    "message": "下から指定件数を展開しています..."
+  },
+  "timeline_control_status_loading_all": {
+    "message": "残りをすべて展開しています..."
+  },
+  "timeline_control_status_batch_complete": {
+    "message": "指定した範囲を展開しました。"
+  },
+  "timeline_control_status_all_complete": {
+    "message": "残りをすべて展開しました。"
+  },
+  "timeline_control_status_direction_unavailable": {
+    "message": "この位置ではGitHubが指定方向の読み込みを提供していません。"
+  },
+  "timeline_control_status_hard_limit": {
+    "message": "Kosajiの緊急安全上限で停止しました。"
+  },
+  "delay_quarter_second": {
+    "message": "0.25秒"
+  },
+  "delay_half_second": {
+    "message": "0.5秒"
+  },
+  "delay_one_second": {
+    "message": "1秒"
+  },
+  "delay_two_seconds": {
+    "message": "2秒"
+  },
+  "button_save": {
+    "message": "保存"
+  },
+  "button_reset_defaults": {
+    "message": "初期設定に戻す"
+  },
+  "privacy_summary": {
+    "message": "Kosajiのページ機能はgithub.comでのみ動作し、ブラウザ全体に及ぶ任意ダウンロード権限は以下で開示します。テレメトリ、広告、サーバー、リモートコードはありません。"
+  },
+  "privacy_scope_item": {
+    "message": "ページアクセス：https://github.com/* のみ"
+  },
+  "privacy_data_item": {
+    "message": "保存するデータ：設定と定型コメント、および対象URLとファイル名の候補（利用期限は1分。次回のワーカー読み込み・起動時、またはブラウザセッション終了時に削除）"
+  },
+  "privacy_download_item": {
+    "message": "任意ダウンロード権限：Chromeから全サイトのダウンロード情報が渡されますが、KosajiはURLだけを端末内で確認し、対象外を即時に無視します"
+  },
+  "privacy_network_item": {
+    "message": "通信先はページ操作に伴う GitHub と、コメント作成支援を使用した場合に選択した AI サービスです。"
+  },
+  "about_version": {
+    "message": "バージョン"
+  },
+  "about_disclaimer": {
+    "message": "KosajiはGitHub, Inc.と提携しておらず、同社による承認も受けていません。"
+  },
+  "comment_ai_title": {
+    "message": "コメント作成支援"
+  },
+  "comment_ai_setup": {
+    "message": "使う AI CLI にサインインしてください。次のコマンドの /path/to/kosaji/extensions/github を、Kosaji Repo フォルダーのフルパスに置き換えてターミナルで実行してください。どのフォルダーからでも実行できます。"
+  },
+  "comment_ai_provider": {
+    "message": "AI CLI"
+  },
+  "comment_ai_model": {
+    "message": "モデル ID または別名"
+  },
+  "comment_ai_model_help": {
+    "message": "空欄なら CLI の既定モデルを使います。利用できるモデルは CLI とアカウントによって異なります。"
+  },
+  "comment_ai_model_default": {
+    "message": "CLI の既定モデル"
+  },
+  "comment_ai_model_save": {
+    "message": "モデルを保存"
+  },
+  "comment_ai_model_saved": {
+    "message": "モデルを保存しました（$model$）。",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
+  "comment_ai_model_save_failed": {
+    "message": "モデルを保存できませんでした。コメント作成支援の設定を再読み込みし、モデルを入力し直して「モデルを保存」を押してください。"
+  },
+  "comment_ai_connect": {
+    "message": "CLI に接続"
+  },
+  "comment_ai_disconnect": {
+    "message": "接続を解除"
+  },
+  "comment_ai_connected": {
+    "message": "CLI が見つかりました。Issue でコメント作成支援を使えます。"
+  },
+  "comment_ai_disconnected": {
+    "message": "コメント作成支援は未接続です。"
+  },
+  "comment_ai_data": {
+    "message": "ドラフト作成時は、表示されている Issue のタイトル・本文・コメント（投稿者名を含む）と方針を、選択した AI サービスに送ります。推敲時に送るのは、入力中のコメントまたは Issue 本文と方針のみです。タイトルの提案時は、選択した Issue 本文と方針のみを送ります。"
+  },
+  "comment_ai_guidance": {
+    "message": "返信・推敲の方針（任意）"
+  },
+  "comment_ai_draft": {
+    "message": "返信をドラフト"
+  },
+  "comment_ai_polish": {
+    "message": "コメントを推敲"
+  },
+  "comment_ai_polish_issue": {
+    "message": "Issue 本文を推敲"
+  },
+  "comment_ai_suggest_title": {
+    "message": "タイトルを提案"
+  },
+  "comment_ai_proposed_title": {
+    "message": "タイトル案"
+  },
+  "comment_ai_title_ready": {
+    "message": "タイトルを入力しました。Issue を作成する前に確認してください。"
+  },
+  "comment_ai_title_too_long": {
+    "message": "タイトル案が入力欄の上限を超えています。方針に「短く」と指定してください。"
+  },
+  "comment_ai_title_helper_update_required": {
+    "message": "タイトルを提案するには、コメント作成支援の設定にあるインストールコマンドで Mac 補助プログラムを更新してください。"
+  },
+  "comment_ai_settings": {
+    "message": "コメント作成支援の設定"
+  },
+  "comment_ai_cancel": {
+    "message": "キャンセル"
+  },
+  "comment_ai_apply": {
+    "message": "反映"
+  },
+  "comment_ai_copy": {
+    "message": "コピー"
+  },
+  "comment_ai_close": {
+    "message": "閉じる"
+  },
+  "comment_ai_original": {
+    "message": "原文"
+  },
+  "comment_ai_proposal": {
+    "message": "提案"
+  },
+  "comment_ai_generating": {
+    "message": "下書きを作成中…"
+  },
+  "comment_ai_draft_ready": {
+    "message": "表示されている Issue の内容から下書きを入力しました。投稿前に内容を確認してください。"
+  },
+  "comment_ai_preview_ready": {
+    "message": "提案を確認してから反映してください。"
+  },
+  "comment_ai_applied": {
+    "message": "下書きに反映しました。"
+  },
+  "comment_ai_copied": {
+    "message": "提案をコピーしました。"
+  },
+  "comment_ai_invalid_request": {
+    "message": "コメント作成支援がリクエストを受け付けられませんでした。このタブを再読み込みしてお試しください。解決しない場合は、設定にあるインストールコマンドをターミナルで実行し、Mac 補助プログラムを更新してください。"
+  },
+  "comment_ai_invalid_model": {
+    "message": "コメント作成支援の設定で有効なモデル ID または別名を入力するか、CLI の既定モデルを使うために空欄にしてください。その後「モデルを保存」を押してください。"
+  },
+  "comment_ai_helper_update_required": {
+    "message": "指定したモデルを使うには、コメント作成支援の設定にあるインストールコマンドをターミナルで実行し、Mac 補助プログラムを更新してからお試しください。"
+  },
+  "comment_ai_invalid_output": {
+    "message": "応答を読み取れませんでした。もう一度お試しください。繰り返し発生する場合は、コメント作成支援の設定にあるインストールコマンドをターミナルで実行し、Mac 補助プログラムを更新してください。"
+  },
+  "comment_ai_markdown_changed": {
+    "message": "推敲案でコード、リンク、メンション、参照、または要確認マーカーが変わったため、下書きは変更していません。もう一度試すか、下書きを手動で編集してください。"
+  },
+  "comment_ai_too_large": {
+    "message": "リクエストが長すぎます。下書きを短くしてください。Issue 履歴が長すぎる場合は、返信を手動で入力してください。"
+  },
+  "comment_ai_too_large_draft": {
+    "message": "表示中の Issue の内容が長すぎて、返信を作成できません。要点をまとめた短い返信を書き、「コメントを推敲」を押してください。"
+  },
+  "comment_ai_too_large_polish": {
+    "message": "下書きが長すぎます。入力欄で文章を短くしてから、もう一度お試しください。"
+  },
+  "comment_ai_too_large_title": {
+    "message": "Issue 本文が長すぎるため、タイトルを提案できません。本文を短くするか、タイトルを手動で入力してください。"
+  },
+  "comment_ai_cli_missing": {
+    "message": "選択した CLI が見つかりません。CLI をインストールしてから「CLI に接続」を押してください。インストール済みの場合は、CLI のフルパスを指定して Mac 補助プログラムのインストールコマンドをターミナルで再実行してください。"
+  },
+  "comment_ai_cli_failed": {
+    "message": "AI CLI の実行に失敗しました。コメント作成支援の設定で選択中の CLI を確認し、ターミナルで起動してエラーが表示されるか確認してください。"
+  },
+  "comment_ai_cli_failed_with_command": {
+    "message": "AI CLI の実行に失敗しました。ターミナルで「$cli$」を実行し、起動するか確認してください。ログインを求められたら「$login$」でログインしてから、もう一度お試しください。",
+    "placeholders": {
+      "cli": {
+        "content": "$1"
+      },
+      "login": {
+        "content": "$2"
+      }
+    }
+  },
+  "comment_ai_not_authenticated": {
+    "message": "コメント作成支援の設定で選択中の CLI を確認し、ターミナルからその CLI にログインしてから、もう一度お試しください。"
+  },
+  "comment_ai_not_authenticated_with_command": {
+    "message": "CLI に再ログインする必要があります。ターミナルで「$login$」を実行し、案内に沿ってログインしてください。その後、コメント作成支援の操作をもう一度お試しください。",
+    "placeholders": {
+      "login": {
+        "content": "$1"
+      }
+    }
+  },
+  "comment_ai_model_unavailable": {
+    "message": "選択したモデルを利用できません。コメント作成支援の設定で CLI が対応するモデルを入力するか、既定モデルを使うために空欄にしてください。「モデルを保存」を押してから、もう一度お試しください。"
+  },
+  "comment_ai_timeout": {
+    "message": "処理がタイムアウトしました。もう一度お試しください。繰り返し発生する場合は、コメント作成支援の設定で別の CLI を選び、「CLI に接続」を押してください。"
+  },
+  "comment_ai_cancelled": {
+    "message": "処理をキャンセルしました。再開するには、コメント作成支援の操作をもう一度選んでください。"
+  },
+  "comment_ai_busy": {
+    "message": "コメントを処理中です。少し待ってからもう一度お試しください。"
+  },
+  "comment_ai_host_not_found": {
+    "message": "Mac 補助プログラムが見つかりません。コメント作成支援の設定にあるインストールコマンドのフォルダーパスを、Kosaji Repo フォルダーのフルパスに置き換えてください。ターミナルで実行してから「CLI に接続」を押してください。"
+  },
+  "comment_ai_host_forbidden": {
+    "message": "この拡張機能から Mac 補助プログラムに接続できません。コメント作成支援の設定にあるインストールコマンドをターミナルで実行して、この拡張機能の ID を登録してください。その後「CLI に接続」を押してください。"
+  },
+  "comment_ai_host_start_failed": {
+    "message": "Mac 補助プログラムを起動できません。ターミナルで「node --version」を実行して Node.js が動作するか確認してください。動作を確認したら、設定にあるインストールコマンドを再実行し、「CLI に接続」を押してください。"
+  },
+  "comment_ai_host_unavailable": {
+    "message": "コメント作成支援の接続が切れました。このタブを再読み込みしてお試しください。解決しない場合は、コメント作成支援の設定を開いて「CLI に接続」を押してください。"
+  },
+  "comment_ai_connect_required": {
+    "message": "コメント作成支援の設定を開き、使う AI CLI を選んで「CLI に接続」を押してください。"
+  },
+  "comment_ai_history_unavailable": {
+    "message": "Issue を読み取れませんでした。Issue を再読み込みしてからお試しください。"
+  },
+  "comment_ai_editor_changed": {
+    "message": "提案の作成中に下書きが変更されました。提案を使うには「コピー」を押してください。最新の下書きでやり直す場合は、提案を閉じてからコメント作成支援を実行してください。"
+  },
+  "comment_ai_copy_failed": {
+    "message": "コピーできませんでした。提案のテキストを選択し、Command+C を押してください。"
+  },
+  "comment_ai_permission_denied": {
+    "message": "もう一度「CLI に接続」を押し、Chrome が Mac 補助プログラムとの通信の許可を求めたら「許可」を選んでください。"
+  },
+  "comment_ai_native_api_unavailable": {
+    "message": "chrome://extensions を開き、Kosaji Repo を再読み込みしてください。その後、コメント作成支援の設定を開いて「CLI に接続」を押してください。"
+  }
+}

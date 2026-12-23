@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="extension_name">Kosaji Repo</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <header class="popup-header">
+        <img src="../assets/icon-48.png" alt="">
+        <div>
+          <h1 data-i18n="extension_name">Kosaji Repo</h1>
+          <p data-i18n="popup_quick_controls">GitHub quick controls</p>
+        </div>
+      </header>
+
+      <section class="module-list" aria-label="Kosaji modules" data-i18n-aria-label="modules_navigation_label">
+        <div class="module-row">
+          <label class="module-toggle">
+            <span class="module-copy">
+              <strong data-i18n="module_timeline_loader">Timeline Loader</strong>
+              <small id="timeline-status" data-i18n="status_loading_settings">Loading settings...</small>
+            </span>
+            <span class="switch">
+              <input id="timeline-enabled" type="checkbox" disabled>
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <p class="module-description" data-i18n="popup_timeline_description">Automatically opens hidden items in issue and pull request timelines.</p>
+        </div>
+        <div class="module-row">
+          <label class="module-toggle">
+            <span class="module-copy">
+              <strong data-i18n="popup_auto_scroll_title">Latest Comment</strong>
+              <small id="auto-scroll-status" data-i18n="status_loading_settings">Loading settings...</small>
+            </span>
+            <span class="switch">
+              <input id="auto-scroll-enabled" type="checkbox" disabled>
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <p class="module-description" data-i18n="popup_auto_scroll_description">Jumps to the newest comment immediately once loading settles.</p>
+        </div>
+        <div class="module-row">
+          <label class="module-toggle">
+            <span class="module-copy">
+              <strong data-i18n="module_attachment_filenames">Attachment Filenames</strong>
+              <small id="attachment-filename-status" data-i18n="status_loading_settings">Loading settings...</small>
+            </span>
+            <span class="switch">
+              <input id="attachment-filename-enabled" type="checkbox" disabled>
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+          <p class="module-description" data-i18n="popup_attachment_filename_description">Preserves Unicode filenames for GitHub attachments after you grant the optional download permission.</p>
+        </div>
+      </section>
+
+      <p id="popup-status" class="popup-status" role="status" aria-live="polite"></p>
+
+      <div class="popup-actions">
+        <button id="open-options" class="primary" type="button" data-i18n="popup_open_settings">Open Kosaji settings</button>
+      </div>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="settings.js"></script>
+    <script src="download-permission.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

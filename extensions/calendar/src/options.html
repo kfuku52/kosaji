@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="options_page_title">Kosaji Calendar settings</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <header class="page-header">
+      <div class="header-inner">
+        <img src="../assets/icon-48.png" alt="">
+        <div>
+          <h1 data-i18n="options_page_title">Kosaji Calendar settings</h1>
+          <p data-i18n="options_subtitle">A calm path from the current task to the next meeting.</p>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel" aria-labelledby="account-heading">
+        <div class="section-copy">
+          <span class="eyebrow" data-i18n="account_label">Account</span>
+          <h2 id="account-heading" data-i18n="google_calendar_heading">Google Calendar</h2>
+          <p id="account-status" data-i18n="status_loading">Loading Calendar…</p>
+        </div>
+        <div class="button-row">
+          <button id="connect" class="primary" type="button" data-i18n="connect_button">Connect Google Calendar</button>
+          <button id="disconnect" class="secondary danger" type="button" data-i18n="disconnect_button">Disconnect</button>
+        </div>
+      </section>
+
+      <form id="settings-form">
+        <section class="panel" aria-labelledby="modules-heading">
+          <div class="section-copy">
+            <span class="eyebrow" data-i18n="modules_label">Modules</span>
+            <h2 id="modules-heading" data-i18n="modules_heading">Choose the parts of Kosaji you use</h2>
+          </div>
+
+          <label class="toggle-row">
+            <span>
+              <strong data-i18n="today_deck_label">Today Deck</strong>
+              <small data-i18n="today_deck_description">Show the next event, scheduled time, free blocks, and upcoming events.</small>
+            </span>
+            <span class="switch">
+              <input id="today-deck-enabled" type="checkbox">
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <label class="toggle-row">
+            <span>
+              <strong data-i18n="meeting_guard_label">Meeting Guard</strong>
+              <small data-i18n="meeting_guard_description">Flag missing links, overlaps, tentative invitations, and unanswered invitations.</small>
+            </span>
+            <span class="switch">
+              <input id="meeting-guard-enabled" type="checkbox">
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+
+          <label class="toggle-row">
+            <span>
+              <strong data-i18n="meeting_launch_label">Meeting Launch</strong>
+              <small data-i18n="meeting_launch_description">Open accepted Zoom meetings shortly before they start.</small>
+            </span>
+            <span class="switch">
+              <input id="meeting-launch-enabled" type="checkbox">
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </section>
+
+        <section class="panel" aria-labelledby="launch-heading">
+          <div class="section-copy">
+            <span class="eyebrow" data-i18n="launch_rules_label">Launch rules</span>
+            <h2 id="launch-heading" data-i18n="meeting_launch_heading">Meeting Launch</h2>
+          </div>
+
+          <div class="field-grid">
+            <label class="field">
+              <span data-i18n="lead_time_label">Open Zoom before start</span>
+              <span class="input-with-unit">
+                <input id="lead-time" type="number" min="0" max="10" step="1" inputmode="numeric">
+                <span data-i18n="minutes_unit">minutes</span>
+              </span>
+              <small data-i18n="lead_time_help">Default: 3 minutes. Range: 0–10 minutes.</small>
+            </label>
+
+            <label class="field">
+              <span data-i18n="late_limit_label">Drop a delayed launch after</span>
+              <span class="input-with-unit">
+                <input id="late-limit" type="number" min="0" max="10" step="1" inputmode="numeric">
+                <span data-i18n="minutes_unit">minutes</span>
+              </span>
+              <small data-i18n="late_limit_help">Prevents old meetings from opening after sleep or browser suspension.</small>
+            </label>
+          </div>
+
+          <p class="muted" data-i18n="launch_timing_help">Either timing value may be zero, but not both when Meeting Launch is enabled.</p>
+
+          <label class="checkbox-row">
+            <input id="include-tentative" type="checkbox">
+            <span>
+              <strong data-i18n="include_tentative_label">Open tentative meetings too</strong>
+              <small data-i18n="include_tentative_help">Off by default. Unanswered and declined events never open automatically.</small>
+            </span>
+          </label>
+
+          <div class="test-row">
+            <div>
+              <strong data-i18n="zoom_test_label">Zoom launch test</strong>
+              <small data-i18n="zoom_test_help">Opens Zoom’s official test page so browser and app prompts can be completed ahead of time.</small>
+            </div>
+            <button id="test-zoom" class="secondary" type="button" data-i18n="test_zoom_button">Open Zoom test</button>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="day-heading">
+          <div class="section-copy">
+            <span class="eyebrow" data-i18n="today_deck_label">Today Deck</span>
+            <h2 id="day-heading" data-i18n="working_day_heading">Working day</h2>
+            <p data-i18n="working_day_description">Used only to calculate remaining free blocks.</p>
+          </div>
+          <div class="field-grid three">
+            <label class="field">
+              <span data-i18n="work_start_label">Starts</span>
+              <input id="work-start" type="time">
+            </label>
+            <label class="field">
+              <span data-i18n="work_end_label">Ends</span>
+              <input id="work-end" type="time">
+            </label>
+            <label class="field">
+              <span data-i18n="free_block_minimum_label">Minimum free block</span>
+              <span class="input-with-unit">
+                <input id="free-block-minimum" type="number" min="15" max="120" step="15" inputmode="numeric">
+                <span data-i18n="minutes_unit">minutes</span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <div class="save-bar">
+          <p id="save-status" role="status"></p>
+          <button id="save" class="primary" type="submit" data-i18n="save_button">Save settings</button>
+        </div>
+      </form>
+
+      <section class="panel" aria-labelledby="privacy-heading">
+        <div class="section-copy">
+          <span class="eyebrow" data-i18n="privacy_label">Privacy</span>
+          <h2 id="privacy-heading" data-i18n="local_first_heading">Local-first by design</h2>
+          <p data-i18n="privacy_summary">Calendar requests go directly to Google. Kosaji has no developer server, telemetry, advertising, or remote code.</p>
+        </div>
+        <ul class="plain-list">
+          <li data-i18n="privacy_scope_item">Google scope: read-only calendar events</li>
+          <li data-i18n="privacy_storage_item">Upcoming event cache: Chrome local storage</li>
+          <li data-i18n="privacy_diagnostics_item">Diagnostics exclude titles, attendees, descriptions, and meeting URLs</li>
+        </ul>
+        <button id="export-diagnostics" class="secondary" type="button" data-i18n="export_diagnostics_button">Export diagnostics</button>
+      </section>
+    </main>
+
+    <script src="i18n.js"></script>
+    <script src="settings.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

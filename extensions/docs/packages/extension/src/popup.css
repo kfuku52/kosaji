@@ -1,0 +1,129 @@
+:root {
+  color-scheme: light;
+  font: 13px/1.45 system-ui, sans-serif;
+  color: #172033;
+  background: #f6f8fc;
+}
+
+body {
+  margin: 0;
+  min-width: 340px;
+}
+
+main {
+  padding: 18px;
+}
+
+header {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+header img {
+  height: 42px;
+  width: 42px;
+}
+
+h1 {
+  font-size: 17px;
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+.tagline {
+  color: #596579;
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.status-card {
+  align-items: center;
+  background: white;
+  border: 1px solid #dbe2ee;
+  border-radius: 10px;
+  display: flex;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 10px 12px;
+}
+
+.status-dot {
+  background: #94a3b8;
+  border-radius: 50%;
+  height: 9px;
+  width: 9px;
+}
+
+.status-dot[data-state="ready"] {
+  background: #16a34a;
+}
+
+.status-dot[data-state="warning"] {
+  background: #d97706;
+}
+
+.status-dot[data-state="error"] {
+  background: #dc2626;
+}
+
+.actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+button {
+  background: white;
+  border: 1px solid #c8d2e3;
+  border-radius: 8px;
+  color: #172033;
+  font: inherit;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+button:hover:not(:disabled) {
+  background: #eef4ff;
+}
+
+button.primary {
+  background: #2368d8;
+  border-color: #2368d8;
+  color: white;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #1d56b5;
+}
+
+button.link-button {
+  background: transparent;
+  border-color: transparent;
+  color: #2368d8;
+  padding-bottom: 2px;
+  padding-top: 2px;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+#authorization {
+  color: #596579;
+  min-height: 18px;
+  margin-top: 8px;
+}
+
+.note {
+  border-top: 1px solid #dbe2ee;
+  color: #6b7280;
+  font-size: 11px;
+  margin-top: 10px;
+  padding-top: 10px;
+}

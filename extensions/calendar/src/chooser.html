@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="chooser_page_title">Choose a meeting — Kosaji</title>
+    <link rel="stylesheet" href="chooser.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="../assets/icon-48.png" alt="">
+        <div>
+          <span class="eyebrow" data-i18n="meeting_guard_label">Meeting Guard</span>
+          <h1 data-i18n="chooser_heading">Choose which meeting to open</h1>
+          <p data-i18n="chooser_description">Multiple meetings start at the same time, so Kosaji did not open any automatically.</p>
+        </div>
+      </header>
+      <section id="loading" class="status" data-i18n="status_loading">Loading Calendar…</section>
+      <section id="choice-panel" hidden>
+        <div id="choice-list" class="choice-list"></div>
+        <button id="skip-all" class="secondary wide" type="button" data-i18n="skip_all_button">Skip all</button>
+      </section>
+      <section id="empty" class="status" hidden>
+        <h2 data-i18n="chooser_empty_heading">No meeting choice is waiting</h2>
+        <p data-i18n="chooser_empty_description">The meetings may have been opened, skipped, or changed already.</p>
+      </section>
+      <p id="error" class="error" role="alert" hidden></p>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="chooser.js"></script>
+  </body>
+</html>

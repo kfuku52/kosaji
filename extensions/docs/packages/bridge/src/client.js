@@ -1,0 +1,114 @@
+import { connect } from "node:net";
+import { randomUUID } from "node:crypto";
+import { LineChannel } from "./line-channel.js";
+import { getCapability, runtimePaths } from "./runtime.js";
+import { KosajiError } from "../../core/src/errors.js";
+import { BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION, BRIDGE_CAPABILITIES, DOCUMENT_ITEM_REUSE_CAPABILITY, DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, compatibleBridgePeer } from "../../core/src/version.js";
+import { DEFAULT_MUTATION_TIMEOUT_MS, OPERATION_TIMEOUT_MS, remainingTime, validateDeadline } from "../../core/src/request-deadline.js";
+
+export async function bridgeRequest(method, params, options = {}) {
+  const timeoutMs = options.timeoutMs ?? (["status", "requestStatus"].includes(method)
+    ? 5_000 : ["refreshCitations", "insertBibliography"].includes(method)
+      ? OPERATION_TIMEOUT_MS : DEFAULT_MUTATION_TIMEOUT_MS);
+  const deadlineAt = validateDeadline(Date.now() + timeoutMs);
+  remainingTime(deadlineAt);
+  const socketPath = options.socketPath ?? runtimePaths().socket;
+  const capability = options.capability ?? getCapability();
+  const mutation = ["insertCitation", "refreshCitations", "insertBibliography"].includes(method);
+  const socket = (options.connectImpl ?? connect)(socketPath);
+  const channel = new LineChannel(socket);
+  const id = (options.randomUUIDImpl ?? randomUUID)();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let sent = false;
+    const rejectOnce = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      channel.destroy();
+      reject(error);
+    };
+    const uncertainOutcome = () => new KosajiError(
+      "OPERATION_OUTCOME_UNKNOWN",
+      "The document operation may still complete. Check requestStatus and retry only with the same idempotency key and arguments.",
+    );
+    const disconnected = (code, message) => rejectOnce(
+      mutation && sent ? uncertainOutcome() : new KosajiError(code, message),
+    );
+    const timeout = setTimeout(() => {
+      disconnected("BRIDGE_TIMEOUT", "The local bridge did not respond.");
+    }, timeoutMs);
+    channel.on("error", () => {
+      disconnected("BRIDGE_UNAVAILABLE", "The local bridge is unavailable.");
+    });
+    channel.on("close", () => {
+      disconnected("BRIDGE_DISCONNECTED", "The local bridge closed before responding.");
+    });
+    channel.on("message", (message) => {
+      if (settled) return;
+      if (message.type === "error") {
+        rejectOnce(new KosajiError(message.error?.code ?? "BRIDGE_ERROR", message.error?.message ?? "The bridge rejected the connection."));
+        return;
+      }
+      if (message.type === "ready") {
+        if (sent) return;
+        if (!compatibleBridgePeer(message)) {
+          rejectOnce(new KosajiError("VERSION_MISMATCH", "The installed Kosaji companion is incompatible."));
+          return;
+        }
+        if (method === "listDocuments" && !message.capabilities.includes(DOCUMENT_DISCOVERY_CAPABILITY)) {
+          rejectOnce(new KosajiError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion to list authorized documents."));
+          return;
+        }
+        if (method === "inspectDocument" && !message.capabilities.includes(DOCUMENT_METADATA_CAPABILITY)) {
+          rejectOnce(new KosajiError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion to inspect document metadata."));
+          return;
+        }
+        if (method === "insertBibliography" && params?.anchorText !== undefined
+          && !message.capabilities.includes(BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY)) {
+          rejectOnce(new KosajiError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion before inserting a bibliography at exact text."));
+          return;
+        }
+        if (["insertCitation", "previewCitation", "auditDuplicateItems"].includes(method)
+          && !message.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY)) {
+          rejectOnce(new KosajiError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion for document item reuse, including its default-on behavior."));
+          return;
+        }
+        try {
+          sent = true;
+          channel.send({ id, method, params, deadlineAt });
+        } catch {
+          rejectOnce(new KosajiError("BRIDGE_UNAVAILABLE", "The local bridge request could not be sent."));
+        }
+        return;
+      }
+      if (message.id !== id) return;
+      settled = true;
+      clearTimeout(timeout);
+      channel.close();
+      if (message.ok) resolve(message.result);
+      else {
+        const code = message.error?.code ?? "BRIDGE_ERROR";
+        // The daemon can report extension transport loss before our own timer
+        // expires. Neither ordering proves that a submitted mutation failed.
+        reject(mutation && sent && ["EXTENSION_TIMEOUT", "EXTENSION_DISCONNECTED"].includes(code)
+          ? uncertainOutcome()
+          : new KosajiError(code, message.error?.message ?? "Bridge operation failed."));
+      }
+    });
+    socket.on("connect", () => {
+      try {
+        channel.send({
+          type: "hello",
+          role: "client",
+          token: capability,
+          protocolVersion: BRIDGE_PROTOCOL_VERSION,
+          productVersion: PRODUCT_VERSION,
+          capabilities: BRIDGE_CAPABILITIES,
+        });
+      } catch {
+        rejectOnce(new KosajiError("BRIDGE_UNAVAILABLE", "The local bridge handshake could not be sent."));
+      }
+    });
+  });
+}

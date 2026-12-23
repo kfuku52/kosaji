@@ -1,0 +1,286 @@
+(function initKosajiCalendarApi(root, factory) {
+  "use strict";
+
+  const api = factory();
+  if (typeof module === "object" && module.exports) {
+    module.exports = api;
+  }
+  try {
+    root.KosajiCalendarApi = api;
+  } catch (_error) {
+    return;
+  }
+})(typeof globalThis === "object" ? globalThis : this, function createCalendarApi() {
+  "use strict";
+
+  const API_ROOT = "https://www.googleapis.com/calendar/v3";
+  const EVENT_FIELDS = [
+    "id",
+    "status",
+    "transparency",
+    "summary",
+    "description",
+    "location",
+    "hangoutLink",
+    "start(dateTime,date)",
+    "end(dateTime,date)",
+    "organizer/self",
+    "attendees(self,responseStatus,resource)",
+    "conferenceData/entryPoints(entryPointType,uri)"
+  ].join(",");
+  const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+  function codedError(code, message, details) {
+    const error = new Error(message);
+    error.code = code;
+    if (details !== undefined) {
+      error.details = details;
+    }
+    return error;
+  }
+
+  function createClient(options = {}) {
+    const chromeApi = options.chromeApi || (
+      typeof globalThis === "object" ? globalThis.chrome : undefined
+    );
+    const fetchFn = options.fetchFn || (
+      typeof globalThis === "object" ? globalThis.fetch : undefined
+    );
+    const sleepFn = options.sleepFn || ((milliseconds) => new Promise(
+      (resolve) => setTimeout(resolve, milliseconds)
+    ));
+    const requestTimeoutMs = Number.isFinite(options.requestTimeoutMs)
+      ? Math.max(1, options.requestTimeoutMs)
+      : 12_000;
+    const maxTransientRetries = Number.isFinite(options.maxTransientRetries)
+      ? Math.max(0, Math.floor(options.maxTransientRetries))
+      : 2;
+
+    if (!chromeApi || !chromeApi.identity || typeof fetchFn !== "function") {
+      throw codedError("API_UNAVAILABLE", "Google Calendar authorization is unavailable.");
+    }
+
+    function runtimeError() {
+      try {
+        return chromeApi.runtime && chromeApi.runtime.lastError
+          ? chromeApi.runtime.lastError.message
+          : "";
+      } catch (_error) {
+        return "";
+      }
+    }
+
+    function getToken(interactive) {
+      return new Promise((resolve, reject) => {
+        try {
+          chromeApi.identity.getAuthToken({ interactive: Boolean(interactive) }, (result) => {
+            const message = runtimeError();
+            const token = typeof result === "string" ? result : result && result.token;
+            if (message || !token) {
+              reject(codedError(
+                interactive ? "AUTH_FAILED" : "AUTH_REQUIRED",
+                message || "Google Calendar is not connected."
+              ));
+              return;
+            }
+            resolve(token);
+          });
+        } catch (error) {
+          reject(codedError("AUTH_FAILED", error && error.message ? error.message : "Authorization failed."));
+        }
+      });
+    }
+
+    function removeToken(token) {
+      return new Promise((resolve) => {
+        try {
+          chromeApi.identity.removeCachedAuthToken({ token }, resolve);
+        } catch (_error) {
+          resolve();
+        }
+      });
+    }
+
+    async function fetchWithTimeout(url, fetchOptions) {
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const timeout = controller
+        ? setTimeout(() => controller.abort(), requestTimeoutMs)
+        : null;
+      try {
+        const response = await fetchFn(url, {
+          ...fetchOptions,
+          ...(controller ? { signal: controller.signal } : {})
+        });
+        let payload = null;
+        try {
+          payload = await response.json();
+        } catch (error) {
+          if (response.ok || (controller && controller.signal.aborted)) throw error;
+        }
+        return { response, payload };
+      } catch (error) {
+        const timedOut = error && error.name === "AbortError";
+        throw codedError(
+          timedOut ? "CALENDAR_REQUEST_TIMEOUT" : "CALENDAR_REQUEST_FAILED",
+          timedOut
+            ? "Google Calendar request timed out."
+            : "Google Calendar request failed."
+        );
+      } finally {
+        if (timeout) {
+          clearTimeout(timeout);
+        }
+      }
+    }
+
+    function retryDelay(response, retryIndex) {
+      let retryAfter = "";
+      try {
+        retryAfter = response.headers && response.headers.get
+          ? response.headers.get("retry-after") || ""
+          : "";
+      } catch (_error) {
+        retryAfter = "";
+      }
+      const retryAfterSeconds = Number(retryAfter);
+      if (retryAfter !== "" && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
+        return Math.min(5_000, retryAfterSeconds * 1000);
+      }
+      return Math.min(2_000, 250 * (2 ** retryIndex));
+    }
+
+    async function request(path, requestOptions = {}) {
+      const interactive = Boolean(requestOptions.interactive);
+      let token = await getToken(interactive);
+      let authorizationRetried = false;
+      let transientRetries = 0;
+
+      while (true) {
+        let response;
+        let payload;
+        try {
+          ({ response, payload } = await fetchWithTimeout(`${API_ROOT}${path}`, {
+            method: requestOptions.method || "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: "application/json"
+            }
+          }));
+        } catch (error) {
+          if (transientRetries >= maxTransientRetries) {
+            throw error;
+          }
+          await sleepFn(250 * (2 ** transientRetries));
+          transientRetries += 1;
+          continue;
+        }
+
+        if (response.status === 401 && !authorizationRetried) {
+          await removeToken(token);
+          token = await getToken(interactive);
+          authorizationRetried = true;
+          continue;
+        }
+
+        if (RETRYABLE_STATUSES.has(response.status) && transientRetries < maxTransientRetries) {
+          const delay = retryDelay(response, transientRetries);
+          transientRetries += 1;
+          await sleepFn(delay);
+          continue;
+        }
+
+        if (!response.ok) {
+          throw codedError(
+            response.status === 403 ? "CALENDAR_ACCESS_DENIED" : "CALENDAR_REQUEST_FAILED",
+            `Google Calendar request failed (${response.status}).`,
+            payload
+          );
+        }
+        return payload;
+      }
+    }
+
+    async function listEvents(params = {}) {
+      const now = params.now instanceof Date ? params.now : new Date();
+      const timeMin = params.timeMin instanceof Date
+        ? params.timeMin
+        : new Date(new Date(now).setHours(0, 0, 0, 0));
+      const timeMax = params.timeMax instanceof Date
+        ? params.timeMax
+        : new Date(now.getTime() + (36 * 60 * 60 * 1000));
+      const baseQuery = {
+        timeMin: timeMin.toISOString(),
+        timeMax: timeMax.toISOString(),
+        singleEvents: "true",
+        orderBy: "startTime",
+        maxResults: "2500",
+        fields: `nextPageToken,items(${EVENT_FIELDS})`
+      };
+      const events = [];
+      const seenPageTokens = new Set();
+      let pageToken = "";
+
+      do {
+        const query = new URLSearchParams(baseQuery);
+        if (pageToken) {
+          query.set("pageToken", pageToken);
+        }
+        const payload = await request(`/calendars/primary/events?${query}`, {
+          interactive: params.interactive
+        });
+        if (Array.isArray(payload.items)) {
+          events.push(...payload.items);
+        }
+        const nextPageToken = typeof payload.nextPageToken === "string"
+          ? payload.nextPageToken
+          : "";
+        if (nextPageToken && seenPageTokens.has(nextPageToken)) {
+          throw codedError(
+            "CALENDAR_PAGINATION_FAILED",
+            "Google Calendar returned a repeated page token."
+          );
+        }
+        if (nextPageToken) {
+          seenPageTokens.add(nextPageToken);
+        }
+        pageToken = nextPageToken;
+      } while (pageToken);
+
+      return events;
+    }
+
+    async function getEvent(eventId, params = {}) {
+      if (typeof eventId !== "string" || !eventId) {
+        throw codedError("EVENT_ID_REQUIRED", "A calendar event ID is required.");
+      }
+      const query = new URLSearchParams({
+        fields: EVENT_FIELDS
+      });
+      return request(
+        `/calendars/primary/events/${encodeURIComponent(eventId)}?${query}`,
+        { interactive: params.interactive }
+      );
+    }
+
+    function disconnect() {
+      return new Promise((resolve, reject) => {
+        try {
+          chromeApi.identity.clearAllCachedAuthTokens(() => {
+            const message = runtimeError();
+            if (message) {
+              reject(codedError("DISCONNECT_FAILED", message));
+              return;
+            }
+            resolve();
+          });
+        } catch (error) {
+          reject(codedError("DISCONNECT_FAILED", error && error.message ? error.message : "Disconnect failed."));
+        }
+      });
+    }
+
+    return Object.freeze({ disconnect, getEvent, getToken, listEvents });
+  }
+
+  return Object.freeze({ API_ROOT, EVENT_FIELDS, codedError, createClient });
+});

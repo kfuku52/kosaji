@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.check.json",
+  "compilerOptions": { "strict": true, "noImplicitAny": true },
+  "files": ["types/browser-globals.d.ts", "src/copy-rules/recipient-state.js"]
+}

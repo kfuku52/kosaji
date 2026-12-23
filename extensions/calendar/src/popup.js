@@ -1,0 +1,436 @@
+(function initPopup() {
+  "use strict";
+
+  const elements = Object.freeze({
+    actionError: document.getElementById("action-error"),
+    alertCount: document.getElementById("alert-count"),
+    connect: document.getElementById("connect"),
+    connectionError: document.getElementById("connection-error"),
+    countdown: document.getElementById("countdown"),
+    dashboard: document.getElementById("dashboard"),
+    disconnected: document.getElementById("disconnected"),
+    eventCount: document.getElementById("event-count"),
+    freeCount: document.getElementById("free-count"),
+    guardList: document.getElementById("guard-list"),
+    guardSection: document.getElementById("guard-section"),
+    joinNext: document.getElementById("join-next"),
+    loading: document.getElementById("loading"),
+    meetingTime: document.getElementById("meeting-time"),
+    nextActions: document.getElementById("next-actions"),
+    nextFlags: document.getElementById("next-flags"),
+    nextHeading: document.getElementById("next-heading"),
+    nextTime: document.getElementById("next-time"),
+    openSettings: document.getElementById("open-settings"),
+    pause: document.getElementById("pause"),
+    refresh: document.getElementById("refresh"),
+    retryLoad: document.getElementById("retry-load"),
+    skipNext: document.getElementById("skip-next"),
+    syncDetail: document.getElementById("sync-detail"),
+    syncStatus: document.getElementById("sync-status"),
+    todayDate: document.getElementById("today-date"),
+    todayDeck: document.getElementById("today-deck"),
+    upcomingEmpty: document.getElementById("upcoming-empty"),
+    upcomingList: document.getElementById("upcoming-list"),
+    upcomingSection: document.getElementById("upcoming-section")
+  });
+
+  let dashboard = null;
+  let busy = false;
+  let countdownTimer = null;
+  let timeFormatter = null;
+
+  elements.connect.addEventListener("click", () => runAction("kosaji.authorize"));
+  elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
+  elements.retryLoad.addEventListener("click", load);
+  elements.pause.addEventListener("click", () => {
+    runAction(dashboard && dashboard.paused ? "kosaji.resume" : "kosaji.pauseToday");
+  });
+  elements.openSettings.addEventListener("click", () => chrome.runtime.openOptionsPage());
+  elements.joinNext.addEventListener("click", () => {
+    const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
+    if (event) {
+      runAction("kosaji.openNow", { eventId: event.id, startMs: event.startMs });
+    }
+  });
+  elements.skipNext.addEventListener("click", () => {
+    const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
+    if (event) {
+      runAction("kosaji.skipOnce", { eventId: event.id, startMs: event.startMs });
+    }
+  });
+  elements.upcomingList.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-event-id]");
+    if (!button) {
+      return;
+    }
+    runAction("kosaji.openNow", {
+      eventId: button.dataset.eventId,
+      startMs: Number(button.dataset.startMs)
+    });
+  });
+
+  load();
+
+  function t(key, fallback, substitutions) {
+    return globalThis.KosajiI18n
+      ? KosajiI18n.t(key, substitutions, fallback)
+      : fallback;
+  }
+
+  function send(type, payload = {}) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage({ type, ...payload }, (response) => {
+        const runtimeError = chrome.runtime.lastError;
+        if (runtimeError) {
+          reject(new Error(runtimeError.message));
+          return;
+        }
+        if (!response || !response.ok) {
+          const error = new Error(
+            response && response.message
+              ? response.message
+              : t("generic_error", "Kosaji could not complete the request.")
+          );
+          error.code = response && response.code;
+          reject(error);
+          return;
+        }
+        resolve(response);
+      });
+    });
+  }
+
+  async function load() {
+    if (busy) return;
+    busy = true;
+    setButtonsDisabled(true);
+    try {
+      render(await send("kosaji.getDashboard"));
+    } catch (error) {
+      showLoadFailure(error);
+    } finally {
+      busy = false;
+      setButtonsDisabled(false);
+    }
+  }
+
+  async function runAction(type, payload) {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    setButtonsDisabled(true);
+    hideError(elements.actionError);
+    hideError(elements.connectionError);
+    try {
+      const response = await send(type, payload);
+      if (response.deck) {
+        render(response);
+      }
+    } catch (error) {
+      if (error.code === "AUTH_REQUIRED" || (dashboard && !dashboard.connected)) {
+        showDisconnected(error.message);
+      } else if (!dashboard) {
+        showLoadFailure(error);
+      } else {
+        if (type === "kosaji.refresh") {
+          render({ ...dashboard, lastSyncError: error.message });
+        }
+        showError(elements.actionError, error.message);
+      }
+    } finally {
+      busy = false;
+      setButtonsDisabled(false);
+    }
+  }
+
+  function render(value) {
+    timeFormatter = null;
+    dashboard = value;
+    elements.loading.hidden = true;
+    elements.disconnected.hidden = Boolean(value.connected);
+    elements.dashboard.hidden = !value.connected;
+    elements.retryLoad.hidden = true;
+    hideError(elements.actionError);
+    hideError(elements.connectionError);
+
+    if (!value.connected) {
+      if (value.lastSyncError) {
+        showError(elements.connectionError, value.lastSyncError);
+      }
+      stopCountdown();
+      return;
+    }
+
+    const deck = value.deck || {
+      events: [],
+      eventCount: 0,
+      totalMinutes: 0,
+      freeBlocks: [],
+      alerts: [],
+      alertCount: 0
+    };
+    elements.todayDate.textContent = new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      weekday: "short"
+    }).format(new Date());
+    elements.eventCount.textContent = String(deck.eventCount);
+    elements.meetingTime.textContent = duration(deck.totalMinutes);
+    elements.freeCount.textContent = String(deck.freeBlocks.length);
+    const invalidTiming = value.settings && !KosajiCalendarSettings.isLaunchTimingValid(value.settings);
+    const warnings = [];
+    if (invalidTiming) warnings.push(t("invalid_launch_timing", "When Meeting Launch is enabled, the lead time and late allowance cannot both be zero."));
+    if (value.lastSyncError) warnings.push(value.lastSyncError);
+    if (warnings.length) showError(elements.actionError, warnings.join(" "));
+    elements.syncStatus.textContent = value.paused
+      ? t("status_paused", "Meeting Launch paused")
+      : invalidTiming
+        ? t("status_invalid_launch_timing", "Meeting Launch needs valid timing")
+        : value.lastSyncError
+          ? t("status_using_saved_calendar", "Using saved Calendar data")
+          : t("status_calendar_ready", "Calendar ready");
+    elements.syncDetail.textContent = value.lastSyncAt
+      ? t(
+        "last_synced",
+        `Updated ${relativeTime(value.lastSyncAt)}`,
+        [relativeTime(value.lastSyncAt)]
+      )
+      : "";
+    elements.pause.textContent = value.paused
+      ? t("resume_button", "Resume")
+      : t("pause_today_button", "Pause today");
+    const todayDeckEnabled = !value.settings || value.settings.todayDeckEnabled;
+    elements.todayDeck.hidden = !todayDeckEnabled;
+    elements.upcomingSection.hidden = !todayDeckEnabled;
+
+    renderNext(deck.nextEvent);
+    renderGuard(deck.alerts || [], value.settings && value.settings.meetingGuardEnabled);
+    renderUpcoming(deck.events || []);
+  }
+
+  function renderNext(event) {
+    stopCountdown();
+    elements.nextFlags.replaceChildren();
+    if (!event) {
+      elements.nextHeading.textContent = t("no_more_events", "No more events today");
+      elements.nextTime.textContent = "";
+      elements.countdown.textContent = "—";
+      elements.nextActions.hidden = true;
+      return;
+    }
+
+    elements.nextHeading.textContent = event.title;
+    elements.nextTime.textContent = eventTimeRange(event);
+    renderFlags(elements.nextFlags, event);
+    elements.nextActions.hidden = !event.meetingUrl;
+    elements.skipNext.hidden = !event.autoOpenEligible;
+    updateCountdown(event.startMs);
+    countdownTimer = setInterval(() => updateCountdown(event.startMs), 1000);
+  }
+
+  function renderGuard(alerts, enabled) {
+    elements.guardList.replaceChildren();
+    const visible = enabled && alerts.length > 0;
+    elements.guardSection.hidden = !visible;
+    if (!visible) {
+      return;
+    }
+    const itemCount = alerts.reduce((count, alert) => count + alert.flags.length, 0);
+    elements.alertCount.textContent = String(itemCount);
+    alerts.slice(0, 6).forEach((alert) => {
+      alert.flags.forEach((flag) => {
+        const item = document.createElement("li");
+        const copy = document.createElement("span");
+        copy.textContent = `${formatTime(alert.start)} · ${alert.title}: ${flagText(flag)}`;
+        item.append(copy);
+        elements.guardList.append(item);
+      });
+    });
+  }
+
+  function renderUpcoming(events) {
+    elements.upcomingList.replaceChildren();
+    const visibleEvents = events.slice(0, 6);
+    elements.upcomingEmpty.hidden = visibleEvents.length > 0;
+    elements.upcomingList.hidden = visibleEvents.length === 0;
+
+    visibleEvents.forEach((event) => {
+      const row = document.createElement("li");
+      row.className = "event-row";
+
+      const time = document.createElement("time");
+      time.dateTime = event.start;
+      time.textContent = formatTime(event.start);
+
+      const copy = document.createElement("div");
+      copy.className = "event-copy";
+      const title = document.createElement("strong");
+      title.textContent = event.title;
+      const detail = document.createElement("small");
+      detail.textContent = event.provider
+        ? t("zoom_meeting_label", "Zoom meeting")
+        : event.flags.includes("missing_link")
+          ? t("meeting_link_missing_short", "Meeting link missing")
+          : t("calendar_event_label", "Calendar event");
+      copy.append(title, detail);
+
+      row.append(time, copy);
+      if (event.meetingUrl) {
+        const join = document.createElement("button");
+        join.type = "button";
+        join.className = "join-small";
+        join.dataset.eventId = event.id;
+        join.dataset.startMs = String(event.startMs);
+        join.textContent = t("join_button", "Join");
+        row.append(join);
+      }
+      elements.upcomingList.append(row);
+    });
+  }
+
+  function renderFlags(container, event) {
+    if (event.provider === "zoom") {
+      addChip(container, t("zoom_meeting_label", "Zoom meeting"), "");
+    }
+    event.flags.forEach((flag) => {
+      addChip(
+        container,
+        flagText(flag),
+        flag === "overlap" || flag === "missing_link" ? "danger" : "warning"
+      );
+    });
+  }
+
+  function addChip(container, text, style) {
+    const chip = document.createElement("span");
+    chip.className = `chip${style ? ` ${style}` : ""}`;
+    chip.textContent = text;
+    container.append(chip);
+  }
+
+  const flagLabels = {
+    get missing_link() { return t("flag_missing_link", "Meeting link missing"); },
+    get needs_action() { return t("flag_needs_action", "Response needed"); },
+    get overlap() { return t("flag_overlap", "Overlapping event"); },
+    get tentative() { return t("flag_tentative", "Tentative"); }
+  };
+
+  function flagText(flag) {
+    return flagLabels[flag] || flag;
+  }
+
+  function updateCountdown(startMs) {
+    const delta = Number(startMs) - Date.now();
+    if (delta <= 0) {
+      elements.countdown.textContent = t("starting_now", "Starting now");
+      return;
+    }
+    const minutes = Math.floor(delta / 60_000);
+    if (minutes >= 60) {
+      const hours = Math.floor(minutes / 60);
+      const remainder = minutes % 60;
+      elements.countdown.textContent = t(
+        "starts_in_hours",
+        `in ${hours}h ${remainder}m`,
+        [String(hours), String(remainder)]
+      );
+      return;
+    }
+    if (minutes >= 1) {
+      elements.countdown.textContent = t(
+        "starts_in_minutes",
+        `in ${minutes}m`,
+        [String(minutes)]
+      );
+      return;
+    }
+    const seconds = Math.max(1, Math.ceil(delta / 1000));
+    elements.countdown.textContent = t(
+      "starts_in_seconds",
+      `in ${seconds}s`,
+      [String(seconds)]
+    );
+  }
+
+  function stopCountdown() {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+  }
+
+  function duration(minutes) {
+    if (minutes < 60) {
+      return t("duration_minutes", `${minutes}m`, [String(minutes)]);
+    }
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    return remainder
+      ? t("duration_hours_minutes", `${hours}h ${remainder}m`, [String(hours), String(remainder)])
+      : t("duration_hours", `${hours}h`, [String(hours)]);
+  }
+
+  function eventTimeRange(event) {
+    return `${formatTime(event.start)}–${formatTime(event.end)}`;
+  }
+
+  function formatTime(value) {
+    return (timeFormatter ||= new Intl.DateTimeFormat(undefined, {
+      hour: "2-digit",
+      minute: "2-digit"
+    })).format(new Date(value));
+  }
+
+  function relativeTime(value) {
+    const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60_000));
+    if (minutes < 1) {
+      return t("just_now", "just now");
+    }
+    return t("minutes_ago", `${minutes}m ago`, [String(minutes)]);
+  }
+
+  function showDisconnected(errorMessage) {
+    dashboard = null;
+    stopCountdown();
+    elements.loading.hidden = true;
+    elements.dashboard.hidden = true;
+    elements.disconnected.hidden = false;
+    elements.retryLoad.hidden = true;
+    hideError(elements.actionError);
+    if (errorMessage) {
+      showError(elements.connectionError, errorMessage);
+    }
+  }
+
+  function showLoadFailure(error) {
+    if (error.code === "AUTH_REQUIRED") {
+      showDisconnected(error.message);
+      return;
+    }
+    dashboard = null;
+    stopCountdown();
+    elements.loading.hidden = true;
+    elements.dashboard.hidden = true;
+    elements.disconnected.hidden = true;
+    elements.retryLoad.hidden = false;
+    hideError(elements.connectionError);
+    showError(elements.actionError, error.message);
+  }
+
+  function showError(element, message) {
+    element.textContent = message;
+    element.hidden = false;
+  }
+
+  function hideError(element) {
+    element.textContent = "";
+    element.hidden = true;
+  }
+
+  function setButtonsDisabled(disabled) {
+    document.querySelectorAll("button").forEach((button) => {
+      button.disabled = disabled;
+    });
+  }
+})();

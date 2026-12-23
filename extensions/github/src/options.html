@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title data-i18n="options_page_title">Kosaji Repo settings</title>
+    <link rel="stylesheet" href="settings-shell.css">
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main class="page">
+      <header class="app-header">
+        <img class="brand-mark" src="../assets/icon-48.png" alt="">
+        <div>
+          <h1 data-i18n="extension_name">Kosaji Repo</h1>
+          <p data-i18n="options_subtitle">Focused workflow improvements for GitHub.</p>
+        </div>
+      </header>
+
+      <nav class="module-nav" aria-label="Kosaji modules" data-i18n-aria-label="modules_navigation_label">
+        <a href="#timeline-loader" aria-current="page" data-i18n="module_timeline_loader">Timeline Loader</a>
+        <a href="#attachment-filenames" data-i18n="module_attachment_filenames">Attachment Filenames</a>
+        <a href="#quick-replies" data-i18n="module_quick_replies">Quick Replies</a>
+        <a href="#comment-ai" data-i18n="comment_ai_title">Comment AI</a>
+        <a href="#privacy" data-i18n="module_privacy">Privacy</a>
+        <a href="#about" data-i18n="module_about">About</a>
+      </nav>
+
+      <form id="options-form" class="settings-form">
+        <section id="timeline-loader" class="settings-section">
+          <div class="module-header">
+            <div>
+              <h2 data-i18n="module_timeline_loader">Timeline Loader</h2>
+              <p data-i18n="options_timeline_description">Automatically opens GitHub's remaining timeline items on issue and pull request pages.</p>
+            </div>
+          </div>
+
+          <label class="check-row">
+            <input id="timeline-loader-enabled" type="checkbox">
+            <span>
+              <strong data-i18n="options_enable_timeline_loader">Enable Timeline Loader</strong>
+              <small data-i18n="options_enable_timeline_loader_description">Automatically expand items up to the configured item limit.</small>
+            </span>
+          </label>
+
+          <label class="check-row">
+            <input id="auto-scroll-to-latest-enabled" type="checkbox">
+            <span>
+              <strong data-i18n="options_auto_scroll_to_latest">Scroll to the latest comment</strong>
+              <small data-i18n="options_auto_scroll_to_latest_description">After loading settles, jump immediately to the newest comment when an issue or pull request opens.</small>
+            </span>
+          </label>
+
+          <div class="field-grid">
+            <label class="field-row">
+              <span>
+                <strong data-i18n="options_load_delay">Stalled-load retry</strong>
+                <small data-i18n="options_load_delay_description">Normally Kosaji continues as soon as GitHub updates the page. This timeout is used only if that update is missed.</small>
+              </span>
+              <select id="load-delay">
+                <option value="250" data-i18n="delay_quarter_second">0.25 seconds</option>
+                <option value="500" data-i18n="delay_half_second">0.5 seconds</option>
+                <option value="1000" data-i18n="delay_one_second">1 second</option>
+                <option value="2000" data-i18n="delay_two_seconds">2 seconds</option>
+              </select>
+            </label>
+
+            <label class="field-row field-row--number">
+              <span>
+                <strong data-i18n="options_auto_expand_limit">Automatic expansion limit</strong>
+                <small data-i18n="options_auto_expand_limit_description">After this many items, Kosaji pauses and shows controls in the timeline.</small>
+              </span>
+              <span class="number-control">
+                <input id="auto-expand-item-limit" type="number" min="1" max="5000" step="1" inputmode="numeric">
+                <span data-i18n="unit_items">items</span>
+              </span>
+            </label>
+
+            <label class="field-row field-row--number">
+              <span>
+                <strong data-i18n="options_manual_batch_size">Default manual batch</strong>
+                <small data-i18n="options_manual_batch_size_description">Pre-fills N for the “from top” and “from bottom” actions.</small>
+              </span>
+              <span class="number-control">
+                <input id="manual-batch-size" type="number" min="1" max="5000" step="1" inputmode="numeric">
+                <span data-i18n="unit_items">items</span>
+              </span>
+            </label>
+          </div>
+
+          <p class="settings-note" data-i18n="options_item_limit_note">GitHub loads timeline items in batches. Kosaji stops after observing the limit, so the displayed count can exceed it slightly.</p>
+          <p class="settings-note" data-i18n="options_auto_scroll_anchor_note">Direct links with a URL anchor keep their requested position and are not auto-scrolled.</p>
+
+        </section>
+
+        <section id="attachment-filenames" class="settings-section">
+          <div class="module-header">
+            <div>
+              <h2 data-i18n="module_attachment_filenames">Attachment Filenames</h2>
+              <p data-i18n="options_attachment_filename_description">Preserves the visible Unicode name of GitHub user-attachments/files links. Inline images without a visible filename are not supported.</p>
+            </div>
+          </div>
+
+          <label class="check-row">
+            <input id="attachment-filename-preservation-enabled" type="checkbox" disabled>
+            <span>
+              <strong data-i18n="options_enable_attachment_filenames">Preserve Unicode attachment filenames</strong>
+              <small data-i18n="options_enable_attachment_filenames_description">Chrome's optional download permission exposes metadata for every browser download. Kosaji reads only the URL locally, immediately ignores non-matching downloads, sends nothing externally, and removes the permission when disabled.</small>
+            </span>
+          </label>
+          <p id="attachment-permission-status" class="settings-note" role="status" aria-live="polite"></p>
+        </section>
+
+        <section id="quick-replies" class="settings-section">
+          <div class="module-header">
+            <div>
+              <h2 data-i18n="module_quick_replies">Quick Replies</h2>
+              <p data-i18n="options_quick_replies_description">Add one-click reply buttons above the main issue and pull request comment field.</p>
+            </div>
+          </div>
+
+          <div class="quick-replies-toolbar">
+            <p><strong id="quick-replies-count">0 / 10</strong> <span data-i18n="options_quick_replies_count">buttons configured</span></p>
+            <button id="add-quick-reply" type="button" data-i18n="options_add_quick_reply">Add reply</button>
+          </div>
+
+          <div id="quick-replies-list" class="quick-replies-list"></div>
+          <p class="settings-note" data-i18n="options_quick_replies_note">Buttons follow this order. Remove every reply to hide the toolbar on GitHub.</p>
+          <p class="settings-note" data-i18n="options_quick_replies_storage_note">Replies sync through Chrome and are limited to 10 buttons, 40 input characters per label, and 2,000 per comment. Some emoji count as two characters.</p>
+        </section>
+
+        <footer class="settings-actions settings-actions--form">
+          <button id="save" class="primary" type="submit" data-i18n="button_save">Save</button>
+          <button id="reset" type="button" data-i18n="button_reset_defaults">Reset defaults</button>
+          <span id="status" role="status" aria-live="polite"></span>
+        </footer>
+      </form>
+
+      <section id="comment-ai" class="settings-section">
+        <h2 data-i18n="comment_ai_title">Comment AI</h2>
+        <p data-i18n="comment_ai_setup">Sign in to your AI CLI. Replace /path/to/kosaji/extensions/github with the full path to your Kosaji Repo folder, then run the command in Terminal from any folder.</p>
+        <p><code id="comment-ai-install-command"></code></p>
+        <label class="field-row" for="comment-ai-provider">
+          <strong data-i18n="comment_ai_provider">AI CLI</strong>
+          <select id="comment-ai-provider">
+            <option value="codex">Codex</option>
+            <option value="claude">Claude Code</option>
+            <option value="copilot">GitHub Copilot</option>
+          </select>
+        </label>
+        <form id="comment-ai-model-form">
+          <label class="field-row" for="comment-ai-model">
+            <span>
+              <strong data-i18n="comment_ai_model">Model ID or alias</strong>
+              <small id="comment-ai-model-help" data-i18n="comment_ai_model_help">Leave blank to use the CLI default. Available models depend on your CLI and account.</small>
+            </span>
+            <input id="comment-ai-model" type="text" maxlength="160" autocomplete="off" spellcheck="false" list="comment-ai-models-codex"
+              aria-describedby="comment-ai-model-help" placeholder="CLI default" data-i18n-placeholder="comment_ai_model_default">
+          </label>
+          <datalist id="comment-ai-models-codex">
+            <option value="gpt-6.1-sol"></option>
+            <option value="gpt-6-sol"></option>
+            <option value="gpt-6-luna"></option>
+          </datalist>
+          <datalist id="comment-ai-models-claude">
+            <option value="sonnet"></option>
+            <option value="opus"></option>
+            <option value="haiku"></option>
+          </datalist>
+          <datalist id="comment-ai-models-copilot">
+            <option value="auto"></option>
+            <option value="gpt-6.1-sol"></option>
+            <option value="claude-sonnet-5.5"></option>
+          </datalist>
+          <div class="settings-actions">
+            <button id="comment-ai-model-save" type="submit" data-i18n="comment_ai_model_save" disabled>Save model</button>
+            <p id="comment-ai-model-status" role="status"></p>
+          </div>
+        </form>
+        <p data-i18n="comment_ai_data">Drafting sends the visible Issue title, description, comments with author names, and your guidance to the selected AI service. Polishing sends only your draft comment or Issue body and your guidance. Suggest title sends only the selected Issue body and your guidance.</p>
+        <div class="settings-actions">
+          <button id="comment-ai-connect" type="button" data-i18n="comment_ai_connect">Connect CLI</button>
+          <button id="comment-ai-disconnect" type="button" data-i18n="comment_ai_disconnect">Disconnect</button>
+        </div>
+        <p id="comment-ai-settings-status" role="status"></p>
+      </section>
+
+      <section id="privacy" class="settings-section">
+        <h2 data-i18n="module_privacy">Privacy</h2>
+        <p data-i18n="privacy_summary">Kosaji's page features run only on github.com; optional browser-wide download access is disclosed below. It has no telemetry, advertising, server component, or remote code.</p>
+        <ul class="plain-list">
+          <li data-i18n="privacy_scope_item">Page access: https://github.com/* only</li>
+          <li data-i18n="privacy_data_item">Stored data: settings and quick replies, plus URL-to-filename suggestions eligible for one minute and removed on the next worker read or wake, or when the browser session ends</li>
+          <li data-i18n="privacy_download_item">Optional download access: Chrome exposes metadata from every site's downloads; Kosaji reads only URLs locally and immediately ignores non-matches</li>
+          <li data-i18n="privacy_network_item">Network activity: GitHub requests from page actions and, when you use Comment AI, the selected AI service</li>
+        </ul>
+      </section>
+
+      <section id="about" class="settings-section">
+        <h2 data-i18n="module_about">About</h2>
+        <p><span data-i18n="about_version">Version</span> <span id="version"></span></p>
+        <p class="about-note" data-i18n="about_disclaimer">Kosaji is not affiliated with or endorsed by GitHub, Inc.</p>
+      </section>
+
+    </main>
+
+    <script src="i18n.js"></script>
+    <script src="settings.js"></script>
+    <script src="download-permission.js"></script>
+    <script src="storage-change-guard.js"></script>
+    <script src="options.js"></script>
+    <script src="comment-ai/shared.js"></script>
+    <script src="comment-ai/client.js"></script>
+    <script src="comment-ai/options.js"></script>
+  </body>
+</html>
