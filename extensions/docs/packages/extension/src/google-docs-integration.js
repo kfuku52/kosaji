@@ -206,7 +206,7 @@ export class GoogleDocsIntegration {
   async getDocumentData() {
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
+    const { document } = await this.readDocumentSnapshot(documentId, token);
     return documentDataRecord(document)?.value ?? this.pendingDocumentData.get(documentId) ?? "";
   }
 
@@ -219,8 +219,7 @@ export class GoogleDocsIntegration {
       return null;
     }
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const fields = listActiveFields(document);
+    const { document, fields } = await this.readDocumentSnapshot(documentId, token);
     if (fields.length === 0 && !documentDataRecord(document)) {
       this.pendingDocumentData.set(documentId, data);
       return null;
@@ -239,8 +238,9 @@ export class GoogleDocsIntegration {
     if (!this.targetFieldId) return null;
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const field = requireField(document, this.targetFieldId);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
+    const field = snapshot.requireField(this.targetFieldId);
     return processorField(field.fieldId, field.code, fieldText(document, field));
   }
 
@@ -359,10 +359,10 @@ export class GoogleDocsIntegration {
   async getFields() {
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
+    const { document, fields } = await this.readDocumentSnapshot(documentId, token);
     // Current Zotero consumes per-field objects, including the existing text
     // when checking for manual edits (black-box evidence: PROVENANCE.md).
-    return listActiveFields(document).map((field) => (
+    return fields.map((field) => (
       processorField(field.fieldId, field.code, fieldText(document, field))
     ));
   }
@@ -405,7 +405,7 @@ export class GoogleDocsIntegration {
     }
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
+    const { document } = await this.readDocumentSnapshot(documentId, token);
     const placeholders = listCitationPlaceholders(document, placeholderIds);
     const pending = this.pendingDocumentData.get(documentId);
     const currentData = documentDataRecord(document);
@@ -459,8 +459,8 @@ export class GoogleDocsIntegration {
     // future setText. Apply it even when Zotero sends it after the field text.
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const requests = listActiveFields(document)
+    const { document, fields } = await this.readDocumentSnapshot(documentId, token);
+    const requests = fields
       .filter(field => field.kind === "bibliography")
       .flatMap(field => bibliographyParagraphStyleRequests(field.range, this.bibliographyStyle));
     if (requests.length > 0) await this.batchUpdate(documentId, token, requests, document.revisionId);
@@ -471,13 +471,14 @@ export class GoogleDocsIntegration {
     const fieldId = fieldIdArgument(args[0]);
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const field = requireField(document, fieldId);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
+    const field = snapshot.requireField(fieldId);
     const currentData = documentDataRecord(document);
     const carrierWillChange = currentData?.entries.some(entry => entry.ranges.some(range => rangesOverlap(range, field.range)));
     let preferences = { beforeRequests: [], afterRequests: [] };
     if (carrierWillChange) {
-      const nextRange = survivingDocumentDataRange(document, field);
+      const nextRange = survivingDocumentDataRange(snapshot, field);
       if (!nextRange) {
         throw codedError("DOCUMENT_DATA_PRESERVATION_UNAVAILABLE", "Deleting this field would leave no safe range for document preferences.");
       }
@@ -496,8 +497,8 @@ export class GoogleDocsIntegration {
     const fieldId = fieldIdArgument(args[0]);
     const context = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(context.documentId, token);
-    const field = requireField(document, fieldId);
+    const snapshot = await this.readDocumentSnapshot(context.documentId, token);
+    const field = snapshot.requireField(fieldId);
     const response = await this.sendToDocument(context, {
       type: "kosaji.selectField", documentId: context.documentId,
       fieldId,
@@ -517,8 +518,9 @@ export class GoogleDocsIntegration {
     const fieldId = fieldIdArgument(args[0]);
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const field = requireField(document, fieldId);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
+    const field = snapshot.requireField(fieldId);
     await this.batchUpdate(documentId, token, buildRemoveFieldCodeRequests(field, document), document.revisionId);
     if (this.targetFieldId === fieldId) this.targetFieldId = undefined;
     return null;
@@ -529,8 +531,9 @@ export class GoogleDocsIntegration {
     const html = exactString(args[1], "field text", 1024 * 1024);
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const field = requireField(document, fieldId);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
+    const field = snapshot.requireField(fieldId);
     const update = buildReplaceFieldTextRequests(field, html, { textStyle: textStyleAt(document, field.range) });
     const preferences = buildPreserveDocumentDataRequests(document, field.range, update.range);
     const requests = [
@@ -549,8 +552,9 @@ export class GoogleDocsIntegration {
     const fieldId = fieldIdArgument(args[0]);
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const field = requireField(document, fieldId);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
+    const field = snapshot.requireField(fieldId);
     return fieldText(document, field);
   }
 
@@ -559,8 +563,9 @@ export class GoogleDocsIntegration {
     const code = exactString(args[1], "field code", 1024 * 1024, true);
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const document = await this.readDocumentSnapshot(documentId, token);
-    const field = requireField(document, fieldId);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
+    const field = snapshot.requireField(fieldId);
     // Identical metadata is already persisted. Keep the snapshot available for
     // the next field instead of deleting/recreating the same named ranges.
     if (field.code === code) return null;
@@ -570,12 +575,14 @@ export class GoogleDocsIntegration {
 
   async readDocumentSnapshot(documentId, token) {
     if (!this.documentSnapshots.has(documentId)) {
-      this.documentSnapshots.set(documentId, Promise.resolve(this.getDocument(documentId, token, this.session.requestOptions())));
+      const read = this.getDocument(documentId, token, this.session.requestOptions());
+      this.documentSnapshots.set(documentId, Promise.resolve(read).then(document => new DocumentSnapshot(document)));
     }
+    const pending = this.documentSnapshots.get(documentId);
     try {
-      return await this.documentSnapshots.get(documentId);
+      return await pending;
     } catch (error) {
-      this.documentSnapshots.delete(documentId);
+      if (this.documentSnapshots.get(documentId) === pending) this.documentSnapshots.delete(documentId);
       throw error;
     }
   }
@@ -657,8 +664,8 @@ function rangeAfterDeletion(candidate, deleted) {
   return { ...candidate, startIndex: candidate.startIndex - removedLength, endIndex: candidate.endIndex - removedLength };
 }
 
-function survivingDocumentDataRange(document, removedField) {
-  for (const field of listActiveFields(document)) {
+function survivingDocumentDataRange({ document, fields }, removedField) {
+  for (const field of fields) {
     if (field.fieldId === removedField.fieldId) continue;
     const range = rangeAfterDeletion(field.range, removedField.range);
     if (range) return range;
@@ -723,10 +730,26 @@ function argumentShape(value) {
   return typeof value;
 }
 
-function requireField(document, fieldId) {
-  const field = listActiveFields(document).find((entry) => entry.fieldId === fieldId);
-  if (!field) throw codedError("FIELD_NOT_FOUND", "The requested active field was not found.");
-  return field;
+// Keep decoded fields on the same snapshot as the document. Writes and
+// session boundaries discard both together, even if the next revision reuses IDs.
+class DocumentSnapshot {
+  #fields;
+  #byId;
+
+  constructor(document) {
+    this.document = document;
+  }
+
+  get fields() {
+    return this.#fields ??= listActiveFields(this.document);
+  }
+
+  requireField(fieldId) {
+    this.#byId ??= new Map(this.fields.map(field => [field.fieldId, field]));
+    const field = this.#byId.get(fieldId);
+    if (!field) throw codedError("FIELD_NOT_FOUND", "The requested active field was not found.");
+    return field;
+  }
 }
 
 function fieldIdArgument(value) {

@@ -1151,3 +1151,28 @@ test("routes the field identity that follows the document identity", async () =>
     { code: "INVALID_FIELD_ID", message: /string of length 17/ },
   );
 });
+
+test("decoded fields are reused only until a write, including a failed write", async () => {
+  let enumerations = 0;
+  let reads = 0;
+  const { adapter } = integration({
+    getDocument: async () => {
+      const document = activeFieldDocument(++reads === 1 ? "Ab3xY9" : "New123");
+      const tab = document.tabs[0].documentTab;
+      const ranges = tab.namedRanges;
+      Object.defineProperty(tab, "namedRanges", { get() { enumerations++; return ranges; } });
+      return document;
+    },
+    request: async () => { throw new Error("write rejected"); },
+  });
+  await adapter.execute("Document.getFields", [documentId]);
+  await adapter.execute("Field.getText", [documentId, "Ab3xY9"]);
+  await adapter.execute("Field.setCode", [documentId, "Ab3xY9", ""]);
+  assert.equal(enumerations, 1);
+  await assert.rejects(adapter.execute("Field.setCode", [documentId, "Ab3xY9", "BIBL {}"]), /write rejected/);
+  await assert.rejects(adapter.execute("Field.getText", [documentId, "Ab3xY9"]), { code: "FIELD_NOT_FOUND" });
+  assert.equal(await adapter.execute("Field.getText", [documentId, "New123"]), "\u2060");
+  assert.equal(reads, 2);
+  assert.equal(enumerations, 2);
+  adapter.end();
+});

@@ -1686,13 +1686,7 @@
     }
 
     if (normalizedRule.includes("@")) {
-      const senderKey = typeof normalizedSender.normalize === "function"
-        ? normalizedSender.normalize("NFC").toLowerCase()
-        : normalizedSender.toLowerCase();
-      const ruleKey = typeof normalizedRule.normalize === "function"
-        ? normalizedRule.normalize("NFC").toLowerCase()
-        : normalizedRule.toLowerCase();
-      return senderKey === ruleKey;
+      return addressKey(normalizedSender) === addressKey(normalizedRule);
     }
 
     return domain === normalizedRule || domain.endsWith(`.${normalizedRule}`);
@@ -1702,12 +1696,41 @@
     return classifySenderWithRules(sender, options);
   }
 
+  function addressKey(address) {
+    return (typeof address.normalize === "function" ? address.normalize("NFC") : address).toLowerCase();
+  }
+
   function prepareSenderRules(options) {
     if (!options.senderRulesEnabled) return null;
-    // Preserve the second normalization previously performed for every click.
-    return new Map(options.protectedSenders.concat(options.trustedSenders).map((rule) => (
-      [rule, normalizeRule(rule)]
-    )));
+    const addresses = new Map();
+    const patterns = [];
+    // Protected rules precede trusted ones. A pattern before an exact hit
+    // must still win, including when both rules are in the same list.
+    for (const isProtected of [true, false]) {
+      for (const rule of isProtected ? options.protectedSenders : options.trustedSenders) {
+        const normalized = normalizeRule(rule);
+        const match = { isProtected, isTrusted: !isProtected, matchedRule: rule };
+        if (normalized.includes("@") && !normalized.startsWith("@") && !normalized.startsWith("*")) {
+          const key = addressKey(normalized);
+          if (!addresses.has(key)) addresses.set(key, { match, preceding: patterns.length });
+        } else {
+          patterns.push({ normalized, match });
+        }
+      }
+    }
+    return { addresses, patterns };
+  }
+
+  function matchPreparedSender(sender, { addresses, patterns }) {
+    const normalized = normalizeRule(sender);
+    if (!normalized) return null;
+    const exact = addresses.get(addressKey(normalized));
+    const limit = exact ? exact.preceding : patterns.length;
+    for (let index = 0; index < limit; index++) {
+      const pattern = patterns[index];
+      if (normalizedSenderMatchesRule(normalized, pattern.normalized)) return pattern.match;
+    }
+    return exact?.match;
   }
 
   function classifySenderWithRules(sender, options, preparedRules) {
@@ -1717,6 +1740,12 @@
         isProtected: false,
         matchedRule: ""
       };
+    }
+
+    if (preparedRules && typeof sender === "string") {
+      const match = matchPreparedSender(sender, preparedRules);
+      // Callbacks may modify their result. Keep the controller's index private.
+      return match ? { ...match } : { isTrusted: false, isProtected: false, matchedRule: "" };
     }
 
     let normalizedSender;
@@ -1729,7 +1758,7 @@
         normalizedSender = normalizeRule(sender);
       }
 
-      return Boolean(normalizedSender) && normalizedSenderMatchesRule(normalizedSender, preparedRules ? preparedRules.get(rule) : normalizeRule(rule));
+      return Boolean(normalizedSender) && normalizedSenderMatchesRule(normalizedSender, normalizeRule(rule));
     };
     const protectedRule = options.protectedSenders.find(matchesRule);
 

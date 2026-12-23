@@ -10,7 +10,7 @@ const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..'), baselineRef = process.argv[2] || 'HEAD';
 const Settings = require('../src/settings.js');
-const baseline = execFileSync('git', ['show', `${baselineRef}:src/popup.js`], { cwd: root, encoding: 'utf8' });
+const baseline = execFileSync('git', ['show', `${baselineRef}:./src/popup.js`], { cwd: root, encoding: 'utf8' });
 const candidate = fs.readFileSync(path.join(root, 'src/popup.js'), 'utf8');
 print(JSON.stringify({baselineRef,node:process.version,arch:process.arch,cpu:os.cpus()[0].model}));
 let now = Date.parse('2026-10-23T01:00:00Z');

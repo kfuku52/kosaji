@@ -350,9 +350,8 @@ export function listCitationPlaceholders(document, requestedIds) {
     });
   }
   invariant(
-    requestedIds.every((placeholderId) => (
-      matches.filter((entry) => entry.placeholderId === placeholderId).length === 1
-    )),
+    matches.length === requested.size
+      && new Set(matches.map(entry => entry.placeholderId)).size === requested.size,
     "PLACEHOLDER_NOT_FOUND",
     "A citation placeholder is missing or ambiguous.",
   );

@@ -361,3 +361,30 @@ test("transparent events remain visible but do not block free time or report bus
   const spanning = { ...transparent, start: { dateTime: new Date(now.getTime() - 86400000).toISOString() } };
   assert.deepEqual(Core.buildTodayDeck(Core.normalizeEvents([spanning]), now, settings).freeBlocks, deck.freeBlocks);
 });
+
+test("meeting lookup stops after the first valid source", () => {
+  const url = "https://zoom.us/j/123456789";
+  const event = {
+    conferenceData: { entryPoints: [{ entryPointType: "phone", uri: url }, { uri: url }] },
+    get location() { throw new Error("unexpected location scan"); },
+    get description() { throw new Error("unexpected description scan"); }
+  };
+  assert.deepEqual(Core.extractZoomLink(event), { provider: "zoom", url });
+  assert.equal(Core.extractZoomLink({ location: url, get description() { throw new Error("unexpected scan"); } }).url, url);
+});
+
+test("free blocks handle unsorted, ongoing, nested and clipped events in one pass", () => {
+  const event = (h1, m1, h2, m2) => ({
+    startMs: localDateTime(h1, m1).getTime(), endMs: localDateTime(h2, m2).getTime(), flags: []
+  });
+  const events = [
+    event(14, 0, 19, 0), event(8, 0, 10, 0), event(8, 0, 8, 30),
+    event(9, 15, 9, 30), event(10, 0, 10, 30), event(19, 15, 20, 0)
+  ];
+  const deck = Core.buildTodayDeck(events, localDateTime(9, 0));
+  assert.equal(deck.eventCount, 6);
+  assert.equal(deck.events.length, 5);
+  assert.deepEqual(deck.freeBlocks, [
+    { start: localDateTime(10, 30).toISOString(), end: localDateTime(14, 0).toISOString() }
+  ]);
+});

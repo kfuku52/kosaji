@@ -81,31 +81,22 @@
     return text.match(URL_PATTERN) || [];
   }
 
-  function entryPointUrls(event) {
-    const entryPoints = event
-      && event.conferenceData
-      && Array.isArray(event.conferenceData.entryPoints)
-      ? event.conferenceData.entryPoints
-      : [];
-
-    return entryPoints
-      .filter((entry) => !entry || !entry.entryPointType || entry.entryPointType === "video")
-      .map((entry) => entry && entry.uri)
-      .filter(Boolean);
-  }
-
   function extractZoomLink(event) {
-    const candidates = [
-      ...entryPointUrls(event),
-      event && event.hangoutLink,
-      ...urlsInText(event && event.location),
-      ...urlsInText(event && event.description)
-    ];
-
-    for (const candidate of candidates) {
-      const url = normalizeZoomUrl(candidate);
-      if (url) {
-        return Object.freeze({ provider: "zoom", url });
+    const entries = event?.conferenceData?.entryPoints;
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (entry?.entryPointType && entry.entryPointType !== "video") continue;
+        const url = normalizeZoomUrl(entry?.uri);
+        if (url) return Object.freeze({ provider: "zoom", url });
+      }
+    }
+    const link = normalizeZoomUrl(event?.hangoutLink);
+    if (link) return Object.freeze({ provider: "zoom", url: link });
+    // Descriptions can be large. Decode them only if earlier sources failed.
+    for (const source of ["location", "description"]) {
+      for (const candidate of urlsInText(event?.[source])) {
+        const url = normalizeZoomUrl(candidate);
+        if (url) return Object.freeze({ provider: "zoom", url });
       }
     }
     return null;
@@ -263,30 +254,9 @@
     return date.getTime();
   }
 
-  function mergeBusyIntervals(events, rangeStart, rangeEnd) {
-    const intervals = events
-      .filter((event) => event.responseStatus !== "declined" && event.transparency !== "transparent")
-      .map((event) => [
-        Math.max(rangeStart, event.startMs),
-        Math.min(rangeEnd, event.endMs)
-      ])
-      .filter(([start, end]) => end > start)
-      .sort((left, right) => left[0] - right[0]);
-
-    const merged = [];
-    for (const interval of intervals) {
-      const last = merged[merged.length - 1];
-      if (!last || interval[0] > last[1]) {
-        merged.push([...interval]);
-      } else {
-        last[1] = Math.max(last[1], interval[1]);
-      }
-    }
-    return merged;
-  }
-
-  function freeBlocks(events, now, settings) {
-    const day = localDayBounds(now);
+  // Upcoming events are already sorted, include ongoing meetings and exclude
+  // declined events. Consume busy time directly without a second interval sort.
+  function freeBlocks(upcoming, now, day, settings) {
     const workingStart = Math.max(
       now.getTime(),
       day.startMs,
@@ -302,14 +272,18 @@
       return [];
     }
 
-    const busy = mergeBusyIntervals(events, workingStart, workingEnd);
     const blocks = [];
     let cursor = workingStart;
-    for (const [start, end] of busy) {
+    for (const event of upcoming) {
+      if (event.startMs >= workingEnd || cursor >= workingEnd) break;
+      if (event.transparency === "transparent") continue;
+      const start = Math.max(workingStart, event.startMs);
+      const end = Math.min(workingEnd, event.endMs);
+      if (!(end > start) || end <= cursor) continue;
       if (start - cursor >= minimum) {
         blocks.push({ start: new Date(cursor).toISOString(), end: new Date(start).toISOString() });
       }
-      cursor = Math.max(cursor, end);
+      cursor = end;
     }
     if (workingEnd - cursor >= minimum) {
       blocks.push({ start: new Date(cursor).toISOString(), end: new Date(workingEnd).toISOString() });
@@ -320,28 +294,34 @@
   function buildTodayDeck(events, now = new Date(), settings = {}) {
     const decorated = addScheduleFlags(Array.isArray(events) ? events : []);
     const day = localDayBounds(now);
-    const today = decorated.filter(
-      (event) => event.startMs < day.endMs && event.endMs > day.startMs
-    );
-    const active = today.filter((event) => event.responseStatus !== "declined");
-    const upcoming = inStartOrder(active.filter(event => event.endMs > now.getTime()));
-    const totalMinutes = Math.round(active.reduce((total, event) => {
-      const clippedStart = Math.max(day.startMs, event.startMs);
-      const clippedEnd = Math.min(day.endMs, event.endMs);
-      return total + Math.max(0, clippedEnd - clippedStart);
-    }, 0) / 60_000);
+    const current = now.getTime();
+    const remaining = [];
+    let eventCount = 0;
+    let totalMs = 0;
+    for (const event of decorated) {
+      if (event.responseStatus === "declined" || !(event.startMs < day.endMs && event.endMs > day.startMs)) continue;
+      eventCount++;
+      totalMs += Math.max(0, Math.min(day.endMs, event.endMs) - Math.max(day.startMs, event.startMs));
+      if (event.endMs > current) remaining.push(event);
+    }
+    const upcoming = inStartOrder(remaining);
+    const alerts = [];
+    let alertCount = 0;
+    for (const { id, title, start, flags } of upcoming) {
+      if (!flags.length) continue;
+      alertCount += flags.length;
+      alerts.push({ eventId: id, title, start, flags });
+    }
 
     return {
       now: now.toISOString(),
       nextEvent: upcoming[0] || null,
       events: upcoming,
-      eventCount: active.length,
-      totalMinutes,
-      freeBlocks: freeBlocks(today, now, settings),
-      alertCount: upcoming.reduce((count, event) => count + event.flags.length, 0),
-      alerts: upcoming
-        .filter((event) => event.flags.length)
-        .map((event) => ({ eventId: event.id, title: event.title, start: event.start, flags: event.flags }))
+      eventCount,
+      totalMinutes: Math.round(totalMs / 60_000),
+      freeBlocks: freeBlocks(upcoming, now, day, settings),
+      alertCount,
+      alerts
     };
   }
 

@@ -13,6 +13,7 @@ import {
   encodeNamedRanges,
   fieldText,
   listActiveFields,
+  listCitationPlaceholders,
   parseSafeHtml,
   safeFieldSummary,
   validateDocumentDataString,
@@ -514,4 +515,17 @@ test("field text retains traversal order for nonmonotonic start or end boundarie
     assert.equal(fieldText(document, { range: { startIndex: 1, endIndex: 14 } }), elements.map(entry => entry.textRun.content).join(""));
     assert.equal(fieldText(document, { range: { startIndex: 7, endIndex: 9 } }), elements[0].startIndex === 1 ? "GH" : "");
   }
+});
+
+test("placeholder lookup rejects duplicates even when the total matches the requested count", () => {
+  const run = (id, startIndex) => ({
+    startIndex, endIndex: startIndex + 1,
+    textRun: { content: "x", textStyle: { link: { url: "https://www.zotero.org/?" + id } } }
+  });
+  const elements = [run("A", 1), run("A", 2), run("A", 5)];
+  const document = { body: { content: [{ paragraph: { elements } }] } };
+  assert.throws(() => listCitationPlaceholders(document, ["A", "B"]), { code: "PLACEHOLDER_NOT_FOUND" });
+  elements[2] = run("B", 5);
+  const matches = listCitationPlaceholders(document, ["B", "A"]);
+  assert.deepEqual(matches.map(match => [match.placeholderId, match.range.endIndex]), [["A", 3], ["B", 6]]);
 });

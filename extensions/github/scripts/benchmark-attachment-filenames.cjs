@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const root = path.resolve(__dirname, '..');
 const baselineRef = process.argv[2] || 'HEAD';
-const baselineSource = execFileSync('git', ['show', `${baselineRef}:src/attachment-core.js`], { cwd: root, encoding: 'utf8' });
+const baselineSource = execFileSync('git', ['show', `${baselineRef}:./src/attachment-core.js`], { cwd: root, encoding: 'utf8' });
 function load(name) {
   const source = name === 'baseline' ? baselineSource : fs.readFileSync(path.join(root, 'src/attachment-core.js'), 'utf8');
   return new Function('globalThis', source + '; return globalThis.KosajiGithubAttachments;')({});

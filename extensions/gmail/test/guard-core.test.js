@@ -3277,3 +3277,21 @@ test("controller preserves repeated normalization of Unicode domain rules", () =
     assert.equal(confirms.at(-1).senderClass.matchedRule, controller.getOptions().protectedSenders[0]);
   }
 });
+
+test("controller preserves the first matching rule across indexed addresses and domain patterns", () => {
+  for (const protectedSenders of [
+    ["example.com", "A@sub.example.com"],
+    ["a@sub.example.com", "example.com"],
+    ["*.example.com", "a@sub.example.com"],
+    ["@sub.example.com", "a@sub.example.com"],
+    ["A@sub.example.com", "a@sub.example.com"],
+    ["elsewhere.example", "sub.example.com"]
+  ]) {
+    const options = { senderRulesEnabled: true, protectedSenders, trustedSenders: ["a@sub.example.com"] };
+    const { controller, confirms } = makeController(options);
+    const sender = "a@sub.example.com";
+    const { deleteButton } = makeRow("thread-pattern-order", { sender });
+    controller.handleEvent(makeEvent("click", deleteButton, { detail: 0 }));
+    assert.deepEqual(confirms.at(-1).senderClass, guard.classifySender(sender, controller.getOptions()));
+  }
+});

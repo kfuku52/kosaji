@@ -64,50 +64,49 @@
     return Number.isSafeInteger(count) && count >= 0 ? count : null;
   }
 
-  function normalizeDecimalDigits(text) {
-    // ASCII digits already have the representation the count parser needs.
-    if (!/[^\u0000-\u007f]/.test(text)) return text;
+  // Keep the supported decimal blocks sorted. Only non-ASCII digits need
+  // a lookup, even when the rest of the label is localized.
+  const decimalZeroCodePoints = [
+    0x0030, 0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66,
+    0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6,
+    0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810,
+    0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40,
+    0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50,
+    0xabf0, 0xff10, 0x104a0, 0x10d30, 0x11066, 0x110f0, 0x11136,
+    0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0,
+    0x11730, 0x118e0, 0x11950, 0x11c50, 0x11d50, 0x11da0,
+    0x16a60, 0x16ac0, 0x16b50, 0x1d7ce, 0x1e140, 0x1e2f0,
+    0x1e950
+  ];
 
-    const decimalZeroCodePoints = [
-      0x0030, 0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66,
-      0x0ae6, 0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6,
-      0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810,
-      0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40,
-      0x1c50, 0xa620, 0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50,
-      0xabf0, 0xff10, 0x104a0, 0x10d30, 0x11066, 0x110f0, 0x11136,
-      0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0,
-      0x11730, 0x118e0, 0x11950, 0x11c50, 0x11d50, 0x11da0,
-      0x16a60, 0x16ac0, 0x16b50, 0x1d7ce, 0x1e140, 0x1e2f0,
-      0x1e950
-    ];
-    let normalized = "";
-    for (const character of text) {
-      const codePoint = character.codePointAt(0);
-      let digit = null;
-      for (const zero of decimalZeroCodePoints) {
-        if (codePoint >= zero && codePoint <= zero + 9) {
-          digit = String(codePoint - zero);
-          break;
-        }
-      }
-      normalized += digit === null ? character : digit;
+  function decimalDigit(character) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint <= 0x39) return character;
+    let low = 0;
+    let high = decimalZeroCodePoints.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const offset = codePoint - decimalZeroCodePoints[middle];
+      if (offset < 0) high = middle;
+      else if (offset > 9) low = middle + 1;
+      else return String(offset);
     }
-    return normalized;
+    return character;
   }
 
+  function normalizeDecimalDigits(text) {
+    if (!/[^\u0000-\u007f]/.test(text)) return text;
+    return text.replace(/\p{Decimal_Number}/gu, decimalDigit);
+  }
+
+  const COUNT_ATTRIBUTES = ["data-remaining-count", "data-count", "aria-label", "title"];
+
   function remainingItemCountForElement(element) {
-    const candidates = [
-      readAttribute(element, "data-remaining-count"),
-      readAttribute(element, "data-count"),
-      readAttribute(element, "aria-label"),
-      readAttribute(element, "title"),
-      element && element.textContent
-    ];
-    for (const candidate of candidates) {
-      const count = parseRemainingItemCount(candidate);
+    for (const name of COUNT_ATTRIBUTES) {
+      const count = parseRemainingItemCount(readAttribute(element, name));
       if (count !== null) return count;
     }
-    return null;
+    return parseRemainingItemCount(element && element.textContent);
   }
 
   function findPaginationElements(documentObject) {

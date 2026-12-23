@@ -117,9 +117,10 @@ test("remaining item counts preserve Unicode and safe-integer boundaries", () =>
 test("remaining item counts prefer language-neutral structural attributes", () => {
   const api = loadApi();
   const element = {
-    textContent: "Weitere Elemente laden",
+    get textContent() { throw new Error("Unexpected text traversal"); },
     getAttribute(name) {
-      return name === "data-remaining-count" ? "1234" : null;
+      assert.equal(name, "data-remaining-count");
+      return "1234";
     }
   };
 

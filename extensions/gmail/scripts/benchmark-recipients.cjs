@@ -98,7 +98,7 @@ async function main() {
   if (process.argv.length > 3) throw new Error("Usage: node scripts/benchmark-recipients.cjs [baseline-git-ref]");
   const baselineCommit = execFileSync("git", ["rev-parse", "--verify", `${baselineRef}^{commit}`],
     { cwd: root, encoding: "utf8" }).trim();
-  const baseline = execFileSync("git", ["show", `${baselineCommit}:${recipientPath}`], { cwd: root, encoding: "utf8" });
+  const baseline = execFileSync("git", ["show", `${baselineCommit}:./${recipientPath}`], { cwd: root, encoding: "utf8" });
   const current = fs.readFileSync(path.join(root, recipientPath), "utf8");
   // Keep address parsing identical so this benchmark isolates recipient DOM reads.
   const settings = fs.readFileSync(path.join(root, "src/copy-rules/settings.js"), "utf8");

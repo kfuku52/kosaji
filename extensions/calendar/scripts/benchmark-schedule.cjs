@@ -8,7 +8,7 @@ const os = require("node:os");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const baselineRef = process.argv[2] || "HEAD";
-const source = execFileSync("git", ["show", `${baselineRef}:src/core.js`], { cwd: root, encoding: "utf8" });
+const source = execFileSync("git", ["show", `${baselineRef}:./src/core.js`], { cwd: root, encoding: "utf8" });
 const baselineModule = { exports: {} };
 new Function("module", "exports", source)(baselineModule, baselineModule.exports);
 const baseline = baselineModule.exports;

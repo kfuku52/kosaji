@@ -1,8 +1,9 @@
 "use strict";
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, renameSync } = require("node:fs");
+const { existsSync, mkdirSync, mkdtempSync, openSync, readSync, closeSync, rmSync, createWriteStream, renameSync } = require("node:fs");
 const { join, resolve } = require("node:path");
 const { homedir, tmpdir } = require("node:os");
 const { spawnSync } = require("node:child_process");
+const { pipeline } = require("node:stream/promises");
 const VERSION = "152.0.7977.64";
 const PLATFORM = { "darwin-arm64": "mac-arm64", "darwin-x64": "mac-x64", "linux-x64": "linux64" }[`${process.platform}-${process.arch}`];
 const cacheRoot = resolve(process.env.KOSAJI_DEV_CACHE || join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "kosaji-dev"));
@@ -13,7 +14,7 @@ function browserPath() {
 }
 function verifyBrowser(path = browserPath()) {
   const result = spawnSync(path, ["--version"], { encoding: "utf8", timeout: 10000 });
-  if (result.status !== 0 || !result.stdout.includes(VERSION)) throw new Error(`Chrome for Testing ${VERSION} is required. Run node scripts/dev/browser.cjs --install.`);
+  if (result.status !== 0 || !result.stdout.includes(VERSION)) throw new Error(`Chrome for Testing ${VERSION} is required. Run node packages/shared/browser.cjs --install.`);
   return path;
 }
 async function installBrowser() {
@@ -26,8 +27,11 @@ async function installBrowser() {
     const response = await fetch(`https://storage.googleapis.com/chrome-for-testing-public/${VERSION}/${PLATFORM}/chrome-${PLATFORM}.zip`, { signal: AbortSignal.timeout(180000) });
     if (!response.ok) throw new Error(`Chrome for Testing download failed: HTTP ${response.status}`);
     const archive = join(staging, "chrome.zip");
-    writeFileSync(archive, Buffer.from(await response.arrayBuffer()));
-    if (readFileSync(archive).readUInt32LE(0) !== 0x04034b50) throw new Error("Invalid browser archive.");
+    await pipeline(response.body, createWriteStream(archive));
+    const header = Buffer.alloc(4);
+    const fd = openSync(archive, "r");
+    try { readSync(fd, header); } finally { closeSync(fd); }
+    if (header.readUInt32LE(0) !== 0x04034b50) throw new Error("Invalid browser archive.");
     const unpacked = join(staging, "unpacked"); mkdirSync(unpacked);
     const unzip = spawnSync("unzip", ["-q", archive, "-d", unpacked], { stdio: "inherit" });
     if (unzip.status !== 0) throw new Error("unzip is required to install Chrome for Testing.");
@@ -42,6 +46,6 @@ async function installBrowser() {
 }
 module.exports = { VERSION, cacheRoot, browserPath, verifyBrowser, installBrowser };
 if (require.main === module) {
-  if (process.argv[2] !== "--install") { process.stderr.write("Usage: node scripts/dev/browser.cjs --install\n"); process.exitCode = 1; }
+  if (process.argv[2] !== "--install") { process.stderr.write("Usage: node packages/shared/browser.cjs --install\n"); process.exitCode = 1; }
   else installBrowser().catch((error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
 }

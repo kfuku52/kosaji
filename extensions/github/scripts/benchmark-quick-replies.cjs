@@ -14,7 +14,7 @@ const baselineRef = process.argv[2] || "HEAD";
 const baselineRevision = execFileSync("git", ["rev-parse", "--verify", "--end-of-options", `${baselineRef}^{commit}`], {
   cwd: root, encoding: "utf8"
 }).trim();
-const baselineSource = execFileSync("git", ["show", `${baselineRevision}:src/quick-replies.js`], {
+const baselineSource = execFileSync("git", ["show", `${baselineRevision}:./src/quick-replies.js`], {
   cwd: root, encoding: "utf8"
 });
 const candidateSource = readFileSync(path.join(root, "src/quick-replies.js"), "utf8");

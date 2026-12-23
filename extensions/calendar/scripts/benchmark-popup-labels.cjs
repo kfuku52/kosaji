@@ -6,8 +6,8 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const root = path.resolve(__dirname, "..");
-// This optional benchmark uses the already prepared sibling's pinned browser.
-const { launchExtension } = require("../../kosaji-repo/scripts/dev/extension-browser.cjs");
+// Use the pinned browser installed by the root setup command.
+const { launchExtension } = require("../../../packages/shared/extension-browser.cjs");
 const baselineRef = process.argv[2] || "HEAD";
 const baselineCommit = execFileSync("git", ["rev-parse", "--verify", `${baselineRef}^{commit}`], { cwd: root, encoding: "utf8" }).trim();
 
@@ -23,7 +23,7 @@ async function main() {
     browser = await launchExtension(fixture);
     const page = await browser.page(browser.extensionUrl + "/src/popup.html");
     const sources = [
-      execFileSync("git", ["show", `${baselineCommit}:src/popup.js`], { cwd: root, encoding: "utf8" }),
+      execFileSync("git", ["show", `${baselineCommit}:./src/popup.js`], { cwd: root, encoding: "utf8" }),
       fs.readFileSync(path.join(root, "src/popup.js"), "utf8")
     ];
     for (let i = 0; i < sources.length; i += 1) {

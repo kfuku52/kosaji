@@ -12,3 +12,16 @@ Setup installs locked development dependencies and downloads a pinned Chrome for
 Use a focused branch. Explain the problem, proposed change, tests and any permission or storage changes. Add a regression test for a bug fix. Keep browser permissions narrow and preserve local data. For interoperability code, record public specifications and independently generated fixtures in [provenance](extensions/docs/docs/PROVENANCE.md). Never include third-party implementation code or real account data in fixtures.
 
 Keep secrets, build output and private configuration outside the repository. Before proposing changes to a native helper or Google integration, describe how to disable it and which data leaves the machine. See [privacy](PRIVACY.md), [security](SECURITY.md) and [packaging](docs/packaging.md).
+
+## Measure performance
+
+Run these offline benchmarks from a full checkout after setup. For Mail, Repo and Calendar, replace `HEAD` with a trusted baseline commit when comparing committed changes. These scripts execute code from that revision and compare its output with the working tree.
+
+```sh
+node extensions/gmail/scripts/benchmark-guard-controller.cjs HEAD
+node extensions/github/scripts/benchmark-timeline-count.cjs HEAD
+node extensions/calendar/scripts/benchmark-schedule.cjs HEAD
+node extensions/docs/scripts/benchmark-google-docs-refresh.js 73 0
+```
+
+The Cite command runs the current checkout with 73 synthetic citations and zero simulated network delay. Run it on both revisions and compare the final state hashes, request counts and median durations. For all four products, repeat measurements on the same machine with other workloads idle.
