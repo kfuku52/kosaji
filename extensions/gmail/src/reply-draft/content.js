@@ -106,7 +106,12 @@
     return null;
   }
   function subjectIn(thread) { return thread?.heading.textContent.slice(0, 1000) || ""; }
-  function editors() { return [...document.querySelectorAll(EDITOR)].filter(editor => visible(editor) && !editor.closest(BODY)); }
+  function editors() {
+    // All Gmail body selectors require an editable div. Limit the full match
+    // to fresh candidates even when Gmail changes an editor between checks.
+    return [...document.querySelectorAll('div[contenteditable="true"]')]
+      .filter(editor => editor.matches(EDITOR) && visible(editor) && !editor.closest(BODY));
+  }
   function isOnlyEditor(editor) {
     const open = editors();
     return open.length === 1 && open[0] === editor;

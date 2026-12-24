@@ -705,6 +705,37 @@ test("a partial redraw restores one complete preview and discarded actions stay 
   assert.equal(ui.controls.querySelector(".kosaji-draft-preview"), null);
 });
 
+test("preview scans narrow editor discovery but recheck every Gmail body marker at insertion", async () => {
+  const ui = await replyPreview();
+  const selector = require("../src/gmail-compose-body.js");
+  const query = ui.doc.querySelectorAll.bind(ui.doc);
+  let fullQueries = 0;
+  ui.doc.querySelectorAll = value => {
+    if (value === selector) fullQueries++;
+    return query(value);
+  };
+  const auxiliary = ui.doc.createElement("div", { contenteditable: "true", role: "textbox" });
+  auxiliary.textContent = "Keep this field";
+  ui.doc.body.append(auxiliary);
+  ui.body.append(ui.doc.createElement("div", { contenteditable: "true", g_editable: "true" }));
+  ui.mutate([{ type: "childList", target: ui.doc.body, addedNodes: [auxiliary], removedNodes: [] }]);
+  await ui.settle();
+
+  // Gmail may mark a second compose between the last scan and the click.
+  for (const [name, value] of [["g_editable", "true"], ["class", "editable"], ["aria-label", "Message Body"]]) {
+    auxiliary.setAttribute(name, value);
+    clickDraft(ui.insert);
+    assert.match(ui.feedback.textContent, /another draft/i);
+    assert.equal(ui.editor.textContent, "");
+    auxiliary.removeAttribute(name);
+  }
+  clickDraft(ui.insert);
+  await ui.settle();
+  assert.equal(ui.editor.textContent, "Generated text\n\n");
+  assert.equal(auxiliary.textContent, "Keep this field");
+  assert.equal(fullQueries, 0, "the compound editor selector should run only on editable candidates");
+});
+
 test("manual insertion rejects ambiguous, unrelated, composing and edited replies and survives a failed insert", async () => {
   const ui = await replyPreview();
   const other = ui.doc.createElement("div", { g_editable: "true", contenteditable: "true" });
