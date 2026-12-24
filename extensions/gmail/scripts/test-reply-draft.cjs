@@ -2,6 +2,29 @@
 const assert = require("node:assert/strict"), path = require("node:path");
 const { launchExtension, waitFor, delay } = require("../../../packages/shared/extension-browser.cjs");
 const directory = path.resolve(__dirname, "..");
+// Content scripts use an isolated navigator. Install and verify the stub there
+// before any trusted Copy click, so the system clipboard is never touched.
+async function stubClipboard(browser, page) {
+  const contexts = [];
+  browser.cdp.on("Runtime.executionContextCreated", ({ context }) => contexts.push(context), page.sessionId);
+  await browser.cdp.send("Runtime.enable", {}, page.sessionId);
+  const world = contexts.find(context => context.origin === browser.extensionUrl);
+  assert.ok(world, "extension content script context");
+  const evaluate = async expression => {
+    const result = await browser.cdp.send("Runtime.evaluate", { contextId: world.id, expression, returnByValue: true }, page.sessionId);
+    assert.equal(result.exceptionDetails, undefined);
+    return result.result.value;
+  };
+  assert.equal(await evaluate(`
+    globalThis.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: { async writeText(text) {
+      if (globalThis.denyCopy) throw new Error("Denied");
+      copies.push(text);
+    } } });
+    !!globalThis.KosajiReplyDraft && Object.hasOwn(navigator, "clipboard")
+  `), true);
+  return evaluate;
+}
 async function click(browser, page, selector) {
   await browser.cdp.send("Page.bringToFront", {}, page.sessionId);
   // The helper instructions can still be scrolling when a test clicks again.
@@ -116,7 +139,7 @@ async function main() {
     await waitFor(() => options.evaluate("document.querySelector('#reply-draft-connection').textContent.includes('Found')"), "native status through real service worker");
     const url = "https://mail.google.com/mail/u/0/#inbox/thread-one";
     const html = `<!doctype html><html><body><h2 class="hP">日程の確認</h2><div role="main"><div class="adn" data-message-id="one"><span class="gD" email="sender@example.test">Sender</span><div class="a3s">火曜日は空いていますか？<button aria-label="Reply" id="untrusted-reply"></button></div><button aria-label="Reply" id="reply">Reply</button><div id="draft"></div><button aria-label="Reply" id="reply-footer">Reply</button></div></div><script>
-      window.sent=0; document.querySelector('#reply').onclick=()=>{document.querySelector('#draft').innerHTML='<div role="textbox" contenteditable="true" g_editable="true" style="min-height:80px;border:1px solid #ccc"><div><br><span class="gmail_signature_prefix">-- </span><br><div class="gmail_signature" data-smartmail="gmail_signature">Fixture signature</div></div><blockquote class="gmail_quote">Original quote</blockquote></div><button id="send">Send</button>';document.querySelector('#send').onclick=()=>window.sent++;};
+      window.sent=0; document.querySelector('#reply').onclick=()=>{document.querySelector('#draft').innerHTML='<div role="textbox" contenteditable="true" g_editable="true" style="min-height:80px;border:1px solid #ccc"><div>&nbsp;\u200b\u200f\u2060<br><span class="gmail_signature_prefix">-- </span><br><div class="gmail_signature" data-smartmail="gmail_signature">Fixture signature</div></div><blockquote class="gmail_quote">Original quote</blockquote></div><button id="send">Send</button>';document.querySelector('#send').onclick=()=>window.sent++;};
       document.querySelector('#untrusted-reply').onclick=()=>window.sent++;
       document.querySelector('#reply-footer').onclick=document.querySelector('#reply').onclick;
     </script></body></html>`;
@@ -149,7 +172,7 @@ async function main() {
     await waitFor(async () => {
       assert.doesNotMatch(await draftStatus(), /already contains text/);
       return browser.cdp.evaluate("!!globalThis.pendingReply", sessionId);
-    }, "draft request with a Gmail signature separator");
+    }, "draft request with invisible marks and a Gmail signature separator");
     const record = await browser.cdp.evaluate("globalThis.requests.at(-1)", sessionId);
     assert.equal(record.provider, "codex"); assert.equal(record.messages[0].body, "火曜日は空いていますか？");
     assert.equal(record.model, choices.codex.model); assert.equal(record.effort, choices.codex.effort);
@@ -173,6 +196,107 @@ async function main() {
     await click(browser, gmail, ".kosaji-draft-tools button");
     await waitFor(async () => (await draftStatus()).includes('already contains text'), "existing authored reply protection");
     assert.equal(await browser.cdp.evaluate("globalThis.requests.length", sessionId), count);
+
+    const quoteChildren = '<div class="gmail_attr">Attribution</div><blockquote class="gmail_quote">Quoted message</blockquote>';
+    const opened = `<div><br></div><br><div class="gmail_quote gmail_quote_container">${quoteChildren}</div>`;
+    const restored = `<div><div><br></div><br><div class="gmail_quote">${quoteChildren}</div></div>\n`;
+    const editor = "document.querySelector('[g_editable]')";
+    const editorHtml = () => gmail.evaluate(`${editor}.innerHTML`);
+    const setEditor = markup => gmail.evaluate(`${editor}.innerHTML = ${JSON.stringify(markup)}`);
+    const copyReady = () => gmail.evaluate(`document.querySelector('textarea[readonly][aria-label="Generated reply"]')?.value.includes('ありがとうございます')`);
+    const clipboard = await stubClipboard(browser, gmail);
+    const preview = "document.querySelector('.kosaji-draft-preview')";
+    const copy = ".kosaji-draft-copy", insert = ".kosaji-draft-insert";
+    const review = "You can review and copy the generated text.";
+    const requests = () => browser.cdp.evaluate("globalThis.requests.length", sessionId);
+    const pending = () => browser.cdp.evaluate("!!globalThis.pendingReply", sessionId);
+    const complete = () => browser.cdp.evaluate("globalThis.pendingReply();globalThis.pendingReply=null", sessionId);
+    // Gmail can populate the body before marking quoted text, without a pending
+    // subject or copy-rule adjustment. Switch away as soon as Reply opens.
+    for (const hidden of [true, false]) {
+      const before = await requests();
+      await gmail.evaluate(`document.querySelector('#draft').replaceChildren();
+        document.querySelector('#reply').addEventListener('click', () => {
+          const body = ${editor};
+          body.className = 'editable';
+          body.innerHTML = '<div>Attribution</div><div>Quoted message</div>';
+          body.insertAdjacentHTML('afterend', '<div id="auxiliary" role="textbox" contenteditable="true">Auxiliary input</div>');
+        }, {once:true})`);
+      await click(browser, gmail, ".kosaji-draft-tools button");
+      if (hidden) await browser.cdp.send("Page.bringToFront", {}, options.sessionId);
+      assert.equal(await gmail.evaluate("document.hidden"), hidden);
+      await delay(2300); // Beyond the one-second stability check even with background timer coalescing.
+      assert.equal(await requests(), before);
+      await setEditor(opened);
+      await waitFor(async () => {
+        assert.doesNotMatch(await draftStatus(), /already contains text/);
+        return pending();
+      }, "draft after late quote markup");
+      assert.equal(await editorHtml(), opened);
+      assert.equal(await gmail.evaluate("document.hidden"), hidden);
+      await complete();
+      if (hidden) {
+        await waitFor(copyReady, "hidden reply preview");
+        await browser.cdp.send("Page.bringToFront", {}, gmail.sessionId);
+        assert.equal(await editorHtml(), opened);
+        assert.equal(await draftStatus(), `The reply is ready. ${review}`);
+        assert.deepEqual(await gmail.evaluate(`Array.from(${preview}.querySelectorAll("button"), b => [b.textContent, b.disabled])`), [["Copy", false], ["Insert into reply", false]]);
+        await gmail.evaluate(`${preview}.querySelectorAll('button').forEach(button => button.click())`);
+        assert.deepEqual(await clipboard("copies"), []);
+        assert.equal(await editorHtml(), opened);
+        const generated = await gmail.evaluate(`${preview}.querySelector("textarea").value`);
+        await click(browser, gmail, copy);
+        await waitFor(() => gmail.evaluate(`${preview}.textContent.includes('Reply copied.')`), "copy feedback");
+        assert.deepEqual(await clipboard("copies"), [generated]);
+        await clipboard("globalThis.denyCopy = true");
+        await click(browser, gmail, copy);
+        await waitFor(() => gmail.evaluate(`${preview}.textContent.includes("Ctrl+C")`), "manual copy shortcut");
+        assert.equal(await gmail.evaluate(`document.activeElement === ${preview}.querySelector("textarea") && document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === document.activeElement.value.length`), true);
+        assert.equal(await editorHtml(), opened);
+        await click(browser, gmail, insert);
+        await waitFor(() => gmail.evaluate(`!${preview} && ${editor}.textContent.startsWith('ありがとうございます')`), "one-click insertion after returning to the tab");
+        assert.ok((await editorHtml()).endsWith(opened));
+        assert.equal(await gmail.evaluate(`${editor}.innerText.split('ありがとうございます').length`), 2);
+        assert.deepEqual(await clipboard("copies"), [generated]);
+        assert.match(await draftStatus(), /Draft inserted/);
+      } else {
+        await waitFor(() => gmail.evaluate(`${editor}.textContent.startsWith('ありがとうございます')`), "foreground reply");
+        assert.ok((await editorHtml()).endsWith(opened));
+      }
+      assert.equal(await gmail.evaluate("document.querySelector('#auxiliary').textContent"), "Auxiliary input");
+      assert.equal(await requests(), before + 1);
+      assert.equal(await gmail.evaluate("window.sent"), 0);
+    }
+
+    // Outside a marked footer, even a separator or an attribution can be authored.
+    const beforeBlocked = await requests();
+    for (const markup of [
+      '--<br><div class="gmail_signature">Local signature</div>',
+      '<div class="gmail_attr">My reply</div><blockquote class="gmail_quote">Quoted message</blockquote>',
+      `${restored}<div>\u200f<strong>Keep this</strong>\u200b</div>`
+    ]) {
+      await setEditor(markup);
+      await click(browser, gmail, ".kosaji-draft-tools button");
+      await waitFor(async () => (await draftStatus()).includes("already contains text") || pending(), "authored reply guard");
+      assert.match(await draftStatus(), /already contains text/);
+      assert.equal(await editorHtml(), markup);
+      assert.equal(await requests(), beforeBlocked);
+    }
+
+    // A restored quote can be wrapped and followed by a newline. A later edit
+    // without an input event must still prevent automatic insertion.
+    await setEditor(restored);
+    await click(browser, gmail, ".kosaji-draft-tools button");
+    await waitFor(pending, "restored quote draft request");
+    await gmail.evaluate(`${editor}.prepend('New edit')`);
+    await complete();
+    await waitFor(copyReady, "preserved result after edit");
+    assert.equal(await draftStatus(), `The reply editor changed, so the draft was not inserted automatically. ${review}`);
+    await click(browser, gmail, insert);
+    await waitFor(() => gmail.evaluate(`${preview}.textContent.includes("already contains text")`), "refusal to overwrite authored text");
+    assert.ok(await copyReady());
+    assert.equal(await editorHtml(), "New edit" + restored);
+    assert.equal(await gmail.evaluate("window.sent"), 0);
     // Changing the per-reply direction cancels a pending result without losing
     // the new wording or storing it as a preference for other messages.
     await gmail.evaluate("document.querySelector('[contenteditable]').innerHTML='<div class=\"gmail_signature\">Fixture signature</div>'");
@@ -283,6 +407,14 @@ async function main() {
     await browser.cdp.evaluate("globalThis.pendingReply();globalThis.pendingReply=null", sessionId);
     await waitFor(() => isolationPage.evaluate("document.querySelector('.h7 [aria-label=\"Generated reply\"]')?.value.includes('ありがとうございます')"), "keyboard use keeps generation running without taking focus");
     assert.equal(await isolationPage.evaluate("document.querySelector('[contenteditable]').textContent"), "Delayed native quote"); assert.equal(await isolationPage.evaluate("window.sent"), 0);
+    await isolationPage.evaluate("document.querySelector('#outside-draft').replaceChildren()");
+    const beforeOpen = await requests();
+    await click(browser, isolationPage, insert);
+    await waitFor(() => isolationPage.evaluate(`!${preview} && document.querySelector('[g_editable]')?.textContent.startsWith('ありがとうございます')`), "manual insert after reopening the original inline reply");
+    assert.equal(await isolationPage.evaluate("document.querySelector('.gmail_quote').textContent"), "Delayed native quote");
+    assert.equal(await isolationPage.evaluate("window.replyAll"), 2);
+    assert.equal(await isolationPage.evaluate("window.sent"), 0);
+    assert.equal(await requests(), beforeOpen);
 
     const restoredUrl = "https://mail.google.com/mail/u/0/#inbox/restored-draft";
     const restoredHtml = footerHtml.replace('<div id="outside-draft"></div>', '<div id="outside-draft"><div class="editable" role="textbox" contenteditable="true" style="min-height:80px"><div class="gmail_signature">Fixture signature</div><blockquote class="gmail_quote">Original quote</blockquote></div><button id="send">Send</button></div>');
@@ -401,6 +533,11 @@ async function main() {
     assert.equal(await recipientPage.evaluate("document.querySelector('[contenteditable]').textContent"), "Quoted sender signature");
     assert.equal(await recipientPage.evaluate("document.querySelector('[aria-label=\"Generated reply\"]').value"), "承知しました。\n\nRobin");
     assert.equal((await committed()).length, 5);
+    const beforeInsert = await committed();
+    await click(browser, recipientPage, insert);
+    await waitFor(() => recipientPage.evaluate(`!${preview} && document.querySelector('[g_editable]').textContent.startsWith('承知しました')`), "insert body without retrying recipient changes");
+    assert.deepEqual(await committed(), beforeInsert);
+    assert.match(await recipientPage.evaluate("document.querySelector('.kosaji-draft-tools [role=status]').textContent"), /Could not confirm.* Draft inserted\./);
     assert.equal(await recipientPage.evaluate("window.sent"), 0);
     await browser.cdp.evaluate("globalThis.recipientPlan=null", sessionId);
 
@@ -477,18 +614,36 @@ async function main() {
     await waitFor(() => background.evaluate(`${stopButton}?.hidden === false && !(${ready})`), "pending generation remains attached to the original message");
     await click(browser, background, "#other");
     await waitFor(() => background.evaluate(ready), "other thread after second navigation");
-    await browser.cdp.evaluate("globalThis.replyBody='Background reply for original thread';globalThis.pendingReply();globalThis.pendingReply=null;globalThis.replyBody=null", sessionId);
+    const restoredText = "Background reply for original thread\n[TBD]";
+    await browser.cdp.evaluate(`globalThis.replyBody=${JSON.stringify(restoredText)};globalThis.pendingReply();globalThis.pendingReply=null;globalThis.replyBody=null`, sessionId);
     assert.equal(await background.evaluate(`!!${draftResult}`), false);
     assert.equal(await background.evaluate("document.querySelector('[contenteditable]').textContent"), "Other draft");
     await click(browser, background, "#original");
-    await waitFor(() => background.evaluate(`${draftResult}?.value === 'Background reply for original thread' && ${ready}`), "completed background reply restored on the original message");
+    await waitFor(() => background.evaluate(`${draftResult}?.value === ${JSON.stringify(restoredText)} && ${ready}`), "completed background reply restored on the original message");
     assert.equal(await background.evaluate("document.querySelector('[contenteditable]').textContent"), "Original signature");
     await background.evaluate("document.querySelector('h2.hP').textContent='Changed subject'");
     await waitFor(() => background.evaluate(`!${draftResult} && document.querySelector('.kosaji-draft-tools [role=status]').textContent.includes('was hidden')`), "a subject change hides the previously rendered result");
     await click(browser, background, "#original");
-    await waitFor(() => background.evaluate(`${draftResult}?.value === 'Background reply for original thread'`), "the result remains available for the matching original source");
+    await waitFor(() => background.evaluate(`${draftResult}?.value === ${JSON.stringify(restoredText)}`), "the result remains available for the matching original source");
     await background.evaluate("document.querySelector('#account').dataset.email='another@example.test'");
     await waitFor(() => background.evaluate(`${ready} && !${draftResult}`), "another Gmail account cannot see the completed draft for the same message ID");
+    assert.equal(await background.evaluate(`!!${preview}`), false);
+    await background.evaluate("document.querySelector('#account').dataset.email='owner@example.test'");
+    await waitFor(() => background.evaluate(`${ready} && !!${draftResult}`), "preview on the identified original message");
+    await background.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div id="unrelated" g_editable="true" contenteditable="true"><br></div>')`);
+    await click(browser, background, insert);
+    await waitFor(() => background.evaluate(`${preview}.textContent.includes('Another draft')`), "refusal with a second editor");
+    assert.deepEqual(await background.evaluate("Array.from(document.querySelectorAll('[g_editable]'), e => e.textContent)"), ["Original signature", ""]);
+    await background.evaluate(`document.querySelector('#unrelated').remove();
+      document.querySelector('[g_editable]').addEventListener("input", event => { window.insertedText = event.data; })`);
+    await click(browser, background, insert);
+    await waitFor(() => background.evaluate(`!${preview} && document.querySelector('[g_editable]').textContent.startsWith('Background reply for original thread')`), "insert restored result into restored editor");
+    assert.equal(await background.evaluate("document.querySelector('.gmail_signature').textContent"), "Original signature");
+    assert.equal(await background.evaluate("window.insertedText"), restoredText);
+    assert.equal(await background.evaluate("getComputedStyle(document.querySelector('[g_editable] span')).color"), "rgb(197, 34, 31)");
+    await click(browser, background, "#original");
+    await waitFor(() => background.evaluate(ready), "redraw after insertion");
+    assert.equal(await background.evaluate(`!!${preview}`), false);
     assert.equal(await browser.cdp.evaluate("globalThis.requests.length", sessionId), backgroundRequests, "navigation does not generate a second reply");
 
     // Reproduce an actual extension update with an already open Gmail tab.
@@ -511,7 +666,7 @@ async function main() {
     // fixtures. Reconnecting a normally installed extension remains a live
     // check; this case verifies the surviving invalidated Gmail context.
     assert.equal(browser.fixtureErrors.length, 0);
-    process.stdout.write("Integrated Reply Draft loaded-extension checks passed: Gmail-to-settings navigation, native messaging, Copilot account model availability and plan labels, lookup failure/edit preservation, 3 providers, unavailable-model guidance and retry, per-reply guidance, removed-control recovery, attribute-only expansion, source/edit cancellation, background drafting and account isolation, settings, full/collapsed history, own signature evidence, saved red markers, safe HTML fallback, Reply all selection and To/Cc/Bcc preservation, quote preservation, extension-reload detection and zero sends.\n");
+    process.stdout.write("Integrated Reply Draft loaded-extension checks passed: Gmail-to-settings navigation, native messaging, Copilot account model availability and plan labels, lookup failure/edit preservation, 3 providers, unavailable-model guidance and retry, per-reply guidance, removed-control recovery, attribute-only expansion, source/edit cancellation, tab-switch preview, stubbed copy and manual insertion, background drafting and account isolation, settings, full/collapsed history, own signature evidence, saved red markers, safe HTML fallback, Reply all selection and To/Cc/Bcc preservation, quote preservation, extension-reload detection and zero sends.\n");
   } finally { await browser.close(); }
 }
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

@@ -180,6 +180,7 @@ test("translations preserve Gmail label names, commands and keyboard shortcuts",
     reply_draft_error_extension_reloaded: ["⌘R"],
     reply_draft_suggestion_applied_use_or_ctrl_to: ["⌘Z", "Ctrl+Z"],
     reply_draft_suggestion_selected_press_or_ctrl_to: ["⌘C", "Ctrl+C"],
+    reply_draft_selected_copy_manually: ["⌘C", "Ctrl+C"],
     reply_draft_add_the_url_below_to_pkce: ["PKCE OAuth Redirect URL", "OAuth allow lists"]
   };
   for (const [locale, path] of Object.entries(localePaths)) {

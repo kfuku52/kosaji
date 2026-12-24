@@ -1377,13 +1377,28 @@
     "message": "回覆編輯器沒有開啟。 檢查 Gmail 回覆框並再次嘗試。"
   },
   "reply_draft_the_reply_editor_changed_so_the": {
-    "message": "回覆編輯器更改了,因此草稿沒有自動插入."
+    "message": "回覆編輯器已變更，因此未自動插入草稿。"
   },
   "reply_draft_you_can_review_and_copy_the": {
     "message": "您可以審查並複製生成的文字。"
   },
   "reply_draft_generated_reply": {
     "message": "生成回覆"
+  },
+  "reply_draft_copy": {
+    "message": "複製"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "插入回覆"
+  },
+  "reply_draft_copied": {
+    "message": "已複製回覆。"
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "已選取文字。按下 ⌘C 或 Ctrl+C 即可複製。"
+  },
+  "reply_draft_insert_failed": {
+    "message": "無法插入回覆。"
   },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "原郵件更改. 生成的回覆被隱藏。"
@@ -1514,7 +1529,7 @@
     "message": " 您可以在執行時開啟另一個郵件。"
   },
   "reply_draft_the_reply_is_ready_review_the": {
-    "message": "答覆已經準備好了。 檢視 Gmail 位址列中推薦的收件人。"
+    "message": "答覆已經準備好了。請在 Gmail 的收件者欄位中檢查建議的收件者。"
   },
   "reply_draft_the_reply_is_ready": {
     "message": "答覆已經準備好了。"
@@ -1546,7 +1561,7 @@
     }
   },
   "reply_draft_could_not_identify_the_recipients_add": {
-    "message": "無法識別收件人。 在回覆指令中新增他們的電子郵件地址並重試。"
+    "message": "無法識別收件者。請在回覆指令中新增他們的電子郵件地址並重試。"
   },
   "reply_draft_adding_recipients_in_gmail": {
     "message": "在 Gmail 中新增收件人..."
@@ -1593,7 +1608,7 @@
     }
   },
   "reply_draft_draft_inserted_fill_in_the_red": {
-    "message": "草案插入。 填寫$VALUE1$紅印,送信前審查答覆.",
+    "message": "已插入草稿。請填寫 $VALUE1$ 處紅色標記的內容，並在傳送前檢查回覆。",
     "placeholders": {
       "value1": {
         "content": "$1"
@@ -1601,7 +1616,7 @@
     }
   },
   "reply_draft_draft_inserted_review_the_reply_before": {
-    "message": "草案插入。 在傳送前審查答覆。"
+    "message": "已插入草稿。請在傳送前檢查回覆。"
   },
   "reply_draft_guidance": {
     "message": "回覆指示（選填）"

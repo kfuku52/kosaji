@@ -1385,6 +1385,21 @@
   "reply_draft_generated_reply": {
     "message": "Gegenereerd antwoord"
   },
+  "reply_draft_copy": {
+    "message": "Kopiëren"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "In antwoord invoegen"
+  },
+  "reply_draft_copied": {
+    "message": "Antwoord gekopieerd."
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "Tekst geselecteerd. Druk op ⌘C of Ctrl+C om te kopiëren."
+  },
+  "reply_draft_insert_failed": {
+    "message": "Het antwoord kon niet worden ingevoegd."
+  },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "De oorspronkelijke e-mail is veranderd. Het gegenereerde antwoord was verborgen."
   },

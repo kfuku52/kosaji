@@ -1383,7 +1383,22 @@
     "message": "생성 된 텍스트를 검토하고 복사 할 수 있습니다."
   },
   "reply_draft_generated_reply": {
-    "message": "관련 기사"
+    "message": "생성된 답장"
+  },
+  "reply_draft_copy": {
+    "message": "복사"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "답장에 삽입"
+  },
+  "reply_draft_copied": {
+    "message": "답장을 복사했습니다."
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "텍스트를 선택했습니다. ⌘C 또는 Ctrl+C를 눌러 복사하세요."
+  },
+  "reply_draft_insert_failed": {
+    "message": "답장을 삽입할 수 없습니다."
   },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "원래 이메일 변경. 생성 된 응답은 숨겨졌습니다."

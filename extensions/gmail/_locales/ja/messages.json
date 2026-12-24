@@ -1382,6 +1382,21 @@
   "reply_draft_generated_reply": {
     "message": "生成した返信文"
   },
+  "reply_draft_copy": {
+    "message": "コピー"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "返信に挿入"
+  },
+  "reply_draft_copied": {
+    "message": "返信文をコピーしました。"
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "返信文を選択しました。⌘C / Ctrl+C でコピーしてください。"
+  },
+  "reply_draft_insert_failed": {
+    "message": "返信文を挿入できませんでした。"
+  },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "元のメールの内容が変わったため、生成済みの返信を非表示にしました。"
   },

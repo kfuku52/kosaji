@@ -1385,6 +1385,21 @@
   "reply_draft_generated_reply": {
     "message": "Generated reply"
   },
+  "reply_draft_copy": {
+    "message": "Copy"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "Insert into reply"
+  },
+  "reply_draft_copied": {
+    "message": "Reply copied."
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "Text selected. Press ⌘C or Ctrl+C to copy it."
+  },
+  "reply_draft_insert_failed": {
+    "message": "Could not insert the reply."
+  },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "The original email changed. The generated reply was hidden."
   },

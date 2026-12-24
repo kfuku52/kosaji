@@ -338,7 +338,7 @@ class DraftElement extends Element {
     return text ? [{ nodeType: 3, data: text, textContent: text }, ...this.children] : this.children;
   }
 }
-async function contentUI({ footerReply = false, newerMessage = false, restoredDraft = false, cachedHeading = false, account = '', settingsFailure = '', draftFailure = '', clipboard, locale, local = { get(_key, callback) { callback({}); } } } = {}) {
+async function contentUI({ footerReply = false, newerMessage = false, restoredDraft = false, cachedHeading = false, account = '', messageId, settingsFailure = '', draftFailure = '', clipboard, locale, local = { get(_key, callback) { return callback ? callback({}) : Promise.resolve({}); } } } = {}) {
   const doc = createDocument(), queue = [], windowEvents = {}, records = []; let changed, reply, mutation, cancelFailure = false, now = 0;
   doc.body.closest = doc.documentElement.closest = DraftElement.prototype.closest;
   doc.createElement = (tag, attributes) => new DraftElement(doc, tag, attributes);
@@ -358,6 +358,7 @@ async function contentUI({ footerReply = false, newerMessage = false, restoredDr
   doc.execCommand = (_action, _show, text) => { doc.activeElement.textContent += text; return true; };
   const message = doc.createElement("div", { class: "adn" }), body = doc.createElement("div", { class: "a3s" }), sender = doc.createElement("span", { class: "gD", email: "source@example.test" });
   body.textContent = "A real question";
+  if (messageId) message.setAttribute("data-message-id", messageId);
   const editor = doc.createElement("div", { contenteditable: "true", g_editable: "true", role: "textbox" });
   message.append(sender, body, editor); doc.body.append(message);
   let footer;
@@ -578,6 +579,245 @@ test("integrated Gmail controls protect replies against synthetic clicks, edits 
   assert.equal(ui.controls.querySelector('[aria-label="生成した返信文"]').value, "Copy this reply");
   ui.change({ enabled: false }); assert.equal(ui.controls.isConnected, false);
 });
+function clickDraft(button, isTrusted = true) {
+  button.dispatchEvent({ type: "click", isTrusted, preventDefault() {}, stopPropagation() {} });
+}
+async function replyPreview({ text = "Generated text", defer = true, recipientPlan, ...options } = {}) {
+  const ui = await contentUI({ locale: "en", ...options });
+  const generate = ui.controls.querySelector("button");
+  for (let i = 0; i < 200 && generate.disabled; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  clickDraft(generate);
+  await ui.settle();
+  assert.equal(ui.records.length, 1);
+  if (defer) {
+    ui.doc.hidden = true;
+    ui.doc.dispatchEvent({ type: "visibilitychange" });
+    ui.doc.hidden = false;
+  }
+  ui.reply({ ok: true, body: text, recipientPlan });
+  await ui.settle();
+  const preview = ui.controls.querySelector(".kosaji-draft-preview");
+  const area = preview.querySelector("textarea");
+  assert.equal(area.readOnly, true);
+  assert.equal(area.value, text);
+  assert.equal(ui.editor.textContent, "");
+  return { ...ui, generate, preview, area, copy: preview.querySelector(".kosaji-draft-copy"),
+    insert: preview.querySelector(".kosaji-draft-insert"), feedback: preview.querySelector('[role="status"]'),
+    status: ui.controls.querySelector('[role="status"]') };
+}
+
+test("generated reply status joins sentences and localizes actions in each UI language", async () => {
+  for (const locale of ["en", "de", "es", "fr", "it", "ja", "ko", "nl", "pt_BR", "ru", "zh_CN", "zh_TW"]) {
+    const catalog = require(`../_locales/${locale}/messages.json`);
+    const ui = await replyPreview({ locale });
+    const gap = ["ja", "zh_CN", "zh_TW"].includes(locale) ? "" : " ";
+    assert.equal(ui.status.textContent, catalog.reply_draft_the_reply_is_ready.message + gap + catalog.reply_draft_you_can_review_and_copy_the.message, locale);
+    assert.equal(ui.copy.textContent, catalog.reply_draft_copy.message);
+    assert.equal(ui.insert.textContent, catalog.reply_draft_insert_into_reply.message);
+    if (locale !== "en") {
+      assert.notEqual(ui.copy.textContent, "Copy");
+      assert.notEqual(ui.insert.textContent, "Insert into reply");
+    }
+  }
+});
+
+test("trusted preview actions use the exact saved body, preserve recipient warnings and cannot repeat an insertion", async () => {
+  const writes = [], text = "  A <reply>\n\n［要確認：場所］ & details  ";
+  const clipboard = { async writeText(value) { writes.push(value); } };
+  const ui = await replyPreview({ text, clipboard, defer: false, recipientPlan: { unresolved: true, recipients: [] } });
+  const warning = "Could not identify the recipients. Add their email addresses to the reply instructions and retry.";
+  assert.equal(ui.status.textContent, warning + " You can review and copy the generated text.");
+  clickDraft(ui.copy, false); clickDraft(ui.insert, false);
+  assert.deepEqual(writes, []); assert.equal(ui.editor.textContent, "");
+  ui.area.value = "Changed from the page";
+  clickDraft(ui.copy); await flush();
+  assert.deepEqual(writes, [text]); assert.equal(ui.feedback.textContent, "Reply copied.");
+  clipboard.writeText = async () => { throw new Error("denied"); };
+  let selected = false;
+  ui.area.select = () => { selected = true; };
+  clickDraft(ui.copy); await flush();
+  assert.equal(ui.doc.activeElement, ui.area);
+  assert.equal(selected, true); assert.equal(ui.area.value, text);
+  assert.match(ui.feedback.textContent, /⌘C or Ctrl\+C/);
+  assert.ok(ui.status.textContent.startsWith(warning));
+  const inputs = [];
+  ui.editor.addEventListener("input", event => inputs.push(event.data));
+  ui.area.value = "Changed from the page again";
+  clickDraft(ui.insert); await ui.settle();
+  assert.match(ui.editor.textContent, /&lt;reply&gt;.*color:#c5221f.*&amp; details/);
+  assert.equal(ui.preview.isConnected, false);
+  assert.ok(ui.status.textContent.startsWith(warning + " Draft inserted. Fill in the 1 red marks"));
+  ui.editor.textContent = "";
+  clickDraft(ui.copy); clickDraft(ui.insert); await ui.settle();
+  assert.deepEqual(inputs, [text]);
+  assert.equal(ui.records.length, 1);
+});
+
+test("preview actions recheck the account, message, thread and source synchronously and after clipboard denial", async () => {
+  const writes = [], denied = Promise.withResolvers();
+  const ui = await replyPreview({ footerReply: true, account: "owner@example.test", messageId: "source",
+    clipboard: { writeText(value) { writes.push(value); return denied.promise; } } });
+  const message = ui.body.closest(".adn"), sender = message.querySelector(".gD"), heading = ui.doc.querySelector("h2");
+  const url = ui.location.href;
+  for (const [change, restore] of [
+    [() => ui.setAccount("other@example.test"), () => ui.setAccount("owner@example.test")],
+    [() => message.setAttribute("data-message-id", "wrong"), () => message.setAttribute("data-message-id", "source")],
+    [() => ui.location.href += "-other", () => ui.location.href = url],
+    [() => heading.textContent = "Other thread", () => heading.textContent = "Current thread"],
+    [() => sender.setAttribute("email", "other@example.test"), () => sender.setAttribute("email", "source@example.test")],
+    [() => ui.body.textContent = "Changed question", () => ui.body.textContent = "A real question"]
+  ]) {
+    change(); clickDraft(ui.copy); clickDraft(ui.insert); restore();
+  }
+  assert.deepEqual(writes, []); assert.equal(ui.editor.textContent, "");
+  clickDraft(ui.copy);
+  assert.deepEqual(writes, ["Generated text"]);
+  ui.location.href += "-elsewhere";
+  denied.reject(new Error("blocked")); await flush();
+  assert.notEqual(ui.doc.activeElement, ui.area);
+  ui.mutate([{ type: "attributes", target: message }]); await ui.settle();
+  assert.equal(ui.preview.isConnected, false);
+  assert.match(ui.status.textContent, /was hidden/);
+  ui.location.href = url;
+  ui.mutate([{ type: "attributes", target: message }]); await ui.settle();
+  assert.equal(ui.controls.querySelectorAll(".kosaji-draft-preview").length, 1);
+  clickDraft(ui.insert);
+  assert.equal(ui.editor.textContent, "", "stale action stays inert after redraw");
+  clickDraft(ui.controls.querySelector(".kosaji-draft-insert")); await ui.settle();
+  assert.equal(ui.editor.textContent, "Generated text\n\n");
+  assert.equal(ui.controls.querySelector(".kosaji-draft-preview"), null);
+});
+
+test("a partial redraw restores one complete preview and discarded actions stay inert", async () => {
+  const writes = [];
+  const ui = await replyPreview({ clipboard: { async writeText(text) { writes.push(text); } } });
+  ui.area.remove();
+  clickDraft(ui.copy); clickDraft(ui.insert);
+  ui.mutate([{ type: "childList", target: ui.preview, addedNodes: [], removedNodes: [ui.area] }]);
+  await ui.settle();
+  assert.equal(ui.preview.isConnected, false);
+  assert.equal(ui.controls.querySelectorAll(".kosaji-draft-preview").length, 1);
+  assert.equal(ui.controls.querySelector(".kosaji-draft-preview textarea").value, "Generated text");
+  clickDraft(ui.copy); clickDraft(ui.insert);
+  assert.deepEqual(writes, []); assert.equal(ui.editor.textContent, "");
+  ui.body.textContent = "Changed source";
+  ui.mutate([{ type: "characterData", target: ui.body }]); await ui.settle();
+  assert.equal(ui.controls.querySelector(".kosaji-draft-preview"), null);
+});
+
+test("manual insertion rejects ambiguous, unrelated, composing and edited replies and survives a failed insert", async () => {
+  const ui = await replyPreview();
+  const other = ui.doc.createElement("div", { g_editable: "true", contenteditable: "true" });
+  ui.doc.body.append(other);
+  clickDraft(ui.insert); assert.match(ui.feedback.textContent, /Another draft/);
+  ui.editor.remove(); clickDraft(ui.insert);
+  assert.equal(other.textContent, "");
+  other.remove(); ui.doc.body.append(ui.editor);
+  clickDraft(ui.insert); assert.equal(ui.editor.textContent, "");
+  ui.body.parentElement.append(ui.editor);
+  ui.editor.dispatchEvent({ type: "compositionstart", bubbles: true });
+  clickDraft(ui.insert); assert.equal(ui.editor.textContent, "");
+  ui.editor.dispatchEvent({ type: "compositionend", bubbles: true });
+  ui.editor.textContent = "User text";
+  clickDraft(ui.insert); assert.equal(ui.editor.textContent, "User text");
+  assert.match(ui.feedback.textContent, /already contains text/);
+  ui.editor.textContent = "";
+  const focus = ui.editor.focus.bind(ui.editor);
+  ui.editor.focus = () => { focus(); ui.editor.textContent = "Edited on focus"; };
+  clickDraft(ui.insert); assert.equal(ui.editor.textContent, "Edited on focus");
+  ui.editor.focus = focus; ui.editor.textContent = "";
+  ui.doc.execCommand = () => { throw new Error("failed"); };
+  clickDraft(ui.insert); await ui.settle();
+  assert.equal(ui.area.isConnected, true); assert.equal(ui.insert.disabled, false);
+  assert.equal(ui.editor.children.length, 0);
+  assert.match(ui.feedback.textContent, /Could not insert/);
+  assert.equal(ui.records.length, 1);
+});
+
+test("opening a missing reply waits for one bound editor and rechecks the source and edits before inserting", async () => {
+  for (const change of ["none", "different editor", "authored", "source", "account", "hidden"]) {
+    const ui = await replyPreview({ footerReply: true, account: "owner@example.test", messageId: "original" });
+    ui.editor.remove();
+    clickDraft(ui.insert); clickDraft(ui.insert); clickDraft(ui.generate);
+    assert.equal(ui.footer.clickCount, 2);
+    assert.equal(ui.insert.disabled, true);
+    ui.scan(); await flush();
+    if (change === "different editor") ui.doc.body.append(ui.editor);
+    if (change === "authored") ui.editor.textContent = "Keep mine";
+    if (change === "source") ui.body.textContent = "New message";
+    if (change === "account") ui.setAccount("other@example.test");
+    if (change === "hidden") { ui.doc.hidden = true; ui.doc.dispatchEvent({ type: "visibilitychange" }); }
+    for (let i = 0; i < 3; i++) await ui.settle();
+    assert.equal(ui.records.length, 1);
+    assert.equal(ui.editor.textContent, change === "none" ? "Generated text\n\n" : change === "authored" ? "Keep mine" : "", change);
+    assert.equal(ui.preview.isConnected, ["different editor", "authored", "hidden"].includes(change), change);
+  }
+});
+
+test("automatic insertion failure preserves a usable preview and removes only the empty insertion paragraph", async () => {
+  const ui = await contentUI({ locale: "en" });
+  const signature = ui.doc.createElement("div", { class: "gmail_signature" });
+  signature.textContent = "Signature";
+  ui.editor.append(signature);
+  const command = ui.doc.execCommand;
+  ui.doc.execCommand = () => true; // Gmail accepted the command but nothing was inserted.
+  clickDraft(ui.controls.querySelector("button")); await ui.settle();
+  ui.reply({ ok: true, body: "Try again" }); await ui.settle();
+  assert.deepEqual(ui.editor.children, [signature]);
+  assert.equal(ui.controls.querySelector('[role="status"]').textContent, "Could not insert the reply. You can review and copy the generated text.");
+  ui.doc.execCommand = command;
+  clickDraft(ui.controls.querySelector(".kosaji-draft-insert")); await ui.settle();
+  assert.equal(ui.editor.textContent, "Try again\n\n");
+  assert.equal(signature.isConnected, true);
+  assert.equal(ui.controls.querySelector(".kosaji-draft-preview"), null);
+});
+
+test("previous messages and editor changes are checked again when a pending reply adjustment finishes", async () => {
+  const ui = await contentUI({ footerReply: true, locale: "en" });
+  const item = ui.body.closest(".h7");
+  const earlier = ui.doc.createElement("div", { class: "adn", "data-message-id": "earlier" });
+  const text = ui.doc.createElement("div", { class: "a3s" });
+  text.textContent = "Earlier mail"; earlier.append(text);
+  item.parentElement.insertBefore(earlier, item);
+  clickDraft(ui.controls.querySelector("button")); await ui.settle();
+  ui.doc.dispatchEvent({ type: "keydown", isTrusted: true });
+  ui.reply({ ok: true, body: "Based on two messages" }); await ui.settle();
+  const insert = ui.controls.querySelector(".kosaji-draft-insert");
+  ui.doc.documentElement.setAttribute("data-kosaji-copy-rules-pending", "true");
+  clickDraft(insert); await flush();
+  text.textContent = "Edited";
+  ui.doc.documentElement.removeAttribute("data-kosaji-copy-rules-pending");
+  await ui.settle();
+  assert.equal(ui.editor.textContent, "");
+  clickDraft(insert); await ui.settle();
+  assert.equal(ui.editor.textContent, "");
+  earlier.setAttribute("data-message-id", "another");
+  text.remove(); clickDraft(insert); await ui.settle();
+  assert.equal(ui.editor.textContent, "");
+  earlier.setAttribute("data-message-id", "earlier");
+  clickDraft(insert); await ui.settle();
+  assert.equal(ui.editor.textContent, "Based on two messages\n\n");
+});
+
+test("failed retries preserve the previous result, the recipient warning and the latest failure notice", async () => {
+  const ui = await replyPreview({ account: "owner@example.test", messageId: "retry", recipientPlan: { unresolved: false, recipients: [{ mode: "cc", target: "person@example.test" }] } });
+  const warning = "The reply is ready. Review the suggested recipients in Gmail’s address fields.";
+  assert.equal(ui.status.textContent, warning + " You can review and copy the generated text.");
+  clickDraft(ui.generate); await ui.settle();
+  clickDraft(ui.insert); assert.equal(ui.editor.textContent, "");
+  ui.reply({ ok: false, error: "timeout" }); await ui.settle();
+  assert.ok(ui.status.textContent.startsWith(warning + " "));
+  clickDraft(ui.generate); await ui.settle();
+  ui.doc.dispatchEvent({ type: "keydown", isTrusted: true, target: ui.doc.body });
+  ui.reply({ ok: false, error: "cli_failed" }); await ui.settle();
+  assert.match(ui.status.textContent, /The CLI could not generate.*Terminal\. You can review/);
+  assert.equal(ui.controls.querySelector(".kosaji-draft-preview textarea").value, "Generated text");
+  clickDraft(ui.controls.querySelector(".kosaji-draft-insert")); await ui.settle();
+  assert.match(ui.status.textContent, /The CLI could not generate.*Terminal\. Draft inserted\./);
+  assert.ok(ui.status.textContent.startsWith(warning + " "));
+  assert.equal(ui.editor.textContent, "Generated text\n\n");
+});
+
 test("polishing previews the original text, allows copying after edits and requires a trusted apply action", async () => {
   const writes = [];
   const clipboard = { async writeText(text) { writes.push(text); } };
@@ -859,6 +1099,45 @@ test("Gmail editor preparation waits for pending adjustments and then unchanged 
   assert.equal(ui.records.length, 0);
   await ui.settle(); assert.equal(ui.records.length, 1);
   ui.reply({ ok: true, body: "Settled reply" }); await flush(); assert.match(ui.editor.textContent, /Settled reply/);
+});
+test("newly opened replies with persistent text stop once and never resume after the warning", async () => {
+  const ui = await contentUI({ footerReply: true });
+  ui.editor.textContent = "My existing reply";
+  const button = ui.controls.querySelector("button");
+  button.dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });
+  await ui.settle(); // Past the usual one-second stability check.
+  assert.equal(button.disabled, true);
+  assert.equal(ui.records.length, 0);
+  await ui.settle(); await ui.settle(); // Past the five-second readiness deadline.
+  assert.equal(button.disabled, false);
+  assert.match(ui.controls.querySelector('[role="status"]').textContent, /入力内容があります/);
+  assert.equal(ui.editor.textContent, "My existing reply");
+  ui.editor.textContent = "";
+  await ui.settle();
+  assert.equal(ui.records.length, 0);
+  assert.equal(ui.footer.clickCount, 1);
+});
+test("an edit or a different editor stops a pending quote check", async () => {
+  for (const replace of [false, true]) {
+    const ui = await contentUI({ footerReply: true });
+    ui.editor.textContent = "Unmarked quote";
+    ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });
+    await ui.settle();
+    if (replace) {
+      ui.editor.remove();
+      ui.scan(); await flush();
+      assert.equal(ui.controls.querySelector("button").disabled, true);
+      ui.doc.body.append(ui.doc.createElement("div", { contenteditable: "true", g_editable: "true" }));
+    } else {
+      ui.editor.textContent = "My edit";
+      ui.editor.dispatchEvent({ type: "input", bubbles: true });
+      assert.equal(ui.controls.querySelector("button").disabled, false);
+    }
+    await ui.settle();
+    assert.match(ui.controls.querySelector('[role="status"]').textContent, replace ? /他の下書き/ : /返信が編集/);
+    assert.equal(ui.records.length, 0);
+    assert.equal(ui.editor.textContent, replace ? "Unmarked quote" : "My edit");
+  }
 });
 test("the subject and sender are rechecked at dispatch and insertion even without a DOM observer callback", async () => {
   const ui = await contentUI({ footerReply: true, restoredDraft: true });

@@ -1385,6 +1385,21 @@
   "reply_draft_generated_reply": {
     "message": "Сгенерированный ответ"
   },
+  "reply_draft_copy": {
+    "message": "Копировать"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "Вставить в ответ"
+  },
+  "reply_draft_copied": {
+    "message": "Ответ скопирован."
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "Текст выделен. Нажмите ⌘C или Ctrl+C, чтобы скопировать его."
+  },
+  "reply_draft_insert_failed": {
+    "message": "Не удалось вставить ответ."
+  },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "Изменилась первоначальная электронная почта. Сгенерированный ответ был скрыт."
   },

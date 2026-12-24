@@ -3,6 +3,9 @@
   const api = globalThis.KosajiReplyDraft;
   const { message: t, getUiLocale } = KosajiI18n;
   const locale = getUiLocale();
+  function sentences(...parts) {
+    return parts.filter(Boolean).map(part => part.trim()).join(/^(ja|zh)(-|_|$)/i.test(locale) ? "" : " ");
+  }
   const BODY = ".a3s";
   const EDITOR = globalThis.KosajiGmailComposeBodySelector;
   const EXPAND_ALL = /^(?:expand all|alle (?:maximieren|ausklappen|erweitern)|expandir tod[oa]s?|développer tout|tout développer|espandi tutto|모두 펼치기|모두 펼치기\s*버튼|alles (?:uitvouwen|uitklappen)|развернуть вс[её]|展开全部|全部展开|展開全部|全部展開|すべて展開|すべてのメールを展開|すべて開く)$/iu;
@@ -108,12 +111,13 @@
     const open = editors();
     return open.length === 1 && open[0] === editor;
   }
+  function hasDraftText(text) { return !!text.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim(); }
   function hasAuthoredText(editor) {
     const { SHOW_ELEMENT, SHOW_TEXT, SHOW_CDATA_SECTION, FILTER_ACCEPT, FILTER_REJECT, FILTER_SKIP } = NodeFilter;
     const walker = document.createTreeWalker(editor, SHOW_ELEMENT | SHOW_TEXT | SHOW_CDATA_SECTION, {
       acceptNode(node) {
         if (node.nodeType === 1) return node.matches(REPLY_FOOTER) ? FILTER_REJECT : FILTER_SKIP;
-        return /[^\s\u200b]/u.test(node.data) ? FILTER_ACCEPT : FILTER_SKIP;
+        return hasDraftText(node.data) ? FILTER_ACCEPT : FILTER_SKIP;
       }
     });
     return walker.nextNode() !== null;
@@ -121,7 +125,7 @@
   function validSource(op, account) {
     return !op.cancelled && location.href === op.url && visible(op.message) && op.source.isConnected &&
       messageFor(op.source) === op.message && op.source.innerText === op.sourceText && (account ?? ownAccount()) === op.userEmail &&
-      (!op.identity || guidanceIdentity(op.source, op.userEmail) === op.identity);
+      messageId(op.message) === op.messageId;
   }
   function validContext(op, account) {
     if (!validSource(op, account)) return false;
@@ -186,10 +190,12 @@
     const account = detector.detectCurrentGmailAccount({ querySelectorAll(selector) { return [...document.querySelectorAll(selector)].filter(el => !el.closest(BODY) && !el.closest('[contenteditable="true"]') && !el.closest('.kosaji-draft-tools')); } }, location);
     return account.status === "found" ? account.email.trim().toLowerCase() : "";
   }
+  function messageId(message) {
+    return message?.getAttribute("data-legacy-message-id") || message?.getAttribute("data-message-id");
+  }
   function guidanceIdentity(body, account) {
     if (!account) return "";
-    const message = messageFor(body);
-    const id = message?.getAttribute("data-legacy-message-id") || message?.getAttribute("data-message-id");
+    const id = messageId(messageFor(body));
     return id && /^[#\w:-]{1,200}$/.test(id) ? JSON.stringify([account, id]) : "";
   }
   async function guidanceStorageKey(identity) {
@@ -270,7 +276,7 @@
       const sender = sourceSender(message), label = senderLabel(sender);
       const email = (sender?.getAttribute("email") || "").trim(), fromUser = !!account && !!sender?.matches('.gD[email]') && email.toLowerCase() === account;
       const text = messageText(body);
-      op.history.push({ body, text, message, sender: label });
+      op.history.push({ body, text, message, id: messageId(message), sender: label });
       return { sender: label, body: text, fromUser, ...(fromUser ? { signatureClosing: closingExcerpt(body) } : {}) };
     });
   }
@@ -321,11 +327,12 @@
     const activeControls = [...controls].filter(([body, ui]) => activeDraft(body, ui) === op);
     const notice = reason + (op.zoomFlow && op.sent ? t("reply_draft_zoom_may_already_have_created_the") : "");
     op.cancelled = true;
-    op.ui.status.textContent = notice;
+    const status = op.preview?.feedback || op.ui.status;
+    status.textContent = notice;
     operation = null;
     updateDraftControls(op.source, op.ui);
     for (const [body, ui] of activeControls) {
-      ui.status.textContent = notice;
+      if (ui !== op.ui) ui.status.textContent = notice;
       updateDraftControls(body, ui);
     }
     scheduleScan();
@@ -374,7 +381,7 @@
   for (const type of ["beforeinput", "input", "compositionstart", "paste", "drop"]) document.addEventListener(type, listenForEdits, true);
   document.addEventListener("compositionend", listenForEdits, true);
   document.addEventListener("pointerdown", event => {
-    if (!operation || !event.isTrusted || operation.ui.root.contains(event.target)) return;
+    if (!operation || !event.isTrusted || operation.ui.root.contains(event.target) || event.target.closest?.(".kosaji-draft-preview")) return;
     if (operation.waitingInBackground) operation.deferInsertion = true;
     else cancel(t("reply_draft_drafting_stopped_because_another_action_started"));
   }, true);
@@ -385,6 +392,7 @@
   }, true);
   document.addEventListener("visibilitychange", () => {
     if (operation?.waitingInBackground && document.hidden) operation.deferInsertion = true;
+    if (operation?.preview && document.hidden) cancel(t("reply_draft_insert_failed"));
   });
   window.addEventListener("hashchange", () => {
     if (operation?.waitingInBackground) {
@@ -400,12 +408,16 @@
     if (editor.closest(BODY)) return null;
     // Gmail restores inline drafts next to .adn inside the same message item.
     // Require that item to contain just this message before accepting its editor.
-    if (message.contains(editor)) return editor;
+    const owner = messageFor(editor);
+    if (owner) return owner === message ? editor : null;
     const item = message.closest('.h7[role="listitem"]');
-    if (item?.contains(editor) && item.querySelectorAll(".adn").length === 1 && item.querySelector(".adn") === message) return editor;
+    if (item?.contains(editor)) return item.querySelectorAll(".adn").length === 1 && item.querySelector(".adn") === message ? editor : null;
     // A failed connection can leave the reply we opened outside the message.
     // Retry only that exact editor while its original source is unchanged.
-    return ui.editor === editor && ui.editorUrl === location.href && ui.editorSource === source.innerText ? editor : null;
+    return ui.editor === editor && ui.editorParent === editor.parentElement && ui.editorUrl === location.href && ui.editorSource === source.innerText ? editor : null;
+  }
+  function editorPending() {
+    return ["data-kosaji-reply-subject-pending", "data-kosaji-copy-rules-pending"].some(name => document.documentElement.getAttribute(name) === "true");
   }
   async function getEditor(op) {
     const existing = editors();
@@ -415,63 +427,160 @@
       if (!reply) throw new Error("reply_button_missing");
       reply.click();
     }
-    let last = null, html = "", stableSince = 0;
+    let last = null, html = "", stableSince = 0, settlingEditor = null;
+    let target = op.preview && (existing[0] || editors()[0]);
     const deadline = Date.now() + 5000;
     // Mail mutations trigger context checks, and the caller revalidates the
     // exchange before dispatch. Poll only for compose readiness and navigation.
     while (Date.now() < deadline && !op.cancelled && location.href === op.url) {
       await new Promise(resolve => setTimeout(resolve, 100));
       const found = editors();
+      if (op.preview) {
+        if (!currentPreview(op.source, op.ui, op.preview) || operation !== op) throw new Error("cancelled");
+        target ??= found[0];
+        if (target && existingReplyEditor(op.message, op.source, op.ui, found) !== target) throw new Error("another_draft_open");
+      }
       if (found.length !== 1) { last = null; continue; }
-      const pending = ["data-kosaji-reply-subject-pending", "data-kosaji-copy-rules-pending"].some(name => document.documentElement.getAttribute(name) === "true");
+      if (settlingEditor && found[0] !== settlingEditor) throw new Error("another_draft_open");
+      const pending = editorPending();
       const nextHtml = found[0].innerHTML;
       if (found[0] !== last || nextHtml !== html || pending) { last = found[0]; html = nextHtml; stableSince = Date.now(); }
-      if (!pending && Date.now() - stableSince >= 1000) return last;
+      if (pending || Date.now() - stableSince < 1000) continue;
+      // Gmail can mark quoted text after the body first settles, especially
+      // in a background tab. Give only this newly opened editor the remaining
+      // time. The caller still checks for authored text before dispatch.
+      if (existing.length || Date.now() >= deadline || !hasAuthoredText(last)) return last;
+      settlingEditor = last;
     }
     throw new Error("editor_not_open");
   }
-  function preserveResult(ui, body, reason = t("reply_draft_the_reply_editor_changed_so_the")) {
-    ui.status.textContent = reason + t("reply_draft_you_can_review_and_copy_the");
-    ui.result?.remove();
-    const area = document.createElement("textarea"); area.readOnly = true; area.value = body;
-    area.setAttribute("aria-label", t("reply_draft_generated_reply")); ui.result = area; ui.root.append(area);
+  function clearReply(ui) {
+    ui.shownReply?.root?.remove();
+    ui.shownReply = null;
   }
-  function showDeferredReply(ui, reply) {
-    if (ui.shownReply?.entry === reply) return;
-    if (reply.body) preserveResult(ui, reply.body, reply.reason);
-    else ui.status.textContent = reply.reason;
-    ui.shownReply = { entry: reply, area: reply.body ? ui.result : null, status: ui.status.textContent };
+  function matchesReplySource(source, ui, entry, account) {
+    const message = messageFor(source);
+    return visible(source) && controls.get(source) === ui && (!ui.root.isConnected || ui.root.parentElement === source.parentElement) &&
+      location.href === entry.url && account === entry.account && message && messageId(message) === entry.messageId &&
+      (ui.identity ? guidanceIdentity(source, account) === ui.identity : message === entry.message) &&
+      sourceBody(message) === source && matchesMail(source, entry) && messageText(source) === entry.messageText;
   }
-  function syncDeferredReply(body, ui) {
-    const shown = ui.shownReply, reply = deferredReplies.get(ui.identity) || shown?.entry;
-    if (!reply || !visible(body)) return;
-    if (matchesDeferredSource(body, reply)) {
-      showDeferredReply(ui, reply);
-    } else if (shown) {
-      if (shown.area && ui.result === shown.area) {
-        shown.area.remove();
-        ui.result = null;
+  function previewAttached(ui, preview) {
+    return preview.root.parentElement === ui.root && preview.area.parentElement === preview.root &&
+      preview.copy.parentElement === preview.root && preview.apply.parentElement === preview.root;
+  }
+  function currentPreview(source, ui, preview) {
+    return config.enabled && !document.hidden && chrome.runtime?.id && ui.shownReply === preview && ui.root.isConnected &&
+      previewAttached(ui, preview) &&
+      (!ui.identity || deferredReplies.get(ui.identity) === preview.entry) &&
+      matchesReplySource(source, ui, preview.entry, ownAccount());
+  }
+  function matchesReplyThread(message, entry) {
+    const scope = threadContext(message)?.scope;
+    const roots = historyRoots(scope || document.body);
+    if ((!scope && roots.length !== 1) || roots[entry.earlier.length] !== message) return false;
+    // Gmail can rebuild the conversation with earlier mail collapsed. Match
+    // those messages by ID and recheck any history that is still readable.
+    return entry.earlier.every(({ id, text, sender }, index) => {
+      const root = roots[index], body = sourceBody(root);
+      return messageId(root) === id && (body ? messageText(body) === text && senderLabel(sourceSender(root)) === sender : !!id);
+    });
+  }
+  async function insertPreview(source, ui, preview, event) {
+    if (!event.isTrusted || operation || !currentPreview(source, ui, preview)) return;
+    event.preventDefault(); event.stopPropagation();
+    const op = startOperation(source, ui, event, "insert");
+    if (!op) return;
+    op.preview = preview;
+    const { entry, feedback } = preview;
+    try {
+      if (!matchesReplyThread(op.message, entry)) throw new Error("history_incomplete");
+      const open = editors();
+      let editor = existingReplyEditor(op.message, source, ui, open);
+      if (open.length && !editor) throw new Error("another_draft_open");
+      if (editor && (hasAuthoredText(editor) || composingEditors.has(editor))) throw new Error("reply_editor_not_empty");
+      if (!editor || editorPending()) {
+        feedback.textContent = t("reply_draft_opening_the_reply_editor");
+        editor = await getEditor(op);
       }
+      // Opening a reply and focusing it can both cause Gmail to replace the
+      // message or editor. Never follow a replacement during this click.
+      function checkTarget() {
+        if (operation !== op || messageFor(source) !== op.message || !currentPreview(source, ui, preview) || editorPending() ||
+            !matchesReplyThread(op.message, entry) || existingReplyEditor(op.message, source, ui, editors()) !== editor) throw new Error("editor_not_open");
+        if (hasAuthoredText(editor) || composingEditors.has(editor)) throw new Error("reply_editor_not_empty");
+      }
+      checkTarget();
+      op.inserting = true;
+      const count = insert(editor, entry.body, checkTarget);
+      clearReply(ui);
+      deferredReplies.delete(ui.identity);
+      ui.status.textContent = sentences(entry.notice, entry.failure, insertedNotice(count));
+    } catch (error) {
+      if (!op.cancelled) feedback.textContent = draftError(error.message) || t("reply_draft_insert_failed");
+    } finally { finishOperation(op); }
+  }
+  function showReply(source, ui, entry) {
+    const shown = ui.shownReply;
+    if (shown?.entry === entry && (!entry.body || previewAttached(ui, shown))) return;
+    clearReply(ui);
+    const status = entry.body ? sentences(entry.reason, t("reply_draft_you_can_review_and_copy_the")) : entry.reason;
+    ui.status.textContent = status;
+    const preview = ui.shownReply = { entry, status };
+    if (!entry.body) return;
+    const root = document.createElement("div"), area = document.createElement("textarea");
+    const copy = document.createElement("button"), apply = document.createElement("button"), feedback = document.createElement("span");
+    root.className = "kosaji-draft-preview";
+    area.readOnly = true; area.value = entry.body;
+    area.setAttribute("aria-label", t("reply_draft_generated_reply"));
+    copy.type = apply.type = "button";
+    copy.className = "kosaji-draft-copy"; copy.textContent = t("reply_draft_copy");
+    apply.className = "kosaji-draft-insert"; apply.textContent = t("reply_draft_insert_into_reply");
+    feedback.setAttribute("role", "status");
+    Object.assign(preview, { root, area, feedback, copy, apply });
+    copy.addEventListener("click", async event => {
+      if (!event.isTrusted || operation || !currentPreview(source, ui, preview)) return;
+      event.preventDefault(); event.stopPropagation();
+      feedback.textContent = "";
+      try {
+        await navigator.clipboard.writeText(entry.body);
+        if (!operation && currentPreview(source, ui, preview)) feedback.textContent = t("reply_draft_copied");
+      } catch {
+        if (operation || !currentPreview(source, ui, preview)) return;
+        area.value = entry.body;
+        area.focus(); area.select();
+        feedback.textContent = t("reply_draft_selected_copy_manually");
+      }
+    });
+    apply.addEventListener("click", event => { void insertPreview(source, ui, preview, event); });
+    root.append(area, copy, apply, feedback); ui.root.append(root);
+  }
+  function syncDeferredReply(source, ui, account) {
+    const shown = ui.shownReply, reply = ui.identity ? deferredReplies.get(ui.identity) : shown?.entry;
+    if (reply && matchesReplySource(source, ui, reply, account)) {
+      showReply(source, ui, reply);
+    } else if (shown) {
+      clearReply(ui);
       if (ui.status.textContent === shown.status) ui.status.textContent = t("reply_draft_the_original_email_changed_the_generated");
-      ui.shownReply = null;
     }
   }
-  function matchesDeferredSource(body, reply) {
-    if (body.innerText !== reply.sourceText) return false;
-    const message = messageFor(body);
-    if (senderLabel(sourceSender(message)) !== reply.sender) return false;
-    return subjectIn(threadContext(message)) === reply.subject && messageText(body) === reply.messageText;
-  }
-  function deferReply(op, reason, body) {
+  function preserveResult(op, body, { notice = "", reason = notice || t("reply_draft_the_reply_editor_changed_so_the") } = {}) {
     const selected = op.history.at(-1);
-    const reply = { sourceText: op.sourceText, subject: op.subject, sender: selected.sender, messageText: selected.text, reason, body };
-    if (op.identity) {
-      const previous = deferredReplies.get(op.identity);
-      if (!body && previous?.messageText === reply.messageText && previous.sender === reply.sender && previous.subject === reply.subject) reply.body = previous.body;
-      rememberPreview(deferredReplies, op.identity, reply);
-      scheduleScan();
+    const earlier = op.history.slice(0, -1).map(({ id, text, sender }) => ({ id, text, sender }));
+    const reply = { url: op.url, account: op.userEmail, messageId: op.messageId, message: op.identity ? null : op.message,
+      sourceText: op.sourceText, subject: op.subject, sender: selected.sender, messageText: selected.text, earlier, reason, notice, body };
+    const previous = op.identity ? deferredReplies.get(op.identity) : op.ui.shownReply?.entry;
+    if (!body && previous?.body && previous.url === reply.url && previous.account === reply.account &&
+        previous.messageId === reply.messageId && previous.sourceText === reply.sourceText && previous.messageText === reply.messageText &&
+        previous.sender === reply.sender && previous.subject === reply.subject) {
+      reply.body = previous.body;
+      reply.earlier = previous.earlier;
+      reply.notice = previous.notice;
+      reply.failure = reason;
+      reply.reason = sentences(reply.notice, reason);
     }
-    if (validSource(op) && op.ui.root.isConnected) showDeferredReply(op.ui, reply);
+    if (op.identity) rememberPreview(deferredReplies, op.identity, reply);
+    if (matchesReplySource(op.source, op.ui, reply, ownAccount())) showReply(op.source, op.ui, reply);
   }
   function rememberPreview(cache, identity, entry) {
     cache.delete(identity);
@@ -488,6 +597,7 @@
     const op = activeDraft(body, ui);
     const disabled = Boolean(ui.restoring || ui.connectionInvalid || op);
     if (ui.button.disabled !== disabled) ui.button.disabled = disabled;
+    if (ui.shownReply?.root) ui.shownReply.copy.disabled = ui.shownReply.apply.disabled = !!operation || !!ui.connectionInvalid;
     const label = op?.kind === "draft" ? t("reply_draft_drafting") : t("reply_draft_action");
     if (ui.button.textContent !== label) ui.button.textContent = label;
     const polishDisabled = disabled || !ui.hasPolishText || composingEditors.has(ui.polishEditor);
@@ -506,7 +616,6 @@
     return style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" ||
       style.opacity === "0" || style.contentVisibility === "hidden";
   }
-  function hasDraftText(text) { return !!text.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim(); }
   function plainReplyNode(node) {
     if (node.nodeType === 3) return true;
     if (node.nodeType !== 1 || !node.matches("div, p, br, span") || hiddenDraftElement(node)) return false;
@@ -585,9 +694,9 @@
   }
   function currentPolishSource(body, ui, entry, account) {
     return visible(body) && controls.get(body) === ui && ui.root.parentElement === body.parentElement && location.href === entry.url &&
-      account === entry.account && guidanceIdentity(body, account) === entry.identity && matchesPolishMail(body, entry);
+      account === entry.account && guidanceIdentity(body, account) === entry.identity && matchesMail(body, entry);
   }
-  function matchesPolishMail(body, entry) {
+  function matchesMail(body, entry) {
     if (body.innerText !== entry.sourceText) return false;
     const message = messageFor(body);
     return senderLabel(sourceSender(message)) === entry.sender && subjectIn(threadContext(message)) === entry.subject;
@@ -695,8 +804,13 @@
     const text = reason || t("reply_draft_review_the_suggestion_then_select_apply");
     if (note.textContent !== text) note.textContent = text;
   }
-  function insert(editor, text) {
+  function insertedNotice(count) {
+    return count ? t("reply_draft_draft_inserted_fill_in_the_red", count) : t("reply_draft_draft_inserted_review_the_reply_before");
+  }
+  function insert(editor, text, checkTarget) {
     editor.focus();
+    checkTarget?.();
+    if (document.activeElement !== editor) throw new Error("editor_not_open");
     // An explicit paragraph keeps Chrome from inserting into the existing
     // signature's first block, even when the selection starts at editor offset 0.
     const paragraph = document.createElement("div"); paragraph.append(document.createElement("br"));
@@ -705,12 +819,18 @@
     const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     const before = editor.innerHTML;
     const markup = api.replyMarkup(text), html = `${markup.html}<br><br>`;
-    const done = document.execCommand(markup.count ? "insertHTML" : "insertText", false, markup.count ? html : `${text}\n\n`);
-    if (!done && editor.innerHTML === before) {
-      // Only our escaped formatter creates HTML; generated text cannot create
-      // links, images, scripts, or arbitrary attributes in the Gmail editor.
-      const template = document.createElement("template"); template.innerHTML = html;
-      range.insertNode(template.content);
+    try {
+      const done = document.execCommand(markup.count ? "insertHTML" : "insertText", false, markup.count ? html : `${text}\n\n`);
+      if (!done && editor.innerHTML === before) {
+        // Only our escaped formatter creates HTML; generated text cannot create
+        // links, images, scripts, or arbitrary attributes in the Gmail editor.
+        const template = document.createElement("template"); template.innerHTML = html;
+        range.insertNode(template.content);
+      }
+      if (editor.innerHTML === before) throw new Error("insert_failed");
+    } catch (error) {
+      if (editor.innerHTML === before) paragraph.remove();
+      throw error;
     }
     editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
     return markup.count;
@@ -733,7 +853,7 @@
     op.ui.status.textContent = t("reply_draft_the_ai_could_not_identify_the");
   }
   function startOperation(source, ui, event, kind) {
-    if (!event.isTrusted || operation || !loaded || !config.enabled || ui.restoring) return;
+    if (!event.isTrusted || operation || !loaded || !config.enabled || (ui.restoring && kind !== "insert")) return;
     const account = ownAccount();
     if (guidanceIdentity(source, account) !== ui.identity) { scheduleScan(); return; }
     // Reloading an extension leaves its injected DOM and event handlers in
@@ -745,7 +865,8 @@
       updateDraftControls(source, ui);
       return;
     }
-    const op = { id: crypto.randomUUID(), kind, source, sourceText: source.innerText, message: messageFor(source), url: location.href, ui, identity: ui.identity, userEmail: account, replyInstructions: ui.instructions.value, cancelled: false, sent: false };
+    const message = messageFor(source);
+    const op = { id: crypto.randomUUID(), kind, source, sourceText: source.innerText, message, messageId: messageId(message), url: location.href, ui, identity: ui.identity, userEmail: account, replyInstructions: ui.instructions.value, cancelled: false, sent: false };
     operation = op; updateDraftControls(source, ui);
     if (ui.polishPanel) ui.polishPanel.apply.disabled = true;
     return op;
@@ -791,7 +912,7 @@
       ui.status.textContent = t("reply_draft_polishing_the_reply") + (op.identity ? t("reply_draft_you_can_open_another_email_while") : "");
       const result = await send(request);
       if (!checkDraftContext(op)) return;
-      if (validSource(op) && !matchesPolishMail(source, entry)) {
+      if (validSource(op) && !matchesMail(source, entry)) {
         ui.status.textContent = t("reply_draft_polishing_stopped_because_the_original_email");
         return;
       }
@@ -845,10 +966,10 @@
       if (!checkDraftContext(op)) return;
       op.editor = await getEditor(op);
       if (!checkDraftContext(op)) return;
-      ui.editor = op.editor; ui.editorSource = op.sourceText; ui.editorUrl = op.url;
+      ui.editor = op.editor; ui.editorParent = op.editor.parentElement; ui.editorSource = op.sourceText; ui.editorUrl = op.url;
       if (hasAuthoredText(op.editor)) throw new Error("reply_editor_not_empty");
       request.signaturePresent = [...op.editor.querySelectorAll(SIGNATURE)].some(el =>
-        !el.closest(QUOTE) && (el.textContent.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim() || el.querySelector("img[src]")));
+        !el.closest(QUOTE) && (hasDraftText(el.textContent) || el.querySelector("img[src]")));
       if (!request.signaturePresent) request.signatureProtocol = 1;
       op.html = op.editor.innerHTML;
       op.waitingInBackground = !op.zoomFlow && !op.attachmentFlow;
@@ -860,11 +981,9 @@
       if (op.waitingInBackground && (op.deferInsertion || document.hidden)) {
         if (result.ok) {
           const recipients = result.recipientPlan;
-          const reason = recipients?.unresolved || recipients?.recipients.length
-            ? t("reply_draft_the_reply_is_ready_review_the")
-            : t("reply_draft_the_reply_is_ready");
-          deferReply(op, reason, result.body);
-        } else deferReply(op, draftError(result.error) || t("reply_draft_could_not_draft_reply"));
+          const notice = recipients?.unresolved || recipients?.recipients.length ? t("reply_draft_the_reply_is_ready_review_the") : "";
+          preserveResult(op, result.body, { notice, reason: notice || t("reply_draft_the_reply_is_ready") });
+        } else preserveResult(op, null, { notice: draftError(result.error) || t("reply_draft_could_not_draft_reply") });
         return;
       }
       op.waitingInBackground = false;
@@ -876,10 +995,12 @@
         ui.status.textContent = t("reply_draft_zoom_needs_more_information_add_it", formatList(result.zoomMissing.map(field => labels[field]))); return;
       }
       if (result.candidates) { showAttachmentChoices(op, result); return; }
-      if (!isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(ui, result.body); return; }
       const plan = result.recipientPlan;
       if (plan?.unresolved) {
-        preserveResult(ui, result.body, t("reply_draft_could_not_identify_the_recipients_add")); return;
+        preserveResult(op, result.body, { notice: t("reply_draft_could_not_identify_the_recipients_add") }); return;
+      }
+      if (!isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) {
+        preserveResult(op, result.body, { notice: plan?.recipients.length ? t("reply_draft_the_reply_is_ready_review_the") : "" }); return;
       }
       if (plan?.recipients.length) {
         ui.status.textContent = t("reply_draft_adding_recipients_in_gmail");
@@ -887,9 +1008,9 @@
         for (const recipient of plan.recipients) {
           const outcome = await globalThis.KosajiGmailRecipients?.add(op.editor, recipient, current);
           if (op.cancelled) return;
-          if (!current()) { preserveResult(ui, result.body); return; }
+          if (!current()) { preserveResult(op, result.body, { notice: t("reply_draft_the_reply_is_ready_review_the") }); return; }
           if (outcome !== "added" && outcome !== "exists") {
-            preserveResult(ui, result.body, t("reply_draft_could_not_confirm_in_the_field", recipient.target, recipient.mode.toUpperCase())); return;
+            preserveResult(op, result.body, { notice: t("reply_draft_could_not_confirm_in_the_field", recipient.target, recipient.mode.toUpperCase()) }); return;
           }
         }
       }
@@ -903,11 +1024,13 @@
           uploaded: ui.uploadedAttachments,
           dispatch(action) { op.inserting = true; try { action(); } finally { op.inserting = false; } }
         });
-        if (!validContext(op) || !isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(ui, result.body); return; }
+        if (!validContext(op) || !isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(op, result.body); return; }
       }
-      op.inserting = true; const count = insert(op.editor, result.body);
-      ui.result?.remove();
-      ui.shownReply = null;
+      op.inserting = true;
+      let count;
+      try { count = insert(op.editor, result.body); }
+      catch { preserveResult(op, result.body, { reason: t("reply_draft_insert_failed") }); return; }
+      clearReply(ui);
       deferredReplies.delete(op.identity);
       clearAttachmentChoices(ui);
       const notices = [];
@@ -916,10 +1039,13 @@
         notices.push(t("reply_draft_inserted_the_zoom_link", time));
       }
       if (attached.length) notices.push(t("reply_draft_attached", formatList(attached)));
-      notices.push(count ? t("reply_draft_draft_inserted_fill_in_the_red", count) : t("reply_draft_draft_inserted_review_the_reply_before"));
-      ui.status.textContent = notices.join(" ");
+      notices.push(insertedNotice(count));
+      ui.status.textContent = sentences(...notices);
     } catch (error) {
-      if (!op.cancelled) ui.status.textContent = draftError(error.message) || t("reply_draft_could_not_draft_reply");
+      if (op.cancelled) return;
+      const failure = draftError(error.message) || t("reply_draft_could_not_draft_reply");
+      if (op.sent && ui.shownReply?.entry.body) preserveResult(op, null, { notice: failure });
+      else ui.status.textContent = failure;
     } finally { finishOperation(op); }
   }
   function scan() {
@@ -929,6 +1055,7 @@
     if (pending) checkDraftContext(pending, account);
     for (const [body, ui] of controls) {
       if (!body.isConnected || !config.enabled || ui.identity !== guidanceIdentity(body, account)) {
+        clearReply(ui);
         ui.root.remove(); controls.delete(body);
       }
       // Gmail may remove injected siblings while keeping the message body.
@@ -998,7 +1125,7 @@
       }
       refreshPolishButton(body, ui, editor);
       syncPolishPreview(body, ui, editor, account);
-      if (!activeDraft(body, ui)) syncDeferredReply(body, ui);
+      if (!activeDraft(body, ui)) syncDeferredReply(body, ui, account);
     }
     observePolishTarget(nextPolishTarget);
   }
@@ -1006,7 +1133,10 @@
   function onMutations(records) {
     const relevant = records.some(record => {
       const target = record.target.nodeType === 3 ? record.target.parentElement : record.target;
-      if (target?.closest?.('.kosaji-draft-tools')) return false;
+      if (target?.closest?.('.kosaji-draft-tools')) {
+        return record.type === "childList" && [...record.removedNodes].some(node =>
+          node.matches?.(".kosaji-draft-preview") || (node.nodeType === 1 && target.matches(".kosaji-draft-preview")));
+      }
       const editor = target?.closest?.(EDITOR);
       if (editor) return record.type === "attributes" && target === editor && editor !== polishTarget?.editor;
       if (target && target === polishTarget?.editor) return true;

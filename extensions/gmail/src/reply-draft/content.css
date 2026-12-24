@@ -8,6 +8,7 @@
 .kosaji-draft-tools .kosaji-draft-guidance { display:grid; gap:4px; flex:0 0 100%; max-width:640px; min-width:0; }
 .kosaji-draft-guidance > span { font-weight:500; }
 .kosaji-draft-tools .kosaji-draft-guidance textarea { min-height:72px; }
+.kosaji-draft-preview { display:flex; flex-wrap:wrap; align-items:center; gap:8px; flex:0 0 100%; max-width:640px; min-width:0; }
 .kosaji-polish-preview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:8px; flex:0 0 100%; max-width:640px; }
 .kosaji-polish-preview label { display:grid; gap:4px; min-width:0; }
 .kosaji-polish-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }

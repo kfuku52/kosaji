@@ -1385,6 +1385,21 @@
   "reply_draft_generated_reply": {
     "message": "Réponse générée"
   },
+  "reply_draft_copy": {
+    "message": "Copier"
+  },
+  "reply_draft_insert_into_reply": {
+    "message": "Insérer dans la réponse"
+  },
+  "reply_draft_copied": {
+    "message": "Réponse copiée."
+  },
+  "reply_draft_selected_copy_manually": {
+    "message": "Texte sélectionné. Appuyez sur ⌘C ou Ctrl+C pour le copier."
+  },
+  "reply_draft_insert_failed": {
+    "message": "Impossible d’insérer la réponse."
+  },
   "reply_draft_the_original_email_changed_the_generated": {
     "message": "Le courriel original a changé. La réponse générée a été cachée."
   },

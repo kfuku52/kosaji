@@ -236,8 +236,8 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
   within 4,000 characters; over-limit input stops before opening a reply editor.
   Editing these instructions during generation cancels it; press the button
   again to use the new wording.
-  A generated reply kept for manual copying remains available if a retry fails
-  or is cancelled; it is replaced only when a new reply is successfully generated.
+  A preview remains available if a retry fails or is cancelled. Generating a
+  new reply successfully replaces the previous result.
   If Gmail removes the drafting controls during a redraw, they return with the
   per-message instructions intact. A cancelled job releases the button even if
   an extension reload has closed its connection to the helper.
@@ -291,14 +291,22 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
   signature and quoted content. Existing authored text is not overwritten.
   Once an ordinary reply starts generating for an identified account and
   message, you can read other messages in the same Gmail tab. Return to the
-  original message to copy the result if you navigated away or interacted with
-  another part of Gmail. Kosaji keeps recent results in the open tab for the
+  original message to review the result if you switched tabs, navigated away
+  or interacted with another part of Gmail. Kosaji keeps recent results for the
   original account and message. Reloading or closing the tab clears them.
   **生成を停止** cancels the request. Changing the reply's instructions or
   editing its original reply box also cancels it.
   Stay on the original message while Kosaji prepares the reply or handles
-  attachments or Zoom. If Gmail replaces the editor, copy the generated text
-  from the result field.
+  attachments or Zoom.
+- If automatic insertion stops, review the generated text in the read-only
+  preview. **Copy** (**コピー**) copies the complete reply. If Chrome blocks
+  clipboard access, the text is selected for **⌘C** or **Ctrl+C**.
+  **Insert into reply** (**返信に挿入**) adds the text directly to an empty
+  reply for the original message, above the signature and quotes. Kosaji can
+  use a restored reply or open a reply for that message. If it cannot verify
+  the editor or finds text you wrote, you can still copy the preview.
+  Inserting from the preview leaves recipients and attachments alone and
+  never sends mail. Check the recipients and any warnings before sending.
 - The Mac must remain awake and online. Each reply generation step times out after three minutes.
   There is no persistent listening network port or developer-operated server;
   Zoom authorization alone opens a temporary numeric-loopback callback. The helper
