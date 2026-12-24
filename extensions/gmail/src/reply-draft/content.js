@@ -12,10 +12,11 @@
   const REPLY_ALL = /^(?:reply(?: to)? all|全員(?:に|へ)返信)(?:$|\s|：|:)|^(?:allen antworten|responder a todos|répondre à tous|rispondi a tutti|allen beantwoorden|ответить всем|전체\s?답장|回复全部|全部回复|全部回覆|回覆所有人)$/iu;
   const REPLY = /^(?:返信|reply)(?:$|\s+(?:to\b|へ)|：|:)|^(?:antworten|responder|répondre|rispondi|beantwoorden|ответить|답장|回复|回覆)$/iu;
   const SIGNATURE = '.gmail_signature, [data-smartmail="gmail_signature"]';
-  const QUOTE = '.gmail_quote, .gmail_extra, blockquote, [type="cite"]';
+  const QUOTE = '.gmail_quote, .gmail_extra, [type="cite"]';
   // Gmail can render the signature separator outside the signature element.
   const REPLY_FOOTER = `${SIGNATURE}, .gmail_signature_prefix, ${QUOTE}`;
-  const PROTECTED_REPLY = `${REPLY_FOOTER}, [contenteditable="false"], [hidden], [aria-hidden="true"]`;
+  // An unmarked blockquote may be authored text. Still keep it out of Polish.
+  const PROTECTED_REPLY = `${REPLY_FOOTER}, blockquote, [contenteditable="false"], [hidden], [aria-hidden="true"]`;
   const MAIL_CONTEXT = '.a3s, .adn, [data-message-id], [data-legacy-message-id], .adx, h2.hP';
   const ACCOUNT_CONTEXT = 'a[href*="accounts.google.com"], [data-ogsr-up]';
   let config = api.settings(), loaded = false, operation = null, scanTimer;
@@ -117,11 +118,31 @@
     return open.length === 1 && open[0] === editor;
   }
   function hasDraftText(text) { return !!text.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim(); }
+  function isGmailAttribution(node) {
+    // Expanded history can put a separate attribution before the quoted block.
+    // The class alone is insufficient: edits can inherit it from Gmail.
+    if (!node.matches("div.gmail_attr") || !node.nextElementSibling?.matches('blockquote.gmail_quote, blockquote[type="cite"]')) return false;
+    for (const child of node.children) {
+      if (child.matches('a[href^="mailto:"]') || child.tagName === "BR" && child === node.lastChild) continue;
+      return false;
+    }
+    const line = node.textContent.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim();
+    return /^\d{4}[年/.-]\d{1,2}[月/.-]\d{1,2}[^<>\r\n]*<[^<>\s@]+@[^<>\s@]+>[:：]$/u.test(line);
+  }
+  function isGmailWritingHint(node) {
+    // The inline markup is inferred. Require a separate slash key and the exact noneditable hint.
+    if (!node.matches('span[contenteditable="false"]') || node.childNodes.length !== 2) return false;
+    const [key, label] = node.childNodes;
+    return key.matches?.("span, kbd") && !key.hasAttribute("contenteditable") && !key.children.length &&
+      key.textContent === "/" && label.nodeType === 3 && label.data === " を押して文書作成サポートを利用する" && visible(node);
+  }
   function hasAuthoredText(editor) {
     const { SHOW_ELEMENT, SHOW_TEXT, SHOW_CDATA_SECTION, FILTER_ACCEPT, FILTER_REJECT, FILTER_SKIP } = NodeFilter;
     const walker = document.createTreeWalker(editor, SHOW_ELEMENT | SHOW_TEXT | SHOW_CDATA_SECTION, {
       acceptNode(node) {
-        if (node.nodeType === 1) return node.matches(REPLY_FOOTER) ? FILTER_REJECT : FILTER_SKIP;
+        if (node.nodeType === 1) {
+          return node.matches(REPLY_FOOTER) || isGmailAttribution(node) || isGmailWritingHint(node) ? FILTER_REJECT : FILTER_SKIP;
+        }
         return hasDraftText(node.data) ? FILTER_ACCEPT : FILTER_SKIP;
       }
     });
@@ -246,7 +267,7 @@
   function quotedText(node, excluded) {
     if (node.nodeType === 3) return node.textContent;
     if (node.nodeType && node.nodeType !== 1) return "";
-    if (node.matches?.('script, style, button, [role="button"], .kosaji-draft-tools') || excluded && node.matches?.(excluded)) return "";
+    if (node.matches?.('script, style, button, [role="button"], .kosaji-draft-tools') || excluded?.(node)) return "";
     if (node.tagName === "BR") return "\n";
     if (!excluded) {
       const text = node.childNodes ? [...node.childNodes].map(child => quotedText(child)).join("") : node.textContent;
@@ -613,8 +634,11 @@
     const progress = op?.kind === "polish" ? t("reply_draft_polishing_your_reply_you_can_open") : backgroundProgress;
     if (op && op.ui !== ui && ui.status.textContent !== progress) ui.status.textContent = progress;
   }
+  function protectedPolishNode(node) {
+    return node.matches(PROTECTED_REPLY) || isGmailAttribution(node);
+  }
   function polishText(editor) {
-    return quotedText(editor, PROTECTED_REPLY).trim();
+    return quotedText(editor, protectedPolishNode).trim();
   }
   function hiddenDraftElement(node) {
     const style = getComputedStyle(node);
@@ -636,7 +660,7 @@
     const nodes = [...editor.childNodes];
     let end = nodes.length;
     for (const [index, node] of nodes.entries()) {
-      if (node.nodeType === 1 && (node.matches(PROTECTED_REPLY) || node.querySelector(PROTECTED_REPLY))) {
+      if (node.nodeType === 1 && (protectedPolishNode(node) || node.querySelector(PROTECTED_REPLY))) {
         // A wrapper containing both draft text and a signature has no safe
         // top-level boundary. Keep the preview available for manual copying.
         if (hasDraftText(polishText(node))) return null;
@@ -974,7 +998,7 @@
       ui.editor = op.editor; ui.editorParent = op.editor.parentElement; ui.editorSource = op.sourceText; ui.editorUrl = op.url;
       if (hasAuthoredText(op.editor)) throw new Error("reply_editor_not_empty");
       request.signaturePresent = [...op.editor.querySelectorAll(SIGNATURE)].some(el =>
-        !el.closest(QUOTE) && (hasDraftText(el.textContent) || el.querySelector("img[src]")));
+        !el.closest(`${QUOTE}, blockquote`) && (hasDraftText(el.textContent) || el.querySelector("img[src]")));
       if (!request.signaturePresent) request.signatureProtocol = 1;
       op.html = op.editor.innerHTML;
       op.waitingInBackground = !op.zoomFlow && !op.attachmentFlow;

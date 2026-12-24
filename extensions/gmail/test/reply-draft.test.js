@@ -325,6 +325,10 @@ test("prototype preference endpoint is restricted to allowlisted settings pages 
 });
 class DraftElement extends Element {
   get nodeType() { return 1; }
+  get nextElementSibling() {
+    const siblings = this.parentElement.children;
+    return siblings[siblings.indexOf(this) + 1] ?? null;
+  }
   get className() { return this.getAttribute("class") || ""; }
   set className(value) { this.setAttribute("class", value); }
   get innerText() { return this.textContent || this.children.map(child => child.innerText).join(""); }
@@ -1131,6 +1135,46 @@ test("Gmail editor preparation waits for pending adjustments and then unchanged 
   await ui.settle(); assert.equal(ui.records.length, 1);
   ui.reply({ ok: true, body: "Settled reply" }); await flush(); assert.match(ui.editor.textContent, /Settled reply/);
 });
+test("expanded Gmail history allows drafting but an edit during generation still protects the reply", async () => {
+  const ui = await contentUI();
+  const attribution = ui.doc.createElement("div", { class: "gmail_attr" });
+  attribution.textContent = "2026年12月24日(木) 10:30 送信者 <source@example.test>:";
+  const original = ui.doc.createElement("blockquote", { class: "gmail_quote" });
+  original.textContent = "A real question";
+  ui.editor.append(attribution, original);
+  clickDraft(ui.controls.querySelector("button"));
+  await ui.settle();
+  assert.equal(ui.records.length, 1);
+  ui.editor.textContent = "編集中";
+  ui.editor.dispatchEvent({ type: "input", bubbles: true });
+  ui.reply({ ok: true, body: "Must not insert" });
+  await ui.settle();
+  assert.equal(ui.records.at(-1).cancel, true);
+  assert.equal(ui.editor.textContent, "編集中");
+  assert.deepEqual(ui.editor.children, [attribution, original]);
+});
+test("a date and sender, a Gmail class or an indented block alone cannot establish quoted history", async () => {
+  const line = "2026年12月24日(木) 10:30 送信者 <source@example.test>:";
+  for (const [headerClass, text, quoteClass] of [
+    ["", line, "gmail_quote"],
+    ["gmail_attr", "My reply", "gmail_quote"],
+    ["gmail_attr", line, ""],
+    ["gmail_attr", line + "\n追記", "gmail_quote"],
+    ["", "", ""]
+  ]) {
+    const ui = await contentUI();
+    const header = ui.doc.createElement("div", { class: headerClass });
+    header.textContent = text;
+    const block = ui.doc.createElement("blockquote", { class: quoteClass });
+    block.textContent = "Keep this text";
+    ui.editor.append(header, block);
+    clickDraft(ui.controls.querySelector("button"));
+    await ui.settle();
+    assert.equal(ui.records.length, 0);
+    assert.match(ui.controls.querySelector('[role="status"]').textContent, /入力内容があります/);
+    assert.equal(ui.editor.innerText, text + block.textContent);
+  }
+});
 test("newly opened replies with persistent text stop once and never resume after the warning", async () => {
   const ui = await contentUI({ footerReply: true });
   ui.editor.textContent = "My existing reply";
@@ -1283,6 +1327,18 @@ test("signature metadata comes only from an identified account and nonempty nati
   assert.equal(ui.records[0].request.messages[0].fromUser, false); assert.equal(ui.records[0].request.messages[0].signatureClosing, undefined);
   assert.equal(ui.records[0].request.signaturePresent, true);
   ui.reply({ ok: false, error: 'cli_failed' }); await flush();
+});
+test("a signature inside an unmarked blockquote is not the reply signature", async () => {
+  const ui = await contentUI();
+  const block = ui.doc.createElement("blockquote");
+  const signature = ui.doc.createElement("div", { class: "gmail_signature" });
+  signature.textContent = "Sender signature";
+  block.append(signature);
+  ui.editor.append(block);
+  clickDraft(ui.controls.querySelector("button"));
+  await ui.settle();
+  assert.equal(ui.records[0].request.signaturePresent, false);
+  ui.reply({ ok: false, error: "cli_failed" }); await flush();
 });
 test("hidden quoted history is included without expanding an email control and its changes cancel insertion", async () => {
   const ui = await contentUI({ account: 'owner@example.test' });

@@ -211,6 +211,51 @@ async function main() {
     const requests = () => browser.cdp.evaluate("globalThis.requests.length", sessionId);
     const pending = () => browser.cdp.evaluate("!!globalThis.pendingReply", sessionId);
     const complete = () => browser.cdp.evaluate("globalThis.pendingReply();globalThis.pendingReply=null", sessionId);
+
+    // Expanded history can leave the attribution beside the marked blockquote.
+    // The screenshot doesn't distinguish a CSS placeholder from inline UI.
+    const hint = "/ を押して文書作成サポートを利用する";
+    const inlineHint = `<span contenteditable="false"><span>/</span>${hint.slice(1)}</span>`;
+    const attribution = '<div dir="ltr" class="gmail_attr">2026年12月24日(木) 10:30 送信者 &lt;<a href="mailto:sender@example.test">sender@example.test</a>&gt;:<br></div>';
+    const original = '<blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex"><div dir="ltr">火曜日は空いていますか？</div></blockquote>';
+    const expanded = `<div dir="ltr"><br></div><div class="gmail_signature">Fixture signature</div><br>${attribution}${original}`;
+    await gmail.evaluate(`${editor}.setAttribute('aria-placeholder', ${JSON.stringify(hint)});
+      document.head.insertAdjacentHTML('beforeend', '<style>[aria-placeholder]:has(> div:first-child > br:only-child)::before { content:attr(aria-placeholder); position:absolute; color:gray }</style>')`);
+    for (const markup of [expanded, expanded.replace("<br>", inlineHint)]) {
+      await setEditor(markup);
+      if (markup === expanded) assert.equal(await gmail.evaluate(`getComputedStyle(${editor}, '::before').content`), JSON.stringify(hint));
+      else assert.ok(await gmail.evaluate(`${editor}.innerText.startsWith(${JSON.stringify(hint)})`));
+      assert.match(await gmail.evaluate(`${editor}.innerText`), /2026年12月24日.*送信者 <sender@example\.test>:\s*火曜日は空いていますか？/);
+      const beforeExpanded = await requests();
+      await click(browser, gmail, ".kosaji-draft-tools button");
+      await waitFor(async () => {
+        assert.doesNotMatch(await draftStatus(), /already contains text/);
+        return pending();
+      }, "draft with a visible Japanese attribution and expanded original");
+      const expandedRequest = await browser.cdp.evaluate("globalThis.requests.at(-1)", sessionId);
+      assert.ok(expandedRequest.instructions.endsWith(guidance));
+      assert.equal(expandedRequest.signaturePresent, true);
+      assert.equal(await editorHtml(), markup);
+      await complete();
+      await waitFor(() => gmail.evaluate(`${editor}.textContent.startsWith('ありがとうございます')`), "insertion above expanded history");
+      assert.ok((await editorHtml()).endsWith(markup));
+      assert.equal(await requests(), beforeExpanded + 1);
+    }
+
+    await setEditor(expanded);
+    await click(browser, gmail, ".kosaji-draft-tools button");
+    await waitFor(pending, "second draft with expanded history");
+    await gmail.evaluate(`${editor}.focus(); getSelection().collapse(${editor}.firstElementChild, 0)`);
+    await browser.cdp.send("Input.insertText", { text: "編集中" }, gmail.sessionId);
+    await waitFor(async () => (await draftStatus()).includes("reply was edited"), "typed reply cancels generation");
+    const edited = await editorHtml();
+    assert.ok(edited.endsWith(attribution + original));
+    await complete();
+    await delay(100);
+    assert.equal(await editorHtml(), edited);
+    assert.match(await gmail.evaluate(`${editor}.textContent`), /^編集中Fixture signature/);
+    assert.equal(await gmail.evaluate("window.sent"), 0);
+
     // Gmail can populate the body before marking quoted text, without a pending
     // subject or copy-rule adjustment. Switch away as soon as Reply opens.
     for (const hidden of [true, false]) {
@@ -273,6 +318,16 @@ async function main() {
     for (const markup of [
       '--<br><div class="gmail_signature">Local signature</div>',
       '<div class="gmail_attr">My reply</div><blockquote class="gmail_quote">Quoted message</blockquote>',
+      `<div>${hint}</div>${expanded}`,
+      `${inlineHint.replace(' contenteditable="false"', '')}${expanded}`,
+      `<span contenteditable="false">${hint}</span>${expanded}`,
+      `<span contenteditable="false"><span>/</span>My note</span>${expanded}`,
+      `<span contenteditable="false" data-email="chip@example.test">Contact chip</span>${expanded}`,
+      `<span style="display:none">Hidden reply</span>${expanded}`,
+      `<blockquote>My indented reply</blockquote>${expanded}`,
+      attribution.replace('10:30', '10:30<br>追記') + original,
+      `${attribution}<div>My reply</div>${original}`,
+      `${expanded}<div>追記</div>`,
       `${restored}<div>\u200f<strong>Keep this</strong>\u200b</div>`
     ]) {
       await setEditor(markup);

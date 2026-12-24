@@ -7,6 +7,7 @@ const polishButton = ".kosaji-polish";
 const preview = ".kosaji-polish-preview";
 const original = "承知しました。\n日時は［要確認：日時］です。";
 const revised = "承知いたしました。\n日時は［要確認：日時］です。";
+const history = '<div dir="ltr" class="gmail_attr">2026年12月24日(木) 10:30 送信者 &lt;<a href="mailto:sender@example.test">sender@example.test</a>&gt;:<br></div><blockquote class="gmail_quote">Private quote</blockquote>';
 const thread = `<h2 class="hP">Private subject</h2>
   <div class="adn" data-message-id="original">
     <span class="gD" email="sender@example.test">Sender</span>
@@ -15,7 +16,7 @@ const thread = `<h2 class="hP">Private subject</h2>
     <input name="cc" value="cc@example.test">
     <input name="bcc" value="bcc@example.test">
     <div id="attachment">notes.pdf</div>
-    <div role="textbox" contenteditable="true" g_editable="true"><div>承知しました。</div><div>日時は<span style="color:#c5221f;font-weight:700">［要確認：日時］</span>です。</div><div><br><span class="gmail_signature_prefix">-- </span><br><div class="gmail_signature">Private signature</div></div><blockquote class="gmail_quote">Private quote</blockquote></div>
+    <div role="textbox" contenteditable="true" g_editable="true"><div>承知しました。</div><div>日時は<span style="color:#c5221f;font-weight:700">［要確認：日時］</span>です。</div><div><br><span class="gmail_signature_prefix">-- </span><br><div class="gmail_signature">Private signature</div></div>${history}</div>
     <div role="textbox" contenteditable="true">Auxiliary input</div>
     <button id="send" onclick="window.sent++">Send</button>
   </div>`;
@@ -78,7 +79,7 @@ async function main() {
     const complete = async (body = revised) => workerEval(`globalThis.complete(${JSON.stringify(body)}); true`);
     const contents = () => evaluate("document.querySelector('[contenteditable]').innerHTML");
     const initial = await contents();
-    const footer = ".gmail_signature_prefix, .gmail_signature, .gmail_quote";
+    const footer = ".gmail_signature_prefix, .gmail_signature, .gmail_attr, .gmail_quote";
     await evaluate(`window.footer = [...document.querySelectorAll(${JSON.stringify(footer)})]; true`);
     await start();
     const request = await workerEval("globalThis.latest");
@@ -105,11 +106,15 @@ async function main() {
     await click(browser, page, apply);
     await waitFor(() => evaluate("document.querySelector('[contenteditable]').innerText.startsWith('承知いたしました。')"), "revised text inserted");
     assert.equal(await evaluate(`[...document.querySelectorAll(${JSON.stringify(footer)})].every((node, i) => node === window.footer[i]) && window.footer.every(node => node.isConnected)`), true, await contents());
+    assert.ok((await contents()).endsWith(history));
     assert.equal(await evaluate("getComputedStyle(document.querySelector('[contenteditable] span')).color"), "rgb(197, 34, 31)");
     assert.deepEqual(await evaluate("[...document.querySelectorAll('main input')].map(input => input.value)"), ["sender@example.test", "cc@example.test", "bcc@example.test"]);
     assert.equal(await evaluate("document.querySelector('#attachment').textContent"), "notes.pdf");
     assert.equal(await evaluate("document.execCommand('undo')"), true);
     assert.equal(await contents(), initial);
+
+    await evaluate(`document.querySelector('[contenteditable]').innerHTML = '<div><br></div>${history}'; true`);
+    await waitFor(() => evaluate(`document.querySelector('${polishButton}')?.disabled === true`), "expanded history alone leaves Polish disabled");
 
     await evaluate(`document.querySelector('[contenteditable]').innerHTML = '14時に伺います。<div class="gmail_signature">Signature</div>'; true`);
     await start();
