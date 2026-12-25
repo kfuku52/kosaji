@@ -7,7 +7,11 @@
     return parts.filter(Boolean).map(part => part.trim()).join(/^(ja|zh)(-|_|$)/i.test(locale) ? "" : " ");
   }
   const BODY = ".a3s";
-  const EDITOR = globalThis.KosajiGmailComposeBodySelector;
+  // Some inline bodies have a localized label and no g_editable or editable
+  // marker. Require both a multiline textbox and Gmail's compose structure.
+  const MULTILINE = 'div[contenteditable="true"][role="textbox"][aria-multiline="true"]';
+  const EDITOR = `${globalThis.KosajiGmailComposeBodySelector}, .M9 ${MULTILINE}, .aoP ${MULTILINE}, [gh="cm"] ${MULTILINE}`;
+  const EXCLUDED_EDITOR_CONTEXT = `${BODY}, .kosaji-draft-tools, [name="to"], [name="cc"], [name="bcc"], [name="subjectbox"], [role="combobox"]`;
   const EXPAND_ALL = /^(?:expand all|alle (?:maximieren|ausklappen|erweitern)|expandir tod[oa]s?|développer tout|tout développer|espandi tutto|모두 펼치기|모두 펼치기\s*버튼|alles (?:uitvouwen|uitklappen)|развернуть вс[её]|展开全部|全部展开|展開全部|全部展開|すべて展開|すべてのメールを展開|すべて開く)$/iu;
   const REPLY_ALL = /^(?:reply(?: to)? all|全員(?:に|へ)返信)(?:$|\s|：|:)|^(?:allen antworten|responder a todos|répondre à tous|rispondi a tutti|allen beantwoorden|ответить всем|전체\s?답장|回复全部|全部回复|全部回覆|回覆所有人)$/iu;
   const REPLY = /^(?:返信|reply)(?:$|\s+(?:to\b|へ)|：|:)|^(?:antworten|responder|répondre|rispondi|beantwoorden|ответить|답장|回复|回覆)$/iu;
@@ -111,11 +115,8 @@
     // All Gmail body selectors require an editable div. Limit the full match
     // to fresh candidates even when Gmail changes an editor between checks.
     return [...document.querySelectorAll('div[contenteditable="true"]')]
-      .filter(editor => editor.matches(EDITOR) && visible(editor) && !editor.closest(BODY));
-  }
-  function isOnlyEditor(editor) {
-    const open = editors();
-    return open.length === 1 && open[0] === editor;
+      .filter(editor => editor.matches(EDITOR) && visible(editor) && !editor.closest(EXCLUDED_EDITOR_CONTEXT) &&
+        !editor.parentElement.closest('[contenteditable="true"]'));
   }
   function hasDraftText(text) { return !!text.replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim(); }
   function isGmailAttribution(node) {
@@ -326,13 +327,9 @@
     // Only use a thread footer for its last message, including collapsed ones;
     // an older expanded message must never reply to a newer collapsed message.
     let footer = [];
-    const selector = message.matches(".adn") ? ".adn" : message.matches("[data-message-id]") ? "[data-message-id]" : "[data-legacy-message-id]";
-    for (let scope = message.parentElement; scope && scope !== document.body; scope = scope.parentElement) {
-      if (headings(scope).length !== 1) continue;
-      const messages = [...scope.querySelectorAll(selector)].filter(el => visible(el) && !el.closest(BODY) && !el.closest('[contenteditable="true"]'));
-      if (messages.at(-1) !== message) break;
+    const scope = threadContext(message)?.scope;
+    if (scope && historyRoots(scope).at(-1) === message) {
       footer = [...scope.querySelectorAll('.amn [role="link"], .amn [role="button"], .amn button')].filter(el => (!messageFor(el) || messageFor(el) === message) && replyType(el));
-      break;
     }
     const footerAll = footer.filter(el => replyType(el) === 2);
     if (footerAll.length) return choose(footerAll);
@@ -383,7 +380,7 @@
   }
   function listenForEdits(event) {
     const op = operation, editor = event.target.closest?.(EDITOR);
-    if (!editor) return;
+    if (!editor || editor.closest(EXCLUDED_EDITOR_CONTEXT)) return;
     if (event.type === "compositionstart") composingEditors.add(editor);
     if (event.type === "compositionend") composingEditors.delete(editor);
     if (editorRevisions.has(editor)) editorRevisions.set(editor, editorRevisions.get(editor) + 1);
@@ -428,55 +425,47 @@
     scheduleScan();
   });
   window.addEventListener("pagehide", () => cancel(t("reply_draft_drafting_stopped_because_you_left_the")));
-  function existingReplyEditor(message, source, ui, existing) {
+  function replyEditor(message, existing) {
     if (existing.length !== 1 || !message) return null;
     const editor = existing[0];
-    if (editor.closest(BODY)) return null;
-    // Gmail restores inline drafts next to .adn inside the same message item.
-    // Require that item to contain just this message before accepting its editor.
     const owner = messageFor(editor);
     if (owner) return owner === message ? editor : null;
+    // Gmail restores inline drafts next to .adn inside the same message item.
+    // Require that item to contain just this message before accepting its editor.
     const item = message.closest('.h7[role="listitem"]');
-    if (item?.contains(editor)) return item.querySelectorAll(".adn").length === 1 && item.querySelector(".adn") === message ? editor : null;
-    // A failed connection can leave the reply we opened outside the message.
-    // Retry only that exact editor while its original source is unchanged.
-    return ui.editor === editor && ui.editorParent === editor.parentElement && ui.editorUrl === location.href && ui.editorSource === source.innerText ? editor : null;
+    if (!item || editor.closest('.h7[role="listitem"]') !== item) return null;
+    const messages = historyRoots(item);
+    return messages.length === 1 && messages[0] === message ? editor : null;
   }
   function editorPending() {
     return ["data-kosaji-reply-subject-pending", "data-kosaji-copy-rules-pending"].some(name => document.documentElement.getAttribute(name) === "true");
   }
   async function getEditor(op) {
     const existing = editors();
-    if (existing.length && !existingReplyEditor(op.message, op.source, op.ui, existing)) throw new Error("another_draft_open");
+    if (existing.length && !replyEditor(op.message, existing)) throw new Error("another_draft_open");
     if (!existing.length) {
       const reply = findReply(op.message);
       if (!reply) throw new Error("reply_button_missing");
       reply.click();
     }
-    let last = null, html = "", stableSince = 0, settlingEditor = null;
-    let target = op.preview && (existing[0] || editors()[0]);
-    const deadline = Date.now() + 5000;
-    // Mail mutations trigger context checks, and the caller revalidates the
-    // exchange before dispatch. Poll only for compose readiness and navigation.
-    while (Date.now() < deadline && !op.cancelled && location.href === op.url) {
-      await new Promise(resolve => setTimeout(resolve, 100));
+    let target = existing[0], html, stableSince;
+    // Opening, copy rules and subject editing can use up the whole discovery
+    // window. Allow extra settling time only for the same bound editor.
+    const openBy = Date.now() + 5000, readyBy = openBy + 5000;
+    while (Date.now() < (target ? readyBy : openBy) && !op.cancelled && location.href === op.url) {
       const found = editors();
-      if (op.preview) {
-        if (!currentPreview(op.source, op.ui, op.preview) || operation !== op) throw new Error("cancelled");
-        target ??= found[0];
-        if (target && existingReplyEditor(op.message, op.source, op.ui, found) !== target) throw new Error("another_draft_open");
+      if (op.preview && (!currentPreview(op.source, op.ui, op.preview) || operation !== op)) throw new Error("cancelled");
+      if (found.length || (op.preview && target)) {
+        const editor = replyEditor(op.message, found);
+        if (!editor || (target && editor !== target)) throw new Error("another_draft_open");
+        target = editor;
       }
-      if (found.length !== 1) { last = null; continue; }
-      if (settlingEditor && found[0] !== settlingEditor) throw new Error("another_draft_open");
-      const pending = editorPending();
-      const nextHtml = found[0].innerHTML;
-      if (found[0] !== last || nextHtml !== html || pending) { last = found[0]; html = nextHtml; stableSince = Date.now(); }
-      if (pending || Date.now() - stableSince < 1000) continue;
-      // Gmail can mark quoted text after the body first settles, especially
-      // in a background tab. Give only this newly opened editor the remaining
-      // time. The caller still checks for authored text before dispatch.
-      if (existing.length || Date.now() >= deadline || !hasAuthoredText(last)) return last;
-      settlingEditor = last;
+      if (!found.length || editorPending()) html = undefined;
+      else if (target.innerHTML !== html) { html = target.innerHTML; stableSince = Date.now(); }
+      // Gmail can mark quoted text after the body first settles. The caller
+      // still rejects persistent authored text before dispatch.
+      else if (Date.now() - stableSince >= 1000 && (existing.length || Date.now() >= openBy || !hasAuthoredText(target))) return target;
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error("editor_not_open");
   }
@@ -522,7 +511,7 @@
     try {
       if (!matchesReplyThread(op.message, entry)) throw new Error("history_incomplete");
       const open = editors();
-      let editor = existingReplyEditor(op.message, source, ui, open);
+      let editor = replyEditor(op.message, open);
       if (open.length && !editor) throw new Error("another_draft_open");
       if (editor && (hasAuthoredText(editor) || composingEditors.has(editor))) throw new Error("reply_editor_not_empty");
       if (!editor || editorPending()) {
@@ -533,7 +522,7 @@
       // message or editor. Never follow a replacement during this click.
       function checkTarget() {
         if (operation !== op || messageFor(source) !== op.message || !currentPreview(source, ui, preview) || editorPending() ||
-            !matchesReplyThread(op.message, entry) || existingReplyEditor(op.message, source, ui, editors()) !== editor) throw new Error("editor_not_open");
+            !matchesReplyThread(op.message, entry) || replyEditor(op.message, editors()) !== editor) throw new Error("editor_not_open");
         if (hasAuthoredText(editor) || composingEditors.has(editor)) throw new Error("reply_editor_not_empty");
       }
       checkTarget();
@@ -739,7 +728,7 @@
   function applyPolish(body, ui, entry) {
     if (operation || !chrome.runtime?.id) return;
     if (!currentPolishSource(body, ui, entry, ownAccount())) { scheduleScan(); return; }
-    const find = () => existingReplyEditor(messageFor(body), body, ui, editors());
+    const find = () => replyEditor(messageFor(body), editors());
     const editor = find();
     if (polishChange(entry, editor, polishPrefix)) { if (editor) polishEditorViews.delete(editor); syncPolishPreview(body, ui, editor, entry.account); return; }
     editor.focus();
@@ -923,7 +912,7 @@
     if (!op) return;
     let entry;
     try {
-      const editor = existingReplyEditor(op.message, source, ui, editors());
+      const editor = replyEditor(op.message, editors());
       if (!editor || sourceBody(op.message) !== source || ui.root.parentElement !== source.parentElement) throw new Error("polish_reply_unknown");
       if (composingEditors.has(editor)) throw new Error("polish_composing");
       const original = polishText(editor);
@@ -995,12 +984,14 @@
       if (!checkDraftContext(op)) return;
       op.editor = await getEditor(op);
       if (!checkDraftContext(op)) return;
-      ui.editor = op.editor; ui.editorParent = op.editor.parentElement; ui.editorSource = op.sourceText; ui.editorUrl = op.url;
-      if (hasAuthoredText(op.editor)) throw new Error("reply_editor_not_empty");
+      if (hasAuthoredText(op.editor) || composingEditors.has(op.editor)) throw new Error("reply_editor_not_empty");
       request.signaturePresent = [...op.editor.querySelectorAll(SIGNATURE)].some(el =>
         !el.closest(`${QUOTE}, blockquote`) && (hasDraftText(el.textContent) || el.querySelector("img[src]")));
       if (!request.signaturePresent) request.signatureProtocol = 1;
-      op.html = op.editor.innerHTML;
+      const parent = op.editor.parentElement, html = op.editor.innerHTML;
+      const current = () => validContext(op) && !editorPending() && op.editor.parentElement === parent &&
+        replyEditor(op.message, editors()) === op.editor && !composingEditors.has(op.editor) &&
+        op.editor.innerHTML === html && !hasAuthoredText(op.editor);
       op.waitingInBackground = !op.zoomFlow && !op.attachmentFlow;
       const progress = t("reply_draft_drafting_with_using_messages", api.PROVIDERS[request.provider], messages.length);
       ui.status.textContent = op.zoomFlow ? t("reply_draft_checking_the_email_and_instructions_for") : op.attachmentFlow ? t("reply_draft_searching_for_attachments_and_comparing_matches") : progress + (op.identity ? t("reply_draft_you_can_open_another_email_while_2") : "");
@@ -1028,12 +1019,11 @@
       if (plan?.unresolved) {
         preserveResult(op, result.body, { notice: t("reply_draft_could_not_identify_the_recipients_add") }); return;
       }
-      if (!isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) {
+      if (!current()) {
         preserveResult(op, result.body, { notice: plan?.recipients.length ? t("reply_draft_the_reply_is_ready_review_the") : "" }); return;
       }
       if (plan?.recipients.length) {
         ui.status.textContent = t("reply_draft_adding_recipients_in_gmail");
-        const current = () => validContext(op) && isOnlyEditor(op.editor) && op.editor.innerHTML === op.html;
         for (const recipient of plan.recipients) {
           const outcome = await globalThis.KosajiGmailRecipients?.add(op.editor, recipient, current);
           if (op.cancelled) return;
@@ -1049,15 +1039,15 @@
         ui.uploadedAttachments ||= new Map();
         ui.status.textContent = result.attachments.length ? t("reply_draft_attaching_files_to_the_gmail_draft", result.attachments.length) : t("reply_draft_preparing_the_reply_body");
         attached = await KosajiReplyAttachmentUpload.attach(op.editor, result.attachments, {
-          current: () => validContext(op) && isOnlyEditor(op.editor) && op.editor.innerHTML === op.html && !hasAuthoredText(op.editor),
+          current,
           uploaded: ui.uploadedAttachments,
           dispatch(action) { op.inserting = true; try { action(); } finally { op.inserting = false; } }
         });
-        if (!validContext(op) || !isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(op, result.body); return; }
+        if (!current()) { preserveResult(op, result.body); return; }
       }
       op.inserting = true;
       let count;
-      try { count = insert(op.editor, result.body); }
+      try { count = insert(op.editor, result.body, () => { if (!current()) throw new Error("editor_not_open"); }); }
       catch { preserveResult(op, result.body, { reason: t("reply_draft_insert_failed") }); return; }
       clearReply(ui);
       deferredReplies.delete(op.identity);
@@ -1146,7 +1136,7 @@
     for (const [body, ui] of controls) {
       if (ui.label.textContent !== api.PROVIDERS[config.provider]) ui.label.textContent = api.PROVIDERS[config.provider];
       const message = messageFor(body);
-      const candidate = existingReplyEditor(message, body, ui, openEditors);
+      const candidate = replyEditor(message, openEditors);
       const editor = candidate && sourceBody(message) === body ? candidate : null;
       if (editor) {
         if (polishTarget?.editor !== editor) polishEditorViews.delete(editor);
@@ -1191,5 +1181,5 @@
     if (!config.enabled) { deferredReplies.clear(); polishPreviews.clear(); observePolishTarget(null); }
     for (const ui of controls.values()) clearAttachmentChoices(ui);
   });
-  new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden", "email", "data-email", "aria-label", "title", "href", "data-ogsr-up", "data-message-id", "data-legacy-message-id", "contenteditable", "g_editable", "role"] });
+  new MutationObserver(onMutations).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden", "email", "data-email", "aria-label", "title", "href", "data-ogsr-up", "data-message-id", "data-legacy-message-id", "contenteditable", "g_editable", "role", "aria-multiline", "name", "gh"] });
 })();

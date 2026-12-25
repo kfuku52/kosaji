@@ -1074,6 +1074,15 @@ test("thread footer Reply links open only the latest message and skip a newer co
   older.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} }); await flush();
   assert.equal(older.footer.clickCount, 0); assert.equal(older.records.length, 0); assert.match(older.controls.querySelector('[role="status"]').textContent, /返信ボタンを特定できません/);
 });
+test("a footer cannot reply past newer history with a different message marker", async () => {
+  for (const attrs of [{ class: "adx" }, { "data-message-id": "later" }]) {
+    const ui = await contentUI({ footerReply: true });
+    ui.body.closest(".h7").after(ui.doc.createElement("div", attrs));
+    clickDraft(ui.controls.querySelector("button")); await ui.settle();
+    assert.equal(ui.footer.clickCount, 0);
+    assert.equal(ui.records.length, 0);
+  }
+});
 test("restored Gmail inline drafts stay attached to their original message", async () => {
   const restored = await contentUI({ footerReply: true, restoredDraft: true });
   restored.footer.textContent = "Reply all";
@@ -1109,6 +1118,136 @@ test("a second native compose still prevents writing to an ambiguous draft", asy
   assert.equal(ui.records.length, 0);
   assert.match(ui.controls.querySelector('[role="status"]').textContent, /他の下書き/);
 });
+
+async function inlineReply() {
+  const ui = await contentUI({ footerReply: true, locale: "en" });
+  const form = ui.doc.createElement("form", { class: "M9" });
+  ui.editor.removeAttribute("g_editable");
+  ui.editor.setAttribute("aria-label", "Corps du message");
+  ui.editor.setAttribute("aria-multiline", "true");
+  ui.footer.textContent = "Reply all";
+  ui.footer.addEventListener("click", () => {
+    ui.body.closest(".h7").append(form);
+    form.append(ui.editor);
+    ui.editor.focus();
+  });
+  return { ...ui, form, draft: ui.controls.querySelector("button"), status: ui.controls.querySelector('[role="status"]') };
+}
+
+test("a localized multiline compose body works on open, retry and manual insertion", async () => {
+  const ui = await inlineReply();
+  clickDraft(ui.draft);
+  await ui.settle(); await ui.settle(); await ui.settle();
+  assert.equal(ui.records.length, 1, ui.status.textContent);
+  ui.reply({ ok: false, error: "cli_failed" }); await ui.settle();
+  clickDraft(ui.draft); await ui.settle();
+  assert.equal(ui.footer.clickCount, 1);
+  assert.equal(ui.records.length, 2);
+  ui.doc.dispatchEvent({ type: "keydown", isTrusted: true });
+  ui.reply({ ok: true, body: "Review first" }); await ui.settle();
+  assert.equal(ui.editor.textContent, "");
+  clickDraft(ui.controls.querySelector(".kosaji-draft-insert")); await ui.settle();
+  assert.equal(ui.editor.textContent, "Review first\n\n");
+});
+
+test("recipient textboxes do not compete with the body, but another compose does", async () => {
+  const ui = await inlineReply();
+  ui.editor.setAttribute("g_editable", "true");
+  const cc = ui.doc.createElement("div", { name: "cc", class: "editable", contenteditable: "true", role: "textbox" });
+  cc.textContent = "cc@example.test"; ui.form.append(cc);
+  clickDraft(ui.draft);
+  await ui.settle(); await ui.settle(); await ui.settle();
+  assert.equal(ui.records.length, 1, ui.status.textContent);
+  const other = ui.doc.createElement("div", { contenteditable: "true", role: "textbox", "aria-multiline": "true" });
+  const compose = ui.doc.createElement("div", { class: "M9", role: "dialog" });
+  compose.append(other); ui.doc.body.append(compose);
+  ui.reply({ ok: true, body: "Ambiguous" }); await ui.settle();
+  assert.equal(cc.textContent, "cc@example.test");
+  assert.equal(ui.editor.textContent, "");
+  assert.equal(other.textContent, "");
+  assert.equal(ui.controls.querySelector(".kosaji-draft-preview textarea").value, "Ambiguous");
+});
+
+test("an auxiliary field, message content or a different compose cannot become the opened reply", async () => {
+  for (const kind of ["auxiliary", "no compose", "received", "unrelated", "other message", "two bodies", "replacement"]) {
+    const ui = await inlineReply();
+    if (kind === "auxiliary") ui.editor.removeAttribute("aria-multiline");
+    if (kind === "no compose") ui.form.removeAttribute("class");
+    if (kind === "unrelated" || kind === "other message" || kind === "replacement") ui.editor.setAttribute("g_editable", "true");
+    ui.footer.addEventListener("click", () => {
+      if (kind === "received") ui.body.append(ui.form);
+      if (kind === "unrelated") ui.doc.body.append(ui.form);
+      if (kind === "other message") {
+        const other = ui.doc.createElement("div", { class: "adn" });
+        ui.body.closest(".h7").after(other); other.append(ui.form);
+      }
+      if (kind === "two bodies") ui.form.append(ui.doc.createElement("div", { contenteditable: "true", g_editable: "true" }));
+    });
+    clickDraft(ui.draft);
+    if (kind === "replacement") {
+      for (let i = 0; i < 4; i++) { ui.scan(); await flush(); }
+      ui.editor.remove();
+      ui.form.append(ui.doc.createElement("div", { contenteditable: "true", g_editable: "true" }));
+    }
+    for (let i = 0; i < 5; i++) await ui.settle();
+    assert.equal(ui.records.length, 0, kind);
+    assert.equal(ui.draft.disabled, false, kind);
+    assert.equal(ui.footer.clickCount, 1, kind);
+  }
+});
+
+test("the multiline body keeps edit and IME protection and cannot move to a different message", async () => {
+  for (const change of ["input", "compositionstart", "moved", "lost marker"]) {
+    const ui = await inlineReply();
+    clickDraft(ui.draft); await ui.settle();
+    assert.equal(ui.records.length, 1);
+    if (change === "moved") ui.doc.body.append(ui.form);
+    else if (change === "lost marker") ui.editor.removeAttribute("aria-multiline");
+    else {
+      ui.editor.dispatchEvent({ type: change, bubbles: true });
+      assert.equal(ui.records.at(-1).cancel, true);
+    }
+    ui.reply({ ok: true, body: "Late reply" }); await ui.settle();
+    assert.equal(ui.editor.textContent, "", change);
+  }
+});
+
+test("reply preparation gives a late copy-rule adjustment time to settle and stays bounded", async () => {
+  for (const stuck of [false, true]) {
+    const ui = await contentUI({ footerReply: true, locale: "en" });
+    const flag = "data-kosaji-copy-rules-pending";
+    ui.doc.documentElement.setAttribute(flag, "true");
+    clickDraft(ui.controls.querySelector("button"));
+    for (let i = 0; i < 47; i++) { ui.scan(); await flush(); }
+    if (!stuck) ui.doc.documentElement.removeAttribute(flag);
+    for (let i = 0; i < 7; i++) { ui.scan(); await flush(); }
+    assert.equal(ui.records.length, 0, "still settling");
+    for (let i = 0; i < 4; i++) await ui.settle();
+    assert.equal(ui.records.length, stuck ? 0 : 1, ui.controls.querySelector('[role="status"]').textContent);
+    assert.equal(ui.footer.clickCount, 1);
+    if (stuck) assert.equal(ui.controls.querySelector("button").disabled, false);
+  }
+});
+
+test("automatic insertion rechecks editor ownership, edits, and pending work even on focus", async () => {
+  for (const change of ["moved", "edited", "pending", "composing"]) {
+    const ui = await contentUI({ footerReply: true });
+    clickDraft(ui.controls.querySelector("button")); await ui.settle();
+    assert.equal(ui.records.length, 1);
+    const focus = ui.editor.focus.bind(ui.editor);
+    ui.editor.focus = () => {
+      focus();
+      if (change === "moved") ui.doc.body.append(ui.editor);
+      if (change === "edited") ui.editor.textContent = "Keep this";
+      if (change === "pending") ui.doc.documentElement.setAttribute("data-kosaji-reply-subject-pending", "true");
+      if (change === "composing") ui.editor.dispatchEvent({ type: "compositionstart", bubbles: true });
+    };
+    ui.reply({ ok: true, body: "Keep for review" }); await ui.settle();
+    assert.equal(ui.editor.textContent, change === "edited" ? "Keep this" : "", change);
+    assert.equal(ui.controls.querySelector(".kosaji-draft-preview textarea").value, "Keep for review");
+  }
+});
+
 test("cached Gmail headings and untrusted body headings cannot change the selected subject", async () => {
   const ui = await contentUI({ footerReply: true, cachedHeading: true });
   ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });

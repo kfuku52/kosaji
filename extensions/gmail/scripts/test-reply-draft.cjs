@@ -428,6 +428,57 @@ async function main() {
     assert.deepEqual(await footerPage.evaluate("Array.from(document.querySelectorAll('#outside-draft input'), input=>[input.name,input.value])"), [["to", "sender@example.test"], ["cc", "first@example.test, second@example.test"], ["bcc", "archive@example.test"]]);
     assert.equal(await footerPage.evaluate("window.replyAll"), 1); assert.equal(await footerPage.evaluate("window.replyOne"), 0); assert.equal(await footerPage.evaluate("window.sent"), 0);
 
+    // Model an inline reply with a localized multiline body, without relying
+    // on g_editable, the editable class, or the text of the writing prompt.
+    const inlineUrl = "https://mail.google.com/mail/u/0/#inbox/inline";
+    const inlineHtml = `<!doctype html><html lang="ja"><style>
+      #body { min-height:90px; padding:8px }
+      #body:has(> br:only-child)::before { content:attr(aria-placeholder); position:absolute; color:gray }
+    </style><body><main><h2 class="hP">資料の確認</h2><div class="h7" role="listitem">
+      <div class="adn" data-message-id="selected">
+        <span class="gD" email="sender@example.test">送信者</span><button id="one">返信</button>
+        <div class="a3s">ご確認をお願いします。</div>
+        <div class="aQH"><button id="pdf" data-attachment-id="fixture">資料.pdf</button></div>
+      </div>
+      <div class="amn"><span role="link" id="all">全員に返信</span></div>
+      <template><form class="M9">
+        <div class="aoD">送信者、他 2 名</div>
+        <input name="to" value="sender@example.test"><input name="cc" value="a@example.test, b@example.test">
+        <input name="bcc" value="archive@example.test">
+        <div role="textbox" contenteditable="true" id="aux">補助入力</div>
+        <div class="aoP"><div id="body" class="Am Al" contenteditable="true" role="textbox"
+          aria-multiline="true" aria-label="メッセージの本文" aria-placeholder="${hint}"><br></div></div>
+        <button type="button" id="send">送信</button>
+      </form></template>
+    </div></main><script>
+      window.actions = [];
+      document.addEventListener("click", event => {
+        if (event.target.id) actions.push(event.target.id);
+        if (event.target.id === "all") setTimeout(() => {
+          document.querySelector(".amn").replaceWith(document.querySelector("template").content.cloneNode(true));
+          document.querySelector("#body").focus();
+        }, 150);
+      });
+    </script></body></html>`;
+    const inline = await browser.page(inlineUrl, { [inlineUrl.split("#")[0]]: inlineHtml });
+    const beforeInline = await requests();
+    await waitFor(() => inline.evaluate("document.querySelector('.kosaji-draft-tools button')?.disabled === false"), "inline draft action");
+    await click(browser, inline, ".kosaji-draft-tools button");
+    await waitFor(() => inline.evaluate("document.activeElement.id === 'body'"), "focused inline reply all");
+    assert.equal(await inline.evaluate("getComputedStyle(document.activeElement, '::before').content"), JSON.stringify(hint));
+    const inlineStatus = () => inline.evaluate("document.querySelector('.kosaji-draft-tools [role=status]').textContent");
+    await waitFor(async () => await pending() || await inline.evaluate("!document.querySelector('.kosaji-draft-tools button').disabled"), "inline draft request");
+    assert.equal(await pending(), true, await inlineStatus());
+    assert.equal(await requests(), beforeInline + 1);
+    assert.deepEqual(await browser.cdp.evaluate("globalThis.requests.at(-1).messages.map(m => m.body)", sessionId), ["ご確認をお願いします。"]);
+    await complete();
+    await waitFor(() => inline.evaluate("document.querySelector('#body').innerText.startsWith('ありがとうございます')"), "inline reply insertion");
+    assert.match(await inlineStatus(), /Draft inserted/);
+    assert.deepEqual(await inline.evaluate("Array.from(document.querySelectorAll('form input'), el => el.value)"),
+      ["sender@example.test", "a@example.test, b@example.test", "archive@example.test"]);
+    assert.deepEqual(await inline.evaluate("[document.querySelector('#pdf').textContent, document.querySelector('#aux').textContent, actions]"),
+      ["資料.pdf", "補助入力", ["all"]]);
+
     const mutationUrl = "https://mail.google.com/mail/u/0/#inbox/mutation-cancellation";
     const mutationPage = await browser.page(mutationUrl, { [mutationUrl.split('#')[0]]: footerHtml });
     await waitFor(() => mutationPage.evaluate("!!document.querySelector('.kosaji-draft-tools button')"), "mutation cancellation control");
