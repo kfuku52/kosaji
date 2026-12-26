@@ -19,7 +19,9 @@ npm --prefix "/path/to/kosaji/extensions/github" run comment-ai:install-host -- 
 
 If npm reports `ENOENT` for a `package.json` in your home directory, use the full command above with your checkout’s path. If it reports a missing `package.json` under the specified path, check that the path points to the folder containing Kosaji Repo’s `package.json`.
 
-If the helper cannot find a CLI, append an override such as `claude=/absolute/path/to/claude` to the install command. Run the same command after an update to the helper. If Chrome grants access but the native messaging API is still unavailable, reload Kosaji from `chrome://extensions` and connect again. **Disconnect** clears the selected CLI and revokes the Chrome permission.
+If the helper cannot find a CLI, append an override such as `claude=/absolute/path/to/claude` to the install command. Run the same command after an update to the helper. If Chrome grants access but the native messaging API is still unavailable, reload Kosaji from `chrome://extensions` and connect again.
+
+**Disconnect** clears the selected CLI and asks Chrome to revoke native messaging access. If Chrome cannot confirm removal, choose **Disconnect** again. Disconnecting or switching CLIs cancels pending requests in the extension. It cannot recall content already sent to an AI service. Saved model preferences are kept.
 
 Drafting uses the visible Issue title, description, comments, and author names. It skips unloaded and collapsed comments and works while GitHub is loading the rest of the timeline. Polishing uses the current draft and guidance. Title suggestions send only the selected body and guidance. The current title stays in the editor. Content goes through the Mac helper and selected CLI to its AI service when you click an action. The [privacy policy](../PRIVACY.md) covers which data is handled and stored.
 

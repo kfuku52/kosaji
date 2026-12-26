@@ -6,8 +6,15 @@
 
   chrome.permissions?.onRemoved?.addListener(removed => {
     if (!removed.permissions?.includes("nativeMessaging")) return;
-    for (const cancel of jobs.values()) cancel();
+    for (const job of jobs.values()) job.cancel();
     void chrome.storage.local.remove(api.KEY).catch(() => {});
+  });
+
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area !== "local" || !changes[api.KEY]) return;
+    for (const job of jobs.values()) {
+      if (job.provider !== changes[api.KEY].newValue) job.cancel();
+    }
   });
 
   function source(port) {
@@ -71,7 +78,7 @@
         let nativeRequest = request;
         if (context !== "options") {
           if (jobs.has(tab) || jobs.size >= 2) { fail("busy"); return; }
-          jobs.set(tab, () => fail("connect_required"));
+          jobs.set(tab, { provider: request.provider, cancel: () => fail("connect_required") });
           owned = true;
           const modelKey = api.MODEL_KEYS[request.provider];
           const stored = await chrome.storage.local.get([api.KEY, modelKey]);

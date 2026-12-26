@@ -376,6 +376,12 @@
   "comment_ai_disconnected": {
     "message": "Comment AI is disconnected."
   },
+  "comment_ai_disconnect_failed": {
+    "message": "Could not clear the saved CLI. Choose Disconnect again."
+  },
+  "comment_ai_permission_remaining": {
+    "message": "No CLI is connected. Chrome may still allow native messaging. Choose Disconnect to remove access."
+  },
   "comment_ai_data": {
     "message": "Drafting sends the visible Issue title, description, comments with author names, and your guidance to the selected AI service. Polishing sends only your draft comment or Issue body and your guidance. Suggest title sends only the selected Issue body and your guidance."
   },

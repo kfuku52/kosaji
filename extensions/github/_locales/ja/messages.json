@@ -376,6 +376,12 @@
   "comment_ai_disconnected": {
     "message": "コメント作成支援は未接続です。"
   },
+  "comment_ai_disconnect_failed": {
+    "message": "保存済みの CLI 設定を消去できませんでした。もう一度「接続を解除」を選んでください。"
+  },
+  "comment_ai_permission_remaining": {
+    "message": "CLI は未接続です。Chrome のネイティブ メッセージング権限が残っている可能性があります。権限を削除するには「接続を解除」を選んでください。"
+  },
   "comment_ai_data": {
     "message": "ドラフト作成時は、表示されている Issue のタイトル・本文・コメント（投稿者名を含む）と方針を、選択した AI サービスに送ります。推敲時に送るのは、入力中のコメントまたは Issue 本文と方針のみです。タイトルの提案時は、選択した Issue 本文と方針のみを送ります。"
   },

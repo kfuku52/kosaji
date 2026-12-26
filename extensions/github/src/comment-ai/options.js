@@ -37,7 +37,7 @@
   }
 
   function showConnected() {
-    status.textContent = client.t(connected ? "connected" : "disconnected");
+    status.textContent = client.t(connected ? "connected" : granted ? "permission_remaining" : "disconnected");
     render();
   }
 
@@ -96,10 +96,12 @@
   disconnect.addEventListener("click", () => update(async () => {
     await chrome.storage.local.remove(api.KEY);
     connected = "";
-    await chrome.permissions.remove(api.PERMISSION);
-    granted = false;
+    try { await chrome.permissions.remove(api.PERMISSION); }
+    catch { /* Check the actual grant in case Chrome already removed it. */ }
+    try { granted = (await chrome.permissions.contains(api.PERMISSION)) !== false; }
+    catch { granted = true; }
     showConnected();
-  }));
+  }, status, "disconnect_failed"));
 
   void update(async () => {
     saved = await chrome.storage.local.get([api.KEY, ...Object.values(api.MODEL_KEYS)]);

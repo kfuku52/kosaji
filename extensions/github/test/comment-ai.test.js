@@ -251,12 +251,12 @@ function port(sender) {
 }
 
 function worker({ provider = "codex", granted = true, model } = {}) {
-  const hooks = { onConnect: event(), onRemoved: event() };
+  const hooks = { onConnect: event(), onRemoved: event(), onChanged: event() };
   const native = [];
   let removed;
   const chrome = {
     permissions: { onRemoved: hooks.onRemoved, contains: async () => granted },
-    storage: { local: { get: async () => ({ [api.KEY]: provider, [api.MODEL_KEYS[provider]]: model }), remove: async key => { removed = key; } } },
+    storage: { onChanged: hooks.onChanged, local: { get: async () => ({ [api.KEY]: provider, [api.MODEL_KEYS[provider]]: model }), remove: async key => { removed = key; } } },
     runtime: {
       id: extensionId, getURL: file => `${origin}/${file}`, onConnect: hooks.onConnect,
       connectNative(hostName) {
@@ -428,6 +428,27 @@ test("native responses, timeout, disconnected ports and permission revocation se
   assert.equal(instance.removed(), api.KEY);
 });
 
+test("removing or switching the local CLI cancels running jobs and pending reads even if permission remains", async () => {
+  const instance = worker();
+  const running = instance.connect();
+  await running.onMessage.send(request);
+  instance.hooks.onChanged.send({ [api.KEY]: {} }, "sync");
+  instance.hooks.onChanged.send({ [api.MODEL_KEYS.codex]: {} }, "local");
+  instance.hooks.onChanged.send({ [api.KEY]: { newValue: "codex" } }, "local");
+  assert.equal(running.messages.length, 0);
+  instance.hooks.onChanged.send({ [api.KEY]: { oldValue: "codex" } }, "local");
+  assert.equal(running.messages[0].error, "connect_required");
+  assert.equal(instance.native[0].disconnected, true);
+  assert.equal(instance.timers.size, 0);
+
+  const pending = instance.connect();
+  const read = pending.onMessage.send(request);
+  instance.hooks.onChanged.send({ [api.KEY]: { newValue: "claude" } }, "local");
+  await read;
+  assert.equal(pending.messages[0].error, "connect_required");
+  assert.equal(instance.native.length, 1);
+});
+
 test("a port disappearing while the result is posted releases its native job", async () => {
   const instance = worker();
   const connection = instance.connect();
@@ -502,12 +523,11 @@ test("Comment AI options save only a connected provider and revoke the optional 
   const stored = {};
   let granted = false;
   let installs = false;
-  let revoked = false;
   let writeFails = false;
   transport.postMessage = () => transport.onMessage.send(installs ? { ok: true } : { ok: false, error: "host_not_found" });
   const chrome = {
     runtime: { id: extensionId, connect: () => transport }, i18n: { getMessage: key => key },
-    permissions: { contains: async () => granted, request: async () => granted, remove: async () => { revoked = true; } },
+    permissions: { contains: async () => granted, request: async () => granted, remove: async () => false },
     storage: { local: { get: async () => ({ ...stored }), set: async value => {
       if (writeFails) throw new Error("not written");
       Object.assign(stored, value);
@@ -566,8 +586,33 @@ test("Comment AI options save only a connected provider and revoke the optional 
   assert.equal(nodes["comment-ai-provider"].value, "codex");
   assert.equal(stored[api.KEY], "codex");
   assert.match(nodes["comment-ai-install-command"].textContent, /^npm --prefix "\/path\/to\/kosaji\/extensions\/github" run comment-ai:install-host -- [a-p]{32}$/);
-  await nodes["comment-ai-disconnect"].click();
-  assert.equal(revoked, true);
+  const disconnect = nodes["comment-ai-disconnect"];
+  const status = nodes["comment-ai-settings-status"];
+  const remove = chrome.storage.local.remove;
+  chrome.storage.local.remove = async () => { throw new Error("unavailable"); };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_disconnect_failed");
+  assert.equal(stored[api.KEY], "codex");
+  assert.equal(disconnect.disabled, false);
+  chrome.storage.local.remove = remove;
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_permission_remaining");
+  assert.equal(disconnect.disabled, false);
   assert.equal(stored[api.KEY], undefined);
+  chrome.permissions.remove = async () => { throw new Error("cannot remove"); };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_permission_remaining");
+  assert.equal(disconnect.disabled, false);
+  const contains = chrome.permissions.contains;
+  chrome.permissions.contains = async () => { throw new Error("unknown"); };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_permission_remaining");
+  assert.equal(disconnect.disabled, false);
+  chrome.permissions.contains = contains;
+  chrome.permissions.remove = async () => { granted = false; return true; };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_disconnected");
+  assert.equal(disconnect.disabled, true);
+  assert.equal(granted, false);
   assert.equal(stored[api.MODEL_KEYS.codex], "gpt-6.1-sol");
 });

@@ -30,7 +30,7 @@ Connecting the Mac helper from Comment AI settings requests Chrome’s optional 
 
 **Draft reply** sends the displayed Issue title, description, comment text and author names, and any guidance the user enters, to the selected AI service. **Polish comment** sends the current comment draft and any guidance. **Polish issue body** or **Suggest title** sends the text in the selected Issue body field and any guidance. The extension sends this data only when the user selects one of these actions. Attachments, GitHub credentials, and CLI credentials stay outside the request. Kosaji holds the submitted text and proposals in memory while the feature uses them. The CLI and service may process or retain the submitted text under their own terms.
 
-The extension applies generated Markdown or a suggested title to the local draft. The user submits the comment or Issue using GitHub’s own controls. Disconnecting removes the saved provider and the optional permission.
+The extension applies generated Markdown or a suggested title to the local draft. The user submits the comment or Issue using GitHub’s own controls. Disconnecting clears the saved provider and asks Chrome to revoke native messaging access. Settings show a warning if Chrome cannot confirm removal. The extension keeps the model preferences for each CLI.
 
 ## GitHub Access
 

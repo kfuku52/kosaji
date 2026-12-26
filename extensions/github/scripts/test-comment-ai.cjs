@@ -329,6 +329,15 @@ process.stdin.on("end", () => {
     await click(browser, legacy, "Polish issue body");
     await waitFor(() => legacy.evaluate(`Boolean(${preview})`), "blank model omits the CLI flag");
 
+    // Chrome cannot revoke the required permission in this disposable manifest.
+    await click(browser, options, "Disconnect", "#comment-ai");
+    await waitFor(() => options.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('may still allow native messaging')"), "incomplete permission removal explained");
+    assert.equal(await options.evaluate("document.getElementById('comment-ai-disconnect').disabled"), false);
+    assert.equal(await options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => Object.keys(value).length)"), 0);
+    await waitFor(() => legacy.evaluate(`!${preview}`), "clearing the provider closes the preview");
+    await options.reload();
+    await waitFor(() => options.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('may still allow native messaging')"), "remaining permission still visible after reload");
+
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("GitHub Comment AI passed in isolated Chrome with the installed native helper and a synthetic CLI. No comments were posted.\n");
   } finally {
