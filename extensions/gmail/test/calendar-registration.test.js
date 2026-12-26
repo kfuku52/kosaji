@@ -266,6 +266,24 @@ test("an old-only plan, quoted-only evidence, invented URL, invalid date and wro
   assert.throws(() => p.extract(answer(Array(21).fill(occurrence())), thread, config, NOW), /too_large/);
   assert.equal(p.activeText("New agreement\n> old date\nOn Tue wrote:\nold"), "New agreement");
 });
+test("malformed occurrence fields cannot turn into defaults or permit a partial Calendar write", async t => {
+  const f = fixture(t);
+  const thread = await new (require("../prototype/ai-reply/calendar/gmail.cjs").Mailbox)(f.google, config).thread("t1");
+  for (const key of ["timezone", "summary", "location", "instructions", "end"]) {
+    for (const value of [false, 0, undefined, key === "end" ? "" : null]) {
+      const item = occurrence({ [key]: value });
+      const plan = JSON.stringify(answer([item]));
+      assert.throws(() => p.extract(plan, thread, config, NOW), /invalid_plan/, key + " " + value);
+    }
+  }
+  const second = occurrence({ start: "2026-11-06T10:00:00+09:00", end: false });
+  f.options.plan = answer([occurrence(), second]);
+  assert.equal((await f.engine().run()).error, "invalid_plan");
+  assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+  assert.deepEqual(f.stats().labels, ["request"]);
+  assert.equal(f.calls.some(call => call.resource?.endsWith("/events")), false);
+});
+
 test("date-only deadlines use native all-day exclusive dates; missing meeting duration is visibly inferred", async t => {
   const f = fixture(t), thread = await new (require("../prototype/ai-reply/calendar/gmail.cjs").Mailbox)(f.google, config).thread("t1");
   const allDay = p.extract(answer([occurrence({ kind: "deadline", start: "2026-11-05", end: "2026-11-06" })]), thread, config, NOW).planned[0];

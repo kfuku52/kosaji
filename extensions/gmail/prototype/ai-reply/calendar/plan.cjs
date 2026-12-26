@@ -66,17 +66,18 @@ function extract(value, thread, config, now) {
   const planned = value.occurrences.map(item => {
     assert(["event", "deadline", "action", "follow_up"].includes(item.kind));
     const title = text(item.title, 200); assert(title);
+    assert(typeof item.timezone === "string");
     const timezone = item.timezone || config.timezone; assert(typeof timezone === "string" && timezone.length <= 100);
     try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { throw new Error("invalid_plan"); }
     const allDay = typeof item.start === "string" && item.start.length === 10;
-    const start = allDay ? date(item.start) : instant(item.start), inferredEnd = !item.end && !allDay;
-    const end = allDay ? date(item.end) : item.end ? instant(item.end) : new Date(Date.parse(start) + 3600000).toISOString();
+    const start = allDay ? date(item.start) : instant(item.start), inferredEnd = item.end === null && !allDay;
+    const end = allDay ? date(item.end) : inferredEnd ? new Date(Date.parse(start) + 3600000).toISOString() : instant(item.end);
     assert(end > start);
     assert(Array.isArray(item.evidence) && item.evidence.length > 0 && item.evidence.length <= 10);
     const evidence = item.evidence.map(e => { const source = thread.messages.find(m => m.id === e.messageId); assert(source && typeof e.text === "string" && e.text.trim().length >= 4 && e.text.length <= 1000 && source.active.includes(e.text)); return source; });
     const links = key => { assert(Array.isArray(item[key]) && item[key].length <= 20); return [...new Set(item[key].map(url => { assert(typeof url === "string" && evidence.some(m => m.urls.includes(url))); return url; }))]; };
-    const joinUrls = links("joinUrls"), eventUrls = links("eventUrls"), location = text(item.location || "", 300);
-    const description = [text(item.summary || "", 600), text(item.instructions || "", 1000), inferredEnd ? "終了時刻は開始から60分として補完。" : "", ...joinUrls.map(u => `参加URL：${u}`), ...eventUrls.map(u => `イベントURL：${u}`)].filter(Boolean).join("\n\n");
+    const joinUrls = links("joinUrls"), eventUrls = links("eventUrls"), location = text(item.location, 300);
+    const description = [text(item.summary, 600), text(item.instructions, 1000), inferredEnd ? "終了時刻は開始から60分として補完。" : "", ...joinUrls.map(u => `参加URL：${u}`), ...eventUrls.map(u => `イベントURL：${u}`)].filter(Boolean).join("\n\n");
     const summary = (item.kind === "deadline" && !title.startsWith("【締切】") ? "【締切】" : item.kind === "action" && !title.startsWith("【対応】") ? "【対応】" : "") + title;
     const fields = { summary, description, location, start: allDay ? { date: start } : { dateTime: start, timeZone: timezone }, end: allDay ? { date: end } : { dateTime: end, timeZone: timezone }, visibility: "private", transparency: allDay && item.kind !== "event" ? "transparent" : "opaque", reminders: { useDefault: true } };
     return { kind: item.kind, start, end, timezone, allDay, fields, sourceUrls: [...joinUrls, ...eventUrls] };
