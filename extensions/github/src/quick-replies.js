@@ -272,6 +272,16 @@
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName !== "sync" || !changes) return;
+        const index = settingsApi.QUICK_REPLIES_INDEX_KEY;
+        const next = changes[index]?.newValue;
+        // An explicitly empty list is complete without any separate body
+        // records. Retire the old buttons before another click can insert one.
+        if (next && settingsApi.readQuickReplySnapshot({ [index]: next })?.replies.length === 0) {
+          settingsRead++;
+          activeReplies = [];
+          removeToolbar();
+          return;
+        }
         if (Object.keys(changes).some(settingsApi.isQuickReplyStorageKey)) {
           loadQuickReplies();
         }

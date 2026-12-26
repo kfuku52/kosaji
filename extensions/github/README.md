@@ -18,6 +18,8 @@ Finish composing text with your input method before choosing a Quick Reply. If G
 
 In settings, choose **Add reply** to focus the new button label. Kosaji waits for text composition to finish before saving. If a label or comment needs attention, **Save** takes you to the field and shows the reply number. Automatic checks leave the cursor where you are typing.
 
+Removing every Quick Reply hides the toolbar as soon as the empty list reaches an open tab. An earlier settings read cannot restore the removed buttons.
+
 Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive. If a read fails or the page stays read-only after syncing, choose **Retry loading settings**.
 
 Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. If Chrome does not acknowledge a save, Kosaji checks the stored replies before continuing. When the page reports a conflict or cannot confirm the save, you can still select and copy your reply text before reloading.

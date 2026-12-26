@@ -444,6 +444,30 @@ test("missing or malformed Sync results cannot replace an empty or customized to
   }
 });
 
+test("an empty Sync index immediately retires visible and focused reply buttons even if a refresh is lost", () => {
+  for (const disabled of [[], { version: 2, replies: [] }]) {
+    const runtime = createRuntime();
+    runtime.runTimers();
+    const index = runtime.context.KosajiGithubSettings.QUICK_REPLIES_INDEX_KEY;
+    const toolbar = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+    const original = toolbar();
+    const reads = [];
+    runtime.context.chrome.storage.sync.get = (_, done) => reads.push(done);
+    runtime.storageListeners[0]({ [index]: { newValue: ["one"] } }, "sync");
+    assert.equal(toolbar() === original, true);
+    const button = original.children[1];
+    runtime.composer.focus = () => runtime.storageListeners[0]({ [index]: { newValue: disabled } }, "sync");
+    button.listeners.click({ isTrusted: true });
+    assert.equal(runtime.composer.value, "draft");
+    assert.equal(toolbar() === null, true);
+    reads[0]({});
+    runtime.runTimers();
+    button.listeners.click({ isTrusted: true });
+    assert.equal(runtime.composer.value, "draft");
+    assert.equal(toolbar() === null, true);
+  }
+});
+
 test("a stale storage read cannot restore replies after disabling the toolbar", () => {
   const runtime = createRuntime({}, "en", false);
   const reads = [];
@@ -453,6 +477,8 @@ test("a stale storage read cannot restore replies after disabling the toolbar", 
   runtime.runTimers();
   assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
   runtime.storageListeners[0]({ [index]: { newValue: [] } }, "sync");
+  assert.equal(reads.length, 1);
+  runtime.storageListeners[0]({ "kosajiGithubQuickReply:old": { oldValue: null } }, "sync");
   reads[1]({ [index]: [] });
   reads[0]({});
   runtime.runTimers();
