@@ -64,7 +64,8 @@
       error.hidden = true;
       return;
     }
-    const current = new Map(Array.isArray(choice.records) ? choice.records.map(item => [item?.key, item]) : []);
+    if (!validChoice(choice)) return offerReview();
+    const current = new Map(choice.records.map(item => [item.key, item]));
     const unchanged = current.size === records.length && records.every(record => {
       const next = current.get(record.key);
       return next && next.title === record.title && next.meetingUrl === record.meetingUrl
@@ -120,6 +121,26 @@
     }
   }
 
+  function validChoice(choice) {
+    if (typeof choice?.id !== "string" || !choice.id || (choiceId !== undefined && choice.id !== choiceId)
+      || (choice.startMs !== undefined && choice.id !== String(choice.startMs))
+      || !Array.isArray(choice.records) || !choice.records.length
+      || (choice.expiresAtMs !== undefined && !Number.isSafeInteger(choice.expiresAtMs))) return false;
+    const keys = new Set();
+    for (const record of choice.records) {
+      if (typeof record?.key !== "string" || !record.key || keys.has(record.key)) return false;
+      keys.add(record.key);
+      const start = typeof record.start === "string" ? Date.parse(record.start) : NaN;
+      if (!Number.isFinite(start) || (record.startMs !== undefined && record.startMs !== start)
+        || (choice.startMs !== undefined && choice.startMs !== start)
+        || (record.endMs !== undefined && (!Number.isSafeInteger(record.endMs) || record.endMs <= start
+          || !Number.isFinite(new Date(record.endMs).getTime())))
+        || (record.title !== undefined && typeof record.title !== "string")
+        || (record.meetingUrl !== undefined && typeof record.meetingUrl !== "string")) return false;
+    }
+    return true;
+  }
+
   async function readChoice() {
     const version = accessVersion;
     retryLoad.hidden = true;
@@ -132,12 +153,7 @@
       }
       const { pendingChoice } = await send("kosaji.getPendingChoice");
       if (version !== accessVersion) return;
-      if (pendingChoice !== null && (!Array.isArray(pendingChoice?.records)
-        || (choiceId !== undefined && pendingChoice.id !== choiceId)
-        || (pendingChoice.expiresAtMs !== undefined && !Number.isSafeInteger(pendingChoice.expiresAtMs))
-        || pendingChoice.records.some(record => !record?.key || !Number.isFinite(Date.parse(record.start))))) {
-        throw requestError();
-      }
+      if (pendingChoice !== null && !validChoice(pendingChoice)) throw requestError();
       render(pendingChoice);
     } catch (caught) {
       if (version === accessVersion) offerReload(caught.message);

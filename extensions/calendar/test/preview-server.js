@@ -108,6 +108,7 @@ const mockChrome = `
   };
   const state = { connected: true, lastSyncAt: now.toISOString(), diagnostics: [] };
   const pendingChoice = {
+    id: String(startMs),
     createdAt: now.toISOString(),
     startMs,
     records: [

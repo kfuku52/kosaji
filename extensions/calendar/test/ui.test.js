@@ -431,6 +431,35 @@ test("stalled chooser reads and actions retire stale buttons and retry only the 
   }
 });
 
+test("a chooser never enables a duplicate, unscoped or inconsistent set of meeting actions", async () => {
+  const startMs = Date.now() + 60_000;
+  const record = { key: "a", title: "Review", startMs, start: new Date(startMs).toISOString(), endMs: startMs + 60_000 };
+  const group = { id: String(startMs), startMs, records: [record] };
+  const invalid = [
+    { ...group, id: undefined }, { ...group, id: "other" }, { ...group, records: [record, { ...record, title: "Other" }] },
+    { ...group, records: [{ ...record, endMs: Number.MAX_SAFE_INTEGER }] },
+    ...[{ key: ["a"] }, { start: [record.start] }, { startMs: startMs + 1 }, { endMs: startMs }, { endMs: "bad" },
+      { title: ["Other"] }, { meetingUrl: 123 }].map(patch => ({ ...group, records: [{ ...record, ...patch }] })),
+    { ...group, startMs: startMs + 1 }
+  ];
+  let index = 0;
+  const { nodes, requests, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice: invalid[index++] || group }));
+  for (let attempt = 0; attempt < invalid.length; attempt++) {
+    assert.equal(nodes.get("choice-list").children.length, 0, String(attempt));
+    assert.equal(nodes.get("retry-load").hidden, false);
+    await nodes.get("skip-all").trigger("click");
+    await nodes.get("retry-load").trigger("click");
+  }
+  assert.equal(nodes.get("choice-list").children.length, 1);
+  const duplicate = { ...group, records: [record, record] };
+  storageChanged({ kosajiCalendarState: { newValue: {
+    connected: true, pendingChoices: { [group.id]: duplicate }
+  } } }, "local");
+  assert.equal(nodes.get("choice-list").children.length, 0);
+  assert.equal(nodes.get("retry-load").textContent, "Review meetings");
+  assert.ok(requests.every(request => request.type === "kosaji.getPendingChoice"));
+});
+
 test("a failed chooser reload clears previous actions and retries only the same group", async () => {
   let reads = 0;
   const { nodes, requests } = await pageHarness("chooser", request => {
@@ -583,7 +612,7 @@ test("a chooser retires changed records until the user reviews the same group", 
     update();
     assert.equal(list.children[0].children.at(-1), original);
     if (change === "membership") choice.records.pop();
-    else choice.records[0][change] = change === "endMs" ? Date.now() + 60_000 : "changed";
+    else choice.records[0][change] = change === "endMs" ? Date.parse(choice.records[0].start) + 60_000 : "changed";
     update();
     assert.equal(list.children.length, 0, change);
     assert.equal(nodes.get("retry-load").textContent, "Review meetings");
