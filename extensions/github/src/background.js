@@ -346,18 +346,18 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       return false;
     }
 
-    if (message?.type === "kosaji-open-quick-reply-settings") {
-      chrome.tabs.create({ url: chrome.runtime.getURL("src/options.html#quick-replies") }, (tab) => {
-        sendResponse({ ok: !chrome.runtime.lastError && Boolean(tab) });
-      });
-      return true;
-    }
-
-    if (message?.type === "kosaji-open-comment-ai-settings" && isCommentAiPage(new URL(sender.url).pathname)) {
-      chrome.tabs.create({ url: chrome.runtime.getURL("src/options.html#comment-ai") }, tab => {
-        sendResponse({ ok: !chrome.runtime.lastError && Boolean(tab) });
-      });
-      return true;
+    const openReplies = message?.type === "kosaji-open-quick-reply-settings";
+    if (openReplies || (message?.type === "kosaji-open-comment-ai-settings" && isCommentAiPage(new URL(sender.url).pathname))) {
+      try {
+        const path = openReplies ? "src/options.html#quick-replies" : "src/options.html#comment-ai";
+        chrome.tabs.create({ url: chrome.runtime.getURL(path) }, tab => {
+          sendResponse({ ok: !chrome.runtime.lastError && Boolean(tab) });
+        });
+        return true;
+      } catch (_error) {
+        sendResponse({ ok: false });
+        return false;
+      }
     }
 
     const downloadRequest = attachmentApi.normalizeDownloadMessage(message);

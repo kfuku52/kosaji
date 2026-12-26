@@ -269,6 +269,20 @@ test("only a trusted sender can open the fixed Quick Replies settings URL", () =
   assert.deepEqual(opened, ["chrome-extension://kosaji-extension-id/src/options.html#quick-replies"]);
 });
 
+test("settings requests report a failed tab creation even if the browser throws", () => {
+  const runtime = loadBackground();
+  runtime.context.chrome.runtime.getURL = file => "chrome-extension://kosaji-extension-id/" + file;
+  const sender = { ...githubSender(), url: "https://github.com/owner/repo/issues/4" };
+  for (const type of ["kosaji-open-quick-reply-settings", "kosaji-open-comment-ai-settings"]) {
+    runtime.context.chrome.tabs = { create() { throw new Error("Unavailable"); } };
+    const result = send(runtime, { type }, sender);
+    assert.equal(result.keepAlive, false);
+    assert.equal(result.response.ok, false);
+    runtime.context.chrome.tabs.create = (_, respond) => respond(undefined);
+    assert.equal(send(runtime, { type }, sender).response.ok, false);
+  }
+});
+
 test("Comment AI settings open from top-level Issue and creation pages", () => {
   const runtime = loadBackground();
   const opened = [];

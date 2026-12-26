@@ -369,6 +369,43 @@ test("the localized settings button opens settings on user activation and leaves
   assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
+test("settings requests recover from lost responses and late failures cannot replace draft warnings", () => {
+  const runtime = createRuntime({}, "ja");
+  const pending = [];
+  runtime.context.chrome.runtime.sendMessage = (_, callback) => pending.push(callback);
+  runtime.runTimers();
+  const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  const settings = toolbar.children.at(-1);
+  const feedback = toolbar.children.at(-2);
+  const click = () => settings.listeners.click({ isTrusted: true });
+  click();
+  click();
+  assert.equal(pending.length, 1);
+  assert.equal(settings.disabled, true);
+  runtime.mutationObservers.at(-1).callback([{ target: settings }]);
+  runtime.runTimers();
+  assert.equal(settings.disabled, false);
+  assert.equal(feedback.textContent, "設定を開けませんでした。");
+  click();
+  pending[0]({ ok: false });
+  assert.equal(settings.disabled, true);
+  assert.equal(feedback.textContent, "");
+  runtime.context.chrome.runtime.lastError = { message: "Unavailable" };
+  pending[1]({ ok: true });
+  runtime.context.chrome.runtime.lastError = null;
+  assert.equal(feedback.textContent, "設定を開けませんでした。");
+  click();
+  runtime.composer.maxLength = 5;
+  toolbar.children[1].listeners.click({ isTrusted: true });
+  pending[2]({ ok: false });
+  assert.match(feedback.textContent, /上限/);
+  assert.equal(settings.disabled, false);
+  runtime.context.chrome.runtime.sendMessage = () => { throw new Error("Extension context invalidated"); };
+  click();
+  assert.equal(feedback.textContent, "設定を開けませんでした。");
+  assert.equal(runtime.composer.value, "draft");
+});
+
 test("the toolbar waits for a complete list and keeps its last valid version during partial sync", () => {
   const index = "kosajiGithubQuickReplyIndex";
   const runtime = createRuntime({ [index]: ["one"] });
@@ -813,6 +850,26 @@ function createCommentAiRuntime({ provider = "codex" } = {}) {
     flush: () => new Promise(setImmediate)
   };
 }
+
+test("Comment AI settings failures stay separate from the generation status and support retry", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const pending = [];
+  runtime.context.chrome.runtime.sendMessage = (_, done) => pending.push(done);
+  runtime.click("Comment AI settings");
+  runtime.click("Comment AI settings");
+  assert.equal(pending.length, 1);
+  runtime.compose("");
+  runtime.setHistory({ missing: true });
+  runtime.click("Draft reply");
+  pending[0]({ ok: false });
+  assert.match(runtime.status(), /could not be read/);
+  assert.ok(runtime.find(runtime.root(), "Could not open settings."));
+  runtime.click("Comment AI settings");
+  pending[1]({ ok: true });
+  assert.equal(runtime.find(runtime.root(), "Could not open settings."), undefined);
+  assert.match(runtime.status(), /could not be read/);
+});
 
 test("Comment AI drafts from visible Issue content and retains request size limits", async () => {
   const runtime = createCommentAiRuntime();

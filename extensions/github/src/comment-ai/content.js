@@ -176,19 +176,17 @@
       stop();
       restorePreview(previous, t("cancelled"));
     });
-    const settings = button("settings", () => {
-      if (!current()) return;
-      try {
-        chrome.runtime.sendMessage({ type: "kosaji-open-comment-ai-settings" }, () => {
-          void chrome.runtime.lastError;
-        });
-      } catch { status.textContent = errorText("host_unavailable"); }
-    });
+    const settingsStatus = node("p");
+    settingsStatus.setAttribute("role", "status");
+    const settings = button("settings", () => settingsAction.open());
+    const settingsAction = composers.createSettingsAction(
+      "kosaji-open-comment-ai-settings", settings, settingsStatus, current
+    );
     if (draft) controls.append(draft);
     controls.append(polish);
     if (suggest) controls.append(suggest);
     controls.append(cancel, settings);
-    root.append(controls, label, status);
+    root.append(controls, label, status, settingsStatus);
     const buttons = Array.from(controls.children);
     let revision = 0;
     let composing = saved.composing ?? false;
@@ -200,7 +198,7 @@
     function intact() {
       return root.isConnected && composer.isConnected && anchor.parentElement === root.parentElement &&
         anchor.contains(composer) && controls.parentElement === root && label.parentElement === root &&
-        guide.parentElement === label && status.parentElement === root &&
+        guide.parentElement === label && status.parentElement === root && settingsStatus.parentElement === root &&
         buttons.every(button => button.parentElement === controls);
     }
 
@@ -432,7 +430,7 @@
       editorState(nextTitle) {
         return { guidance: beforeComposition ?? guide.value, composing, titleComposing: title === nextTitle && titleComposing };
       },
-      refresh() { stop(); dismiss(); status.textContent = ""; render(); },
+      refresh() { stop(); dismiss(); status.textContent = ""; settingsAction.clear(); render(); },
       dispose() {
         stop();
         dismiss();
@@ -440,7 +438,7 @@
           composer.removeEventListener(event, edited);
           title?.removeEventListener(event, edited);
         }
-        for (const child of [controls, label, guide, status, ...buttons]) {
+        for (const child of [controls, label, guide, status, settingsStatus, ...buttons]) {
           if (!root.contains(child)) child.remove();
         }
         root.remove();

@@ -157,6 +157,7 @@
         if (!event.isTrusted || !canInsert()) return;
         // Focusing an editor can synchronously replace or disable it.
         clearLengthWarning();
+        settingsAction.clear();
         quickRepliesApi.insertQuickReply(composer, reply.body, canInsert, () => {
           lengthWarning = feedback;
           composer.addEventListener("input", clearLengthWarning);
@@ -173,16 +174,12 @@
     settingsButton.className = "kosaji-quick-replies__button";
     const settingsLabel = t("quick_replies_settings_button", "Reply settings");
     settingsButton.textContent = settingsLabel;
+    const settingsAction = quickRepliesApi.createSettingsAction(
+      "kosaji-open-quick-reply-settings", settingsButton, feedback, isCurrent
+    );
     settingsButton.addEventListener("click", (event) => {
       event.preventDefault?.();
-      if (!event.isTrusted || !isCurrent()) return;
-      try {
-        chrome.runtime.sendMessage({ type: "kosaji-open-quick-reply-settings" }, () => {
-          void chrome.runtime.lastError;
-        });
-      } catch (_error) {
-        // A GitHub tab left open across an extension reload has a stale context.
-      }
+      if (event.isTrusted) settingsAction.open(clearLengthWarning);
     });
     root.appendChild(settingsButton);
 
@@ -211,7 +208,7 @@
         !button.getAttribute("aria-labelledby") && button.getAttribute("aria-label") === ariaLabel;
     }
     function intact() {
-      return attached() && matchesButton(settingsButton, settingsLabel, null, "", false) &&
+      return attached() && matchesButton(settingsButton, settingsLabel, null, "", settingsAction.pending) &&
         buttons.every((button, index) => {
           const { label } = replies[index];
           return matchesButton(button, label, `${insertLabel}: ${label}`, label, composing.has(composer));

@@ -184,6 +184,40 @@
     return closest(textarea, "fieldset") || textarea;
   }
 
+  function createSettingsAction(type, button, feedback, isCurrent) {
+    let failed = "Could not open settings.";
+    try {
+      failed = chrome.i18n.getMessage("popup_could_not_open_options") || failed;
+    } catch { /* A tab can outlive its extension context. */ }
+    let pending = null;
+    function clear() {
+      if (pending) pending.silent = true;
+      feedback.textContent = "";
+    }
+    function open(onStart) {
+      if (pending || !isCurrent()) return;
+      onStart?.();
+      clear();
+      const attempt = {};
+      pending = attempt;
+      button.disabled = true;
+      function finish(ok) {
+        if (pending !== attempt) return;
+        pending = null;
+        clearTimeout(attempt.timer);
+        button.disabled = false;
+        if (!ok && !attempt.silent && isCurrent()) feedback.textContent = failed;
+      }
+      try {
+        attempt.timer = setTimeout(() => finish(false), 15000);
+        chrome.runtime.sendMessage({ type }, result => finish(!chrome.runtime.lastError && result?.ok === true));
+      } catch {
+        finish(false);
+      }
+    }
+    return { open, clear, get pending() { return Boolean(pending); } };
+  }
+
   function boundedSelection(value, maximum, fallback) {
     const number = Number(value);
     if (!Number.isFinite(number)) return fallback;
@@ -296,6 +330,7 @@
       COMPOSER_SELECTOR,
       EXISTING_COMMENT_SELECTOR,
       containsComposerCandidate,
+      createSettingsAction,
       findCommentComposer,
       findToolbarAnchor,
       exceedsFieldLimit,
