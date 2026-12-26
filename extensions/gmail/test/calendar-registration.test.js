@@ -575,6 +575,34 @@ test("a start that passes during live checks never authorizes a new past event",
   assert.equal((await f.engine().run()).error, "past_only"); assert.equal(f.stats().posts, 0); assert.equal(f.stats().labelWrites, 0);
   assert.equal((await f.engine().run()).error, "past_only");
 });
+test("incomplete Calendar screening pages cannot authorize a new event, including on a live recheck", async t => {
+  for (const page of [{}, { items: "" }, { items: [null] }, { items: [{ id: ["event"] }] },
+    { items: [{ id: "one" }, { id: "one" }] }, { items: [], nextPageToken: 0 }]) {
+    const f = fixture(t);
+    const call = f.google.call;
+    let scans = 0;
+    f.google.call = async (method, resource, params, data) => {
+      if (method === "GET" && resource.endsWith("/events") && params?.timeMin && ++scans === 2) return page;
+      return call(method, resource, params, data);
+    };
+    assert.equal((await f.engine().run()).error, "invalid_calendar");
+    assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+    assert.equal(Object.values(f.store.load().requests)[0].entries[0].state, "prepared");
+    assert.equal((await f.engine().run()).error, null);
+    assert.equal(f.stats().posts, 1);
+  }
+});
+
+test("Calendar event pagination keeps distinct matches and rejects repeated IDs on later pages", async t => {
+  const engine = fixture(t).engine();
+  let second = "two";
+  engine.google.call = async (_method, _resource, params) => params.pageToken === "more"
+    ? { items: [{ id: second }] } : { items: [{ id: "one" }], nextPageToken: "more" };
+  assert.deepEqual(await engine.eventPages({}), [{ id: "one" }, { id: "two" }]);
+  second = "one";
+  await assert.rejects(engine.eventPages({}), /invalid_calendar/);
+});
+
 test("bounded page traversal and post-label spam/trash checks fail closed", async t => {
   const f = fixture(t), engine = f.engine(); engine.eventsRoot = "/events";
   f.google.call = async () => ({ items: [], nextPageToken: "repeated" }); await assert.rejects(engine.eventPages({}), /too_large/);

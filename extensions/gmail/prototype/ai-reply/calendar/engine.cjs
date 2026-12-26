@@ -26,8 +26,23 @@ class Engine {
     catch (error) { if (error.httpStatus === 404 || error.httpStatus === 410) return null; throw error; }
   }
   async eventPages(params) {
-    const result = [], seen = new Set(); let pageToken;
-    do { const page = await this.google.call("GET", this.eventsRoot, { ...params, maxResults: 250, ...(pageToken ? { pageToken } : {}) }); result.push(...(page.items || [])); pageToken = page.nextPageToken; p.assert(result.length <= 5000 && seen.size < 100 && (!pageToken || !seen.has(pageToken)), "too_large"); seen.add(pageToken); } while (pageToken);
+    const result = [], seen = new Set(), ids = new Set(); let pageToken;
+    do {
+      const page = await this.google.call("GET", this.eventsRoot, { ...params, maxResults: 250, ...(pageToken ? { pageToken } : {}) });
+      // A partial response is not evidence that the calendar is clear.
+      // Repeated IDs also make the paginated snapshot ambiguous.
+      p.assert(Array.isArray(page?.items), "invalid_calendar");
+      p.assert(result.length + page.items.length <= 5000 && seen.size < 100, "too_large");
+      for (const event of page.items) {
+        p.assert(typeof event?.id === "string" && event.id.trim() && !ids.has(event.id), "invalid_calendar");
+        ids.add(event.id);
+        result.push(event);
+      }
+      pageToken = page.nextPageToken;
+      p.assert(pageToken === undefined || (typeof pageToken === "string" && pageToken.trim()), "invalid_calendar");
+      p.assert(!seen.has(pageToken), "too_large");
+      seen.add(pageToken);
+    } while (pageToken);
     return result;
   }
   async matchesPayload(entry, event) {

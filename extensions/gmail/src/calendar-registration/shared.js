@@ -20,6 +20,7 @@
     changed_or_cancelled: "同じ予定の変更・取消は手動確認が必要です。", likely_duplicate: "既存予定との同一性を確認してください。", multiple_matches: "一致する既存予定が複数あります。",
     source_changed: "処理開始後にメールの内容・構成が変わりました。", authorization_revoked: "登録依頼のCalendarラベルが外れたか、メールが移動・削除されました。",
     invalid_source: "Gmailのメールまたはラベルを正しく読み取れません。元のメールを確認して再試行してください。",
+    invalid_calendar: "カレンダーの予定一覧を確認できません。時間をおいて再試行してください。",
     plan_changed: "準備済みの登録内容と再抽出結果が異なります。", event_changed: "記録された予定が変更・削除されています。", verification_failed: "登録した予定の再読込・内容検証が完了していません。",
     label_pending: "Calendar登録済み・Gmailラベルの切替未完了。再実行で確認・再開します。", too_large: "安全に処理できるメール量または20予定の上限を超えています。",
     invalid_plan: "AIの抽出結果または根拠を検証できません。", invalid_output: "AI CLIの出力を検証できません。モデルと補助プログラムを確認してください。", model_unavailable: "選択したAIモデルを利用できません。返信ドラフトのモデル設定を変更し、予定登録設定を再保存してください。", cli_missing: "選択したAI CLIが見つかりません。", cli_failed: "AI CLIの認証・実行設定を確認してください。",
