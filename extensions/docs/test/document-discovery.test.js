@@ -298,6 +298,55 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal((await request("extension.listDocuments")).ok, true);
   });
 
+  await t.test("oversized and unread Google responses release their streams without masking the original failure", async () => {
+    const limit = 1024 * 1024;
+    try {
+      for (const [status, declared, code] of [
+        [200, false, "DOCS_RESPONSE_TOO_LARGE"],
+        [200, true, "DOCS_RESPONSE_TOO_LARGE"],
+        [503, false, "DRIVE_API_ERROR"],
+      ]) {
+        let cancelled = 0;
+        const body = new ReadableStream({
+          start(controller) {
+            if (!declared && status === 200) {
+              controller.enqueue(new Uint8Array(limit));
+              controller.enqueue(new Uint8Array(1));
+            }
+          },
+          cancel() { cancelled++; throw new Error("private cancellation failure"); },
+        });
+        fetchOverride = () => new Response(body, { status, headers: declared ? { "content-length": String(limit + 1) } : {} });
+        const result = await request("extension.listDocuments");
+        assert.equal(result.error.code, code);
+        assert.doesNotMatch(JSON.stringify(result), /private/);
+        assert.equal(cancelled, 1);
+        assert.equal(body.locked, false);
+      }
+      const valid = Response.json({ files: [] });
+      fetchOverride = () => valid;
+      assert.equal((await request("extension.listDocuments")).ok, true);
+      assert.equal(valid.body.locked, false);
+      const cleanup = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      fetchOverride = () => new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array(limit + 1)); },
+        cancel() { started.resolve(); return cleanup.promise; },
+      }));
+      const result = request("extension.listDocuments");
+      try {
+        await started.promise;
+        const early = await Promise.race([result, new Promise(resolve => setImmediate(resolve))]);
+        assert.equal(early?.error.code, "DOCS_RESPONSE_TOO_LARGE");
+      } finally {
+        cleanup.resolve();
+        await result;
+      }
+    } finally {
+      fetchOverride = undefined;
+    }
+  });
+
   await t.test("Drive setup and authorization failures return actionable codes without private provider details", async () => {
     for (const [status, reason, code] of [[401, "private", "GOOGLE_AUTH_REQUIRED"],
       [403, "SERVICE_DISABLED", "DRIVE_API_NOT_ENABLED"], [403, "accessNotConfigured", "DRIVE_API_NOT_ENABLED"],

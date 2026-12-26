@@ -770,8 +770,9 @@ async function verifyDocumentAccess(documentId, token, options) {
 async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = DOCS_RESPONSE_LIMIT) {
   const { deadlineAt, signal, ...requestInit } = init;
   const timeout = requestTimeout(deadlineAt === undefined ? DOCS_TIMEOUT_MS : Math.min(DOCS_TIMEOUT_MS, remainingTime(deadlineAt, signal)));
+  let response;
   try {
-    const response = await fetch(url, {
+    response = await fetch(url, {
       ...requestInit,
       signal: signal ? AbortSignal.any([timeout.signal, signal]) : timeout.signal,
       headers: {
@@ -806,7 +807,14 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
     throw codedError("DOCS_API_UNAVAILABLE", `Google ${api} API is unavailable.`);
   } finally {
     timeout.cancel();
+    // Rejected status codes and oversized Content-Length can leave a body unread.
+    if (response?.body && !response.bodyUsed) discardBody(response.body);
   }
+}
+
+function discardBody(stream) {
+  // A slow or failed cancellation must not replace the original API error.
+  try { stream.cancel().catch(() => {}); } catch { /* best effort */ }
 }
 
 async function safeGoogleErrorCode(response, api) {
@@ -918,15 +926,19 @@ async function readBoundedJson(response, limit = DOCS_RESPONSE_LIMIT) {
   const decoder = new TextDecoder();
   let text = "";
   let bytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > limit) {
-      await reader.cancel();
-      throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > limit) {
+        discardBody(reader);
+        throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
+  } finally {
+    reader.releaseLock();
   }
   text += decoder.decode();
   try {
