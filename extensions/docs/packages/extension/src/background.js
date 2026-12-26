@@ -1078,8 +1078,10 @@ async function openPicker() {
     const matches = contexts.filter(context => context.documentId === documentId);
     const existing = matches.find(context => context.chromeTabId === activeTab?.id) ?? matches[0];
     if (existing) {
+      // Discovery is a snapshot. Even a background tab can close or navigate
+      // while another document in this selection is opening.
+      await pinnedDocumentContext(existing, options);
       if (index === 0 && existing.chromeTabId !== activeTab?.id) {
-        await pinnedDocumentContext(existing, options);
         await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
       }
       continue;

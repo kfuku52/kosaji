@@ -128,6 +128,27 @@ test("authorized document discovery and multi-selection preserve exact targets a
     fetchOverride = undefined;
   });
 
+  await t.test("Picker rechecks loaded documents even when their tabs need no activation", async () => {
+    const counts = [created.length, focused.length];
+    const query = chrome.tabs.query;
+    try {
+      for (const tab of [7, 9]) {
+        selected = [first, second, closed];
+        chrome.tabs.query = async filter => {
+          // A tab navigates or closes between discovery and reuse.
+          if (filter.active) contexts.set(tab, tab === 7 ? second : undefined);
+          return query(filter);
+        };
+        const result = await picker();
+        contexts.set(tab, tab === 7 ? first : second);
+        assert.equal(result.code, "DOCUMENT_MISMATCH");
+        assert.deepEqual([created.length, focused.length], counts);
+      }
+    } finally {
+      chrome.tabs.query = query;
+    }
+  });
+
   await t.test("active document checks stay with the tab and document selected before consent", async () => {
     const authorize = () => message("kosaji.authorizeGoogle");
     const before = calls.length;
