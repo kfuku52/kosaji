@@ -40,28 +40,44 @@ function install({ extensionId, home = os.homedir(), node = process.execPath, ex
 }
 
 function verify(registration, extensionId) {
-  const { frame } = require("./github-host.cjs");
+  const { frame, decodeFrame } = require("./github-host.cjs");
   const manifest = JSON.parse(fs.readFileSync(registration, "utf8"));
   const origin = `chrome-extension://${extensionId}/`;
-  if (manifest.name !== api.HOST || !manifest.allowed_origins.includes(origin)) throw new Error("Extension ID is missing from the helper registration.");
+  if (manifest.name !== api.HOST || !Array.isArray(manifest.allowed_origins) || !manifest.allowed_origins.includes(origin)) {
+    throw new Error("Extension ID is missing from the helper registration.");
+  }
   // Like Chrome, keep stdin open until the helper returns its status frame.
   return new Promise((resolve, reject) => {
     const { spawn } = require("node:child_process");
     const child = spawn(manifest.path, [origin], { stdio: ["pipe", "pipe", "ignore"] });
     const failure = new Error("The installed GitHub helper did not respond. Check the Node.js runtime and extension ID.");
     let data = Buffer.alloc(0);
-    const timer = setTimeout(() => child.kill("SIGKILL"), 8000);
-    child.once("error", reject);
+    function fail() {
+      clearTimeout(timer);
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.kill("SIGKILL");
+      reject(failure);
+    }
+    const timer = setTimeout(fail, 8000);
+    child.once("error", fail);
     child.stdin.on("error", () => {});
+    child.stdout.once("error", fail);
     child.stdout.on("data", chunk => {
+      if (data.length + chunk.length > api.MAX_BYTES + 4) { fail(); return; }
       data = Buffer.concat([data, chunk]);
-      if (data.length >= 4 && data.length === 4 + data.readUInt32LE()) child.stdin.end();
+      if (data.length < 4) return;
+      const length = data.readUInt32LE();
+      if (!length || length > api.MAX_BYTES || data.length > length + 4) { fail(); return; }
+      if (data.length === length + 4) child.stdin.end();
     });
     child.once("close", code => {
       clearTimeout(timer);
       try {
-        const result = JSON.parse(data.subarray(4).toString("utf8"));
-        if (code === 0 && result.version === 1 && (result.ok || result.error === "cli_missing")) { resolve(); return; }
+        const result = decodeFrame(data);
+        const valid = result.ok === true && !Object.hasOwn(result, "error") ||
+          result.ok === false && result.error === "cli_missing";
+        if (code === 0 && result.version === 1 && !Object.hasOwn(result, "body") && valid) { resolve(); return; }
       } catch { /* Return a fixed installation error. */ }
       reject(failure);
     });

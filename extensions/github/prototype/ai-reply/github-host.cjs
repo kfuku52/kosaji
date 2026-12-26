@@ -70,6 +70,13 @@ function frame(value) {
   return Buffer.concat([header, json]);
 }
 
+function decodeFrame(bytes) {
+  if (bytes.length < 5 || bytes.length > api.MAX_BYTES + 4 || bytes.readUInt32LE() !== bytes.length - 4) {
+    throw new Error("invalid_request");
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(4)));
+}
+
 function serve(input, output, config, origin) {
   if (!config.extensionIds.some(id => /^[a-p]{32}$/.test(id) && origin === `chrome-extension://${id}/`)) {
     throw new Error("invalid_origin");
@@ -101,7 +108,7 @@ function serve(input, output, config, origin) {
     if (buffer.length < length + 4) return;
     received = true;
     let request;
-    try { request = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(4))); }
+    try { request = decodeFrame(buffer); }
     catch { request = null; }
     buffer = null;
     void reply(request, config, controller.signal).then(send);
@@ -114,7 +121,7 @@ function serve(input, output, config, origin) {
   output.on("error", stop);
 }
 
-module.exports = { reply, frame, serve };
+module.exports = { reply, frame, decodeFrame, serve };
 if (require.main === module) {
   try {
     const config = JSON.parse(fs.readFileSync(path.join(__dirname, "config.json"), "utf8"));
