@@ -10,6 +10,7 @@
     emailComparisonKey,
     isEmail,
     jsonByteLength,
+    normalizeBoolean,
     normalizeEmail,
     normalizeEmailInput,
     normalizeSettings
@@ -450,7 +451,18 @@
 
     try {
       setWriteInProgress(true);
-      const imported = parseSettingsJson(await readFileAsText(file));
+      const beforeRead = savedSettingsSignature;
+      const source = await readFileAsText(file);
+      // Storage events are deferred while the picker result is being read.
+      applyStorageChange(takePendingStorageChange());
+      if (savedSettingsSignature !== beforeRead) {
+        showStatus(t(
+          "copy_rules_import_changed_during_read",
+          "Saved settings changed while reading the file. Review them and import again."
+        ), true);
+        return;
+      }
+      const imported = parseSettingsJson(source);
       const result = sanitizeSettings(imported);
 
       if (result.invalid.length) {
@@ -1270,6 +1282,20 @@
     }
   }
 
+  function hasValidImportFields(value) {
+    const keys = Object.keys(value);
+    if (keys.length && !keys.some(key => Object.hasOwn(DEFAULT_SETTINGS, key))) return false;
+    const validFlag = flag => flag === undefined || normalizeBoolean(flag, null) !== null;
+    if (![value.enabled, value.guardBeforeSend, value.showStatus].every(validFlag)) return false;
+    if (value.rules === undefined) return true;
+    return Array.isArray(value.rules) && value.rules.every(rule =>
+      rule && typeof rule === "object" && !Array.isArray(rule) && validFlag(rule.enabled) &&
+      ["recipient", "recipientType", "accountEmail", "mode"].every(key =>
+        rule[key] === undefined || typeof rule[key] === "string"
+      )
+    );
+  }
+
   function parseSettingsJson(text) {
     const source = String(text ?? "").replace(/^\uFEFF/, "");
     if (!source.trim()) {
@@ -1285,6 +1311,9 @@
 
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error(t("copy_rules_settings_file_not_object", "Settings file must contain a JSON object."));
+    }
+    if (!hasValidImportFields(parsed)) {
+      throw new Error(t("copy_rules_settings_file_invalid_fields", "Check the Copy Rules file format and field types."));
     }
 
     return parsed;

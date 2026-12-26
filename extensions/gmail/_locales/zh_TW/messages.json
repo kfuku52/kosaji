@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "設定檔必須包含有效的 JSON。"
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "請檢查副本/密件副本規則的檔案格式和欄位類型。"
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "讀取檔案時，已儲存的設定發生變更。請檢查設定後重新匯入。"
+  },
   "copy_rules_settings_file_not_object": {
     "message": "設定檔必須包含 JSON 物件。"
   },

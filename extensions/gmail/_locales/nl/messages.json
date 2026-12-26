@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Het instellingenbestand moet geldige JSON bevatten."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Controleer de bestandsindeling en de veldtypen van de CC/BCC-regels."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "De opgeslagen instellingen zijn gewijzigd tijdens het lezen van het bestand. Controleer ze en importeer het bestand opnieuw."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Het instellingenbestand moet een object JSON bevatten."
   },

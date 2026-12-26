@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "设置文件必须包含有效的 JSON。"
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "请检查抄送/密送规则的文件格式和字段类型。"
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "读取文件时已保存的设置发生了变化。请检查设置并重新导入。"
+  },
   "copy_rules_settings_file_not_object": {
     "message": "设置文件必须包含 JSON 对象。"
   },

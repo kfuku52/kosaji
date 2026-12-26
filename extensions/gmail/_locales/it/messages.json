@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Il file delle impostazioni deve contenere JSON valido."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Controlla il formato del file delle regole CC/CCN e i tipi dei campi."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "Le impostazioni salvate sono cambiate durante la lettura del file. Controllale e ripeti l’importazione."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Il file delle impostazioni deve contenere un oggetto JSON."
   },

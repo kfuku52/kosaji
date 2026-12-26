@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "O arquivo de configurações deve conter JSON válido."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Verifique o formato do arquivo de regras de CC/CCO e os tipos dos campos."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "As configurações salvas mudaram durante a leitura do arquivo. Confira as alterações e importe o arquivo novamente."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "O arquivo de configurações deve conter um objeto JSON."
   },

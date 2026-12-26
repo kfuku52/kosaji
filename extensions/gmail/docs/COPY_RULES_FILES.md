@@ -41,10 +41,14 @@ letters, digits, underscores or hyphens.
 
 Missing top-level settings default to `enabled: true`, `guardBeforeSend: false`,
 `showStatus: true`, and an empty rule list. In particular, importing `{}` clears
-the rules. JSON `null` is not a blank field marker; use the explicit values above.
-Import immediately replaces and saves settings, rather than merging. Export a
-backup first. Concurrent changes can require selecting the file again or
-confirming the conflict; read the status message.
+the rules. A nonempty object must contain at least one recognized setting.
+Use strings for addresses, recipient types and modes. Use booleans for switches.
+The importer also accepts 0, 1 and their equivalent string forms. Invalid field
+types such as `"rules": null` stop the import and leave saved rules unchanged.
+
+Import replaces and saves settings immediately. Export a backup first. If
+settings change in another window while the file is being read, the import
+stops. Review the changes before selecting the file again.
 
 The selected file must be at most 65,536 bytes. Separately, the normalized Chrome
 sync entry (including its storage key) must fit the 7,600-byte application limit.

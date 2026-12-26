@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Settings file must contain valid JSON."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Check the Copy Rules file format and field types."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "Saved settings changed while reading the file. Review them and import again."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Settings file must contain a JSON object."
   },

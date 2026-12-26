@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Файл настроек должен содержать действительный JSON."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Проверьте формат файла правил CC/BCC и типы полей."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "Сохранённые настройки изменились во время чтения файла. Проверьте их и повторите импорт."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Файл настроек должен содержать объект JSON."
   },

@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Le fichier de paramètres doit contenir un JSON valide."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Vérifiez le format du fichier de règles CC/CCI et le type des champs."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "Les paramètres enregistrés ont changé pendant la lecture du fichier. Vérifiez-les et relancez l’importation."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Le fichier de paramètres doit contenir un objet JSON."
   },

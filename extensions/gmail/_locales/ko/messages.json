@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "설정 파일에는 유효한 JSON이 포함되어야 합니다."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "참조/숨은참조 규칙 파일 형식과 각 필드의 데이터 유형을 확인하세요."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "파일을 읽는 동안 저장된 설정이 변경되었습니다. 설정을 확인한 후 다시 가져오세요."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "설정 파일에는 JSON 개체가 포함되어야 합니다."
   },

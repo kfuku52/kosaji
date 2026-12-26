@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Die Einstellungsdatei muss gültiges JSON enthalten."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Prüfen Sie das Dateiformat und die Feldtypen der CC/BCC-Regeln."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "Die gespeicherten Einstellungen haben sich beim Lesen der Datei geändert. Prüfen Sie sie und importieren Sie die Datei erneut."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Die Einstellungsdatei muss ein JSON-Objekt enthalten."
   },

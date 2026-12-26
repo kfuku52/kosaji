@@ -473,6 +473,7 @@
     hasActiveAccountDependentRules,
     hasActiveAccountScopedRules,
     jsonByteLength,
+    normalizeBoolean,
     normalizeEmail,
     normalizeEmailInput,
     normalizeSettings,
