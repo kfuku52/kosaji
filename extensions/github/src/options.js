@@ -14,6 +14,7 @@
     "attachment-filename-preservation-enabled"
   );
   const attachmentPermissionStatus = document.getElementById("attachment-permission-status");
+  const removeAccess = document.getElementById("remove-download-permission");
   const quickRepliesList = document.getElementById("quick-replies-list");
   const quickRepliesCount = document.getElementById("quick-replies-count");
   const addQuickReplyButton = document.getElementById("add-quick-reply");
@@ -55,6 +56,7 @@
     !quickRepliesList ||
     !quickRepliesCount ||
     !attachmentPermissionStatus ||
+    !removeAccess ||
     !addQuickReplyButton ||
     !saveButton ||
     !resetButton ||
@@ -219,7 +221,11 @@
     attachmentFilenamePreservation.checked = Boolean(
       settings.attachmentFilenamePreservationEnabled && downloadPermissionGranted
     );
-    setAttachmentStatus(stateText(attachmentFilenamePreservation.checked));
+    const unused = downloadPermissionGranted && !attachmentFilenamePreservation.checked;
+    removeAccess.hidden = !unused;
+    setAttachmentStatus(unused
+      ? t("status_download_permission_remaining", "Off. Chrome still allows download access.")
+      : stateText(attachmentFilenamePreservation.checked), unused);
   }
 
   function render(settings, quickReplies = quickRepliesDraft) {
@@ -270,6 +276,7 @@
     addQuickReplyButton.disabled = fieldsDisabled || quickRepliesDraft.length >= settingsApi.MAX_QUICK_REPLIES;
     saveButton.disabled = unavailable || writeInProgress || !lastSavedSettings;
     resetButton.disabled = unavailable || writeInProgress || !lastSavedSettings;
+    removeAccess.disabled = unavailable || writeInProgress || !lastSavedSettings;
   }
 
   function clearAutoSaveTimer() {
@@ -489,6 +496,24 @@
     } catch (_error) {
       callback(false);
     }
+  }
+
+  function removeUnusedDownloadAccess() {
+    if (unavailable || writeInProgress || !lastSavedSettings || removeAccess.hidden) return;
+    setWriteInProgress(true, true);
+    setAttachmentStatus(t("status_saving", "Saving..."));
+    downloadPermissionApi.removeUnused(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, result => {
+      if (result === "unavailable") {
+        finishAttachmentWrite(false, true, t("status_could_not_load_settings", "Could not load settings."), true);
+      } else if (result === "failed") {
+        finishAttachmentWrite(false, true, t("status_download_permission_remove_failed",
+          "The feature is off, but Chrome could not remove the download permission."), true);
+      } else if (result === "enabled") {
+        finishAttachmentWrite(true, true, stateText(true));
+      } else {
+        finishAttachmentWrite(false, false, stateText(false));
+      }
+    });
   }
 
   function handleAttachmentChanged() {
@@ -976,6 +1001,7 @@
     form.addEventListener("input", handleFormChanged);
     form.addEventListener("change", handleFormChanged);
     attachmentFilenamePreservation.addEventListener("change", handleAttachmentChanged);
+    removeAccess.addEventListener("click", removeUnusedDownloadAccess);
     addQuickReplyButton.addEventListener("click", addQuickReply);
     quickRepliesList.addEventListener("click", handleQuickReplyAction);
     resetButton.addEventListener("click", handleReset);

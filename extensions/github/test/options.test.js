@@ -92,6 +92,7 @@ function runOptionsPage(options = {}) {
     "manual-batch-size": createElement({ type: "number" }),
     "attachment-filename-preservation-enabled": createElement({ type: "checkbox" }),
     "attachment-permission-status": createElement(),
+    "remove-download-permission": createElement({ tagName: "BUTTON" }),
     "quick-replies-list": createElement(),
     "quick-replies-count": createElement(),
     "add-quick-reply": createElement({ tagName: "BUTTON" }),
@@ -450,6 +451,56 @@ test("options page keeps attachment filenames off when permission is denied", ()
   assert.equal(runtime.localSets.length, 0);
   assert.equal(checkbox.checked, false);
   assert.equal(runtime.elements.status.textContent, "Download permission was not granted.");
+});
+
+test("options can remove leftover download access without losing an unsaved reply", () => {
+  const options = { permissionGranted: true, permissionRemoveFails: true };
+  const runtime = runOptionsPage(options);
+  finishLoad(runtime);
+  const { elements, context, localSets, pendingSets } = runtime;
+  const button = elements["remove-download-permission"];
+  assert.equal(button.hidden, false);
+  assert.match(elements["attachment-permission-status"].textContent, /Chrome still allows/);
+  button.listeners.click();
+  assert.match(elements.status.textContent, /could not remove/);
+  assert.equal(button.hidden, false);
+  const draft = quickReplyInput(runtime, 0, "body");
+  draft.value = "Keep these edits.";
+  elements["options-form"].listeners.input({ target: draft });
+  options.permissionRemoveFails = false;
+  button.listeners.click();
+  assert.equal(button.hidden, true);
+  assert.equal(elements["attachment-filename-preservation-enabled"].checked, false);
+  assert.equal(elements["attachment-permission-status"].textContent, "Off");
+  assert.equal(localSets.length, 0);
+  assert.equal(draft.value, "Keep these edits.");
+  latestActiveTimer(runtime).callback();
+  assert.equal(pendingSets.length, 1);
+  assert.equal(context.KosajiGithubSettings.readStoredQuickReplies(runtime.syncValues)[0].body, draft.value);
+});
+
+test("options cleanup keeps access when another tab has just enabled the feature", () => {
+  for (const reread of ["enabled", "unavailable"]) {
+    const runtime = runOptionsPage({ permissionGranted: true });
+    finishLoad(runtime);
+    const { elements, context } = runtime;
+    const button = elements["remove-download-permission"];
+    let resume;
+    let removals = 0;
+    context.chrome.storage.local.get = (key, done) => {
+      resume = () => done(reread === "enabled" ? { [key]: true } : null);
+    };
+    context.chrome.permissions.remove = () => { removals++; };
+    button.listeners.click();
+    assert.equal(button.disabled, true);
+    assert.equal(elements.reset.disabled, true);
+    resume();
+    assert.equal(removals, 0);
+    assert.equal(elements.reset.disabled, false);
+    assert.equal(button.hidden, reread === "enabled");
+    assert.equal(elements["attachment-filename-preservation-enabled"].checked, reread === "enabled");
+    if (reread === "unavailable") assert.match(elements.status.textContent, /Could not load/);
+  }
 });
 
 test("options page auto-saves typed values after a quota-safe debounce", () => {

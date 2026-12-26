@@ -2,6 +2,10 @@
   margin: 0;
 }
 
+#remove-download-permission {
+  margin-top: 10px;
+}
+
 .check-row,
 .field-row {
   display: grid;

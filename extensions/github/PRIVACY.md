@@ -22,7 +22,7 @@ While GitHub is open, Kosaji observes the current page path, the main issue or p
 
 Chrome may sync extension settings between the user's signed-in Chrome browsers when `chrome.storage.sync` is available. That browser-managed synchronization is controlled by Chrome; the Kosaji developer does not receive the synchronized data.
 
-Attachment filename preservation is disabled by default. When the user enables it, Chrome asks for the optional downloads permission (`downloads`). Chrome then exposes download metadata from every website to the extension's download event. Kosaji checks only the original URL locally, immediately ignores anything other than an exact `https://github.com/user-attachments/files/...` URL with a pending filename from a user-activated GitHub link, and never reads downloaded file contents. Disabling the feature removes the optional permission and clears pending filename suggestions.
+Attachment filename preservation is disabled by default. When the user enables it, Chrome asks for the optional downloads permission (`downloads`). Chrome then exposes download metadata from every website to the extension's download event. Kosaji checks only the original URL locally, immediately ignores anything other than an exact `https://github.com/user-attachments/files/...` URL with a pending filename from a user-activated GitHub link, and never reads downloaded file contents. Disabling the feature clears pending filename suggestions and asks Chrome to remove the optional permission. If access remains, the popup and settings show a **Remove download permission** button.
 
 ## Comment AI
 
