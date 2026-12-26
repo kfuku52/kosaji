@@ -10,7 +10,7 @@ Choose **Stop expanding** to stop a manual expansion. GitHub may still display t
 
 Scroll with the mouse wheel, touch or keyboard while the timeline is loading to keep your reading position. Expansion continues without jumping to the latest comment or returning to the linked comment.
 
-If GitHub's remaining count stops decreasing or its Load more control stays disabled for five seconds, Kosaji pauses expansion. Check the timeline and use the manual controls to retry when GitHub is ready.
+If GitHub's remaining count stops decreasing or its Load more control stays disabled for five seconds, Kosaji pauses expansion. The same applies if the count disappears or drops to zero while the control is still present after a load. Check the timeline and use the manual controls to retry when GitHub is ready.
 
 If Chrome cannot load the timeline settings, Kosaji pauses automatic expansion and scrolling. You can still expand items manually. Reload the page to retry the settings check.
 

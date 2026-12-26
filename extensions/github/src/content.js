@@ -749,19 +749,21 @@
     }
 
     // An enabled button may still be processing the preceding click. When
-    // GitHub reports a count, wait for progress before requesting another batch.
-    const awaitingProgress = pendingRemainingItems !== null && remainingItems > 0 &&
-      remainingItems >= pendingRemainingItems;
+    // GitHub reports a count, a missing or zero label alongside a live button
+    // can be an intermediate render, not confirmation of the previous batch.
+    const awaitingProgress = pendingRemainingItems !== null && hasAnyLoadButton &&
+      (remainingItems === null || remainingItems === 0 || remainingItems >= pendingRemainingItems);
     if (pendingLoadButton && (!hasAnyLoadButton || awaitingProgress)) {
       const elapsedMs = Math.max(0, Date.now() - pendingLoadStartedAt);
-      const timeout = remainingItems > 0 ? LOAD_PROGRESS_TIMEOUT_MS : activeSettings.loadDelayMs;
+      const stalled = awaitingProgress || remainingItems > 0;
+      const timeout = stalled ? LOAD_PROGRESS_TIMEOUT_MS : activeSettings.loadDelayMs;
       if (elapsedMs < timeout) {
         setStatus("waiting");
         if (manualOperation) showControlPanel(lastPanelStatus, remainingItems);
         scheduleScan(Math.min(activeSettings.loadDelayMs, timeout - elapsedMs));
         return;
       }
-      if (remainingItems > 0) {
+      if (stalled) {
         pauseExpansion(remainingItems);
         return;
       }

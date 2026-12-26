@@ -582,7 +582,8 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
       },
       querySelectorAll(selector) {
         if (!selector.includes("issue-timeline-load-more")) return [];
-        return [remainingItems > 0 && remainingLabel, activeLoadButton].filter(Boolean);
+        const showCount = remainingItems > 0 || (remainingItems === 0 && activeLoadButton);
+        return [showCount && remainingLabel, activeLoadButton].filter(Boolean);
       }
     },
     location: {
@@ -999,6 +1000,40 @@ test("an unchanged remaining count pauses automatic loading without repeated cli
   ui.all.listeners.click({ isTrusted: true });
   ui.drain(32);
   assert.equal(ui.loadClicks, 2);
+});
+
+test("a missing or zero count while Load more remains cannot confirm a requested batch", () => {
+  for (const temporary of [null, 0]) {
+    const ui = timelineFixture({ count: 180, onLoad() {} });
+    ui.editBatch("50");
+    ui.top.listeners.click({ isTrusted: true });
+    ui.runNextTimer();
+    ui.remainingItems = temporary;
+    ui.runNextTimer();
+    assert.equal(ui.loadClicks, 1);
+    assert.equal(ui.stop.hidden, false);
+    ui.remainingItems = 130;
+    ui.notify();
+    ui.drain();
+    assert.equal(ui.loadClicks, 1);
+    assert.match(ui.status, /requested batch/);
+  }
+});
+
+test("losing the remaining count with a live button pauses instead of repeating automatic requests", () => {
+  for (const temporary of [null, 0]) {
+    const ui = timelineFixture({ count: 180, settings: { timelineLoaderEnabled: true }, onLoad() {} });
+    ui.remainingItems = temporary;
+    ui.drain(32);
+    assert.equal(ui.loadClicks, 1);
+    assert.equal(ui.elapsed, 5000);
+    assert.match(ui.status, /paused/i);
+    ui.remainingItems = 130;
+    ui.notify();
+    ui.drain();
+    assert.equal(ui.loadClicks, 1);
+    assert.equal(ui.all.disabled, false);
+  }
 });
 
 test("manual expansion waits for a slow update instead of clicking a second time", () => {
