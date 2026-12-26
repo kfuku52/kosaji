@@ -328,7 +328,18 @@
     if (action === "connect") get("clientSecret").value = "";
     const current = () => startedAction === actionVersion && (!isStatus || startedStatus === statusVersion)
       && (options || currentThread() === request.threadId);
+    let timer, deadline, settled = false, dispatched = false;
+    const timeout = () => finish({ ok: false, error: "timeout" });
+    const arm = ms => {
+      clearTimeout(timer);
+      deadline = Date.now() + ms;
+      timer = setTimeout(timeout, ms);
+    };
     const finish = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (Date.now() >= deadline) result = { ok: false, error: "timeout" };
       if (!isStatus) setActionPending(false);
       else if (startedStatus === statusVersion) get("refresh").disabled = false;
       if (!current()) return;
@@ -369,7 +380,14 @@
       render(result.calendar);
     };
     const invoke = granted => {
-      if (chrome.runtime.lastError || !granted || !current()) { finish(null); return; }
+      const error = chrome.runtime.lastError;
+      if (settled || dispatched) return;
+      if (options && Date.now() >= deadline) { timeout(); return; }
+      if (error || granted !== true || !current()) { finish(null); return; }
+      dispatched = true;
+      // Allow the bridge its 15-second setup and full native operation window,
+      // then release the UI if Chrome lost the response. Never replay a write.
+      arm(["run", "preview", "connect"].includes(action) ? 680000 : 65000);
       output.textContent = action === "connect" ? t("calendar_allow_the_google_connection_in_your") : t("calendar_checking_calendar_registration_on_your_mac");
       try {
         chrome.runtime.sendMessage({ channel: "kosaji-calendar", request }, result => finish(chrome.runtime.lastError ? null : result));
@@ -377,6 +395,7 @@
     };
     if (!options) invoke(true);
     else {
+      arm(requestPermission ? 600000 : 15000);
       try {
         (requestPermission ? chrome.permissions.request : chrome.permissions.contains)({ permissions: ["nativeMessaging"] }, invoke);
       } catch { finish(null); }

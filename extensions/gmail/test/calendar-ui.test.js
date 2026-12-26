@@ -69,6 +69,7 @@ function ui(options = {}) {
     }
   } }, runtime: { sendMessage(message, cb) { calls.push(message); if (message.channel === "kosaji-calendar-settings") { cb({ ok: true }); return; } if (options.hold && message.request.action !== "status") { pending = cb; return; } cb(options.result || { ok: true, calendar: state() }); } }, permissions: { request(_v, cb) { cb(granted); }, contains(_v, cb) { cb(granted); } } };
   const context = vm.createContext({ document: doc, location: { protocol: options.gmail ? "https:" : "chrome-extension:" }, window: viewport, MutationObserver: class { constructor(fn) { mutation = fn; } observe() {} }, ResizeObserver: class { constructor(fn) { panelResized = fn; } observe() {} }, KosajiCalendar: api, chrome, crypto, KosajiGmailAccountContext: { detectCurrentGmailAccount: () => account }, setInterval(fn) { timer = fn; } });
+  Object.assign(context, { setTimeout() {}, clearTimeout() {}, ...options.clock });
   installUiLocale(context, options.locale);
   runSource("src/calendar-registration/ui.js", context);
   return { get: id => doc.getElementById(`calendar-${id}`), calls, doc, context, timer: () => timer(), setAccount: value => { account = value; }, setThread, headings: () => headings, deny: () => { granted = false; }, complete: result => pending(result), chrome, viewport, savedPositions, resizePanel: () => panelResized(), loadPosition: position => positionLoaded(position), savedVisibility, changeVisibility, loadVisibility: value => visibilityLoaded(value) };
@@ -478,6 +479,67 @@ test("reopening a loading panel ignores old status replies and keeps the newest 
     assert.match(f.get("requests").children[0].textContent, /登録・ラベル確認済み/); assert.equal(f.get("refresh").disabled, false);
   }
 });
+test("stalled Calendar permission checks expire before dispatch and cannot resume an old operation", () => {
+  let now = 0;
+  const timers = new Map(), permissions = [];
+  const f = ui({ locale: "en", clock: {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  } });
+  f.chrome.permissions.request = f.chrome.permissions.contains = (_detail, callback) => permissions.push(callback);
+  const before = f.calls.length;
+  f.timer();
+  assert.deepEqual([...timers.values()], [15000]);
+  now += 15000;
+  permissions.shift()(true);
+  assert.equal(f.get("refresh").disabled, false);
+  assert.match(f.get("status").textContent, /timed out/);
+  f.get("clientSecret").value = "transient";
+  f.get("connect").fire("click");
+  assert.deepEqual([...timers.values()], [600000]);
+  timers.keys().next().value();
+  assert.equal(f.get("connect").disabled, false);
+  f.get("check").fire("click");
+  permissions.shift()(true);
+  assert.equal(f.calls.length, before);
+  assert.equal(f.get("check").disabled, true);
+  permissions.shift()("false");
+  assert.equal(f.calls.length, before);
+  assert.equal(f.get("check").disabled, false);
+  assert.equal(timers.size, 0);
+});
+
+test("Calendar UI releases lost helper replies without retrying or accepting late results", () => {
+  let now = 0;
+  const timers = new Map(), replies = [];
+  const f = ui({ gmail: true, locale: "en", clock: {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  } });
+  f.chrome.runtime.sendMessage = (_message, callback) => replies.push(callback);
+  f.get("refresh").fire("click");
+  assert.deepEqual([...timers.values()], [65000]);
+  timers.keys().next().value();
+  assert.equal(f.get("refresh").disabled, false);
+  f.get("run").fire("click");
+  assert.deepEqual([...timers.values()], [680000]);
+  now += 680000;
+  replies[1]({ ok: true, calendar: state() });
+  assert.match(f.get("status").textContent, /timed out/);
+  assert.equal(f.get("run").disabled, false);
+  f.get("preview").fire("click");
+  replies[0]({ ok: true, calendar: state() });
+  replies[1]({ ok: false, error: "busy" });
+  assert.equal(f.get("run").disabled, true);
+  assert.doesNotMatch(f.get("status").textContent, /owner@example/);
+  assert.equal(replies.length, 3);
+  replies[2]({ ok: true, calendar: state() });
+  assert.equal(f.get("run").disabled, false);
+  assert.equal(timers.size, 0);
+});
+
 test("a slow Calendar status read can complete across polling ticks without being superseded", () => {
   for (const gmail of [false, true]) {
     const f = ui({ gmail }), callbacks = [];

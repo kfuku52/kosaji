@@ -50,6 +50,11 @@ without reloading the rest of the page. **Refresh status** keeps your edits.
 If you type during a reload or the helper cannot be reached, your edits stay
 in the form. Review the saved settings before reapplying your changes.
 
+If Chrome stops responding during a permission check or loses the helper's
+reply, the controls become available again after a timeout. A late reply
+cannot restart the action. Check **Refresh status** and the registration
+records before retrying, since the Mac may have finished the operation.
+
 The helper runs under the logged-in user through
 `com.kosaji.calendar_registration`. It works with Gmail/Chrome closed while the
 Mac is awake and online, and catches up after login or sleep. It does not wake
