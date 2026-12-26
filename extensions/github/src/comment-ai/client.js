@@ -29,8 +29,15 @@
     let port;
     let resolveResult;
     const result = new Promise(resolve => { resolveResult = resolve; });
+    // Cover both worker phases plus delivery, even if the worker disappears
+    // before either its result or a disconnect event reaches this page.
+    const timeoutMs = value.type === "status" ? 20_000 : 210_000;
+    const deadline = Date.now() + timeoutMs;
+    const expire = () => finish({ ok: false, error: "timeout" });
+    const timer = setTimeout(expire, timeoutMs);
 
     function finish(response) {
+      clearTimeout(timer);
       const connection = port;
       port = null;
       resolveResult(response);
@@ -44,7 +51,10 @@
         void chrome.runtime.lastError;
         finish({ ok: false, error: "host_unavailable" });
       });
-      port.onMessage.addListener(finish);
+      port.onMessage.addListener(response => {
+        if (Date.now() >= deadline) expire();
+        else finish(response);
+      });
       port.postMessage({ version: 1, ...value });
     } catch {
       finish({ ok: false, error: "host_unavailable" });

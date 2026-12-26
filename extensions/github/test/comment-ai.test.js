@@ -617,12 +617,42 @@ test("a port disappearing while the result is posted releases its native job", a
   assert.equal(setup.messages[0].error, "native_api_unavailable");
 });
 
-function clientContext(chrome) {
-  const context = vm.createContext({ chrome, TextEncoder });
+function clientContext(chrome, overrides = {}) {
+  const context = vm.createContext({ chrome, TextEncoder, setTimeout, clearTimeout, ...overrides });
   runSource("src/comment-ai/shared.js", context);
   runSource("src/comment-ai/client.js", context);
   return context;
 }
+
+test("a lost Comment AI worker reply releases its port and cannot complete after sleep", async () => {
+  for (const value of [status, request]) {
+    for (const wake of [false, true]) {
+      const transport = port();
+      let now = 0;
+      const timers = new Map();
+      const { KosajiGithubCommentAiClient: client } = clientContext({ runtime: { connect: () => transport } }, {
+        Date: { now: () => now },
+        setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; },
+        clearTimeout: fn => timers.delete(fn)
+      });
+      const job = client.request(value);
+      const delay = value === status ? 20_000 : 210_000;
+      assert.deepEqual([...timers.values()], [delay]);
+      now = delay;
+      if (wake) transport.onMessage.send({ ok: true, body: "Outdated" });
+      else [...timers.keys()][0]();
+      assert.equal((await job.result).error, "timeout");
+      assert.equal(timers.size, 0);
+      assert.equal(transport.disconnected, true);
+      transport.onMessage.send({ ok: true });
+      job.cancel();
+      const retry = client.request(value);
+      transport.onMessage.send(value === status ? { ok: true } : { ok: true, body: "Fresh" });
+      assert.equal((await retry.result).ok, true);
+      assert.equal(timers.size, 0);
+    }
+  }
+});
 
 test("the extension client resolves on response, cancellation and transport failure", async () => {
   const transport = port();
