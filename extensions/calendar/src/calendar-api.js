@@ -44,6 +44,17 @@
     return codedError("CALENDAR_REQUEST_TIMEOUT", "Google Calendar request timed out.");
   }
 
+  function validIdentifier(value) {
+    // URLSearchParams replaces lone surrogates and encodeURIComponent throws on them.
+    return typeof value === "string" && value.length > 0 && value === value.trim()
+      && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(value);
+  }
+
+  function validEventId(value) {
+    // Even encoded dot segments would navigate away from the event resource.
+    return validIdentifier(value) && value !== "." && value !== "..";
+  }
+
   function createClient(options = {}) {
     const chromeApi = options.chromeApi || (
       typeof globalThis === "object" ? globalThis.chrome : undefined
@@ -258,15 +269,15 @@
         if (
           !payload || typeof payload !== "object" || Array.isArray(payload) || payload.error
           || !Array.isArray(items)
-          || typeof nextPageToken !== "string"
+          || (nextPageToken !== "" && !validIdentifier(nextPageToken))
         ) {
           throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned an invalid event page.");
         }
         // Schedule edits can shift page boundaries. Do not choose between
         // versions of the same event when preparing or rechecking an alarm.
         for (const event of items) {
-          if (typeof event?.id !== "string" || !event.id.trim() || seenEventIds.has(event.id)) {
-            throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned a missing or duplicate event ID.");
+          if (!validEventId(event?.id) || event.error || seenEventIds.has(event.id)) {
+            throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned an invalid or duplicate event.");
           }
           seenEventIds.add(event.id);
           events.push(event);
@@ -287,7 +298,7 @@
     }
 
     async function getEvent(eventId, params = {}) {
-      if (typeof eventId !== "string" || !eventId) {
+      if (!validEventId(eventId)) {
         throw codedError("EVENT_ID_REQUIRED", "A calendar event ID is required.");
       }
       const query = new URLSearchParams({
@@ -297,7 +308,7 @@
         `/calendars/primary/events/${encodeURIComponent(eventId)}?${query}`,
         { interactive: params.interactive }
       );
-      if (event?.id !== eventId) {
+      if (event?.id !== eventId || event.error) {
         throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar did not return the requested event.");
       }
       return event;

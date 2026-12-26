@@ -580,6 +580,9 @@ async function assertInvalidPagePreservesSchedule(laterPage) {
 test("an incomplete page cannot replace saved events or hide a simultaneous meeting at launch", () =>
   assertInvalidPagePreservesSchedule(() => ({ items: "invalid" })));
 
+test("an event-level error cannot hide a simultaneous meeting at launch", () =>
+  assertInvalidPagePreservesSchedule(() => ({ items: [{ id: "second", error: { code: 403 } }] })));
+
 test("conflicting versions of one event preserve the schedule and block automatic launch", () =>
   assertInvalidPagePreservesSchedule(first => ({ items: [{ ...first, description: "https://zoom.us/j/987654321" }] })));
 

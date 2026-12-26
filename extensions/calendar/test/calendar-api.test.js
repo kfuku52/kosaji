@@ -157,6 +157,16 @@ test("listEvents never returns a partial schedule after a malformed later page",
   }
 });
 
+test("invalid page tokens cannot change during URL encoding or initiate another request", async () => {
+  for (const nextPageToken of [" ", " next", "next\n", "a\0b", "a\ud800b"]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(),
+      fetchFn: async () => Response.json({ items: [{ id: "first" }], nextPageToken })
+    });
+    await assert.rejects(client.listEvents(), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
+});
+
 test("a single schedule cannot contain two versions of one Calendar event", async () => {
   const first = { id: "event", summary: "Original" };
   const changed = { id: first.id, summary: "Replacement" };
@@ -182,12 +192,25 @@ test("a page with omitted empty items can still lead to a later page", async () 
   assert.equal(pages.length, 0);
 });
 
-test("an event lookup must return the requested event identity", async () => {
-  const client = CalendarApi.createClient({
-    chromeApi: chromeMock(),
-    fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ id: "other" }) })
-  });
-  await assert.rejects(client.getEvent("selected"), { code: "CALENDAR_INVALID_RESPONSE" });
+test("event IDs must survive a round trip through the lookup URL", async () => {
+  for (const id of [".", "..", " ", " padded", "a\tb", "a\0b", "a\udfff"]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(),
+      fetchFn: async () => Response.json({ items: [{ id }] })
+    });
+    await assert.rejects(client.getEvent(id), { code: "EVENT_ID_REQUIRED" });
+    await assert.rejects(client.listEvents(), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
+});
+
+test("an event lookup must return the requested event without an API error", async () => {
+  for (const result of [{ id: "other" }, { id: "selected", error: { code: 403 } }]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(),
+      fetchFn: async () => Response.json(result)
+    });
+    await assert.rejects(client.getEvent("selected"), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
 });
 
 test("a 401 removes the stale token and retries once", async () => {
