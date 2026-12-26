@@ -420,13 +420,60 @@ test("manual run completion wins over status requests started before and during 
     assert.match(f.get("requests").children[0].textContent, /登録・ラベル確認済み/); assert.match(f.get("status").textContent, /待機中/);
   }
 });
-function background() {
+function background(clock = {}) {
   let listener, receive, disconnected, posted, permission = true, result = { ok: true, calendar: state() };
   const replies = [], opened = [], id = "a".repeat(32), chrome = { runtime: { id, onMessage: { addListener(fn) { listener = fn; } }, getURL: p => `chrome-extension://${id}/${p}`, connectNative() { return { onMessage: { addListener(fn) { receive = fn; } }, onDisconnect: { addListener(fn) { disconnected = fn; } }, disconnect() {}, postMessage(req) { posted = req; if (result) receive({ id: req.id, ...result }); } }; } }, tabs: { create(value, cb) { opened.push(value); cb({ id: 1 }); } }, permissions: { contains(_v, cb) { cb(permission); } }, storage: { local: { get(_k, cb) { cb({ [reply.KEY]: reply.settings({ provider: "claude", models: { claude: "sonnet" }, efforts: { claude: "low" }, instructions: "PRIVATE_PREFS" }) }); } } } };
-  runSource("src/calendar-registration/background.js", vm.createContext({ chrome, KosajiCalendar: api, KosajiReplyDraft: reply, URL, setTimeout, clearTimeout }));
+  runSource("src/calendar-registration/background.js", vm.createContext({ chrome, KosajiCalendar: api, KosajiReplyDraft: reply, URL, setTimeout, clearTimeout, ...clock }));
   const call = (action, fields = {}, sender = { id, url: `chrome-extension://${id}/src/options.html`, frameId: 0 }) => listener({ channel: "kosaji-calendar", request: { version: 1, type: "calendar", id: "req", action, ...fields } }, sender, value => replies.push(value));
   return { call, listener, replies, opened, id, chrome, posted: () => posted, result: value => { result = value; }, deny: () => { permission = false; }, disconnect: () => disconnected() };
 }
+test("Calendar bridge setup failures settle once without starting the native helper", () => {
+  const save = { settings: config, revision: 0, ai: { provider: "codex", model: "", effort: "" } };
+  const reject = () => { throw new Error("private Chrome detail"); };
+  for (const fail of ["permission", "denied", "read", "missing", "invalid", "settings", "lastError"]) {
+    const f = background();
+    if (fail === "permission") f.chrome.permissions.contains = reject;
+    else if (fail === "denied") f.chrome.permissions.contains = (_key, done) => done("true");
+    else if (fail === "read") f.chrome.storage.local.get = reject;
+    else f.chrome.storage.local.get = (_key, done) => {
+      if (fail === "lastError") f.chrome.runtime.lastError = { message: "private Chrome detail" };
+      done(fail === "missing" ? undefined : fail === "invalid" ? [] :
+        fail === "settings" ? { get [reply.KEY]() { return reject(); } } : {});
+    };
+    f.call("save", save);
+    assert.equal(f.replies.length, 1, fail);
+    assert.equal(f.replies[0].error, ["permission", "denied"].includes(fail) ? "helper_unavailable" : "storage_failed", fail);
+    assert.equal(f.posted(), undefined);
+    assert.doesNotMatch(JSON.stringify(f.replies), /private Chrome/);
+  }
+});
+test("late Calendar permission, storage and native callbacks cannot restart a timed out operation", () => {
+  for (const stage of ["permission", "storage", "native"]) {
+    let resume, now = 0;
+    const timers = new Map();
+    const f = background({
+      setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+      Date: { now: () => now }
+    });
+    if (stage === "permission") f.chrome.permissions.contains = (_v, cb) => { resume = () => cb(true); };
+    if (stage === "storage") f.chrome.storage.local.get = (_v, cb) => { resume = () => cb({}); };
+    if (stage === "native") f.result(null);
+    if (stage === "storage") f.call("save", { settings: config, revision: 0, ai: { provider: "codex", model: "", effort: "" } });
+    else f.call("run");
+    assert.equal(timers.size, 1, stage);
+    const [[expire, ms]] = timers;
+    assert.equal(ms, stage === "native" ? 660000 : 15000);
+    now = ms + 1;
+    if (stage === "storage") resume();
+    else expire();
+    assert.equal(f.replies[0].error, "timeout");
+    if (stage === "native") f.disconnect();
+    else { resume(); assert.equal(f.posted(), undefined); }
+    assert.equal(f.replies.length, 1);
+    assert.equal(timers.size, 0);
+  }
+});
 test("the Calendar bridge keeps unrelated receipts and accounts out of Gmail replies", () => {
   const f = background(), gmail = { id: f.id, url: "https://mail.google.com/mail/u/0/", frameId: 0 };
   const request = { expectedAccount: config.account.toUpperCase(), threadId: "a1" };
