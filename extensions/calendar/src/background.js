@@ -313,8 +313,9 @@ async function loadState() {
 }
 
 async function saveState(state) {
-  const normalized = normalizeState(state);
-  await writeRetainedState(pruneStateForRetention(normalized, Date.now()));
+  const retention = pruneStateForRetention(normalizeState(state), Date.now());
+  await writeRetainedState(retention);
+  return retention.state;
 }
 
 async function writeRetainedState({ state, expiredChoiceIds }) {
@@ -422,7 +423,7 @@ function eventCacheIsExpired(state, nowMs) {
   return (
     !lastSyncMs
     || lastSyncMs > nowMs + CACHE_FRESHNESS_MS
-    || nowMs - lastSyncMs > CACHE_RETENTION_MS
+    || nowMs - lastSyncMs >= CACHE_RETENTION_MS
   );
 }
 
@@ -501,7 +502,7 @@ function pruneStateForRetention(state, nowMs) {
   const diagnostics = state.diagnostics
     .filter((entry) => {
       const atMs = entry && timestampMs(entry.at);
-      return atMs >= diagnosticCutoff && atMs <= nowMs + CACHE_FRESHNESS_MS;
+      return atMs > diagnosticCutoff && atMs <= nowMs + CACHE_FRESHNESS_MS;
     })
     .slice(-HISTORY_LIMIT);
   if (diagnostics.length !== state.diagnostics.length) {
@@ -628,13 +629,7 @@ async function refreshSchedule(interactive) {
       state.diagnostics,
       diagnosticEntry("sync", "failed", null, error)
     );
-    if (eventCacheIsExpired(state, Date.now())) {
-      state.events = [];
-      state.scheduled = {};
-      state.launchClaims = {};
-      setChoices(state, {});
-      await clearMeetingAlarms();
-    } else if (previousSchedule) {
+    if (previousSchedule && !eventCacheIsExpired(state, Date.now())) {
       if (!state.connected || !settings.meetingLaunchEnabled || Settings.isPaused(settings, new Date())) {
         state.scheduled = {};
       }
@@ -646,7 +641,10 @@ async function refreshSchedule(interactive) {
         );
       }
     }
-    await saveState(state);
+    // Keep the previous choice IDs until the retention write has committed
+    // so it can dismiss their notifications even if alarm cleanup fails.
+    state = await saveState(state);
+    if (eventCacheIsExpired(state, Date.now())) await clearMeetingAlarms();
     await updateBadge(state, settings);
     if (interactive || (error && error.code !== "AUTH_REQUIRED")) {
       throw error;

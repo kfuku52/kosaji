@@ -1508,6 +1508,30 @@ test("expired calendar cache and meeting choices are removed from local state", 
   assert.equal(state.lastSyncAt, oldSync);
 });
 
+test("a failed refresh crossing the 24-hour cutoff also removes the pending prompt", async () => {
+  for (const [extraMs, cleanupFails] of [[0, false], [1, false], [1, true]]) {
+    const first = futureEvent();
+    const second = { ...first, id: "second" };
+    const options = { nowMs: Date.now(), listedEvents: [first, second], eventById: { [first.id]: first } };
+    const harness = await createHarness(options);
+    await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+    const before = await harness.getState();
+    before.lastSyncAt = new Date(options.nowMs - 24 * 60 * 60_000 + 1000).toISOString();
+    await harness.setState(before);
+    assert.equal(harness.notifications.size, 1);
+    options.listFailureStatus = 403;
+    options.onListRequest = () => { options.nowMs += 1000 + extraMs; };
+    if (cleanupFails) harness.failNextAlarmRead();
+    const response = await harness.send({ type: "kosaji.refresh" });
+    if (cleanupFails) assert.match(response.message, /Alarm read failed/);
+    else assert.equal(response.code, "CALENDAR_ACCESS_DENIED");
+    assert.equal(harness.notifications.size, 0);
+    const after = await harness.getState();
+    assert.deepEqual(after.events, []);
+    assert.equal(after.pendingChoice, null);
+  }
+});
+
 test("a meeting choice expires after two hours even while the event cache is current", async () => {
   const listed = futureEvent();
   const harness = await createHarness({
@@ -1574,6 +1598,7 @@ test("an updated conflict group cannot resurrect a prompt that expired during sy
 test("diagnostic retention removes expired and implausibly future records", async () => {
   const now = Date.now();
   const harness = await createHarness({
+    nowMs: now,
     localState: {
       connected: false,
       authorizationDisabled: true,
@@ -1588,6 +1613,7 @@ test("diagnostic retention removes expired and implausibly future records", asyn
       pendingChoice: null,
       diagnostics: [
         { at: new Date(now - (31 * 24 * 60 * 60_000)).toISOString(), outcome: "old" },
+        { at: new Date(now - (30 * 24 * 60 * 60_000)).toISOString(), outcome: "cutoff" },
         { at: new Date(now).toISOString(), outcome: "current" },
         { at: new Date(now + (5 * 60_000)).toISOString(), outcome: "future" }
       ]
