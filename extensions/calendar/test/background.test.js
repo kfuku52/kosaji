@@ -127,6 +127,9 @@ async function createHarness(options = {}) {
       }
     },
     notifications: {
+      async getAll() {
+        return Object.fromEntries([...notifications.keys()].map(id => [id, true]));
+      },
       clear(id, callback) {
         const existed = notifications.delete(id);
         if (callback) {
@@ -406,15 +409,40 @@ test("disconnect intent remains durable when alarm or token cleanup fails", asyn
     const options = { listedEvents: [event], eventById: { [event.id]: event } };
     const harness = await createHarness(options);
     const alarm = Object.keys((await harness.getState()).scheduled)[0];
+    harness.notifications.set("kosaji.conflict.100", {});
+    harness.notifications.set("kosaji.change.123", {});
+    harness.notifications.set("other", {});
     if (failure === "alarms") harness.failNextAlarmRead();
     else options.clearTokensFailure = true;
     assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, false);
     assert.equal((await harness.getState()).authorizationDisabled, true);
+    assert.deepEqual([...harness.notifications.keys()], ["other"]);
+    if (failure === "tokens") assert.equal(harness.alarms.has(alarm), false);
+    assert.equal(harness.alarms.has("kosaji.calendar.sync"), true);
     await harness.fireAlarm(alarm);
     await harness.fireAlarm("kosaji.calendar.sync");
     assert.equal(harness.tabs.length, 0);
     assert.equal((await harness.getState()).connected, false);
   }
+});
+
+test("a failed explicit reconnect cannot silently re-enable background synchronization", async () => {
+  const options = { listedEvents: [futureEvent()] };
+  const harness = await createHarness(options);
+  assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, true);
+  options.listFailureStatus = 403;
+  assert.equal((await harness.send({ type: "kosaji.authorize" })).ok, false);
+  options.listFailureStatus = 0;
+  const calls = harness.listRequestCount;
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal(harness.listRequestCount, calls);
+  const state = await harness.getState();
+  assert.equal(state.authorizationDisabled, true);
+  assert.equal(state.events.length, 0);
+  const restarted = await createHarness({ ...options, localState: state });
+  assert.equal(restarted.listRequestCount, 0);
+  assert.equal((await restarted.send({ type: "kosaji.authorize" })).connected, true);
+  assert.equal((await restarted.getState()).events.length, 1);
 });
 
 test("alarm conflict detection uses the current Calendar group, including new meetings", async () => {

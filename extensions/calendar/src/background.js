@@ -896,9 +896,7 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.authorize") {
-    const state = await loadState();
-    state.authorizationDisabled = false;
-    await saveState(state);
+    // Only a successful interactive refresh may undo an explicit disconnect.
     await refreshSchedule(true);
     return getDashboard();
   }
@@ -1074,9 +1072,24 @@ async function disconnect() {
   const state = emptyState();
   state.authorizationDisabled = true;
   await saveState(state);
-  await updateBadge(state, await loadSettings());
-  await calendar.disconnect();
-  await clearMeetingAlarms();
+  recentManualLaunches.clear();
+  lastChoicePageId = null;
+  // Finish independent cleanup before allowing another queued sign-in.
+  const results = await Promise.allSettled([
+    calendar.disconnect(),
+    clearMeetingAlarms(),
+    clearMeetingNotifications(),
+    updateBadge(state, Settings.DEFAULT_SETTINGS)
+  ]);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
+}
+
+async function clearMeetingNotifications() {
+  const notifications = await chrome.notifications.getAll();
+  await Promise.all(Object.keys(notifications)
+    .filter(id => id.startsWith(CONFLICT_NOTIFICATION_PREFIX) || id.startsWith(CHANGE_NOTIFICATION_PREFIX))
+    .map(clearNotification));
 }
 
 async function exportDiagnostics() {
