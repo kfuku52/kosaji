@@ -1071,6 +1071,43 @@ test("stale and copied hold attributes cannot hide messages outside the Load que
   assert.equal(replacement.getAttribute(heldAttribute), null);
 });
 
+test("the Gmail hold queue only uses its own Load button and leaves page markup untouched", () => {
+  const { document, insert } = createInboxWithHold();
+  const foreign = document.body.appendChild(new FakeElement("div"));
+  foreign.setAttribute("data-kosaji-inbox-guard-new-row-bar", "true");
+  const label = foreign.appendChild(new FakeElement("span"));
+  label.setAttribute("data-kosaji-inbox-guard-new-row-count", "true");
+  label.textContent = "Unrelated";
+  const first = insert("first");
+  const button = document.querySelector(loadSelector);
+  assert.ok(button);
+  assert.equal(label.textContent, "Unrelated");
+  button.listeners.click();
+  assert.equal(first.getAttribute(heldAttribute), null);
+  assert.equal(foreign.isConnected, true);
+  const second = insert("second");
+  button.listeners.click();
+  assert.equal(second.getAttribute(heldAttribute), "true");
+  document.querySelector(loadSelector).listeners.click();
+  assert.equal(second.getAttribute(heldAttribute), null);
+});
+
+test("held mail becomes visible if Gmail removes the Load controls", () => {
+  for (const selector of [barSelector, loadSelector, countSelector]) {
+    const { document, insert, observe, runtime } = createInboxWithHold();
+    const first = insert("first");
+    const bar = document.querySelector(barSelector);
+    assert.equal(runtime.observers[0].target.contains(bar), true);
+    const control = document.querySelector(selector);
+    control.remove();
+    observe({ removedNodes: [control] });
+    assert.equal(first.getAttribute(heldAttribute), null);
+    assert.equal(document.querySelector(barSelector), null);
+    assert.equal(insert("second").getAttribute(heldAttribute), "true");
+    assert.ok(document.querySelector(loadSelector));
+  }
+});
+
 test("content holds newly inserted top inbox rows until load is clicked", () => {
   const document = createDocument();
   const firstRow = createMessageRow("old-1");

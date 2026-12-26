@@ -23,8 +23,6 @@
 
   const TOAST_SELECTOR = "[data-kosaji-inbox-guard-toast=\"true\"]";
   const NOTIFICATION_STACK_SELECTOR = "[data-kosaji-notification-stack=\"true\"]";
-  const NEW_ROW_HOLD_BAR_SELECTOR = "[data-kosaji-inbox-guard-new-row-bar=\"true\"]";
-  const NEW_ROW_HOLD_COUNT_SELECTOR = "[data-kosaji-inbox-guard-new-row-count=\"true\"]";
   const ACTIVITY_INDICATOR_SELECTOR = "[data-kosaji-inbox-guard-activity-indicator=\"true\"]";
   const HELD_NEW_ROW_ATTRIBUTE = "data-kosaji-inbox-guard-held-new-row";
   const MESSAGE_ROW_SELECTOR = [
@@ -1255,23 +1253,17 @@
       return true;
     }
 
-    const bar = ensureNewRowHoldBar();
-
-    if (!bar) {
-      return false;
-    }
+    const controls = ensureNewRowHoldBar();
+    if (!controls) return false;
 
     try {
-      const countNode = bar.querySelector(NEW_ROW_HOLD_COUNT_SELECTOR);
-
-      if (countNode) {
-        const count = heldNewRows.size;
-        const label = count === 1
-          ? t("inbox_one_new_message_hidden", "1 new message hidden")
-          : t("inbox_new_messages_hidden", `${count} new messages hidden`, [String(count)]);
-        if (countNode.textContent !== label) countNode.textContent = label;
-      }
-
+      const count = heldNewRows.size;
+      const label = count === 1
+        ? t("inbox_one_new_message_hidden", "1 new message hidden")
+        : t("inbox_new_messages_hidden", `${count} new messages hidden`, [String(count)]);
+      // The bar lives inside the observed body. Avoid triggering the observer
+      // again when the count has not changed.
+      if (controls.count.textContent !== label) controls.count.textContent = label;
       return true;
     } catch (_error) {
       return false;
@@ -1280,15 +1272,12 @@
 
   function ensureNewRowHoldBar() {
     try {
-      if (newRowHoldBar && isNodeConnected(newRowHoldBar)) {
-        return newRowHoldBar;
-      }
-
-      const existing = document.querySelector(NEW_ROW_HOLD_BAR_SELECTOR);
-
-      if (existing) {
-        newRowHoldBar = existing;
-        return newRowHoldBar;
+      if (newRowHoldBar) {
+        const { bar, count, loadButton } = newRowHoldBar;
+        // If Gmail redraws the controls, reveal the mail rather than leaving
+        // it hidden behind a detached button or adopting unrelated markup.
+        return bar.parentNode === document.body && count.parentNode === bar
+          && loadButton.parentNode === bar && !loadButton.disabled ? newRowHoldBar : null;
       }
 
       const bar = document.createElement("div");
@@ -1307,11 +1296,14 @@
         return null;
       }
 
-      loadButton.addEventListener("click", handleLoadHeldRowsClick);
+      loadButton.addEventListener("click", event => {
+        if (newRowHoldBar?.loadButton === loadButton && loadButton.parentNode === bar
+          && bar.parentNode === document.body) handleLoadHeldRowsClick(event);
+      });
       bar.appendChild(count);
       bar.appendChild(loadButton);
-      document.documentElement.appendChild(bar);
-      newRowHoldBar = bar;
+      document.body.appendChild(bar);
+      newRowHoldBar = { bar, count, loadButton };
       return newRowHoldBar;
     } catch (_error) {
       newRowHoldBar = null;
@@ -1320,7 +1312,7 @@
   }
 
   function removeNewRowHoldBar() {
-    const bar = newRowHoldBar;
+    const bar = newRowHoldBar?.bar;
     newRowHoldBar = null;
 
     if (!bar) {
