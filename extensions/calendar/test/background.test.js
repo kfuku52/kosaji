@@ -1154,11 +1154,16 @@ test("a passive dashboard read enforces retention without triggering another Cal
 });
 
 test("dashboard refresh failure returns connected cached data and a visible error consistently", async () => {
-  const event = futureEvent();
-  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const nowMs = new Date(2026, 5, 15, 23, 45).getTime();
+  const listedEvents = [5, 30].map(minutes => futureEvent({
+    id: "cached-" + minutes,
+    start: { dateTime: new Date(nowMs + minutes * 60_000).toISOString() },
+    end: { dateTime: new Date(nowMs + (minutes + 30) * 60_000).toISOString() }
+  }));
+  const options = { nowMs, listedEvents };
   const harness = await createHarness(options);
   const state = await harness.getState();
-  state.lastSyncAt = state.lastSyncAttemptAt = new Date(Date.now() - 300_000).toISOString();
+  state.lastSyncAt = state.lastSyncAttemptAt = new Date(nowMs - 300_000).toISOString();
   await harness.setState(state);
   options.listFailureStatus = 503;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1166,6 +1171,7 @@ test("dashboard refresh failure returns connected cached data and a visible erro
     assert.equal(response.ok, true);
     assert.equal(response.connected, true);
     assert.equal(response.deck.events.length, 1);
+    assert.equal(response.deck.nextEvent.id, "cached-5");
     assert.ok(response.lastSyncError);
   }
 });
@@ -1332,12 +1338,14 @@ test("a Calendar refresh failure reports persisted settings and supports reverti
 
 test("manual Join can reopen a meeting after the click debounce", async () => {
   const event = futureEvent();
-  const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+  const options = { nowMs: Date.now(), listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
   const request = { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) };
   assert.equal((await harness.send(request)).ok, true);
+  options.nowMs += 1_999;
   assert.equal((await harness.send(request)).ok, true);
   assert.equal(harness.tabs.length, 1);
-  await new Promise((resolve) => setTimeout(resolve, 2100));
+  options.nowMs += 1;
   assert.equal((await harness.send(request)).ok, true);
   assert.equal(harness.tabs.length, 2);
   await harness.fireAlarm("kosaji.calendar.sync");
@@ -2354,24 +2362,28 @@ test("an automatic launch stays skipped when Calendar re-check fails", async () 
 });
 
 test("an automatic launch that becomes too late during re-check stays closed", async () => {
-  const start = new Date(Date.now() + 150);
+  const start = new Date(Date.now() + 60_000);
   const listed = futureEvent({
     start: { dateTime: start.toISOString() },
     end: { dateTime: new Date(start.getTime() + 30 * 60_000).toISOString() }
   });
   const gate = deferred();
-  const harness = await createHarness({
+  const options = {
+    nowMs: start.getTime() - 1_000,
     listedEvents: [listed],
     eventById: { [listed.id]: listed },
     getEventGate: gate,
     syncSettings: { maximumLateMinutes: 0 }
-  });
+  };
+  const harness = await createHarness(options);
   const meetingAlarm = [...harness.alarms.keys()].find(
     (name) => name.startsWith("kosaji.meeting.")
   );
 
   const firing = harness.fireAlarm(meetingAlarm);
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(harness.getEventCalls, [listed.id]);
+  options.nowMs = start.getTime() + 1;
   harness.releaseGetEventGate();
   await firing;
 
