@@ -201,10 +201,12 @@ export class GoogleDocsIntegration {
         context,
         { type: "kosaji.canInsertField" },
       );
-      return editorConfirmed(response) && response.canInsert === true;
+      if (!editorConfirmed(response) || response.canInsert !== true) return false;
     } catch {
       return false;
     }
+    await this.getContext();
+    return true;
   }
 
   async getDocumentData() {

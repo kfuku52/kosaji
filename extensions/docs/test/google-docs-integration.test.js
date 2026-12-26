@@ -1242,6 +1242,17 @@ test("requires a real DOM selection for Field.select", async () => {
   );
 });
 
+test("a ready cursor from a tab that navigated during the probe cannot authorize insertion", async () => {
+  let current = { documentId, chromeTabId: 7 };
+  const harness = chromeHarness({ async sendMessage() {
+    current = { documentId: "1OtherDocumentXX", chromeTabId: 7 };
+    return { ok: true, canInsert: true };
+  } });
+  const { adapter } = integration({ harness, getContext: async () => current });
+  await assert.rejects(adapter.execute("Document.canInsertField", [documentId]), { code: "DOCUMENT_MISMATCH" });
+  assert.equal(adapter.session.current, undefined);
+});
+
 test("returns false when the editor cannot accept an active field", async () => {
   const harness = chromeHarness({
     async sendMessage() {
