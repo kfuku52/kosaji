@@ -281,7 +281,7 @@
     renderNext(todayDeckEnabled ? deck.nextEvent : null, guardEnabled, launchEnabled);
     renderGuard(deck.alerts || [], guardEnabled);
     renderUpcoming(todayDeckEnabled ? deck.events || [] : [], guardEnabled);
-    scheduleDeckRefresh(deck);
+    scheduleDeckRefresh(deck, value.settings);
   }
 
   function stopDeckTimer() {
@@ -289,7 +289,7 @@
     deckTimer = null;
   }
 
-  function scheduleDeckRefresh(deck) {
+  function scheduleDeckRefresh(deck, settings) {
     const snapshot = Date.parse(deck.now);
     if (!Number.isFinite(snapshot)) return;
     // A shorter overlapping meeting may finish before the one on the Next card.
@@ -298,15 +298,27 @@
     for (const event of deck.events || []) {
       if (event.endMs > snapshot && event.endMs < boundary) boundary = event.endMs;
     }
+    // A gap still qualifies at exactly the minimum. Its count can change
+    // between meetings without any change to the cached calendar.
+    const minimum = (settings?.minimumFreeBlockMinutes ?? KosajiCalendarSettings.DEFAULT_SETTINGS.minimumFreeBlockMinutes) * 60_000;
+    const expiries = deck.freeBlocks.map(block => Date.parse(block.end) - minimum + 1);
+    function schedule() {
+      const now = Date.now();
+      const remaining = expiries.filter(expiry => expiry > now);
+      elements.freeCount.textContent = String(remaining.length);
+      const next = Math.min(boundary, remaining[0] ?? boundary);
+      deckTimer = setTimeout(refresh, Math.max(0, next - now));
+    }
     function refresh() {
       if (busy) {
         deckTimer = setTimeout(refresh, 1000);
         return;
       }
       deckTimer = null;
+      if (Date.now() < boundary) return schedule();
       return load();
     }
-    deckTimer = setTimeout(refresh, Math.max(0, boundary - Date.now()));
+    schedule();
   }
 
   function eventTitle(event) {

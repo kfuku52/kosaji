@@ -686,6 +686,35 @@ test("overnight meetings show the other date and an ongoing status on both sides
   assert.ok(nodes.get("guard-list").children[0].children[0].textContent.startsWith(dated.format(start)));
 });
 
+test("the popup drops free blocks only after the remaining time falls below the minimum", async () => {
+  let now = new Date(2026, 9, 23, 9).getTime();
+  const pending = new Map();
+  const clock = {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
+    clearTimeout(callback) { pending.delete(callback); }
+  };
+  const settings = { ...Settings.DEFAULT_SETTINGS, minimumFreeBlockMinutes: 25, workingDayEnd: "09:30" };
+  const { nodes, requests, storageChanged } = await pageHarness("popup", () => dashboard({
+    settings, lastSyncAt: null, deck: Core.buildTodayDeck([], new Date(now), settings)
+  }), undefined, clock);
+  const count = nodes.get("free-count");
+  assert.equal(count.textContent, "1");
+  assert.equal(pending.size, 1);
+  const [[callback, delay]] = pending;
+  assert.equal(delay, 5 * 60_000 + 1);
+  now += delay - 1;
+  assert.equal(Core.buildTodayDeck([], new Date(now), settings).freeBlocks.length, 1);
+  pending.delete(callback);
+  now += 1;
+  await callback();
+  assert.equal(count.textContent, "0");
+  assert.equal(requests.length, 1);
+  assert.deepEqual([...pending.values()], [new Date(2026, 9, 24).getTime() - now]);
+  storageChanged({ kosajiCalendarState: { newValue: { authorizationDisabled: true } } }, "local");
+  assert.equal(pending.size, 0);
+});
+
 test("an open popup updates at each meeting end and at local midnight without polling", async () => {
   let now = new Date(2026, 9, 23, 23, 55).getTime();
   const pending = new Map();
