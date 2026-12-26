@@ -187,6 +187,11 @@ async function main() {
     await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), "ambiguous composers");
     await issue.evaluate("document.querySelectorAll('textarea')[1].remove()");
     await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies')"), "one composer remains");
+    await issue.evaluate(`window.movedReply = document.querySelector('#kosaji-quick-replies button');
+      document.querySelector('textarea').addEventListener('focus', () => document.body.append(window.movedReply), { once: true })`);
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "", "moved buttons cannot edit the composer");
+    await waitFor(() => issue.evaluate("!window.movedReply.isConnected && !!document.querySelector('form > #kosaji-quick-replies button')"), "repair a partially removed toolbar");
     for (const attribute of ["inert", "aria-disabled", "aria-hidden"]) {
       await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', 'true')`);
       await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${attribute}`);

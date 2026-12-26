@@ -472,6 +472,55 @@ test("GitHub removing the injected toolbar causes an idempotent remount", () => 
   assert.notEqual(nextToolbar, firstToolbar);
 });
 
+test("moved or partially replaced quick reply controls are inert until a complete toolbar returns", () => {
+  for (const change of ["toolbar", "reply", "settings", "replacement", "during focus"]) {
+    const runtime = createRuntime();
+    const messages = [];
+    runtime.context.chrome.runtime.sendMessage = message => messages.push(message.type);
+    runtime.runTimers();
+    const find = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+    const original = find(), reply = original.children[1], settings = original.children.at(-1);
+    const other = new FakeElement("aside");
+    runtime.documentRoot.appendChild(other);
+    function displace() {
+      const target = change === "toolbar" ? original : change === "settings" ? settings : reply;
+      target.remove();
+      other.appendChild(target);
+      if (change === "replacement") original.insertBefore(new FakeElement("button"), original.children[1]);
+    }
+    if (change === "during focus") runtime.composer.focus = displace;
+    else displace();
+    reply.listeners.click({ isTrusted: true });
+    settings.listeners.click({ isTrusted: true });
+    assert.equal(runtime.composer.value, "draft", change);
+    assert.deepEqual(messages, []);
+    runtime.mutationObservers[0].callback([{ target: original, addedNodes: [], removedNodes: [reply] }]);
+    runtime.runTimers();
+    assert.equal(other.children.length, 0, change);
+    assert.ok(find() && find() !== original, change);
+    assert.equal(find().parentElement === runtime.documentRoot, true);
+    runtime.composer.focus = () => {};
+    settings.listeners.click({ isTrusted: true });
+    assert.deepEqual(messages, []);
+    find().children[1].listeners.click({ isTrusted: true });
+    assert.notEqual(runtime.composer.value, "draft");
+  }
+});
+
+test("a quick reply ID collision never removes an element belonging to the page", () => {
+  const runtime = createRuntime();
+  const existing = new FakeElement("div");
+  existing.id = "kosaji-quick-replies";
+  runtime.documentRoot.appendChild(existing);
+  runtime.runTimers();
+  assert.equal(existing.isConnected, true);
+  assert.equal(runtime.documentRoot.children.filter(node => node.id === existing.id).length, 1);
+  existing.remove();
+  runtime.mutationObservers[0].callback([{ target: runtime.documentRoot, addedNodes: [], removedNodes: [existing] }]);
+  runtime.runTimers();
+  assert.ok(runtime.documentObject.getElementById(existing.id)?.children[1]);
+});
+
 test("a repeated mutation target is searched once per batch without skipping removed composers", () => {
   const runtime = createRuntime();
   runtime.runTimers();

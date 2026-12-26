@@ -25,7 +25,6 @@
   let settingsRead = 0;
   let activeReplies = [];
   let currentUrl = "";
-  let mountedComposer = null;
   let toolbar = null;
   let lengthWarning = null;
   let scanTimer = null;
@@ -91,20 +90,22 @@
     if (!lengthWarning) return;
     lengthWarning.textContent = "";
     lengthWarning = null;
-    mountedComposer.removeEventListener("input", clearLengthWarning);
+    toolbar.composer.removeEventListener("input", clearLengthWarning);
   }
 
   function removeToolbar() {
     clearLengthWarning();
     if (toolbar) {
       try {
-        toolbar.remove();
+        toolbar.root.remove();
+        for (const child of toolbar.children) {
+          if (child.parentElement !== toolbar.root) child.remove();
+        }
       } catch (_error) {
         // GitHub may already have replaced the comment editor.
       }
     }
     toolbar = null;
-    mountedComposer = null;
   }
 
   function resetForNavigation() {
@@ -134,7 +135,7 @@
     const path = location.pathname;
     const feedback = document.createElement("span");
     feedback.setAttribute("role", "status");
-    const isCurrent = () => toolbar === root && root.isConnected && location.pathname === path &&
+    const isCurrent = () => toolbar?.root === root && toolbar.intact() && location.pathname === path &&
       quickRepliesApi.findCommentComposer(document) === composer;
 
     activeReplies.forEach((reply) => {
@@ -166,7 +167,7 @@
     settingsButton.className = "kosaji-quick-replies__button";
     settingsButton.textContent = t("quick_replies_settings_button", "Reply settings");
     settingsButton.addEventListener("click", (event) => {
-      if (!event.isTrusted) return;
+      if (!event.isTrusted || !isCurrent()) return;
       try {
         chrome.runtime.sendMessage({ type: "kosaji-open-quick-reply-settings" }, () => {
           void chrome.runtime.lastError;
@@ -191,7 +192,12 @@
     } catch (_error) {
       return null;
     }
-    return root;
+    const children = Array.from(root.children);
+    function intact() {
+      return root.isConnected && composer.isConnected && anchor.parentElement === root.parentElement && anchor.contains(composer) &&
+        root.children.length === children.length && children.every((child, index) => root.children[index] === child);
+    }
+    return { root, children, composer, intact };
   }
 
   function scan() {
@@ -199,14 +205,9 @@
     const composer = isEligiblePage() ? quickRepliesApi.findCommentComposer(document) : null;
     if (!composer || !activeReplies.length) {
       removeToolbar();
-    } else if (!toolbar || toolbar.isConnected === false || mountedComposer !== composer) {
+    } else if (toolbar?.composer !== composer || !toolbar.intact()) {
       removeToolbar();
-      document.getElementById(TOOLBAR_ID)?.remove();
-      const nextToolbar = createToolbar(composer);
-      if (nextToolbar) {
-        toolbar = nextToolbar;
-        mountedComposer = composer;
-      }
+      if (!document.getElementById(TOOLBAR_ID)) toolbar = createToolbar(composer);
     }
     commentAi?.scan(composer);
   }
@@ -221,7 +222,7 @@
           if (!snapshot) return;
           const nextReplies = snapshot.replies;
           if (
-            toolbar?.isConnected && mountedComposer?.isConnected &&
+            toolbar?.intact() &&
             nextReplies.length === activeReplies.length &&
             nextReplies.every(({ label, body }, index) => (
               label === activeReplies[index].label && body === activeReplies[index].body
@@ -291,14 +292,15 @@
 
   function mutationTouchesToolbar(mutation) {
     try {
-      if (toolbar && toolbar.contains(mutation.target)) return true;
-      return someMutationNodes(mutation.addedNodes, (node) => node === toolbar);
+      if (toolbar && toolbar.root.contains(mutation.target)) return true;
+      return someMutationNodes(mutation.addedNodes, (node) => node === toolbar?.root);
     } catch (_error) {
       return false;
     }
   }
 
   function shouldScanAfterMutations(mutations, issueFormSelector = "") {
+    if (toolbar && !toolbar.intact()) return true;
     try {
       if (location.href !== currentUrl) return true;
     } catch (_error) {
