@@ -1,6 +1,6 @@
 {
   "name": "kosaji-repo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Local-first workflow tools for GitHub conversations, replies, and attachment filenames.",
   "scripts": {

@@ -1,5 +1,5 @@
 // @ts-check
-export const PRODUCT_VERSION = "0.1.1";
+export const PRODUCT_VERSION = "0.1.2";
 export const BRIDGE_PROTOCOL_VERSION = 3;
 const REQUIRED_BRIDGE_CAPABILITIES = Object.freeze([
   "request-deadline-v1", "document-session-v1", "safe-anchor-rollback-v1", "zotero-long-deadline-v1",

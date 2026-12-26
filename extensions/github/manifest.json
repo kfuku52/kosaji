@@ -3,7 +3,7 @@
   "minimum_chrome_version": "102",
   "name": "__MSG_extension_name__",
   "short_name": "Kosaji Repo",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "__MSG_extension_description__",
   "default_locale": "en",
   "content_security_policy": {
