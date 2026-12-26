@@ -639,6 +639,30 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal(flows.length, count);
   });
 
+  await t.test("discovery probes each usable tab once and never treats invalid tab IDs as open documents", async () => {
+    const original = chrome.tabs.query, send = chrome.tabs.sendMessage;
+    const probes = [];
+    chrome.tabs.query = async filter => filter.active ? original(filter) :
+      [null, { id: -1 }, { id: Number.MAX_SAFE_INTEGER + 1 }, { id: 7 }, { id: 7 }, { id: 9, discarded: true }];
+    chrome.tabs.sendMessage = async id => {
+      probes.push(id);
+      return { ok: true, documentId: id === 7 ? first : closed };
+    };
+    try {
+      const documents = (await request("extension.listDocuments")).result.documents;
+      assert.deepEqual(probes, [7]);
+      assert.deepEqual(documents.filter(item => item.open).map(item => item.documentId), [first]);
+      const result = await request("extension.beginIntegration", { documentId: closed });
+      assert.equal(result.error?.code, "DOCUMENT_TAB_NOT_FOUND");
+      assert.deepEqual(probes, [7, 7]);
+      chrome.tabs.query = async () => null;
+      assert.equal((await request("extension.listDocuments")).error?.code, "DOCUMENT_MISMATCH");
+    } finally {
+      chrome.tabs.query = original;
+      chrome.tabs.sendMessage = send;
+    }
+  });
+
   await t.test("tab focus and explicit document IDs switch targets without Picker", async () => {
     const count = flows.length;
     for (const [tabId, documentId] of [[7, first], [9, second]]) {

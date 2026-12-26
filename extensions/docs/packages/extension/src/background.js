@@ -599,10 +599,16 @@ function resolveDocumentContext(documentId, options) {
   }, options);
 }
 
+function loadedTab(tab) {
+  return Number.isSafeInteger(tab?.id) && tab.id >= 0 && (tab.discarded === undefined || tab.discarded === false);
+}
+
 async function loadedDocumentContexts(options) {
   const tabs = await withinDeadline(() => chrome.tabs.query({}), options);
-  return Promise.all(tabs.filter((tab) => Number.isInteger(tab.id) && !tab.discarded)
-    .map((tab) => withinDeadline(() => readTabDocumentContext(tab.id), {
+  if (!Array.isArray(tabs)) throw codedError("DOCUMENT_MISMATCH", "Could not confirm the open document tabs.");
+  const ids = new Set(tabs.filter(loadedTab).map(tab => tab.id));
+  return Promise.all([...ids]
+    .map(id => withinDeadline(() => readTabDocumentContext(id), {
       deadlineAt: Math.min(options.deadlineAt, Date.now() + TAB_DISCOVERY_TIMEOUT_MS),
       signal: options.signal,
     }).catch(() => null)));
@@ -682,10 +688,8 @@ function activeDocumentContext(options = { deadlineAt: Date.now() + DOCS_TIMEOUT
 async function queryActiveTab() {
   const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   const tab = tabs?.[0];
-  if (!Array.isArray(tabs) || tabs.length > 1 || (tabs.length && (
-    !Number.isSafeInteger(tab?.id) || tab.id < 0 || tab.discarded ||
-    (tab.active !== undefined && tab.active !== true)
-  ))) {
+  if (!Array.isArray(tabs) || tabs.length > 1 ||
+      (tabs.length && (!loadedTab(tab) || (tab.active !== undefined && tab.active !== true)))) {
     throw codedError("DOCUMENT_MISMATCH", "Could not confirm the active tab. Select the intended document and try again.");
   }
   return tab;
@@ -757,9 +761,7 @@ async function createKosajiDocument() {
 }
 
 function confirmedTab(tab, active) {
-  return Number.isSafeInteger(tab?.id) && tab.id >= 0
-    && Number.isSafeInteger(tab.windowId) && tab.windowId >= 0
-    && tab.active === active && !tab.discarded;
+  return loadedTab(tab) && Number.isSafeInteger(tab.windowId) && tab.windowId >= 0 && tab.active === active;
 }
 
 async function openDocumentTab(documentId, placement, options) {
