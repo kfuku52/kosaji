@@ -24,6 +24,7 @@ async function optionsUI(initial = api.settings(), options = {}) {
   let local = initial ? { [api.KEY]: structuredClone(initial) } : {}, storageChanged, permission = true, failWrite = false, pendingModels;
   const calls = [], writes = [], queries = [], opened = [];
   const chrome = { runtime: { id: "a".repeat(32), sendMessage(...args) {
+    if (options.throwMessage) throw new Error("PRIVATE message failure");
     if (typeof args[0] !== "string") {
       if (args[0].channel === "kosaji-reply-draft-settings") {
         const [message, cb] = args;
@@ -42,12 +43,16 @@ async function optionsUI(initial = api.settings(), options = {}) {
       }
       if (args[0].request?.type === "gmail_status") { queries.push(args[0].request); args[1](options.gmailResult); return; }
       if (args[0].request?.type?.startsWith("zoom_")) { queries.push(args[0].request); args[1](options.zoomResult); return; }
+      if (options.holdStatus) { options.holdStatus(args[1]); return; }
       if (options.messageError) chrome.runtime.lastError = { message: "fixture internal path must not be displayed" };
       args[1](Object.hasOwn(options, "statusResult") ? options.statusResult : { ok: true, providers: { codex: true, claude: true, copilot: true } });
       delete chrome.runtime.lastError; return;
     }
     calls.push(args);
-  } }, tabs: { create(value) { opened.push(value.url); } }, permissions: { request(_value, callback) { callback(permission); } }, storage: { local: {
+  } }, tabs: { create(value) { opened.push(value.url); } }, permissions: { request(_value, callback) {
+    if (options.throwPermission) throw new Error("PRIVATE permission failure");
+    callback(permission);
+  } }, storage: { local: {
     get(_key, callback) {
       const snapshot = structuredClone(local);
       if (options.holdInitialRead) options.holdInitialRead(() => callback(snapshot));
@@ -198,6 +203,49 @@ test("integrated settings keep saved models and handle permission and concurrent
   ui.deny(); ui.fields.check.fire("click"); assert.match(ui.fields.connection.textContent, /許可されていません/);
   ui.fields.instructions.value = "Unsaved"; ui.fields.settings.fire("input"); ui.change(api.settings());
   assert.equal(ui.fields.instructions.value, "Unsaved"); assert.equal(ui.fields.save.disabled, true);
+});
+test("reply helper checks recover from thrown permission and messaging errors without exposing details", async () => {
+  for (const stage of ["throwPermission", "throwMessage"]) {
+    const options = { [stage]: true };
+    const { fields } = await optionsUI(api.settings(), options);
+    fields.instructions.value = "Keep this edit";
+    fields.settings.fire("input");
+    for (const [button, output] of [["check", "connection"], ["models-check", "models-status"], ["zoom-check", "zoom-status"], ["gmail-check", "gmail-status"]]) {
+      fields[button].fire("click");
+      assert.equal(fields[button].disabled, false);
+      assert.ok(fields[output].textContent);
+      assert.doesNotMatch(fields[output].textContent, /PRIVATE/);
+    }
+    assert.equal(fields["zoom-client"].disabled, false);
+    assert.equal(fields["zoom-disconnect"].disabled, false);
+    options[stage] = false;
+    fields.check.fire("click");
+    assert.match(fields.connection.textContent, /Codex/);
+    assert.equal(fields.instructions.value, "Keep this edit");
+  }
+});
+test("Mac helper status allows a single request and never reports malformed provider data as installed", async () => {
+  const pending = [];
+  const { fields } = await optionsUI(api.settings(), { holdStatus: callback => pending.push(callback) });
+  fields.check.fire("click");
+  fields.check.fire("click");
+  assert.equal(fields.check.disabled, true);
+  assert.equal(pending.length, 1);
+  pending.shift()({ ok: true, providers: { codex: "false" } });
+  assert.equal(fields.check.disabled, false);
+  assert.doesNotMatch(fields.connection.textContent, /Codex/);
+  fields.check.fire("click");
+  pending.shift()({ ok: false, error: "PRIVATE failure" });
+  assert.doesNotMatch(fields.connection.textContent, /PRIVATE/);
+  fields.check.fire("click");
+  pending.shift()({ ok: true, providers: { codex: false, claude: "false" } });
+  assert.doesNotMatch(fields.connection.textContent, /Codex/);
+  fields.check.fire("click");
+  pending.shift()({ ok: true, providers: { codex: true } });
+  assert.match(fields.connection.textContent, /Codex.*未確認/);
+  fields.check.fire("click");
+  pending.shift()({ ok: true, providers: { codex: true, claude: false, copilot: false } });
+  assert.match(fields.connection.textContent, /Codex/);
 });
 test("connection settings distinguish granted permission without a native API from missing registration", async () => {
   const pending = await optionsUI(api.settings(), { statusResult: { ok: false, error: "native_api_unavailable" } });

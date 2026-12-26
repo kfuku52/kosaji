@@ -111,6 +111,10 @@ async function main() {
     await waitFor(() => reopened.evaluate("document.querySelector('#reply-draft-models-status').textContent.startsWith('Checked')"), "catalog preview");
     await reopened.reload();
     await waitFor(() => reopened.evaluate("!document.querySelector('#reply-draft-save').disabled"), "settings after preview edits");
+    await options.evaluate("chrome.permissions.request=()=>{throw new Error('private permission error')}");
+    await click(browser, options, "#reply-draft-check");
+    assert.equal(await options.evaluate("document.querySelector('#reply-draft-check').disabled"), false);
+    assert.match(await options.evaluate("document.querySelector('#reply-draft-connection').textContent"), /background_unavailable/);
     await options.evaluate("chrome.permissions.request=(_p,cb)=>cb(true)");
     await click(browser, options, "#reply-draft-check");
     await waitFor(() => options.evaluate("document.querySelector('#reply-draft-connection').textContent.includes('Found')"), "native status through real service worker");

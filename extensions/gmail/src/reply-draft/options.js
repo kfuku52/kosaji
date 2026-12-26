@@ -6,6 +6,20 @@
   const modelAliases = new Set(["sonnet", "opus", "haiku", "fable", "auto"]);
   let saved, dirty = false, writing = false;
   let checkingZoom = false;
+  function requestHelper(request, complete) {
+    try {
+      chrome.permissions.request({ permissions: ["nativeMessaging"] }, granted => {
+        if (chrome.runtime.lastError || !granted) { complete(null, "native_permission_missing", true); return; }
+        try {
+          chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", request }, result => {
+            if (chrome.runtime.lastError) complete(null, "background_unavailable");
+            else if (result?.ok === true) complete(result, null);
+            else complete(null, typeof result?.error === "string" && result.error ? result.error : "invalid_output");
+          });
+        } catch { complete(null, "background_unavailable"); }
+      });
+    } catch { complete(null, "background_unavailable"); }
+  }
   document.querySelector("#reply-draft-zoom-docs").addEventListener("click", () => { chrome.tabs.create({ url: "https://marketplace.zoom.us/develop/create" }); });
   for (const [action, type] of [["connect", "zoom_connect"], ["check", "zoom_status"], ["disconnect", "zoom_disconnect"]]) {
     document.querySelector(`#reply-draft-zoom-${action}`).addEventListener("click", () => {
@@ -25,14 +39,10 @@
         if (!error && result?.zoom?.connected) { status.textContent = t("reply_draft_connected_as_meetings_will_be_created", result.zoom.email); return; }
         if (!error && result?.zoom?.connected === false) { status.textContent = type === "zoom_disconnect" ? t("reply_draft_credentials_were_removed_from_your_mac") : t("reply_draft_disconnected_enter_the_public_client_id"); return; }
         const messages = { zoom_auth_required: t("reply_draft_reconnect_to_zoom"), zoom_access_denied: t("reply_draft_check_the_three_required_zoom_app"), zoom_storage_failed: t("reply_draft_check_your_mac_keychain_and_storage"), zoom_busy: t("reply_draft_wait_for_the_other_zoom_action"), native_permission_missing: t("reply_draft_allow_the_mac_helper_connection"), timeout: t("reply_draft_the_connection_timed_out_try_again") };
-        status.textContent = messages[error] || t("reply_draft_could_not_connect_to_zoom_check");
+        status.textContent = error === "background_unavailable" ? t("reply_draft_could_not_start_kosajis_connection_check")
+          : Object.hasOwn(messages, error) ? messages[error] : t("reply_draft_could_not_connect_to_zoom_check");
       }
-      chrome.permissions.request({ permissions: ["nativeMessaging"] }, granted => {
-        if (chrome.runtime.lastError || !granted) { complete(null, "native_permission_missing"); return; }
-        chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", request }, result => {
-          complete(result, chrome.runtime.lastError ? "host_unavailable" : result?.ok ? null : result?.error || "invalid_output");
-        });
-      });
+      requestHelper(request, complete);
     });
   }
   let catalog = null, checkingModels = false;
@@ -57,6 +67,7 @@
       button.disabled = false;
       if (!code && typeof result?.gmail?.email === "string") { status.textContent = t("reply_draft_connected_as_you_can_search_attachments", result.gmail.email); return; }
       const messages = {
+        background_unavailable: t("reply_draft_could_not_start_kosajis_connection_check"),
         gmail_cli_missing: t("reply_draft_install_google_workspace_cli"),
         gmail_auth_required: t("reply_draft_set_up_read_only_gmail_access"),
         gmail_access_denied: t("reply_draft_check_that_the_gmail_api_is"),
@@ -64,16 +75,11 @@
         invalid_request: t("reply_draft_update_kosaji_and_the_mac_helper"),
         invalid_output: t("calendar_reason_helper_update_required")
       };
-      status.textContent = t("reply_draft_disconnected", messages[code] || t("reply_draft_check_the_mac_helper_and_gmail"));
+      status.textContent = t("reply_draft_disconnected", Object.hasOwn(messages, code) ? messages[code] : t("reply_draft_check_the_mac_helper_and_gmail"));
       const link = document.createElement("a"); link.href = "#reply-draft-gmail-setup"; link.className = "helper-update-link"; link.textContent = t("reply_draft_gmail_connection_setup");
       link.addEventListener("click", event => { event.preventDefault(); const details = document.querySelector("#reply-draft-gmail-setup"); details.open = true; details.scrollIntoView({ behavior: "smooth", block: "start" }); }); status.append(link);
     }
-    chrome.permissions.request({ permissions: ["nativeMessaging"] }, granted => {
-      if (chrome.runtime.lastError || !granted) { complete(null, "native_permission_missing"); return; }
-      chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", request: { version: 1, type: "gmail_status", id: crypto.randomUUID() } }, result => {
-        complete(result, chrome.runtime.lastError ? "host_unavailable" : result?.ok ? null : result?.error || "invalid_output");
-      });
-    });
+    requestHelper({ version: 1, type: "gmail_status", id: crypto.randomUUID() }, complete);
   });
   function write(next) {
     writing = true; save.disabled = true;
@@ -164,6 +170,7 @@
       fillModels("copilot", document.querySelector("#reply-draft-copilot-model").value); showAvailability();
       if (code) {
         const messages = {
+          background_unavailable: t("reply_draft_could_not_start_kosajis_connection_check"),
           not_authenticated: t("reply_draft_sign_in_to_copilot_cli_and"),
           cli_missing: t("reply_draft_install_copilot_cli_and_check_again"),
           host_not_found: t("reply_draft_install_the_mac_helper_and_check"),
@@ -184,13 +191,7 @@
         }
       } else modelsStatus.textContent = t("reply_draft_checked_models_are_available_for_this", [...catalog.values()].filter(item => item.available).length);
     }
-    chrome.permissions.request({ permissions: ["nativeMessaging"] }, granted => {
-      if (chrome.runtime.lastError || !granted) { complete(null, "native_permission_missing"); return; }
-      chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", request: { version: 1, type: "models", provider: "copilot", id: crypto.randomUUID() } }, result => {
-        const error = chrome.runtime.lastError;
-        complete(result, error ? "background_unavailable" : !result?.ok ? result?.error || "invalid_output" : null);
-      });
-    });
+    requestHelper({ version: 1, type: "models", provider: "copilot", id: crypto.randomUUID() }, complete);
   });
   document.querySelector("#reply-draft-extension-id").textContent = chrome.runtime.id;
   document.querySelector("#reply-draft-helper-command").textContent = `npm run reply-draft:install-host -- ${chrome.runtime.id}`;
@@ -227,15 +228,18 @@
     if (Object.values(next.models).some(model => /^-/.test(model) || /[\x00-\x1f]/.test(model))) { status.textContent = t("reply_draft_check_the_model_name"); return; }
     write(next);
   });
-  document.querySelector("#reply-draft-check").addEventListener("click", () => {
+  const check = document.querySelector("#reply-draft-check");
+  check.addEventListener("click", () => {
+    if (check.disabled) return;
+    check.disabled = true;
     const connection = document.querySelector("#reply-draft-connection");
-    chrome.permissions.request({ permissions: ["nativeMessaging"] }, granted => {
-      if (chrome.runtime.lastError || !granted) { connection.textContent = t("reply_draft_permission_to_connect_to_the_mac"); return; }
     connection.textContent = t("reply_draft_checking");
-    chrome.runtime.sendMessage({ channel: "kosaji-reply-draft", request: { version: 1, type: "status", id: crypto.randomUUID() } }, result => {
-      const error = chrome.runtime.lastError;
-      if (error || !result?.ok) {
-        const code = error ? "background_unavailable" : result?.error || "unknown";
+    requestHelper({ version: 1, type: "status", id: crypto.randomUUID() }, (result, error, denied) => {
+      check.disabled = false;
+      if (denied) { connection.textContent = t("reply_draft_permission_to_connect_to_the_mac"); return; }
+      const providers = Object.keys(api.PROVIDERS);
+      if (error || !providers.some(p => typeof result?.providers?.[p] === "boolean")
+        || providers.some(p => result.providers[p] !== undefined && typeof result.providers[p] !== "boolean")) {
         const messages = {
           native_api_unavailable: t("reply_draft_permission_was_granted_reload_kosaji_at"),
           native_permission_missing: t("reply_draft_permission_to_connect_to_the_mac_2"),
@@ -247,11 +251,14 @@
           host_io_error: t("reply_draft_communication_with_the_mac_helper_stopped"),
           background_unavailable: t("reply_draft_could_not_start_kosajis_connection_check")
         };
+        const code = Object.hasOwn(messages, error) || ["busy", "timeout"].includes(error) ? error : "unknown";
         connection.textContent = `${messages[code] || t("reply_draft_could_not_connect_to_the_mac")}（${code}）`;
         return;
       }
-      connection.textContent = Object.entries(api.PROVIDERS).map(([p, name]) => `${name}: ${result.providers?.[p] ? t("reply_draft_found") : t("reply_draft_not_installed")}`).join(" ／ ") + t("reply_draft_check_sign_in_separately_in_each");
-    });
+      connection.textContent = Object.entries(api.PROVIDERS).map(([p, name]) => {
+        const found = result.providers[p];
+        return `${name}: ${found === undefined ? t("reply_draft_access_unknown") : found ? t("reply_draft_found") : t("reply_draft_not_installed")}`;
+      }).join(" ／ ") + t("reply_draft_check_sign_in_separately_in_each");
     });
   });
 })();
