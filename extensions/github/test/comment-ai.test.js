@@ -664,9 +664,48 @@ test("Comment AI error guidance uses the CLI from the failed request", () => {
   assert.equal(client.errorText("not_authenticated"), "comment_ai_not_authenticated");
 });
 
-test("Comment AI options save only a connected provider and revoke the optional permission", async () => {
-  const nodes = Object.fromEntries(["provider", "connect", "disconnect", "settings-status", "install-command", "model-form", "model", "model-save", "model-reload", "model-status"].map(name =>
+function optionControls() {
+  return Object.fromEntries(["provider", "connect", "disconnect", "retry", "settings-status", "install-command", "model-form", "model", "model-save", "model-reload", "model-status"].map(name =>
     [`comment-ai-${name}`, { value: "codex", addEventListener(type, listener) { this[type] = listener; }, setAttribute(name, value) { this[name] = value; } }]));
+}
+
+test("Comment AI settings retry failed reads before enabling changes or using defaults", async () => {
+  const nodes = optionControls();
+  const stored = { [api.KEY]: "claude", [api.MODEL_KEYS.claude]: "sonnet" };
+  let reads = 0, writes = 0;
+  const chrome = {
+    runtime: { id: extensionId }, i18n: { getMessage: key => key },
+    permissions: { contains: async () => reads === 2 ? undefined : true },
+    storage: { local: {
+      get: async () => { if (++reads === 1) throw new Error("private detail"); return stored; },
+      set: async () => { writes++; }
+    } }
+  };
+  const context = clientContext(chrome);
+  context.document = { getElementById: id => nodes[id] };
+  runSource("src/comment-ai/options.js", context);
+  await new Promise(setImmediate);
+  const retry = nodes["comment-ai-retry"];
+  for (const attempt of [1, 2]) {
+    assert.equal(reads, attempt);
+    assert.equal(nodes["comment-ai-settings-status"].textContent, "comment_ai_settings_load_failed");
+    assert.equal(retry.hidden, false);
+    for (const id of ["provider", "model", "model-save", "connect", "disconnect"]) {
+      assert.equal(nodes["comment-ai-" + id].disabled, true);
+    }
+    await nodes["comment-ai-model-form"].submit({ preventDefault() {} });
+    assert.equal(writes, 0);
+    await retry.click();
+  }
+  assert.equal(retry.hidden, true);
+  assert.equal(nodes["comment-ai-model-save"].disabled, false);
+  assert.equal(nodes["comment-ai-provider"].value, "claude");
+  assert.equal(nodes["comment-ai-model"].value, "sonnet");
+  assert.equal(nodes["comment-ai-settings-status"].textContent, "comment_ai_connected");
+});
+
+test("Comment AI options save only a connected provider and revoke the optional permission", async () => {
+  const nodes = optionControls();
   const transport = port();
   const stored = {};
   let granted = false;

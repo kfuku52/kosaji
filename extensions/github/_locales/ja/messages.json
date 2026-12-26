@@ -384,6 +384,9 @@
   "comment_ai_connect": {
     "message": "CLI に接続"
   },
+  "comment_ai_settings_load_failed": {
+    "message": "コメント作成支援の設定または Chrome の権限を確認できませんでした。設定の読み込みを再試行してください。"
+  },
   "comment_ai_disconnect": {
     "message": "接続を解除"
   },

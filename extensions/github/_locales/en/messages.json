@@ -384,6 +384,9 @@
   "comment_ai_connect": {
     "message": "Connect CLI"
   },
+  "comment_ai_settings_load_failed": {
+    "message": "Could not read Comment AI settings or Chrome permissions. Retry loading settings to continue."
+  },
   "comment_ai_disconnect": {
     "message": "Disconnect"
   },
