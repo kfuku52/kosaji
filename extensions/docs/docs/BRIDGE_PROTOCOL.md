@@ -4,6 +4,13 @@ Protocol 3 adds shared operation deadlines, a document-bound integration session
 and safe cursor-anchor recovery. All local connections still require the private
 capability, and extension connections must match an explicitly installed origin.
 
+For MCP over standard input, give every tool call a JSON-RPC request ID.
+Use a string or a safe integer. Use a string for larger numeric identifiers.
+Messages without IDs are notifications and never start a tool call. This
+keeps document changes tied to a response that can report their outcome.
+The request ID identifies the response. For a document write, supply a
+separate `idempotencyKey` in the tool arguments for recovery.
+
 Each local socket message is a UTF-8 JSON line of at most 1 MiB before
 the newline. A character may span packets. Invalid UTF-8, malformed JSON
 or an oversized line closes the connection before that message or any later

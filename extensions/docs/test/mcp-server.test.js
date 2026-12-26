@@ -229,6 +229,28 @@ test("a notification method carrying a request id gets a protocol response", asy
   assert.equal(response.error.code, -32601);
 });
 
+test("an unaddressable MCP call never starts a silent document mutation", async t => {
+  const adapter = syntheticBridge(t, "return { ok: true };");
+  const mutation = { jsonrpc: "2.0", method: "tools/call", params: {
+    name: "kosaji_docs_refresh_citations", arguments: { idempotencyKey: "synthetic-mutation-01" },
+  } };
+  const lines = [
+    mutation,
+    { ...mutation, id: null },
+    { ...mutation, id: 1.5 },
+    { ...mutation, id: Number.MAX_SAFE_INTEGER + 1 },
+    { ...mutation, id: "\ud800" },
+    { ...mutation, id: "valid-依頼" },
+  ].map(value => JSON.stringify(value));
+  const result = await adapter.run(lines.join("\n"));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(adapter.calls(), [{ method: "refreshCitations", params: mutation.params.arguments }]);
+  const responses = result.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(responses.length, 5);
+  assert.equal(responses.filter(reply => reply.error?.code === -32600 && reply.id === null).length, 4);
+  assert.equal(responses.find(reply => reply.id === "valid-依頼").result.structuredContent.ok, true);
+});
+
 test("accepts pipelined requests beyond the bounded concurrent window", async () => {
   const requests = Array.from({ length: 40 }, (_, index) => JSON.stringify({
     jsonrpc: "2.0", id: index, method: "ping",

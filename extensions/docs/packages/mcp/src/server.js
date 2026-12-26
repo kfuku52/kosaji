@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { bridgeRequest } from "../../bridge/src/client.js";
 import { publicError } from "../../core/src/errors.js";
+import { isUnicodeText } from "../../core/src/validate.js";
 import { PRODUCT_VERSION } from "../../core/src/version.js";
 
 const MAX_INPUT_BYTES = 1024 * 1024;
@@ -181,33 +182,32 @@ async function processLine(line) {
     write(errorResponse(null, -32700, "Parse error"));
     return;
   }
+  const validId = isUnicodeText(request?.id) || Number.isSafeInteger(request?.id);
   if (
     request === null || typeof request !== "object" || Array.isArray(request)
     || request.jsonrpc !== "2.0" || typeof request.method !== "string" || !request.method
     || Object.keys(request).some((key) => !["jsonrpc", "id", "method", "params"].includes(key))
-    || (request.id !== undefined && request.id !== null
-      && typeof request.id !== "string" && !(typeof request.id === "number" && Number.isFinite(request.id)))
+    || (request.id !== undefined && !validId)
     || (request.params !== undefined
       && (request.params === null || typeof request.params !== "object" || Array.isArray(request.params)))
   ) {
-    const id = request && (typeof request.id === "string" || typeof request.id === "number") ? request.id : null;
-    write(errorResponse(id, -32600, "Invalid Request"));
+    write(errorResponse(validId ? request.id : null, -32600, "Invalid Request"));
     return;
   }
-  if (request.id === undefined && request.method.startsWith("notifications/")) return;
+  // No supported notification performs a tool call. Never start a document
+  // operation if the caller cannot receive its result or recovery guidance.
+  if (request.id === undefined) return;
   try {
     const result = await route(request);
-    if (request.id !== undefined) write({ jsonrpc: "2.0", id: request.id, result });
+    write({ jsonrpc: "2.0", id: request.id, result });
   } catch (error) {
-    if (request.id !== undefined) {
-      const safe = publicError(error);
-      write(errorResponse(
-        request.id,
-        Number.isInteger(error?.rpcCode) ? error.rpcCode : -32000,
-        Number.isInteger(error?.rpcCode) ? error.message : safe.message,
-        Number.isInteger(error?.rpcCode) ? undefined : { code: safe.code },
-      ));
-    }
+    const safe = publicError(error);
+    write(errorResponse(
+      request.id,
+      Number.isInteger(error?.rpcCode) ? error.rpcCode : -32000,
+      Number.isInteger(error?.rpcCode) ? error.message : safe.message,
+      Number.isInteger(error?.rpcCode) ? undefined : { code: safe.code },
+    ));
   }
 }
 
