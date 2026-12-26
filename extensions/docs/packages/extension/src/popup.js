@@ -15,7 +15,7 @@ const loadStatus = createStatusLoader(response => {
   if (response.accessCheckError) return setStatus(accessCheckMessage(response.accessCheckError), "warning");
   if (!response.documentAuthorized) return setStatus("status_document_unauthorized", "warning");
   setStatus("status_ready", "ready");
-});
+}, () => setStatus("status_checking", "checking"));
 loadStatus();
 
 bindSetupActions({
@@ -30,7 +30,6 @@ bindSetupActions({
   authorization.textContent = chrome.i18n.getMessage(
     type === "kosaji.createDocument" ? "document_created" : "document_authorized",
   );
-  setStatus("status_checking", "checking");
   loadStatus();
 });
 

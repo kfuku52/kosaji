@@ -51,6 +51,19 @@ section {
   padding: 20px;
 }
 
+.setup-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.setup-heading h2 {
+  margin: 0;
+}
+
 dl {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) 2fr;

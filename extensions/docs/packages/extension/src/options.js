@@ -11,7 +11,6 @@ const diagnosticsOutput = document.querySelector("#diagnostics-output");
 
 const loadStatus = createStatusLoader(response => {
   if (!response) {
-    setupStatus.replaceChildren();
     setupProgress.textContent = message("status_unavailable");
     return;
   }
@@ -33,6 +32,9 @@ const loadStatus = createStatusLoader(response => {
     description.textContent = value;
     return [term, description];
   }));
+}, () => {
+  setupStatus.replaceChildren();
+  setupProgress.textContent = message("status_checking");
 });
 loadStatus();
 

@@ -53,9 +53,16 @@ p {
 
 .status-dot {
   background: #94a3b8;
+  flex-shrink: 0;
   border-radius: 50%;
   height: 9px;
   width: 9px;
+}
+
+#refresh {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 5px 8px;
 }
 
 .status-dot[data-state="ready"] {

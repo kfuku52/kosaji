@@ -6,7 +6,9 @@ Create and maintain active Zotero citations in Google Docs. Start with a disposa
 2. Run `npm run package:companion:manual:build` from this directory on a clean checkout. Extract the ZIP under `artifacts/`. The manual companion contains source and relies on your installed Node.js runtime.
 3. Follow [manual installation and removal](docs/MANUAL_INSTALL.md). Match the extension and companion versions. Check readiness before attempting any document operation.
 
-Open **Setup and diagnostics** to check the companion, Google authorization and active document. The Picker row confirms only that a URL is configured. If you request diagnostics and clipboard access fails, you can copy the current report from the text box. A failed report request clears the previous output.
+Open **Setup and diagnostics** to check the companion and Google authorization. The Picker row confirms only that a URL is configured. Setup opens in its own tab. To check access to a specific document, open the Kosaji Cite popup in that document’s tab.
+
+Use **Check again** in the popup or setup page to refresh the status without prompting for consent, opening Picker or creating a document. If you request diagnostics and clipboard access fails, you can copy the current report from the text box. A failed report request clears the previous output.
 
 Place the cursor outside existing Zotero citations and bibliographies before inserting a new field. If Kosaji reports incomplete cleanup, check for a temporary `⟦FD-…⟧` marker in the intended document and remove only that marker before retrying.
 

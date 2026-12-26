@@ -39,14 +39,21 @@ export function sendSetupMessage(type, callback) {
 
 // Consent and document creation can finish after the initial status request.
 // A slow earlier check must never replace a more recent result.
-export function createStatusLoader(render) {
+export function createStatusLoader(render, checking) {
+  const refresh = document.querySelector("#refresh");
   let revision = 0;
-  return () => {
+  function load() {
     const request = ++revision;
+    refresh.disabled = true;
+    checking();
     sendSetupMessage("kosaji.popupStatus", response => {
-      if (request === revision) render(response?.errorCode ? null : response);
+      if (request !== revision) return;
+      refresh.disabled = false;
+      render(response?.errorCode ? null : response);
     });
-  };
+  }
+  refresh.addEventListener("click", load);
+  return load;
 }
 
 export function bindSetupActions(actions, feedback, onSuccess) {

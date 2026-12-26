@@ -49,6 +49,9 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.element("#settings").disabled, false);
   assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
   chrome.runtime.openOptionsPage = openOptionsPage;
+  const refresh = h.element("#refresh");
+  assert.equal(refresh.disabled, true);
+  initial(null);
   for (const [response, expected] of [
     [null, "status_unavailable"], [{ connected: false, errorCode: "STATUS_FAILED" }, "status_unavailable"],
     [{ connected: false }, "status_bridge_missing"],
@@ -60,9 +63,17 @@ test("popup reports each readiness state and keeps action failures visible", asy
     [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, accessCheckError: "DOCUMENT_CHECK_FAILED" }, "document_check_failed"],
     [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true }, "status_ready"],
   ]) {
+    assert.equal(refresh.disabled, false);
+    refresh.listeners.click();
+    assert.equal(refresh.disabled, true);
+    assert.equal(h.element("#status-dot").dataset.state, "checking");
+    assert.equal(h.element("#status").textContent, translated("status_checking"));
+    assert.equal(h.callbacks.at(-1).message.type, "kosaji.popupStatus");
     h.latestStatus()(response);
     assert.equal(h.element("#status").textContent, translated(expected));
   }
+  assert.equal(refresh.disabled, false);
+  assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
   const actions = ["#create", "#authorize", "#choose"];
   for (const id of actions) {
     h.element(id).listeners.click();
@@ -127,10 +138,17 @@ test("options displays companion compatibility and reports clipboard and command
   const initial = h.latestStatus();
   initial(null);
   assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
-  initial({ activeDocument: true, googleAuthorized: true, accessCheckError: "DOCUMENT_CHECK_FAILED" });
+  const refresh = h.element("#refresh");
+  assert.equal(refresh.disabled, false);
+  refresh.listeners.click();
+  assert.equal(refresh.disabled, true);
+  assert.equal(h.element("#setup-progress").textContent, translated("status_checking"));
+  h.latestStatus()({ activeDocument: true, googleAuthorized: true, accessCheckError: "DOCUMENT_CHECK_FAILED" });
   assert.equal(h.element("#setup-status").children[7].textContent, translated("document_check_failed"));
   for (const clipboardFails of [false, true]) {
     options.clipboardFails = clipboardFails;
+    if (!refresh.disabled) refresh.listeners.click();
+    assert.equal(h.element("#setup-status").children.length, 0);
     h.latestStatus()({ connected: true, bridgeVersionCompatible: !clipboardFails, productVersion: "test",
       googleAuthorized: true, activeDocument: true, documentAuthorized: !clipboardFails, pickerConfigured: !clipboardFails });
     assert.equal(h.element("#setup-status").children.length, 10);
@@ -173,6 +191,7 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#setup-status").children[3].textContent, translated("setup_disconnected"));
   assert.equal(h.element("#setup-status").children[5].textContent, translated("setup_not_granted"));
   assert.equal(h.element("#setup-status").children[7].textContent, translated("setup_not_open"));
+  refresh.listeners.click();
   h.latestStatus()({ errorCode: "STATUS_FAILED" });
   assert.equal(h.element("#setup-status").children.length, 0);
   assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
