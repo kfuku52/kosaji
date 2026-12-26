@@ -55,7 +55,12 @@ function loadPopup({
         onAdded: eventFor("granted"),
         onRemoved: eventFor("revoked"),
         contains(_details, callback) {
+          // A permission callback has its own lastError scope even when
+          // requested from inside a failed storage callback.
+          const previous = context.chrome.runtime.lastError;
+          context.chrome.runtime.lastError = null;
           callback(permissionState);
+          context.chrome.runtime.lastError = previous;
         },
         request(details, callback) {
           permissionRequests.push(details);
@@ -82,6 +87,7 @@ function loadPopup({
           },
           set(value, callback) {
             writes.push({ area: "local", value });
+            if (!storageWriteFails) attachmentEnabled = value[context.KosajiGithubSettings.ATTACHMENT_FILENAME_STORAGE_KEY];
             context.chrome.runtime.lastError = storageWriteFails
               ? { message: "write failed" }
               : null;
@@ -308,6 +314,20 @@ test("popup removes download permission after disabling filename preservation", 
     ],
     false
   );
+});
+
+test("popup rollback and disable preserve access if another tab now uses the permission", () => {
+  for (const enable of [true, false]) {
+    const { context, elements, permissionRemovals } = loadPopup({ permissionGranted: !enable, storageWriteFails: enable });
+    const checkbox = elements["attachment-filename-enabled"];
+    context.chrome.storage.local.get = (key, done) => done({ [key]: true });
+    checkbox.checked = enable;
+    checkbox.listeners.change();
+    assert.equal(permissionRemovals.length, 0);
+    assert.equal(checkbox.checked, true);
+    assert.equal(checkbox.disabled, false);
+    assert.equal(elements["remove-download-permission"].hidden, true);
+  }
 });
 
 test("popup waits for permission removal before accepting another change", () => {

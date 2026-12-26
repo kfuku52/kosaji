@@ -250,26 +250,7 @@
 
   function removeDownloadPermission() {
     writeInProgress = true;
-    render();
-    downloadPermissionApi.remove((removed) => {
-      writeInProgress = false;
-      if (removed) downloadPermissionGranted = false;
-      render();
-      if (!removed) {
-        showError(t(
-          "status_download_permission_remove_failed",
-          "The feature is off, but Chrome could not remove the download permission."
-        ));
-      }
-      finishRefresh();
-    });
-  }
-
-  removeAccess.addEventListener("click", () => {
-    if (!currentSettings || writeInProgress || removeAccess.hidden) return;
-    writeInProgress = true;
     setDisabled(true);
-    clearError();
     downloadPermissionApi.removeUnused(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, result => {
       writeInProgress = false;
       if (result === "removed") downloadPermissionGranted = false;
@@ -283,6 +264,12 @@
       }
       finishRefresh();
     });
+  }
+
+  removeAccess.addEventListener("click", () => {
+    if (!currentSettings || writeInProgress || removeAccess.hidden) return;
+    clearError();
+    removeDownloadPermission();
   });
 
   attachmentFilenameCheckbox.addEventListener("change", () => {

@@ -87,6 +87,7 @@ function runOptionsPage(options = {}) {
   const focusHistory = [];
   let nextTimerId = 1;
   let permissionGranted = options.permissionGranted === true;
+  let attachmentEnabled = options.attachmentEnabled === true;
   const elements = {
     "options-form": createElement(),
     "timeline-loader-enabled": createElement({ type: "checkbox" }),
@@ -161,11 +162,12 @@ function runOptionsPage(options = {}) {
         local: {
           get(key, callback) {
             callback({
-              [key]: options.attachmentEnabled === true
+              [key]: attachmentEnabled
             });
           },
           set(value, callback) {
             localSets.push(value);
+            attachmentEnabled = value[context.KosajiGithubSettings.ATTACHMENT_FILENAME_STORAGE_KEY];
             callback();
           }
         },
@@ -693,6 +695,29 @@ test("lost attachment write replies release settings without revoking access or 
       assert.equal(runtime.pendingSets.length, 1);
       assert.match(elements["attachment-permission-status"].textContent, /confirm/);
     }
+  }
+});
+
+test("automatic permission cleanup stops when a newer local preference requires access", () => {
+  for (const mode of ["enable-failed", "disable", "reset"]) {
+    const enable = mode === "enable-failed";
+    const runtime = runOptionsPage({ permissionRequestGranted: true, permissionGranted: !enable, attachmentEnabled: !enable });
+    finishLoad(runtime);
+    const { elements, context, pendingSets } = runtime;
+    const toggle = elements["attachment-filename-preservation-enabled"];
+    const { storage, permissions } = context.chrome;
+    let removals = 0;
+    permissions.remove = () => { removals++; };
+    storage.local.get = (key, done) => done({ [key]: true });
+    if (enable) storage.local.set = () => { throw new Error("unavailable"); };
+    if (mode === "reset") elements.reset.listeners.click();
+    else { toggle.checked = enable; toggle.listeners.change(); }
+    assert.equal(removals, 0);
+    assert.equal(pendingSets.length, 0);
+    assert.equal(toggle.checked, true);
+    assert.equal(toggle.disabled, false);
+    assert.equal(elements.reset.disabled, false);
+    assert.equal(elements["remove-download-permission"].hidden, true);
   }
 });
 
