@@ -78,6 +78,22 @@ test("an explicitly selected secondary Zotero URI remains the selected identity 
   assert.equal(safeFieldSummary(listActiveFields(original)[0]).itemKeys[0], "ABCDEFGH");
 });
 
+test("two aliases of one embedded item cannot appear twice in a citation, even without processor IDs", () => {
+  const select = itemUri => ({ itemUri, source: "document", options: {} });
+  const aliases = [documentUri, thirdUri];
+  const records = aliases.map(itemUri => ({ ...record, itemUri, processorId: undefined, uris: aliases }));
+  const individual = aliases.map(uri => resolveDocumentCitationItems([select(uri)], records).items[0]);
+  assert.notEqual(individual[0].processorId, individual[1].processorId);
+  assert.throws(() => resolveDocumentCitationItems(aliases.map(select), records), { code: "DUPLICATE_ITEM" });
+  assert.throws(() => buildCitationField(individual), { code: "DUPLICATE_ITEM" });
+  const local = { ...requested, itemUri: thirdUri, itemKey: "BCDEFGHJ" };
+  for (const pair of [[select(documentUri), local], [local, select(documentUri)]]) {
+    assert.throws(() => resolveDocumentCitationItems(pair, records, false), { code: "DUPLICATE_ITEM" });
+  }
+  const repeated = { ...record, uris: [documentUri, documentUri] };
+  assert.equal(resolveDocumentCitationItems([select(documentUri), requested], [repeated], false).items.length, 2);
+});
+
 test("a malformed alias list cannot silently substitute a different document item", () => {
   for (const uris of [undefined, documentUri, [], [thirdUri], [null, documentUri], [documentUri, "broken\ud800"]]) {
     assert.throws(() => resolveDocumentCitationItems([requested], [{ ...record, uris }]), { code: "INCONSISTENT_DOCUMENT_ITEM" });

@@ -230,6 +230,20 @@ function embeddedItem(records, itemUri, options) {
   return { ...exactIdentity(itemUri), itemUri, itemData: structuredClone(first.itemData), uris, processorId, source: "document", options };
 }
 
+function requireDistinctItems(items) {
+  const seen = new Set();
+  for (const item of items) {
+    const identities = new Set([item.itemUri]);
+    if (item.source === "document") {
+      for (const uri of item.uris) if (matchExactItemUri(uri)) identities.add(uri);
+    }
+    for (const uri of identities) {
+      invariant(!seen.has(uri), "DUPLICATE_ITEM", "A citation cluster cannot contain the same exact Zotero item twice.");
+      seen.add(uri);
+    }
+  }
+}
+
 export function resolveDocumentCitationItems(requestedItems, documentItems, reuse = true) {
   const reusedItems = [];
   const items = requestedItems.map(item => {
@@ -255,7 +269,7 @@ export function resolveDocumentCitationItems(requestedItems, documentItems, reus
     reusedItems.push({ requested, used: exactIdentity(used.itemUri), reason });
     return used;
   });
-  invariant(new Set(items.map(item => item.itemUri)).size === items.length, "DUPLICATE_ITEM", "Resolved selections contain the same exact document item twice.");
+  requireDistinctItems(items);
   return { items, reusedItems };
 }
 
@@ -326,11 +340,7 @@ function collectTabNamedRanges(tabs, names) {
 
 export function buildCitationField(items, options = {}) {
   invariant(Array.isArray(items) && items.length > 0 && items.length <= 32, "INVALID_REQUEST", "A citation needs 1–32 exact items.");
-  invariant(
-    new Set(items.map((item) => item.itemUri)).size === items.length,
-    "DUPLICATE_ITEM",
-    "A citation cluster cannot contain the same exact Zotero item twice.",
-  );
+  requireDistinctItems(items);
   const usedIds = new Set();
   // Reserve document-owned IDs before assigning fallback IDs to local items.
   const citationItems = new Array(items.length);

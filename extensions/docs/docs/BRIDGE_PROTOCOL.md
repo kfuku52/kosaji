@@ -211,7 +211,9 @@ Reasons are `doiMatch`, `documentSelection`, `noDoi`, `noDocumentMatch` and
 Before returning a preview or saving a completion, the bridge matches each
 requested identity in order and checks the reason against the source, reuse
 setting and availability of a normalized DOI. Only a DOI match may change the
-identity. Each resolved item must be distinct.
+identity. Each resolved item must be distinct. If two selections share an
+exact Zotero URI, including an alias on a reused item, Cite stops with
+`DUPLICATE_ITEM` before creating the citation.
 The read-only MCP tool `kosaji_docs_audit_duplicate_items` (bridge method
 `auditDuplicateItems`) accepts optional `documentId`. Its `duplicateGroups`
 contain `{ group, items: [{ libraryUri, itemKey, fieldIds }] }` only; numbered
