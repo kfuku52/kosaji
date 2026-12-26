@@ -127,6 +127,11 @@ button:disabled {
   margin-top: 8px;
 }
 
+#settings-feedback:not(:empty) {
+  color: #9f321d;
+  margin-top: 8px;
+}
+
 .note {
   border-top: 1px solid #dbe2ee;
   color: #6b7280;

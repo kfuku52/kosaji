@@ -13,7 +13,7 @@
   "choose_document": { "message": "Add Google Docs (multiple allowed)" },
   "authorize_document": { "message": "Check active document access" },
   "open_settings": { "message": "Setup and diagnostics" },
-  "settings_open_failed": { "message": "Could not open setup. Try again from the extension menu." },
+  "settings_open_failed": { "message": "Could not confirm that setup opened. Check your tabs before trying again." },
   "picker_cancelled": { "message": "No document was selected." },
   "picker_failed": { "message": "Google Drive Picker could not finish. Reopen it and select your documents again." },
   "picker_tabs_failed": { "message": "Access verified. Check your open tabs and open any missing documents from Google Drive." },

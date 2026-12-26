@@ -5,6 +5,7 @@ localize();
 const status = document.querySelector("#status");
 const statusDot = document.querySelector("#status-dot");
 const settings = document.querySelector("#settings");
+const settingsFeedback = document.querySelector("#settings-feedback");
 const authorization = document.querySelector("#authorization");
 
 const loadStatus = createStatusLoader(response => {
@@ -36,12 +37,19 @@ bindSetupActions({
 
 settings.addEventListener("click", async () => {
   settings.disabled = true;
+  settingsFeedback.textContent = "";
+  let timer;
   try {
-    await chrome.runtime.openOptionsPage();
+    await Promise.race([
+      chrome.runtime.openOptionsPage(),
+      new Promise((_, reject) => { timer = setTimeout(reject, 10_000); }),
+    ]);
     window.close();
   } catch {
     settings.disabled = false;
-    authorization.textContent = chrome.i18n.getMessage("settings_open_failed");
+    settingsFeedback.textContent = chrome.i18n.getMessage("settings_open_failed");
+  } finally {
+    clearTimeout(timer);
   }
 });
 

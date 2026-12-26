@@ -13,7 +13,7 @@
   "choose_document": { "message": "Google Docsを追加（複数選択可）" },
   "authorize_document": { "message": "現在の文書アクセスを確認" },
   "open_settings": { "message": "セットアップと診断" },
-  "settings_open_failed": { "message": "設定を開けませんでした。拡張機能のメニューからもう一度お試しください。" },
+  "settings_open_failed": { "message": "設定画面を開けたか確認できませんでした。タブを確認してから、もう一度お試しください。" },
   "picker_cancelled": { "message": "文書は選択されませんでした。" },
   "picker_failed": { "message": "Google Drive での文書選択を完了できませんでした。選択画面を開き直して文書を選んでください。" },
   "picker_tabs_failed": { "message": "文書へのアクセスを確認しました。開いているタブを確認し、足りない文書は Google ドライブから開いてください。" },

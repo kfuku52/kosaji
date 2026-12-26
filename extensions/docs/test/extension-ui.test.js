@@ -49,7 +49,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
   await h.element("#settings").listeners.click();
   assert.equal(h.closed(), false);
   assert.equal(h.element("#settings").disabled, false);
-  assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
+  assert.equal(h.element("#settings-feedback").textContent, translated("settings_open_failed"));
   chrome.runtime.openOptionsPage = openOptionsPage;
   const refresh = h.element("#refresh");
   assert.equal(refresh.disabled, true);
@@ -61,7 +61,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(refresh.disabled, true);
   const slowCheck = h.latestStatus();
   assert.equal(h.element("#status").textContent, translated("status_checking"));
-  assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
+  assert.equal(h.element("#settings-feedback").textContent, translated("settings_open_failed"));
   h.element("#authorize").listeners.click();
   t.mock.timers.tick(30_000);
   assert.equal(h.element("#authorize").disabled, true, "consent is independent of read timeouts");
@@ -100,6 +100,21 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.element("#status").textContent, translated("status_unavailable"));
   assert.equal(h.element("#authorization").textContent, translated("document_access_denied"));
   assert.equal(refresh.disabled, false);
+  h.element("#create").listeners.click();
+  h.callbacks.at(-1).callback(null);
+  const opening = Promise.withResolvers();
+  chrome.runtime.openOptionsPage = () => opening.promise;
+  const attempt = h.element("#settings").listeners.click();
+  assert.equal(h.element("#settings-feedback").textContent, "");
+  t.mock.timers.tick(10_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.element("#settings").disabled, false);
+  assert.equal(h.element("#settings-feedback").textContent, translated("settings_open_failed"));
+  assert.equal(h.element("#authorization").textContent, translated("document_create_unconfirmed"));
+  opening.resolve();
+  await attempt;
+  assert.equal(h.closed(), false);
+  chrome.runtime.openOptionsPage = openOptionsPage;
   const actions = ["#create", "#authorize", "#choose"];
   refresh.listeners.click();
   const superseded = h.latestStatus();
@@ -121,6 +136,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.closed(), true);
   await h.element("#settings").listeners.click();
   assert.equal(h.element("options").opened, true);
+  assert.equal(h.element("#settings-feedback").textContent, "");
   h.latestStatus()({ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true });
   initial({ connected: false });
   assert.equal(h.element("#status-dot").dataset.state, "ready");
