@@ -36,6 +36,7 @@
   });
 
   let dashboard = null;
+  let upcomingMeetings = new WeakMap();
   let busy = false;
   let countdownTimer = null;
   let deckTimer = null;
@@ -67,12 +68,8 @@
   });
   elements.upcomingList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-event-id]");
-    if (!button) {
-      return;
-    }
-    const selected = dashboard.deck.events.find(candidate =>
-      candidate.id === button.dataset.eventId && candidate.startMs === Number(button.dataset.startMs));
-    if (selected) joinMeeting(selected);
+    const selected = upcomingMeetings.get(button);
+    if (selected && dashboard?.connected) joinMeeting(selected);
   });
 
   load();
@@ -297,6 +294,7 @@
   }
 
   function renderUpcoming(events, guardEnabled) {
+    upcomingMeetings = new WeakMap();
     elements.upcomingList.replaceChildren();
     const visibleEvents = events.slice(0, 6);
     elements.upcomingEmpty.hidden = visibleEvents.length > 0;
@@ -330,6 +328,7 @@
         join.className = "join-small";
         join.dataset.eventId = event.id;
         join.dataset.startMs = String(event.startMs);
+        upcomingMeetings.set(join, event);
         join.textContent = rowLabel("join_button", "Join");
         join.ariaLabel = `${join.textContent} · ${title.textContent} · ${time.textContent}`;
         row.append(join);

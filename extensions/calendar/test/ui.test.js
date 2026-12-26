@@ -116,6 +116,27 @@ test("Join and chooser actions identify their displayed meetings without putting
     ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
 });
 
+test("a detached Upcoming button cannot join a replacement meeting after refresh", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = {
+    id: "same-id", title: "Planning", startMs, start: new Date(startMs).toISOString(), flags: [],
+    meetingUrl: "https://zoom.us/j/123456789"
+  };
+  const { nodes, requests } = await pageHarness("popup", request => {
+    const value = dashboard();
+    value.deck.events = [request.type === "kosaji.refresh"
+      ? { ...event, meetingUrl: "https://zoom.us/j/987654321" } : event];
+    return value;
+  });
+  const list = nodes.get("upcoming-list");
+  const old = list.children[0].children.at(-1);
+  await nodes.get("refresh").trigger("click");
+  await list.trigger("click", { closest: () => old });
+  assert.equal(requests.length, 2);
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  assert.equal(requests.at(-1).expectedMeetingUrl, "https://zoom.us/j/987654321");
+});
+
 test("repeated meeting actions identify the event and its time for assistive technology", async () => {
   const startMs = Date.now() + 60_000;
   const events = ["Planning", "Review"].map((title, index) => ({
