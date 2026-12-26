@@ -91,6 +91,17 @@ async function main() {
     await waitFor(enabledApply, "safe preview");
     assert.equal(await contents(), initial);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${preview} textarea'), field => field.value)`), [original, revised]);
+    await evaluate(`window.firstPreview = document.querySelector('${preview}');
+      window.firstPreview.querySelectorAll("textarea")[1].remove(); true`);
+    await waitFor(() => evaluate(`!window.firstPreview.isConnected && document.querySelectorAll('${preview} textarea').length === 2`),
+      "removed suggestion field is restored from the existing result");
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${preview} textarea'), field => field.value)`), [original, revised]);
+    await evaluate(`document.querySelector('[contenteditable]').addEventListener("focus", () => {
+      document.body.append(document.querySelector('${preview}'));
+    }, { once: true }); true`);
+    await click(browser, page, apply);
+    assert.equal(await contents(), initial);
+    await waitFor(() => evaluate(`document.querySelectorAll('.kosaji-draft-tools > ${preview}').length === 1`), "original suggestion restored after focus");
     await evaluate("document.querySelector('[contenteditable]').firstChild.textContent = 'Gmail-side change'; true");
     await waitFor(disabledApply, "programmatic changes invalidate the preview state");
     const edited = await contents();

@@ -743,14 +743,18 @@
     ui.polishPanel?.root.remove();
     ui.polishPanel = null;
   }
-  function applyPolish(body, ui, entry) {
-    if (operation || !chrome.runtime?.id) return;
-    if (!currentPolishSource(body, ui, entry, ownAccount())) { scheduleScan(); return; }
+  function polishAttached(ui, panel) {
+    return panel.root.parentElement === ui.root && panel.fields.every(field => panel.root.contains(field)) &&
+      panel.actions.parentElement === panel.root && panel.buttons.every(button => button.parentElement === panel.actions) &&
+      panel.note.parentElement === panel.root;
+  }
+  function applyPolish(body, ui, entry, isCurrent) {
+    if (operation || !isCurrent()) return;
     const find = () => replyEditor(messageFor(body), editors());
     const editor = find();
     if (polishChange(entry, editor, polishPrefix)) { if (editor) polishEditorViews.delete(editor); syncPolishPreview(body, ui, editor, entry.account); return; }
     editor.focus();
-    if (document.activeElement !== editor || !currentPolishSource(body, ui, entry, ownAccount()) || find() !== editor || polishChange(entry, editor, polishPrefix)) {
+    if (document.activeElement !== editor || !isCurrent() || find() !== editor || polishChange(entry, editor, polishPrefix)) {
       polishEditorViews.delete(editor);
       syncPolishPreview(body, ui, find(), ownAccount());
       return;
@@ -793,7 +797,7 @@
       ui.status.textContent = entry.notice.reason;
     }
     if (!entry.proposal) { ui.polishPanel?.root.remove(); ui.polishPanel = null; return; }
-    if (ui.polishPanel?.entry !== entry) {
+    if (ui.polishPanel?.entry !== entry || !polishAttached(ui, ui.polishPanel)) {
       ui.polishPanel?.root.remove();
       const root = document.createElement("section");
       root.className = "kosaji-polish-preview";
@@ -813,14 +817,18 @@
       apply.textContent = t("reply_draft_apply_to_draft"); copy.textContent = t("reply_draft_polish_copy"); dismiss.textContent = t("reply_draft_close_suggestion");
       copyStatus.setAttribute("role", "status");
       note.setAttribute("aria-live", "polite");
-      apply.addEventListener("click", event => { if (event.isTrusted && ui.polishPanel?.entry === entry) applyPolish(body, ui, entry); });
-      const isCurrent = () => root.isConnected && ui.polishPanel?.root === root && currentPolishSource(body, ui, entry, ownAccount());
+      const panel = { entry, root, apply, note, actions, fields: [original, proposal], buttons: [apply, copy, dismiss] };
+      const isCurrent = () => config.enabled && !document.hidden && chrome.runtime?.id && ui.polishPanel === panel &&
+        polishAttached(ui, panel) && visible(original) && visible(proposal) &&
+        (ui.identity ? polishPreviews.get(ui.identity) : ui.polishEntry) === entry &&
+        currentPolishSource(body, ui, entry, ownAccount());
+      apply.addEventListener("click", event => { if (event.isTrusted) applyPolish(body, ui, entry, isCurrent); });
       copy.addEventListener("click", async event => {
         if (!event.isTrusted || !isCurrent()) return;
         copyStatus.textContent = "";
         try {
           await navigator.clipboard.writeText(entry.proposal);
-          copyStatus.textContent = t("reply_draft_polish_copied");
+          if (isCurrent()) copyStatus.textContent = t("reply_draft_polish_copied");
         } catch {
           if (!isCurrent()) return;
           proposal.focus();
@@ -828,10 +836,10 @@
           copyStatus.textContent = t("reply_draft_suggestion_selected_press_or_ctrl_to");
         }
       });
-      dismiss.addEventListener("click", event => { if (event.isTrusted && ui.polishPanel?.entry === entry) closePolishPreview(ui, entry); });
+      dismiss.addEventListener("click", event => { if (event.isTrusted && isCurrent()) closePolishPreview(ui, entry); });
       actions.append(apply, copy, dismiss, copyStatus);
       root.append(actions, note); ui.root.append(root);
-      ui.polishPanel = { entry, root, apply, note };
+      ui.polishPanel = panel;
       if (!entry.notice && !activeDraft(body, ui)) ui.status.textContent = t("reply_draft_suggested_revision_is_ready");
     }
     const reason = polishChange(entry, editor);
@@ -1178,7 +1186,8 @@
       const target = record.target.nodeType === 3 ? record.target.parentElement : record.target;
       if (target?.closest?.('.kosaji-draft-tools')) {
         return record.type === "childList" && [...record.removedNodes].some(node =>
-          node.matches?.(".kosaji-draft-preview") || (node.nodeType === 1 && target.matches(".kosaji-draft-preview")));
+          node.matches?.(".kosaji-draft-preview, .kosaji-polish-preview") ||
+          (node.nodeType === 1 && target.closest(".kosaji-draft-preview, .kosaji-polish-preview")));
       }
       const editor = target?.closest?.(EDITOR);
       if (editor) return record.type === "attributes" && target === editor && editor !== polishTarget?.editor;

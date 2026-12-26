@@ -984,6 +984,62 @@ test("failed retries preserve the previous result, the recipient warning and the
   assert.equal(ui.editor.textContent, "Generated text\n\n");
 });
 
+async function polishPreview({ original = "Please review", revised = "Please take a look", clipboard } = {}) {
+  const ui = await contentUI({ account: "owner@example.test", messageId: "polish-source", locale: "en", clipboard });
+  ui.editor.textContent = original;
+  ui.doc.dispatchEvent({ type: "input", target: ui.editor });
+  const button = ui.controls.querySelector(".kosaji-polish");
+  for (let i = 0; i < 200 && button.disabled; i++) {
+    await ui.settle();
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.equal(button.disabled, false);
+  clickDraft(button);
+  await ui.settle();
+  assert.equal(ui.records[0].request.draftBody, original);
+  ui.reply({ ok: true, body: revised, polishProtocol: 1 });
+  await ui.settle();
+  ui.doc.createRange = () => ({ setStart() {}, setEnd() {} });
+  const preview = ui.controls.querySelector(".kosaji-polish-preview");
+  const [apply, copy, dismiss] = preview.querySelectorAll("button");
+  const proposal = preview.querySelectorAll("textarea")[1];
+  return { ...ui, preview, apply, copy, dismiss, proposal, original, revised };
+}
+
+test("a partial Polish redraw restores one complete suggestion and retires replaced actions", async () => {
+  for (const missing of ["proposal", "apply", "preview"]) {
+    const copies = [];
+    const ui = await polishPreview({ clipboard: { async writeText(text) { copies.push(text); } } });
+    const node = ui[missing], parent = node.parentElement;
+    assert.equal(ui.apply.disabled, false);
+    node.remove();
+    clickDraft(ui.copy); clickDraft(ui.apply); clickDraft(ui.dismiss);
+    assert.deepEqual(copies, []);
+    assert.equal(ui.editor.textContent, ui.original);
+    ui.mutate([{ type: "childList", target: parent, addedNodes: [], removedNodes: [node] }]);
+    await ui.settle();
+    const [panel] = ui.controls.querySelectorAll(".kosaji-polish-preview");
+    assert.ok(panel && panel !== ui.preview);
+    assert.equal(ui.preview.isConnected, false);
+    assert.deepEqual(panel.querySelectorAll("textarea").map(field => field.value), [ui.original, ui.revised]);
+    clickDraft(ui.copy); clickDraft(ui.apply); clickDraft(ui.dismiss);
+    assert.equal(panel.isConnected, true);
+    assert.deepEqual(copies, []);
+    clickDraft(panel.querySelectorAll("button")[1]);
+    assert.deepEqual(copies, [ui.revised]);
+    assert.equal(ui.records.length, 1);
+  }
+});
+
+test("Polish cannot apply if focusing Gmail moves the preview out of its message", async () => {
+  const ui = await polishPreview();
+  const focus = ui.editor.focus;
+  ui.editor.focus = () => { focus.call(ui.editor); ui.doc.body.append(ui.preview); };
+  clickDraft(ui.apply);
+  assert.equal(ui.editor.textContent, ui.original);
+  assert.equal(ui.controls.querySelectorAll(".kosaji-polish-preview").length, 1);
+});
+
 test("polishing previews the original text, allows copying after edits and requires a trusted apply action", async () => {
   const writes = [];
   const clipboard = { async writeText(text) { writes.push(text); } };
