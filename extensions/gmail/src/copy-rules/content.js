@@ -467,25 +467,24 @@
 
   function rememberActiveComposeRoot(event) {
     const root = nearestComposeRoot(event && event.target);
-    if (root && isComposeLike(root)) lastActiveComposeRoot = root;
+    if (root && isComposeLike(root)) {
+      lastActiveComposeRoot = root;
+    } else if (!safeClosest(event?.target, '[role="menu"], [role="menuitem"], [role="menuitemradio"]')) {
+      lastActiveComposeRoot = null;
+    }
   }
 
   function resolveComposeRootForSendControl(sendControl, doc = document) {
     const directRoot = nearestComposeRoot(sendControl);
     if (directRoot && isComposeLike(directRoot)) return directRoot;
 
-    if (
-      lastActiveComposeRoot &&
-      lastActiveComposeRoot.isConnected !== false &&
-      isComposeLike(lastActiveComposeRoot)
-    ) {
-      return lastActiveComposeRoot;
-    }
-
+    // Gmail renders its Schedule send menu outside the originating draft.
+    const available = root => isVisible(root) && isComposeLike(root);
     const activeRoot = nearestComposeRoot(doc && doc.activeElement);
-    if (activeRoot && isComposeLike(activeRoot)) return activeRoot;
+    if (available(activeRoot)) return activeRoot;
+    if (available(lastActiveComposeRoot)) return lastActiveComposeRoot;
 
-    const roots = findComposeRoots(doc).filter((root) => isComposeLike(root));
+    const roots = findComposeRoots(doc).filter(available);
     return roots.length === 1 ? roots[0] : null;
   }
 
@@ -973,6 +972,14 @@
     }
 
     const root = resolveComposeRootForSendControl(sendControl, document);
+    if (!root && sendControlKind(sendControl) === "schedule" && findComposeRoots().length) {
+      refreshAccountContext();
+      if (shouldBlockSendForUnknownAccount() || activeRules().length) {
+        blockSendEvent(event);
+        showStatus(t("copy_rules_could_not_verify", "Copy Rules blocked send: could not verify CC/BCC."));
+      }
+      return;
+    }
     if (!needsSendVerification(event, root)) return;
 
     const command = sendControlKind(sendControl);
@@ -1108,6 +1115,13 @@
     const subjectValue = safeGetValue(subject);
     const bodyValue = () => safeReadProperty(stateKey, "innerHTML") ?? safeGetTextContent(stateKey);
     const originalBody = bodyValue();
+    const initialFocus = document.activeElement;
+    const focusMovedToAnotherDraft = () => {
+      const active = document.activeElement;
+      if (!active || active === initialFocus || active === document.body) return false;
+      const focusedRoot = nearestComposeRoot(active);
+      return isComposeLike(focusedRoot) && composeStateKey(focusedRoot) !== stateKey;
+    };
     let originalTo;
     const sameRecipients = () => {
       // Expanding a collapsed reply can reveal the To row for the first time.
@@ -1122,7 +1136,7 @@
       stateKey.isConnected !== false && isVisible(stateKey) && safeMatches(stateKey, COMPOSE_BODY_SELECTOR) &&
       composeStateKey(root) === stateKey && !isSubjectTransitionPending() &&
       safeQuerySelector(root, 'input[name="subjectbox"]') === subject && safeGetValue(subject) === subjectValue &&
-      bodyValue() === originalBody && sameRecipients();
+      bodyValue() === originalBody && !focusMovedToAnotherDraft() && sameRecipients();
     const verifiedContext = () => {
       refreshAccountContext();
       if (current() && !shouldBlockSendForUnknownAccount()) return true;
@@ -1194,9 +1208,9 @@
     return true;
   }
 
-  function findComposeRoots() {
+  function findComposeRoots(doc = document) {
     const roots = new Set();
-    const anchors = safeQuerySelectorAll(document, COMPOSE_ANCHOR_SELECTOR);
+    const anchors = safeQuerySelectorAll(doc, COMPOSE_ANCHOR_SELECTOR);
 
     for (const anchor of anchors) {
       const root = nearestComposeRoot(anchor);
@@ -1205,7 +1219,7 @@
       }
     }
 
-    for (const dialog of safeQuerySelectorAll(document, 'div[role="dialog"]')) {
+    for (const dialog of safeQuerySelectorAll(doc, 'div[role="dialog"]')) {
       if (isCompleteComposeRoot(dialog)) {
         roots.add(dialog);
       }
@@ -1372,10 +1386,14 @@
   }
 
   function hasComposeBody(element) {
-    return Boolean(
-      safeMatches(element, COMPOSE_BODY_SELECTOR) ||
-      safeQuerySelector(element, COMPOSE_BODY_SELECTOR)
-    );
+    if (safeMatches(element, COMPOSE_BODY_SELECTOR)) return true;
+    if (safeMatches(element, "body, html")) return false;
+    const body = safeQuerySelector(element, COMPOSE_BODY_SELECTOR);
+    if (!body) return false;
+    // A shared page wrapper does not own the editor of a nested draft.
+    const containers = 'div[role="dialog"], div[gh="cm"]';
+    const owner = safeClosest(body, containers);
+    return !owner || owner === safeClosest(element, containers);
   }
 
   function isCompleteComposeRoot(element) {

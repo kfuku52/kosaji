@@ -22,6 +22,8 @@ In **Copy Rules**, turn on **Verify copy rules before sending** to check configu
 
 Kosaji stops the pending send if it detects a change to the To addresses, message body, subject or signed-in account during that check. Review the draft and the recipients already added, then send again. If Gmail still shows an address as unfinished text, finish entering it or remove it before retrying. Release the send shortcut before trying again. Holding Ctrl+Enter or ⌘+Enter won’t repeat a guarded send.
 
+If **Schedule send** is blocked while several drafts are open, focus the intended draft and reopen its send menu. Kosaji needs to identify the draft before it can check the recipients.
+
 ## Reply View
 
 By default, Kosaji shows the subject field when you choose **Reply** or **Reply all**. It also expands quoted text in drafts. You can turn either action off under **Reply View** in the extension popup or settings. Opening the field leaves the subject unchanged. Editing it can start a new conversation.

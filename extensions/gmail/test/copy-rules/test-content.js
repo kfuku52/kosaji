@@ -1886,14 +1886,48 @@ async function runAsyncTests() {
     }
   }), inlineComposeRoot);
 
+  const createDraft = () => new FakeElement({ attributes: { role: "dialog" }, children: [
+    new FakeElement({ attributes: { name: "to" } }),
+    new FakeElement({ attributes: { g_editable: "true", role: "textbox" } })
+  ] });
+  const leftDraft = createDraft(), rightDraft = createDraft();
+  const search = new FakeElement({ tagName: "input", attributes: { name: "search" } });
+  const page = new FakeElement({ tagName: "body", children: [
+    new FakeElement({ children: [leftDraft, rightDraft, search, portalScheduleControl] })
+  ] });
+  assert.equal(content.nearestComposeRoot(search), null, "a search field is not part of the drafts below it");
+  sendGuardListeners[2].listener({ target: rightDraft.children[1] });
+  sendGuardListeners[2].listener({ target: portalScheduleControl });
+  assert.equal(content.resolveComposeRootForSendControl(portalScheduleControl, page), rightDraft);
+  page.activeElement = leftDraft.children[1];
+  assert.equal(content.resolveComposeRootForSendControl(portalScheduleControl, page), leftDraft);
+  page.activeElement = portalScheduleControl;
+  sendGuardListeners[2].listener({ target: search });
+  sendGuardListeners[2].listener({ target: portalScheduleControl });
+  assert.equal(content.resolveComposeRootForSendControl(portalScheduleControl, page), null,
+    "leaving the draft for search discards the previous menu owner");
+  rightDraft.visible = false;
+  assert.equal(content.resolveComposeRootForSendControl(portalScheduleControl, page), leftDraft);
+  leftDraft.visible = false;
+  assert.equal(content.resolveComposeRootForSendControl(portalScheduleControl, page), null);
+
   sandbox.document = { documentElement: new FakeElement(), getElementById: () => statusNode };
   settingsChangeListener({ [settingsKey]: { newValue: {
     enabled: true, guardBeforeSend: true, rules: [{ mode: "bcc", recipient: "copy@example.com" }]
   } } }, "sync");
+  const unownedMenu = new FakeElement({ attributes: { role: "menuitem", "aria-label": "Schedule send" } });
+  const otherPage = new FakeElement({ tagName: "body", children: [createDraft(), createDraft(), unownedMenu] });
+  sandbox.document.querySelectorAll = selector => otherPage.querySelectorAll(selector);
+  let menuBlocked = false;
+  sendGuardListeners[0].listener({ target: unownedMenu, preventDefault() { menuBlocked = true; } });
+  assert.equal(menuBlocked, true, "a detached Schedule send menu must not guess which draft to verify");
+  assert.match(statusNode.textContent, /blocked send/i);
+  delete sandbox.document.querySelectorAll;
   for (const change of ["none", "shortcut", "body", "format", "subject", "replaced", "closed", "hidden", "account",
     "before-input", "moved-input", "disabled", "different-command", "moved-control",
-    "to-replaced", "to-removed", "to-pending", "to-redrawn", "to-before-input", "to-oversize"]) {
+    "to-replaced", "to-removed", "to-pending", "to-redrawn", "to-before-input", "to-oversize", "focus-switch"]) {
     currentAccount = "owner@example.com";
+    sandbox.document.activeElement = null;
     const body = new FakeElement({ attributes: { g_editable: "true", role: "textbox" }, properties: { textContent: "Original" } });
     const subject = new FakeElement({ tagName: "input", attributes: { name: "subjectbox" }, properties: { value: "Original" } });
     const input = new FakeElement({ tagName: "textarea", attributes: { name: "bcc" } });
@@ -1921,6 +1955,8 @@ async function runAsyncTests() {
       if (change === "disabled") send.disabled = true;
       if (change === "different-command") send.attributes["aria-label"] = "Schedule send";
       if (change === "moved-control") observerComposeRoot.appendChild(send);
+      if (change === "focus-switch") sandbox.document.activeElement = createDraft().children[1];
+      if (change === "shortcut") sandbox.document.activeElement = input;
       if (change === "to-replaced") chip.attributes.email = "replacement@example.com";
       if (change === "to-removed") root.children.pop();
       if (change === "to-pending") primary.value = "another";
