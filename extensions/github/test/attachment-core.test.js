@@ -220,6 +220,28 @@ test("long Unicode filenames are byte-bounded while preserving useful ends and e
   assert.equal(api.normalizeDownloadMessage(request).filename, request.filename);
 });
 
+test("truncating attachments preserves whole kana, emoji and flags on both sides of the ellipsis", () => {
+  const api = loadApi();
+  for (const cluster of ["タ\u3099", "👩‍💻", "🇯🇵", "👍🏽"]) {
+    const filename = cluster.repeat(80) + "端.txt";
+    const href = "https://github.com/user-attachments/files/1/.txt";
+    for (const [create, normalize] of [
+      [api.downloadRequestForLink, api.normalizeDownloadMessage],
+      [api.filenameSuggestionForLink, api.normalizeSuggestionMessage]
+    ]) {
+      const request = create(link(filename, href));
+      const [left, right] = request.filename.slice(0, -"端.txt".length).split("…");
+      assert.ok(left.length && right.length);
+      assert.equal(left.replaceAll(cluster, ""), "", cluster);
+      assert.equal(right.replaceAll(cluster, ""), "", cluster);
+      assert.ok(request.filename.endsWith("端.txt"));
+      assert.ok(Buffer.byteLength(request.filename) <= api.MAX_FILENAME_UTF8_BYTES);
+      assert.equal(normalize(request).filename, request.filename);
+    }
+  }
+  assert.equal(api.truncateFilename("タ\u3099.txt", 4), "");
+});
+
 test("long ASCII portions are verified before Unicode filenames are shortened", () => {
   const api = loadApi();
   for (const unicode of ["資料", "😀", "シダ"]) {

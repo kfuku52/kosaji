@@ -73,27 +73,14 @@
     return bytes;
   }
 
-  function takeUtf8Prefix(value, maximumBytes) {
+  function takeUtf8End(graphemes, maximumBytes, fromEnd = false) {
     let result = "";
     let usedBytes = 0;
-    for (const character of String(value || "")) {
+    for (let index = 0; index < graphemes.length; index += 1) {
+      const character = graphemes[fromEnd ? graphemes.length - 1 - index : index];
       const characterBytes = utf8ByteLength(character);
       if (usedBytes + characterBytes > maximumBytes) break;
-      result += character;
-      usedBytes += characterBytes;
-    }
-    return result;
-  }
-
-  function takeUtf8Suffix(value, maximumBytes) {
-    const characters = Array.from(String(value || ""));
-    let result = "";
-    let usedBytes = 0;
-    for (let index = characters.length - 1; index >= 0; index -= 1) {
-      const character = characters[index];
-      const characterBytes = utf8ByteLength(character);
-      if (usedBytes + characterBytes > maximumBytes) break;
-      result = character + result;
+      result = fromEnd ? character + result : result + character;
       usedBytes += characterBytes;
     }
     return result;
@@ -118,12 +105,16 @@
     const { extension, stem } = filenameParts(filename);
     const markerBytes = utf8ByteLength(TRUNCATION_MARKER);
     const stemBudget = maximumBytes - utf8ByteLength(extension) - markerBytes;
-    if (stemBudget <= 0) return takeUtf8Prefix(filename, maximumBytes);
+    // Keep combining marks and emoji sequences with their base characters.
+    // Segment only names that exceed the byte budget, without normalizing them.
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    const graphemes = Array.from(segmenter.segment(stemBudget <= 0 ? filename : stem), part => part.segment);
+    if (stemBudget <= 0) return takeUtf8End(graphemes, maximumBytes);
 
     const suffixBudget = Math.min(72, Math.floor(stemBudget / 3));
     const prefixBudget = stemBudget - suffixBudget;
-    const prefix = takeUtf8Prefix(stem, prefixBudget);
-    const suffix = takeUtf8Suffix(stem.slice(prefix.length), suffixBudget);
+    const prefix = takeUtf8End(graphemes, prefixBudget);
+    const suffix = takeUtf8End(graphemes, suffixBudget, true);
     return `${prefix}${TRUNCATION_MARKER}${suffix}${extension}`;
   }
 
