@@ -1423,6 +1423,31 @@ test("unreadable Chrome storage responses cannot replace Calendar state or setti
   }
 });
 
+test("Chrome write failures do not expose private details or apply a failed Calendar change", async () => {
+  for (const area of ["local", "sync"]) {
+    const h = await createHarness({ listedEvents: [futureEvent()] });
+    const before = await h.send({ type: "kosaji.getSettings" });
+    const api = h.chrome.storage[area], { set } = api;
+    for (const mode of ["throw", "callback"]) {
+      api.set = (_values, callback) => {
+        if (mode === "throw") throw new Error("private storage details");
+        h.chrome.runtime.lastError = { message: "private storage details" };
+        callback();
+        h.chrome.runtime.lastError = null;
+      };
+      const result = await h.send(area === "local" ? { type: "kosaji.disconnect" }
+        : { type: "kosaji.updateSettings", settings: { todayDeckEnabled: false } });
+      assert.equal(result.code, "STORAGE_WRITE_FAILED");
+      assert.doesNotMatch(result.message, /private/);
+      const after = await h.send({ type: "kosaji.getSettings" });
+      assert.deepEqual(after.state, before.state);
+      assert.deepEqual(after.settings, before.settings);
+    }
+    api.set = set;
+    assert.equal((await h.send({ type: "kosaji.pauseToday" })).ok, true);
+  }
+});
+
 test("a missing Chrome token callback releases queued Calendar controls without losing the connected cache", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const options = { listedEvents: [futureEvent()] };
@@ -1464,7 +1489,8 @@ test("dashboard does not hide a failure to persist its sync error", async () => 
   harness.failNextStateSave();
   const response = await harness.send({ type: "kosaji.getDashboard" });
   assert.equal(response.ok, false);
-  assert.match(response.message, /Local storage write failed/u);
+  assert.equal(response.code, "STORAGE_WRITE_FAILED");
+  assert.match(response.message, /Could not save Calendar data/u);
 });
 
 test("repeated authorization rejection switches the dashboard to reconnect and permits recovery", async () => {
@@ -2289,7 +2315,7 @@ test("expiring a choice clears its persistent notification only after storage co
   assert.equal(harness.notifications.has(notification), true);
   options.nowMs += 2 * 60 * 60_000;
   harness.failNextStateSave();
-  await assert.rejects(harness.getState(), /Local storage write failed/);
+  await assert.rejects(harness.getState(), { code: "STORAGE_WRITE_FAILED" });
   assert.equal(harness.notifications.has(notification), true);
   const after = await harness.getState();
   assert.equal(after.pendingChoice, null);

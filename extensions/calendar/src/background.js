@@ -26,7 +26,7 @@ const DIAGNOSTIC_CODES = new Set([
   "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_INVALID_RESPONSE",
   "CALENDAR_PAGINATION_FAILED", "CALENDAR_REQUEST_FAILED", "CALENDAR_REQUEST_TIMEOUT", "EVENT_ID_REQUIRED",
   "CHROME_RESPONSE_TIMEOUT", "EVENT_NOT_FOUND", "JOIN_UNCONFIRMED", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED",
-  "STORAGE_READ_FAILED", "TAB_OPEN_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
+  "STORAGE_READ_FAILED", "STORAGE_WRITE_FAILED", "TAB_OPEN_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
 ]);
 const DIAGNOSTIC_OUTCOMES = {
   alarm: new Set(["failed", "cleanup_failed", "restore_failed"]),
@@ -318,30 +318,24 @@ async function storageGet(area, key) {
   ));
 }
 
-function localSet(value) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.local.set({ [STATE_KEY]: value }, () => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        reject(new Error(error.message));
-        return;
-      }
-      resolve();
+async function storageSet(area, key, value) {
+  try {
+    await new Promise((resolve, reject) => {
+      area.set({ [key]: value }, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(error);
+        else resolve();
+      });
     });
-  });
+  } catch {
+    throw CalendarApi.codedError("STORAGE_WRITE_FAILED", message(
+      "calendar_storage_write_failed", "Could not save Calendar data in Chrome. Try again."
+    ));
+  }
 }
 
 function syncSet(value) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.sync.set({ [Settings.STORAGE_KEY]: value }, () => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        reject(new Error(error.message));
-        return;
-      }
-      resolve();
-    });
-  });
+  return storageSet(chrome.storage.sync, Settings.STORAGE_KEY, value);
 }
 
 async function loadState() {
@@ -360,7 +354,7 @@ async function saveState(state) {
 }
 
 async function writeRetainedState({ state, expiredChoiceIds }) {
-  await localSet(state);
+  await storageSet(chrome.storage.local, STATE_KEY, state);
   // Conflict prompts can outlive the worker. Hide their actions while the
   // account is unavailable but keep unexpired choices for reconciliation.
   const hidden = state.connected && !state.authorizationDisabled
