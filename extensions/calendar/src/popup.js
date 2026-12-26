@@ -45,6 +45,7 @@
   let pendingSettings = null;
   let pendingLocalRead = false;
   let upcomingMeetings = new WeakMap();
+  let pendingSkipFocus = null;
   let busy = false;
   let countdownTimer = null;
   let deckTimer = null;
@@ -72,7 +73,11 @@
   elements.upcomingList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-event-id]");
     const selected = upcomingMeetings.get(button);
-    if (selected && dashboard?.connected) requestMeetingAction(selected.type, selected.event);
+    if (!selected || !dashboard?.connected || busy) return;
+    if (selected.type === "kosaji.skipOnce" && document.activeElement === button) {
+      pendingSkipFocus = { button, id: selected.event.id, startMs: selected.event.startMs };
+    }
+    requestMeetingAction(selected.type, selected.event);
   });
   elements.moreEvents.addEventListener("click", () => {
     if (!dashboard || busy || elements.moreEvents.hidden) return;
@@ -175,7 +180,14 @@
     pendingSettings = null;
     const settingsChanged = version === accessVersion && dashboard && latest &&
       Object.keys(latest).some(key => dashboard.settings?.[key] !== latest[key]);
-    if (pendingLocalRead || settingsChanged) load(true);
+    if (pendingLocalRead || settingsChanged) return load(true);
+    // A storage notification can replace the row again after Skip once.
+    // Focus the result only after the final read, and only for this meeting.
+    const target = pendingSkipFocus;
+    pendingSkipFocus = null;
+    if (!target || !dashboard || (document.activeElement !== target.button && document.activeElement !== document.body)) return;
+    const index = dashboard.deck.events.findIndex(event => event.id === target.id && event.startMs === target.startMs);
+    if (elements.upcomingList.children[index]) focusRow(elements.upcomingList, index);
   }
 
   async function readDashboard(version, cachedOnly = false) {
@@ -577,6 +589,7 @@
 
   function clearDeck() {
     dashboard = null;
+    pendingSkipFocus = null;
     stopDeckTimer();
     formattedTimes.clear();
     renderNext(null, false, false);

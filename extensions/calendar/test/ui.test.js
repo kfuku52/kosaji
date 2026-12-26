@@ -20,6 +20,7 @@ function messageKeys(html) {
 
 async function pageHarness(page, responder, i18n, clock = {}) {
   const nodes = new Map();
+  let focused;
   function element(tag = "div") {
     const listeners = {};
     return {
@@ -29,7 +30,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
       async trigger(type, target) { await listeners[type]({ preventDefault() {}, target }); },
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
-      focus() { this.focused = true; },
+      focus() { this.focused = true; focused = this; },
       setCustomValidity(value) { this.validationMessage = value; }
     };
   }
@@ -45,6 +46,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
     setTimeout: () => 1, clearTimeout() {}, ...clock,
     KosajiCalendarSettings: Settings,
     document: {
+      get activeElement() { return focused; },
       documentElement: {},
       getElementById: id => nodes.get(id),
       createElement: element,
@@ -639,6 +641,7 @@ test("Skip once in Upcoming targets the selected occurrence and leaves Join avai
   assert.equal(join.textContent, messages.join_button.message);
   assert.ok(skip.ariaLabel.includes(events[6].title));
   assert.doesNotMatch(JSON.stringify(skip), /private|zoom\.us/);
+  skip.focus();
   await list.trigger("click", { closest: () => skip });
   assert.deepEqual({ ...requests.at(-1) }, {
     type: "kosaji.skipOnce", eventId: "6", startMs, expectedTitle: events[6].title,
@@ -646,6 +649,7 @@ test("Skip once in Upcoming targets the selected occurrence and leaves Join avai
   });
   assert.equal(nodes.get("skip-next").hidden, false);
   assert.equal(buttons(6).length, 1);
+  assert.ok(list.children[6].focused);
   assert.equal(list.children[6].children[1].children[1].textContent, messages.auto_open_suppressed.message);
   await list.trigger("click", { closest: () => skip });
   assert.equal(requests.length, 2);
@@ -655,6 +659,37 @@ test("Skip once in Upcoming targets the selected occurrence and leaves Join avai
   enabled = false;
   await nodes.get("refresh").trigger("click");
   assert.equal(buttons(3).length, 1);
+});
+
+test("an Upcoming skip follows the meeting after a cached read without stealing focus", async () => {
+  const startMs = Date.now() + 600_000;
+  const event = {
+    id: "review", title: "Review", flags: [], startMs, autoOpenEligible: true,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 600_000).toISOString(),
+    provider: "zoom", meetingUrl: "https://zoom.us/j/123456789"
+  };
+  for (const moved of [true, false]) {
+    let finish;
+    let skipped = false;
+    const { nodes, requests, storageChanged } = await pageHarness("popup", request => {
+      if (request.type === "kosaji.skipOnce") return new Promise(resolve => { finish = resolve; });
+      const value = dashboard();
+      value.deck.events = skipped ? [{ ...event, id: "new" }, { ...event, autoOpenSuppressed: true }] : [event];
+      return value;
+    });
+    const list = nodes.get("upcoming-list");
+    const skip = list.children[0].children[2];
+    skip.focus();
+    await list.trigger("click", { closest: () => skip });
+    if (moved) nodes.get("open-settings").focus();
+    skipped = true;
+    storageChanged({ kosajiCalendarState: { newValue: { connected: true } } }, "local");
+    finish(dashboard());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests.at(-1).cachedOnly, true);
+    assert.equal(Boolean(list.children[0].focused), false);
+    assert.equal(Boolean(list.children[1].focused), !moved);
+  }
 });
 
 test("a failed Skip cleanup reflects the saved result without repeating the action", async () => {
