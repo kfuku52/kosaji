@@ -288,9 +288,18 @@ export function startBridge(options = {}) {
     invariant(Array.isArray(params.selections) && params.selections.length > 0 && params.selections.length <= 32, "INVALID_REQUEST", "selections must contain 1–32 exact items.");
     const selections = params.selections.map(citationSelection);
     context.remaining();
-    return Promise.all(selections.map((selection) => selection.source === "document"
-      ? { itemKey: selection.itemKey, itemUri: `${selection.library.uri}/items/${selection.itemKey}`, source: "document", options: selection.options }
-      : getExactItem(selection, { signal: context.signal, timeoutMs: Math.min(10_000, context.remaining()) })));
+    const batch = new AbortController();
+    const signal = AbortSignal.any([context.signal, batch.signal]);
+    try {
+      return await Promise.all(selections.map(async (selection) => selection.source === "document"
+        ? { itemKey: selection.itemKey, itemUri: `${selection.library.uri}/items/${selection.itemKey}`, source: "document", options: selection.options }
+        : getExactItem(selection, { signal, timeoutMs: Math.min(10_000, context.remaining()) })));
+    } catch (error) {
+      // The citation needs every item. Stop outstanding reads before the next
+      // queued request starts, while preserving the first lookup failure.
+      batch.abort();
+      throw error;
+    }
   }
 
   async function requireDocumentReuseExtension(context) {

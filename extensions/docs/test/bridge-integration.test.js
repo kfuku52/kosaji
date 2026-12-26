@@ -12,6 +12,7 @@ import { ANCHOR_TEXT_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, DOCUMENT_I
 import { stableHash, canonicalJson } from "../packages/bridge/src/audit.js";
 import { IDEMPOTENCY_MAX_COMPLETED_ENTRIES, pendingIdempotency } from "../packages/bridge/src/idempotency.js";
 import { runZoteroCitingCommand } from "../packages/core/src/zotero-citing-client.js";
+import { fetchExactItem } from "../packages/core/src/zotero-local-api.js";
 
 const capability = "synthetic-bridge-capability";
 const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
@@ -694,6 +695,28 @@ test("a disconnected client can recover an operation that completed before its d
   assert.equal((await b.request("requestStatus", { idempotencyKey: params.idempotencyKey })).state, "completed");
   assert.equal((await b.request("insertCitation", params)).idempotentReplay, true);
   assert.equal(b.messages.filter((m) => m.method === "extension.insertCitation").length, 1);
+});
+
+test("one missing Zotero item stops sibling reads without replacing the original error", async (t) => {
+  const signals = [];
+  const b = await bridge(t, { fetchExactItem: (item, options) => fetchExactItem(item, {
+    ...options,
+    fetch: async (url, { signal }) => {
+      if (url.pathname.endsWith("/ABCD2345")) return new Response(null, { status: 404 });
+      signals.push(signal);
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    },
+  }) });
+  const items = [...selections, { ...selections[0], itemKey: "ABCD2345" }];
+  const key = { idempotencyKey: "failed-multiple-item-lookup" };
+  for (const method of ["previewCitation", "insertCitation"]) {
+    const params = { selections: items, ...(method === "insertCitation" ? key : {}) };
+    await assert.rejects(b.request(method, params), { code: "ITEM_NOT_FOUND" });
+    assert.equal(signals.at(-1).aborted, true);
+  }
+  assert.equal(signals.length, 2);
+  assert.deepEqual(await b.request("requestStatus", key), { state: "notStarted" });
+  assert.deepEqual(b.messages.map(message => message.method), ["extension.capabilities"]);
 });
 
 test("an oversized prepared citation leaves the key available for a corrected local item", async (t) => {
