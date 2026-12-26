@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Die Anlagen sind auf fünf Dateien und insgesamt 20 MB begrenzt. Beschränken Sie Ihre Anfrage und versuchen Sie es erneut."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "Einige Anhänge haben denselben Dateinamen. Wählen Sie pro Name nur eine Datei aus."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "Ein Attachment mit dem gleichen Namen ist bereits im Entwurf. Überprüfen Sie die Anlageliste."
   },

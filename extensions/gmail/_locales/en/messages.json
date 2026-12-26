@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Attachments are limited to five files and 20 MB total. Narrow your request and retry."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "Some attachments have the same filename. Choose only one file per name."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "An attachment with the same name is already in the draft. Check the attachment list."
   },

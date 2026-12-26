@@ -763,19 +763,32 @@ test("integrated Gmail controls protect replies against synthetic clicks, edits 
 function clickDraft(button, isTrusted = true) {
   button.dispatchEvent({ type: "click", isTrusted, preventDefault() {}, stopPropagation() {} });
 }
-async function attachmentChoices() {
+async function attachmentChoices(secondName = "other.pdf") {
   const ui = await contentUI({ account: "owner@example.test", locale: "en" });
   const button = ui.controls.querySelector("button");
   ui.controls.querySelector("textarea").value = "別のメールの募集要項を探して添付してください。";
   clickDraft(button);
   await ui.settle();
   const item = { key: "mail:1", filename: "requested.pdf", size: 120, mimeType: "application/pdf" };
-  ui.reply({ ok: true, attachmentProtocol: 1, candidates: [item, { ...item, key: "mail:2", filename: "other.pdf" }] });
+  ui.reply({ ok: true, attachmentProtocol: 1, candidates: [item, { ...item, key: "mail:2", filename: secondName, size: 121, mimeType: "application/octet-stream" }] });
   await ui.settle();
   const group = ui.controls.querySelector("fieldset");
   const check = group.querySelector("input");
   return { ...ui, item, button, group, check };
 }
+test("same-name choices explain how to retry with just the intended attachment", async () => {
+  const ui = await attachmentChoices("requested.pdf");
+  assert.match(ui.controls.querySelector('[role="status"]').textContent, /one file per name/);
+  const captions = ui.group.querySelectorAll("span");
+  assert.match(captions[0].textContent, /120 B.*application\/pdf/);
+  assert.match(captions[1].textContent, /121 B.*application\/octet-stream/);
+  const second = ui.group.querySelectorAll("input")[1];
+  second.checked = true;
+  clickDraft(second);
+  clickDraft(ui.button);
+  await ui.settle();
+  assert.deepEqual([...ui.records[1].request.attachmentSelection], ["mail:2"]);
+});
 test("only the user's choices in the original visible attachment list may request files", async () => {
   for (const change of ["script", "key", "caption", "hidden", "moved", "removed", "extra", "sender", "source"]) {
     const ui = await attachmentChoices();

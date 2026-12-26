@@ -157,6 +157,28 @@ test("the AI can choose from a truncated search; unidentified files offer candid
   await assert.rejects(gmail.prepare(request(), { binary: "/gws", runText: planner(), dependencies: mockGmail({ size: bytes.length + 1 }) }), /attachment_changed/);
   const deduplicated = await gmail.prepare(request(), { binary: "/gws", runText: planner({ selected: [key, `${messageId}:2`] }), dependencies: mockGmail({ duplicate: true }) }); assert.equal(deduplicated.files.length, 1);
 });
+test("same-name files with different contents or MIME types go back to the chooser before drafting", async () => {
+  const selected = [key, messageId + ":2"];
+  for (const manual of [false, true]) {
+    for (const change of ["bytes", "mimeType"]) {
+      const mock = mockGmail({ duplicate: true });
+      const runGws = async (...args) => {
+        const result = await mock.runGws(...args);
+        const second = result.payload?.parts[1];
+        if (second && change === "bytes") second.body.data = Buffer.alloc(bytes.length, 1).toString("base64url");
+        if (second && change === "mimeType") second.mimeType = "application/octet-stream";
+        return result;
+      };
+      const options = { binary: "/gws", runText: planner({ selected }), dependencies: { runGws } };
+      const result = await gmail.prepare(manual ? { ...request(), attachmentSelection: selected } : request(), options);
+      assert.equal(result.files, undefined);
+      assert.deepEqual(result.candidates.map(item => item.key), selected);
+      const retried = await gmail.prepare({ ...request(), attachmentSelection: [selected[1]] }, options);
+      assert.deepEqual(retried.files.map(item => item.key), [selected[1]]);
+    }
+  }
+});
+
 test("the AI narrows an inconclusive search once, selects the relevant edition, and manual refined selections remain usable", async () => {
   const refinedId = "b".repeat(16), refinedKey = `${refinedId}:1`, mock = mockGmail(), prompts = [];
   const runGws = async (binary, args) => {

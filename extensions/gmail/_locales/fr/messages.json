@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Les pièces jointes sont limitées à cinq dossiers et à 20 Mo au total. Affinez votre demande et réessayez."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "Certaines pièces jointes portent le même nom. Sélectionnez un seul fichier par nom."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "Une pièce jointe portant le même nom est déjà dans le projet. Vérifiez la liste des pièces jointes."
   },

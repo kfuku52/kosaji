@@ -114,8 +114,11 @@ copy of repeated documents. If needed, the AI narrows the search once. Only when
 it still cannot identify the requested file, clarify the reply preferences or
 choose from the displayed candidates and press **返信をドラフト** again. Explicit
 selections are revalidated against fresh message/part metadata in the connected
-account, including selections from a refined search. The reply body is inserted after Gmail confirms the
-upload; the extension never sends it.
+account, including selections from a refined search. If selected files share a
+name but differ in contents or MIME type, choose one file per name and retry.
+The extension checks the entire selection for file integrity and name conflicts
+before uploading the first file. It inserts the reply body after Gmail confirms
+the uploads and never sends it.
 
 This requires a separately authenticated [Google Workspace CLI](https://github.com/googleworkspace/cli#authentication).
 Enable Gmail API in your Google Cloud project and configure a desktop

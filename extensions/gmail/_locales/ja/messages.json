@@ -1313,6 +1313,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "添付は5ファイル・合計20MBまでです。対象を絞って再実行してください。"
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "同じ名前の添付ファイルがあります。同じ名前のものは1つだけ選んでください。"
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "同名の添付が既にあります。下書き内のファイルを確認してください。二重添付はしていません。"
   },

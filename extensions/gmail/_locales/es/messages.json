@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Los adjuntos se limitan a cinco archivos y 20 MB totales. Reduzca su solicitud y reingrese."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "Hay archivos adjuntos con el mismo nombre. Selecciona solo un archivo por nombre."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "Un apego con el mismo nombre ya está en el borrador. Revise la lista de archivos adjuntos."
   },

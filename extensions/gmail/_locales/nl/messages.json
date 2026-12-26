@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Bijlagen zijn beperkt tot vijf bestanden en 20 MB totaal. Verklein je verzoek en probeer het opnieuw."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "Sommige bijlagen hebben dezelfde bestandsnaam. Kies per naam slechts één bestand."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "Een bijlage met dezelfde naam staat al in het ontwerp. Controleer de bijlagelijst."
   },

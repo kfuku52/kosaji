@@ -925,6 +925,11 @@
   }
   function showAttachmentChoices(op, result) {
     const candidates = KosajiReplyAttachments.catalog(result.candidates);
+    const seen = new Set(), repeated = new Set();
+    for (const { filename } of candidates) {
+      if (seen.has(filename)) repeated.add(filename);
+      seen.add(filename);
+    }
     clearAttachmentChoices(op.ui);
     const group = document.createElement("fieldset"), legend = document.createElement("legend");
     group.className = "kosaji-draft-attachments"; legend.textContent = t("reply_draft_select_files_to_attach"); group.append(legend);
@@ -932,7 +937,8 @@
     for (const item of candidates) {
       const label = document.createElement("label"), check = document.createElement("input"), text = document.createElement("span");
       check.type = "checkbox"; check.value = item.key;
-      text.textContent = `${item.filename}（${(item.size / 1024).toFixed(1)} KB） — ${item.subject} ／ ${item.sender} ／ ${item.date}`;
+      const details = repeated.has(item.filename) ? `${item.size.toLocaleString()} B, ${item.mimeType}` : `${(item.size / 1024).toFixed(1)} KB`;
+      text.textContent = `${item.filename}（${details}） — ${item.subject} ／ ${item.sender} ／ ${item.date}`;
       const entry = { item, label, check, text, caption: text.textContent, selected: false };
       entries.push(entry);
       check.addEventListener("click", event => {
@@ -951,6 +957,9 @@
     };
     op.ui.root.append(group);
     op.ui.status.textContent = t("reply_draft_the_ai_could_not_identify_the");
+    if (repeated.size) {
+      op.ui.status.textContent += " " + t("reply_draft_choose_one_file_per_name");
+    }
   }
   function startOperation(source, ui, event, kind) {
     if (!event.isTrusted || operation || !loaded || !config.enabled || (ui.restoring && kind !== "insert")) return;

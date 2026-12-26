@@ -198,7 +198,13 @@ async function prepare(request, options) {
     const files = [];
     for (const candidate of chosen) {
       const file = await reader.download(candidate, sources.get(candidate.key));
-      if (!files.some(existing => existing.sha256 === file.sha256 && existing.filename === file.filename)) files.push(file);
+      const previous = files.find(existing => existing.filename === file.filename);
+      if (!previous) files.push(file);
+      else if (previous.sha256 !== file.sha256 || previous.mimeType !== file.mimeType) {
+        // Gmail's compose view identifies uploaded files by name. Leave the
+        // choice to the user before generating a reply or streaming any bytes.
+        return { candidates, truncated: found.truncated };
+      }
     }
     return { files };
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }

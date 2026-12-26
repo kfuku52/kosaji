@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "附件限制為5個檔案和20 MB 總計. 縮小你的要求,重新嘗試。"
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "部分附件的檔名相同。同名檔案只能選擇一個。"
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "草案中已載有同名附件。 檢查附件列表。"
   },

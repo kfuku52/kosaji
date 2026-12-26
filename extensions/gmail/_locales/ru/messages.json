@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Приложения ограничены пятью файлами и 20 МБ. Уменьшите свой запрос и повторите."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "У некоторых вложений одинаковые имена. Выберите только один файл с каждым именем."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "В проекте уже есть приложение с таким же названием. Проверьте список вложений."
   },

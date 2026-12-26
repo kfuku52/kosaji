@@ -1316,6 +1316,9 @@
   "reply_draft_error_attachment_too_large": {
     "message": "Anexos são limitados a cinco arquivos e 20 MB total. Reduza o seu pedido e tente novamente."
   },
+  "reply_draft_choose_one_file_per_name": {
+    "message": "Alguns anexos têm o mesmo nome. Selecione apenas um arquivo por nome."
+  },
   "reply_draft_error_attachment_already_present": {
     "message": "Um anexo com o mesmo nome já está no rascunho. Verifique a lista de anexos."
   },
