@@ -15,6 +15,8 @@
   let currentSettings = null;
   let downloadPermissionGranted = false;
   let writeInProgress = false;
+  let loadRevision = 0;
+  let loadTimer = null;
 
   if (
     !settingsApi ||
@@ -69,10 +71,12 @@
   }
 
   function loadSettings() {
+    const revision = ++loadRevision;
+    clearTimeout(loadTimer);
+    currentSettings = null;
     let syncResult = null;
     let localResult = null;
     let permissionResult = null;
-    let failed = false;
     retryLoad.hidden = true;
     setDisabled(true);
     popupStatus.textContent = "";
@@ -81,24 +85,27 @@
     for (const status of statuses) status.textContent = t("status_loading_settings", "Loading settings...");
 
     function finishLoadPart() {
-      if (failed || syncResult === null || localResult === null || permissionResult === null) {
+      if (loadRevision !== revision || syncResult === null || localResult === null || permissionResult === null) {
         return;
       }
+      loadRevision++;
+      clearTimeout(loadTimer);
       downloadPermissionGranted = permissionResult;
       currentSettings = settingsApi.settingsFromStorage(syncResult, localResult);
       render();
     }
 
     function failLoad(message = t("status_could_not_load_settings", "Could not load settings.")) {
-      if (!failed) {
-        failed = true;
-        for (const status of statuses) status.textContent = "";
-        retryLoad.hidden = false;
-        showError(message);
-      }
+      if (loadRevision !== revision) return;
+      loadRevision++;
+      clearTimeout(loadTimer);
+      for (const status of statuses) status.textContent = "";
+      retryLoad.hidden = false;
+      showError(message);
     }
 
     try {
+      loadTimer = setTimeout(() => failLoad(), 5000);
       chrome.storage.sync.get(settingsApi.syncStorageGetKeys(), (result) => {
         if (chrome.runtime.lastError || !result || typeof result !== "object" || Array.isArray(result)) {
           failLoad();

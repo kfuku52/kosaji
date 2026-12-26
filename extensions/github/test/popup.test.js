@@ -27,6 +27,7 @@ function loadPopup({
   const writes = [];
   const permissionRequests = [];
   const permissionRemovals = [];
+  const timers = new Set();
   let permissionState = permissionGranted;
   const elements = Object.fromEntries([
     "timeline-enabled",
@@ -40,6 +41,12 @@ function loadPopup({
     "open-options",
   ].map((id) => [id, element()]));
   const context = {
+    setTimeout(callback, delay) {
+      assert.ok(delay > 0 && delay <= 10000);
+      timers.add(callback);
+      return callback;
+    },
+    clearTimeout(callback) { timers.delete(callback); },
     chrome: {
       permissions: {
         contains(_details, callback) {
@@ -109,7 +116,7 @@ function loadPopup({
   runSource("src/settings.js", context);
   runSource("src/download-permission.js", context);
   runSource("src/popup.js", context);
-  return { context, elements, permissionRemovals, permissionRequests, writes };
+  return { context, elements, permissionRemovals, permissionRequests, writes, timers };
 }
 
 test("popup retries a failed settings load without enabling controls with defaults", () => {
@@ -134,6 +141,35 @@ test("popup reports a rejected settings tab request and lets the user retry", as
   await open.listeners.click();
   assert.equal(elements["popup-status"].textContent, "Could not open settings.");
   assert.equal(open.disabled, false);
+});
+
+test("popup recovers from stalled reads and ignores late results after a retry", () => {
+  for (const stage of ["sync", "local", "permission"]) {
+    const { elements, context, timers } = loadPopup({ storageReadFails: true });
+    const { storage, permissions } = context.chrome;
+    const api = context.KosajiGithubSettings;
+    const timeline = api.SYNC_STORAGE_KEYS.timelineLoaderEnabled;
+    storage.sync.get = (_keys, done) => done({ [timeline]: false });
+    const owner = stage === "permission" ? permissions : storage[stage];
+    const name = stage === "permission" ? "contains" : "get";
+    const original = owner[name];
+    let late;
+    owner[name] = (_key, done) => { late = done; };
+    const retry = elements["retry-load"];
+    retry.listeners.click();
+    assert.equal(timers.size, 1);
+    [...timers][0]();
+    assert.equal(retry.hidden, false, stage);
+    assert.equal(elements["timeline-enabled"].disabled, true);
+    owner[name] = original;
+    storage.sync.get = (_keys, done) => done({ [timeline]: true });
+    retry.listeners.click();
+    assert.equal(timers.size, 0);
+    late(stage === "permission" ? false : {});
+    assert.equal(retry.hidden, true);
+    assert.equal(elements["timeline-enabled"].checked, true);
+    assert.equal(elements["timeline-enabled"].disabled, false);
+  }
 });
 
 test("popup retries malformed storage and permission responses without saving defaults", () => {
