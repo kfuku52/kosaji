@@ -313,6 +313,24 @@ test("Meeting Guard recognizes remote words and physical map links", () => {
   assert.equal(mappedRoom.flags.includes("missing_link"), false);
 });
 
+test("Meeting Guard separates physical locations from remote labels and unrelated URLs", () => {
+  for (const location of [
+    "Team Room A", "Team Room A https://example.invalid/floor",
+    "https://maps.google.com/?q=Team+Room+A", "https://www.google.com/maps/place/Webinar+Hall",
+    "https://maps.apple.com/?q=Online+Plaza", "https://maps.app.goo.gl/example", "https://goo.gl/maps/example"
+  ]) {
+    assert.deepEqual(Core.normalizeEvent(timedEvent({ location })).flags, [], location);
+  }
+  for (const location of [
+    "Microsoft Teams", "オンライン https://maps.google.com/?q=Room", "Zoom https://example.invalid/",
+    "Join: https://zoom.us/support", "Join https://teams.example.invalid/join",
+    "https://www.google.com/mapshelp", "https://goo.gl/mapsfoo", "https://docs.google.com/maps",
+    "https://user@maps.google.com/", "https://maps.apple.com:8443/location"
+  ]) {
+    assert.deepEqual(Core.normalizeEvent(timedEvent({ location })).flags, ["missing_link"], location);
+  }
+});
+
 test("Meeting Guard recognizes remote locations across supported languages", () => {
   for (const location of [
     "En línea", "À distance", "Videoconferenza", "Op afstand", "Videoconferência",

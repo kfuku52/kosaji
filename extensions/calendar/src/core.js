@@ -24,7 +24,7 @@
     /^\/wc\/\d{6,16}\/join\/?$/u,
     /^\/my\/[A-Za-z0-9._-]+\/?$/u
   ]);
-  const REMOTE_LOCATION_PATTERN = /(?:\b(?:zoom|online|remote|virtual|webinar|teams?|webex|google\s*meet|video\s*conference|videoconference)\b|\ben\s+l[ií]nea\b|\ba\s+distancia\b|\bremot[oa]\b|\bvideoconferencia\b|en\s+ligne|[àa]\s+distance|virtuell?e?|webinaire|visioconf[ée]rence|vid[ée]oconf[ée]rence|da\s+remoto|virtuale|videoconferenza|op\s+afstand|virtueel|videoconferentie|on-?line|remot[oa]|webin[aá]rio|videoconfer[êe]ncia|онлайн|удал[её]нн|виртуальн|вебинар|видеоконференц|zdaln|wirtualn|wideokonferenc|çevrimiçi|uzaktan|sanal|görüntülü\s*toplantı|distans|digitalt|videomöte|secara\s+daring|jarak\s+jauh|konferensi\s*video|عبر\s*الإنترنت|عن\s*بعد|افتراضي|ندوة\s*عبر\s*الويب|مؤتمر\s*فيديو|ऑनलाइन|दूरस्थ|वर्चुअल|वेबिनार|वीडियो\s*कॉन्फ्रेंस|ออนไลน์|ระยะไกล|เสมือน|เว็บบินาร์|การประชุมทางวิดีโอ|オンライン|リモート|バーチャル|ウェビナー|ビデオ会議|オンライン会議|온라인|원격|가상|웨비나|화상\s*회의|在线|線上|远程|遠端|虚拟|虛擬|网络研讨会|網路研討會|视频会议|視訊會議)/iu;
+  const REMOTE_LOCATION_PATTERN = /(?:\b(?:zoom|online|remote|virtual|webinar|teams|webex|google\s*meet|video\s*conference|videoconference)\b|\ben\s+l[ií]nea\b|\ba\s+distancia\b|\bremot[oa]\b|\bvideoconferencia\b|en\s+ligne|[àa]\s+distance|virtuell?e?|webinaire|visioconf[ée]rence|vid[ée]oconf[ée]rence|da\s+remoto|virtuale|videoconferenza|op\s+afstand|virtueel|videoconferentie|on-?line|remot[oa]|webin[aá]rio|videoconfer[êe]ncia|онлайн|удал[её]нн|виртуальн|вебинар|видеоконференц|zdaln|wirtualn|wideokonferenc|çevrimiçi|uzaktan|sanal|görüntülü\s*toplantı|distans|digitalt|videomöte|secara\s+daring|jarak\s+jauh|konferensi\s*video|عبر\s*الإنترنت|عن\s*بعد|افتراضي|ندوة\s*عبر\s*الويب|مؤتمر\s*فيديو|ऑनलाइन|दूरस्थ|वर्चुअल|वेबिनार|वीडियो\s*कॉन्फ्रेंस|ออนไลน์|ระยะไกล|เสมือน|เว็บบินาร์|การประชุมทางวิดีโอ|オンライン|リモート|バーチャル|ウェビナー|ビデオ会議|オンライン会議|온라인|원격|가상|웨비나|화상\s*회의|在线|線上|远程|遠端|虚拟|虛擬|网络研讨会|網路研討會|视频会议|視訊會議)/iu;
 
   function safeString(value) {
     return typeof value === "string" ? value : "";
@@ -84,14 +84,17 @@
     amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", ensp: " ", emsp: " ", thinsp: " "
   });
 
-  function urlsInText(value) {
-    const text = safeString(value).replace(/&(?:amp|quot|apos|lt|gt|nbsp|ensp|emsp|thinsp|#\d+|#x[0-9a-f]+);/giu, (entity) => {
+  function decodeUrlEntities(value) {
+    return safeString(value).replace(/&(?:amp|quot|apos|lt|gt|nbsp|ensp|emsp|thinsp|#\d+|#x[0-9a-f]+);/giu, (entity) => {
       const name = entity.slice(1, -1).toLowerCase();
       if (URL_ENTITIES[name]) return URL_ENTITIES[name];
       const point = name.startsWith("#x") ? parseInt(name.slice(2), 16) : Number(name.slice(1));
       return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
     });
-    return text.match(URL_PATTERN) || [];
+  }
+
+  function urlsInText(value) {
+    return decodeUrlEntities(value).match(URL_PATTERN) || [];
   }
 
   function extractZoomLink(event) {
@@ -172,15 +175,13 @@
   function isPhysicalMapUrl(value) {
     try {
       const url = new URL(value);
+      if (url.username || url.password || url.port) return false;
       const hostname = url.hostname.toLowerCase().replace(/\.$/u, "");
       return (
         hostname === "maps.apple.com"
         || hostname === "maps.app.goo.gl"
-        || (hostname === "goo.gl" && url.pathname.startsWith("/maps"))
-        || (
-          (hostname === "google.com" || hostname.endsWith(".google.com"))
-          && (hostname.startsWith("maps.") || url.pathname.startsWith("/maps"))
-        )
+        || hostname === "maps.google.com"
+        || (["goo.gl", "google.com", "www.google.com"].includes(hostname) && /^\/maps(?:\/|$)/u.test(url.pathname))
       );
     } catch (_error) {
       return false;
@@ -188,18 +189,17 @@
   }
 
   function hasPhysicalLocation(event) {
-    const location = safeString(event && event.location).trim();
-    if (!location || REMOTE_LOCATION_PATTERN.test(location)) {
+    const location = decodeUrlEntities(event?.location).trim();
+    const label = location.replace(URL_PATTERN, " ");
+    if (!location || REMOTE_LOCATION_PATTERN.test(label)) {
       return false;
     }
-    const urls = urlsInText(location);
-    if (!urls.length) {
-      return true;
-    }
-    if (urls.every(isPhysicalMapUrl)) {
-      return true;
-    }
-    const nonUrlText = location.replace(URL_PATTERN, "").replace(/[\s,;:()\[\]{}-]+/gu, "");
+    // Map queries often contain venue names such as "Webinar Hall".
+    // Keep provider names in other URLs as evidence of a remote meeting.
+    const otherLinks = (location.match(URL_PATTERN) || []).filter(url => !isPhysicalMapUrl(url));
+    if (!otherLinks.length) return true;
+    if (otherLinks.some(url => REMOTE_LOCATION_PATTERN.test(url))) return false;
+    const nonUrlText = label.replace(/[\s,;:()\[\]{}-]+/gu, "");
     return nonUrlText.length >= 3;
   }
 
