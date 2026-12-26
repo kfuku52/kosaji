@@ -72,23 +72,34 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (finished) return;
     finished = true; clearTimeout(timer); draftJobs.delete(key);
     try { port?.disconnect(); } catch { /* Already disconnected. */ }
-    respond(result);
+    try { respond(result); } catch { /* The originating tab may have closed. */ }
   }
   // Reserve before the asynchronous settings read so cancellation also covers
   // the interval before the native process has started.
   draftJobs.set(key, { finish, tabId: sender.tab?.id });
-  chrome.storage.local.get(KosajiReplyDraft.KEY, values => {
+  timer = setTimeout(() => finish({ ok: false, error: "timeout" }), 15000);
+  try { chrome.storage.local.get(KosajiReplyDraft.KEY, checkSettings); }
+  catch { finish({ ok: false, error: "settings_unavailable" }); }
+  function checkSettings(values) {
+    const error = chrome.runtime.lastError;
     if (finished) return;
-    if (chrome.runtime.lastError) { finish({ ok: false, error: "settings_unavailable" }); return; }
-    const config = KosajiReplyDraft.settings(values[KosajiReplyDraft.KEY]);
+    if (error || !values || typeof values !== "object" || Array.isArray(values)) { finish({ ok: false, error: "settings_unavailable" }); return; }
+    let config;
+    try { config = KosajiReplyDraft.settings(values[KosajiReplyDraft.KEY]); }
+    catch { finish({ ok: false, error: "settings_unavailable" }); return; }
     if (!metadata && (!config.enabled || request.provider !== config.provider || request.model !== config.models[config.provider] || (request.effort || "") !== config.efforts[config.provider] || request.instructions !== config.instructions)) {
       finish({ ok: false, error: "settings_changed" }); return;
     }
-    chrome.permissions.contains({ permissions: ["nativeMessaging"] }, granted => {
-      if (finished) return;
-      if (chrome.runtime.lastError) { finish({ ok: false, error: "permission_check_failed" }); return; }
-      if (!granted) { finish({ ok: false, error: "native_permission_missing" }); return; }
-      if (typeof chrome.runtime.connectNative !== "function") { finish({ ok: false, error: "native_api_unavailable" }); return; }
+    try { chrome.permissions.contains({ permissions: ["nativeMessaging"] }, checkPermission); }
+    catch { finish({ ok: false, error: "permission_check_failed" }); }
+  }
+  function checkPermission(granted) {
+    const error = chrome.runtime.lastError;
+    if (finished) return;
+    if (error || typeof granted !== "boolean") { finish({ ok: false, error: "permission_check_failed" }); return; }
+    if (!granted) { finish({ ok: false, error: "native_permission_missing" }); return; }
+    if (typeof chrome.runtime.connectNative !== "function") { finish({ ok: false, error: "native_api_unavailable" }); return; }
+    clearTimeout(timer);
     try {
       port = chrome.runtime.connectNative(KosajiReplyDraft.HOST);
       const draftTimeout = (nativeRequest.attachmentSearch || nativeRequest.zoomCreate ? 550000 : 190000) + (nativeRequest.recipientGuidance ? 180000 : 0);
@@ -96,6 +107,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       port.onMessage.addListener(result => {
         if (polish && result?.id === "invalid" && result.ok === false && result.error === "invalid_request") { finish({ ok: false, error: "helper_update_required" }); return; }
         if (result?.id !== request.id) return;
+        if (typeof result.ok !== "boolean") { finish({ ok: false, error: "invalid_output" }); return; }
         if (!result.ok) { finish({ ok: false, error: [...KosajiReplyDraft.ZOOM_ERRORS, "cli_missing", "cli_failed", "model_unavailable", "not_authenticated", "invalid_output", "timeout", "too_large", "busy", "gmail_cli_missing", "gmail_auth_required", "gmail_access_denied", "gmail_unavailable", "gmail_account_unknown", "gmail_account_mismatch", "attachment_not_found", "attachment_missing", "attachment_changed", "attachment_too_large"].includes(result.error) ? result.error : "cli_failed" }); return; }
         if (status) { finish({ ok: true, providers: result.providers }); return; }
         if (zoomMetadata) {
@@ -162,8 +174,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       });
       port.postMessage(nativeRequest);
     } catch { finish({ ok: false, error: "host_unavailable" }); }
-    });
-  });
+  }
   return true;
 });
 chrome.tabs.onRemoved.addListener(tabId => {

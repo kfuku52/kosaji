@@ -358,6 +358,52 @@ test("integrated background enforces settings origin, optional permission and pr
   listener(catalog, sender, r => { response = r; }); callback({ id: "models", ok: false, error: "not_authenticated" }); assert.equal(response.error, "not_authenticated");
   listener(catalog, { ...sender, tab: { id: 22 } }, r => { response = r; }); removed(22); assert.equal(response.error, "cancelled");
 });
+test("failed, late and cancelled draft checks free their slot without starting the helper", () => {
+  let listener, removed, read, permit, reply, connections = 0;
+  const timers = new Set(), results = [], id = "a".repeat(32);
+  const chrome = {
+    runtime: { id, onMessage: { addListener(fn) { listener = fn; } }, connectNative() {
+      connections++;
+      return { onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, postMessage() {}, disconnect() {} };
+    } },
+    storage: { local: { get(_key, cb) { read = cb; } } },
+    permissions: { contains(_query, cb) { permit = cb; } },
+    tabs: { onRemoved: { addListener(fn) { removed = fn; } } }
+  };
+  runSource("src/reply-draft/background.js", vm.createContext({
+    chrome, KosajiReplyDraft: api, importScripts() {}, URL,
+    setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); }
+  }));
+  const sender = { id, url: "https://mail.google.com/mail/u/0/", frameId: 0, tab: { id: 8 } };
+  const request = { version: 1, type: "draft", id: "retry", provider: "codex", model: "", instructions: api.DEFAULTS.instructions,
+    subject: "Hello", messages: [{ sender: "fixture@example.test", body: "Hello" }] };
+  const start = () => listener({ channel: "kosaji-reply-draft", request }, sender, result => results.push(result.error || result.body));
+  const fail = () => { throw new Error("PRIVATE"); };
+  const get = chrome.storage.local.get, contains = chrome.permissions.contains;
+  chrome.storage.local.get = fail;
+  start();
+  chrome.storage.local.get = get;
+  start(); read(null);
+  start(); read({ [api.KEY]: { provider: { toString: null } } });
+  chrome.permissions.contains = fail;
+  start(); read({});
+  chrome.permissions.contains = contains;
+  start(); read({}); permit("false");
+  start(); [...timers][0](); read({});
+  start(); read({}); [...timers][0](); permit(true);
+  start(); read({}); removed(8); permit(true);
+  assert.deepEqual(results, ["settings_unavailable", "settings_unavailable", "settings_unavailable",
+    "permission_check_failed", "permission_check_failed", "timeout", "timeout", "cancelled"]);
+  assert.equal(timers.size, 0);
+  assert.equal(connections, 0);
+  start(); read({}); permit(true);
+  assert.equal(timers.size, 1);
+  reply({ id: request.id, ok: "false", body: "Unexpected" });
+  assert.equal(results.at(-1), "invalid_output");
+  start(); read({}); permit(true); reply({ id: request.id, ok: true, body: "Retried" });
+  assert.equal(results.at(-1), "Retried");
+  assert.equal(timers.size, 0);
+});
 test("Gmail settings navigation opens only the fixed private options page and rejects foreign or URL-bearing messages", () => {
   let listener, complete, response;
   const opened = [], id = "a".repeat(32);
