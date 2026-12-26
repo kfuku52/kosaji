@@ -921,6 +921,73 @@ test("old Quick Reply events cannot edit or delete a different reply after reord
   assert.equal(saved.replies[0].body, moved.value);
 });
 
+test("IME composition suspends pending saves and list changes until the final Quick Reply text is available", () => {
+  const runtime = runOptionsPage({ language: "ja" });
+  finishLoad(runtime);
+  const { listeners } = runtime.elements["options-form"];
+  const body = quickReplyInput(runtime, 0, "body");
+  body.value = "前";
+  listeners.input({ target: body });
+  const previous = latestActiveTimer(runtime, 5000);
+  listeners.compositionstart({ target: body });
+  assert.equal(previous.cleared, true);
+  body.value = "前へんしん";
+  listeners.input({ target: body, isComposing: true });
+  listeners.submit({ preventDefault() {} });
+  runtime.elements["quick-replies-list"].listeners.click({ target: quickReplyAction(runtime, 0, 2) });
+  runtime.elements["add-quick-reply"].listeners.click();
+  runtime.elements.reset.listeners.click();
+  previous.callback();
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.localSets.length, 0);
+  assert.equal(quickReplyInput(runtime, 0, "body"), body);
+  assert.equal(latestActiveTimer(runtime), undefined);
+  listeners.compositionend({ target: quickReplyInput(runtime, 1, "body") });
+  assert.equal(latestActiveTimer(runtime), undefined);
+  body.value = "前返信";
+  listeners.compositionend({ target: body });
+  latestActiveTimer(runtime, 5000).callback();
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.context.KosajiGithubSettings.readQuickReplySnapshot(runtime.syncValues).replies[0].body, "前返信");
+});
+
+test("a previous Repo save completing during composition cannot persist the intermediate text", () => {
+  const runtime = runOptionsPage({ deferSetCallbacks: true });
+  finishLoad(runtime);
+  const { listeners } = runtime.elements["options-form"];
+  const label = quickReplyInput(runtime, 0, "label");
+  listeners.submit({ preventDefault() {} });
+  listeners.compositionstart({ target: label });
+  label.value = "かくにん";
+  listeners.input({ target: label, isComposing: true });
+  runtime.pendingSetCallbacks.shift()();
+  assert.equal(latestActiveTimer(runtime), undefined);
+  label.value = "確認";
+  listeners.compositionend({ target: label });
+  latestActiveTimer(runtime, 5000).callback();
+  assert.equal(runtime.pendingSets.length, 2);
+  const current = runtime.context.KosajiGithubSettings.readQuickReplySnapshot(runtime.syncValues);
+  assert.equal(current.replies[0].label, "確認");
+});
+
+test("blur recovers an interrupted composition without blocking other settings", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const { listeners } = runtime.elements["options-form"];
+  const label = quickReplyInput(runtime, 0, "label");
+  listeners.compositionstart({ target: label });
+  listeners.compositionend({ target: label });
+  assert.equal(latestActiveTimer(runtime), undefined);
+  listeners.compositionstart({ target: label });
+  label.value = "詳しく";
+  listeners.input({ target: label, isComposing: true });
+  listeners.focusout({ target: label });
+  listeners.compositionstart({ target: runtime.elements["manual-batch-size"] });
+  latestActiveTimer(runtime, 5000).callback();
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.context.KosajiGithubSettings.readQuickReplySnapshot(runtime.syncValues).replies[0].label, "詳しく");
+});
+
 test("editing a quick reply saves its order and body in separate sync items", () => {
   const runtime = runOptionsPage();
   const api = runtime.context.KosajiGithubSettings;

@@ -37,6 +37,7 @@
   let knownQuickReplyStorageKeys = [];
   let quickRepliesDraft = [];
   let replyError = null;
+  let composingReply = null;
   let autoSaveTimer = null;
   let formRevision = 0;
   let savedFormRevision = 0;
@@ -431,7 +432,8 @@
   }
 
   function hasPendingLocalChanges() {
-    return formRevision !== savedFormRevision || saveQueued || Boolean(autoSaveTimer) || writeInProgress;
+    return formRevision !== savedFormRevision || saveQueued || Boolean(autoSaveTimer)
+      || writeInProgress || Boolean(composingReply);
   }
 
   function showSyncConflict() {
@@ -482,6 +484,7 @@
     if (unavailable || !lastSavedSettings) return;
     clearAutoSaveTimer();
     saveQueued = true;
+    if (composingReply) return;
     setStatus(t("status_saving", "Saving..."));
     try {
       autoSaveTimer = setTimeout(() => {
@@ -529,6 +532,24 @@
     } catch (_error) {
       return false;
     }
+  }
+
+  function startReplyComposition(event) {
+    if (unavailable || formControlsLocked || !lastSavedSettings) return;
+    const field = event.target;
+    if (!field?.dataset?.quickReplyField || !quickReplyControls().includes(field)) return;
+    composingReply = field;
+    clearAutoSaveTimer();
+  }
+
+  function finishReplyComposition(event) {
+    if (!composingReply || event.target !== composingReply) return;
+    const field = composingReply;
+    composingReply = null;
+    const reply = quickRepliesDraft[Number(field.dataset.quickReplyIndex)];
+    // Some input methods commit the final value without another input event.
+    if (reply && reply[field.dataset.quickReplyField] !== field.value) handleFormChanged(event);
+    else if (saveQueued) scheduleAutoSave();
   }
 
   function handleFormChanged(event) {
@@ -894,7 +915,7 @@
 
   function saveNow(explicit = false) {
     if (unavailable || !lastSavedSettings) return;
-    if (writeInProgress) {
+    if (writeInProgress || composingReply) {
       saveQueued = true;
       return;
     }
@@ -957,7 +978,7 @@
   }
 
   function addQuickReply() {
-    if (unavailable || formControlsLocked || !lastSavedSettings) return;
+    if (unavailable || composingReply || formControlsLocked || !lastSavedSettings) return;
     if (quickRepliesDraft.length >= settingsApi.MAX_QUICK_REPLIES) {
       setStatus(t("status_quick_reply_too_many", "Too many quick replies are configured."), true);
       return;
@@ -979,7 +1000,7 @@
   }
 
   function handleQuickReplyAction(event) {
-    if (unavailable || formControlsLocked || !lastSavedSettings) return;
+    if (unavailable || composingReply || formControlsLocked || !lastSavedSettings) return;
     const target = actionTarget(event && event.target);
     if (!target || target.disabled || !quickReplyControls().includes(target)) return;
     const action = target.dataset.quickReplyAction;
@@ -1009,7 +1030,7 @@
   }
 
   function handleReset() {
-    if (unavailable || writeInProgress || !lastSavedSettings) return;
+    if (unavailable || composingReply || writeInProgress || !lastSavedSettings) return;
     clearAutoSaveTimer();
     saveQueued = false;
     try {
@@ -1084,6 +1105,9 @@
 
   try {
     form.addEventListener("submit", handleSubmit);
+    form.addEventListener("compositionstart", startReplyComposition);
+    form.addEventListener("compositionend", finishReplyComposition);
+    form.addEventListener("focusout", finishReplyComposition);
     form.addEventListener("input", handleFormChanged);
     form.addEventListener("change", handleFormChanged);
     attachmentFilenamePreservation.addEventListener("change", handleAttachmentChanged);
