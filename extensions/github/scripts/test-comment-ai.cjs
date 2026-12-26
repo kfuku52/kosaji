@@ -386,6 +386,21 @@ process.stdin.on("end", () => {
     assert.equal(await newIssue.evaluate("!!document.getElementById('kosaji-quick-replies')"), false);
     assert.deepEqual(await newIssue.evaluate("Array.from(document.querySelectorAll('#kosaji-comment-ai button')).filter(b=>!b.hidden).map(b=>b.textContent)"),
       ["Polish issue body", "Suggest title", "Comment AI settings"]);
+    const canSuggest = "document.getElementById('kosaji-comment-ai')?.textContent.includes('Suggest title')";
+    await newIssue.evaluate(`
+      window.issueTitle = document.getElementById("issue-title");
+      issueTitle.removeAttribute("id");
+      issueTitle.removeAttribute("data-testid");
+    `);
+    await waitFor(() => newIssue.evaluate(`(${canSuggest}) === false`), "retire title action on loss of field markers");
+    await newIssue.evaluate("issueTitle.placeholder = 'タイトル'");
+    await waitFor(() => newIssue.evaluate(canSuggest), "title action for Japanese placeholder");
+    await newIssue.evaluate("issueTitle.type = 'hidden'");
+    await waitFor(() => newIssue.evaluate(`(${canSuggest}) === false`), "hidden title input");
+    await newIssue.evaluate("issueTitle.type = 'text'; issueTitle.removeAttribute('placeholder')");
+    await newIssue.evaluate("issueTitle.setAttribute('aria-label', 'Add a title')");
+    await waitFor(() => newIssue.evaluate(canSuggest), "title action for accessible label");
+    await newIssue.evaluate("issueTitle.removeAttribute('aria-label'); issueTitle.id = 'issue-title'; issueTitle.dataset.testid = 'issue-title-input'");
     assert.equal(await newIssue.evaluate("document.querySelector('#kosaji-comment-ai button').disabled"), true);
     await newIssue.evaluate(`${bodyField}.value = ${JSON.stringify(draft)}; ${bodyField}.dispatchEvent(new Event('input', { bubbles: true })); ${guidance}.value = 'issue body';`);
     await click(browser, newIssue, "Polish issue body");

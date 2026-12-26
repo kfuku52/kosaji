@@ -403,8 +403,8 @@
         if (shouldScanAfterMutations(mutations, commentAi?.issueFormSelector(true))) scheduleScan();
       });
       observer.observe(document, {
-        attributeFilter: ["action", "aria-disabled", "aria-hidden", "aria-readonly", "aria-selected", "class",
-          "data-testid", "disabled", "form", "hidden", "id", "inert", "name", "readonly", "style"],
+        attributeFilter: ["action", "aria-disabled", "aria-hidden", "aria-label", "aria-readonly", "aria-selected", "class",
+          "data-testid", "disabled", "form", "hidden", "id", "inert", "name", "placeholder", "readonly", "style", "type"],
         attributes: true,
         childList: true,
         subtree: true

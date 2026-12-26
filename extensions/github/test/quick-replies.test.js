@@ -1238,6 +1238,32 @@ test("Comment AI checks cancellation again when the editor receives focus", asyn
   }
 });
 
+test("title availability follows attribute-only changes to an existing Issue input", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { composer, documentObject, location, root, find, runTimers } = runtime;
+  location.pathname = "/owner/repo/issues/new";
+  location.href = "https://github.com" + location.pathname;
+  const title = Object.assign(new FakeElement("input"), { type: "text", value: "" });
+  title.matches = selector => selector === "textarea,input";
+  composer.form.querySelectorAll = () => title.placeholder ? [title] : [];
+  runtime.navigationListeners.popstate();
+  runTimers();
+  const observer = runtime.mutationObservers[0];
+  for (const name of ["type", "aria-label", "placeholder"]) assert.ok(observer.options.attributeFilter.includes(name), name);
+  const guidance = () => documentObject.getElementById("kosaji-comment-ai-guidance");
+  guidance().value = "Preserve";
+  for (const [attributeName, value, expected] of [
+    ["placeholder", "Title", true], ["type", "hidden", false], ["type", "text", true], ["placeholder", "", false]
+  ]) {
+    title[attributeName] = value;
+    observer.callback([{ target: title, attributeName }]);
+    runTimers();
+    assert.equal(Boolean(find(root(), "Suggest title")), expected);
+    assert.equal(guidance().value, "Preserve");
+  }
+});
+
 test("title suggestions protect both fields during editing, composition and form replacement", async () => {
   const runtime = createCommentAiRuntime();
   await runtime.flush();
