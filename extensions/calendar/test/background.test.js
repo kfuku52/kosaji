@@ -1908,6 +1908,25 @@ test("a durable launch claim is saved before the Zoom tab opens", async () => {
   assert.equal(state.openedKeys.includes(key), true);
 });
 
+test("a queued Join after a failed completion save cannot discard automatic launch suppression", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const h = await createHarness({ ...options, failSaveAfterTabCreate: true });
+  const [record] = Object.values((await h.getState()).scheduled);
+  const join = { type: "kosaji.openNow", eventId: event.id, startMs: record.startMs };
+  const [first, second] = await Promise.all([h.send(join), h.send(join)]);
+  assert.equal(first.ok, false);
+  assert.equal(second.ok, true);
+  assert.equal(second.launchConfirmed, false);
+  assert.equal(h.tabs.length, 1);
+  const saved = await h.getState();
+  assert.ok(saved.openedKeys.includes(record.key));
+  assert.deepEqual(Object.keys(saved.launchClaims), []);
+  const restarted = await createHarness({ ...options, localState: saved });
+  await restarted.fireAlarm(record.alarmName);
+  assert.equal(restarted.tabs.length, 0);
+});
+
 test("missing meeting tab acknowledgements retain claims and never repeat a launch after restart", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   for (const source of ["popup", "chooser", "alarm"]) {

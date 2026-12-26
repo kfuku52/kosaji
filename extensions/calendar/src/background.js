@@ -1089,16 +1089,18 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   for (const [key, launch] of recentManualLaunches) {
     if (Date.now() - launch.at >= CHOICE_PAGE_DEBOUNCE_MS) recentManualLaunches.delete(key);
   }
-  if ((!manual && state.openedKeys.includes(record.key)) || (manual && recentManualLaunches.has(record.key))) {
-    await finishRecord(state, record, "duplicate", false);
-    return;
-  }
+  // A tab can be in the short-lived debounce map while the completion
+  // save has failed. Recover its durable claim before clearing duplicates.
   if (state.launchClaims[record.key]) {
     onCommitted();
     await finishRecord(state, record, "recovered_claim", true);
     // Suppressing a duplicate resolves the scheduling request, but cannot
     // confirm that Chrome opened the original tab.
     return { launchConfirmed: false };
+  }
+  if ((!manual && state.openedKeys.includes(record.key)) || (manual && recentManualLaunches.has(record.key))) {
+    await finishRecord(state, record, "duplicate", false);
+    return;
   }
 
   state.launchClaims[record.key] = Date.now();
