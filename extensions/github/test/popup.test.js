@@ -119,6 +119,11 @@ function loadPopup({
     }
   };
   vm.createContext(context);
+  context.document.body = {};
+  context.document.activeElement = context.document.body;
+  for (const control of Object.values(elements)) {
+    control.focus = () => { context.document.activeElement = control; };
+  }
   runSource("src/settings.js", context);
   runSource("src/download-permission.js", context);
   runSource("src/popup.js", context);
@@ -147,6 +152,70 @@ test("popup reports a rejected settings tab request and lets the user retry", as
   await open.listeners.click();
   assert.equal(elements["popup-status"].textContent, "Could not open settings.");
   assert.equal(open.disabled, false);
+});
+
+test("a stalled settings tab open releases its button without stealing focus or reporting a late error", async () => {
+  const { elements, context, timers } = loadPopup();
+  const open = elements["open-options"];
+  const pending = Promise.withResolvers();
+  let calls = 0;
+  context.chrome.runtime.openOptionsPage = () => { calls++; return pending.promise; };
+  open.focus();
+  const first = open.listeners.click();
+  assert.ok(open.disabled);
+  assert.equal(timers.size, 1);
+  await open.listeners.click();
+  assert.equal(calls, 1);
+  context.document.activeElement = context.document.body;
+  [...timers][0]();
+  await first;
+  assert.equal(timers.size, 0);
+  assert.equal(open.disabled, false);
+  assert.equal(context.document.activeElement, open);
+  assert.equal(elements["popup-status"].textContent, "Could not open settings.");
+  context.chrome.runtime.openOptionsPage = async () => {};
+  const retry = open.listeners.click();
+  elements["timeline-enabled"].focus();
+  await retry;
+  pending.reject(new Error("late failure"));
+  await Promise.resolve();
+  assert.equal(context.document.activeElement, elements["timeline-enabled"]);
+  assert.equal(elements["popup-status"].textContent, "");
+  assert.equal(timers.size, 0);
+});
+
+test("popup restores keyboard focus after saving, retrying and removing leftover access", () => {
+  const { elements, context } = loadPopup({ permissionGranted: true, attachmentEnabled: false });
+  const { document, chrome } = context;
+  const timeline = elements["timeline-enabled"], open = elements["open-options"];
+  const remove = elements["remove-download-permission"], retry = elements["retry-load"];
+  let finish;
+  chrome.storage.sync.set = (_entries, callback) => { finish = callback; };
+  timeline.focus();
+  timeline.listeners.change();
+  document.activeElement = document.body;
+  finish();
+  assert.equal(document.activeElement, timeline);
+  timeline.listeners.change();
+  open.focus();
+  finish();
+  assert.equal(document.activeElement, open);
+  remove.focus();
+  chrome.permissions.remove = (_details, done) => {
+    document.activeElement = document.body;
+    chrome.permissions.contains = (_request, callback) => callback(false);
+    done(true);
+  };
+  remove.listeners.click();
+  assert.equal(document.activeElement, elements["attachment-filename-enabled"]);
+  const { sync } = chrome.storage;
+  sync.get = (_keys, done) => { document.activeElement = document.body; done(null); };
+  retry.focus();
+  retry.listeners.click();
+  assert.equal(document.activeElement, retry);
+  sync.get = (_keys, done) => { document.activeElement = document.body; done({}); };
+  retry.listeners.click();
+  assert.equal(document.activeElement, timeline);
 });
 
 test("popup recovers from stalled reads and ignores late results after a retry", () => {

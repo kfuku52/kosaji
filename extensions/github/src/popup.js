@@ -19,6 +19,7 @@
   let loadRevision = 0;
   let loadTimer = null;
   let refreshQueued = false;
+  let returnFocus = null;
 
   if (
     !settingsApi ||
@@ -49,11 +50,23 @@
     return enabled ? t("popup_on", "On") : t("popup_off", "Off");
   }
 
+  function restoreFocus(target) {
+    const previous = returnFocus;
+    returnFocus = null;
+    if (!previous || (document.activeElement !== document.body && document.activeElement !== previous)) return;
+    if (target) target.focus();
+    else if (previous === retryLoad) enabledCheckbox.focus();
+    else if (previous === removeAccess && removeAccess.hidden) attachmentFilenameCheckbox.focus();
+    else previous.focus();
+  }
+
   function setDisabled(value) {
-    enabledCheckbox.disabled = value;
-    autoScrollCheckbox.disabled = value;
-    attachmentFilenameCheckbox.disabled = value;
-    removeAccess.disabled = value;
+    const switches = [enabledCheckbox, autoScrollCheckbox, attachmentFilenameCheckbox, removeAccess];
+    if (value && (switches.includes(document.activeElement) || document.activeElement === retryLoad)) {
+      returnFocus = document.activeElement;
+    }
+    for (const control of switches) control.disabled = value;
+    if (!value) restoreFocus();
   }
 
   function render() {
@@ -63,7 +76,6 @@
       currentSettings.attachmentFilenamePreservationEnabled &&
       downloadPermissionGranted
     );
-    setDisabled(writeInProgress);
     timelineStatus.textContent = stateText(currentSettings.timelineLoaderEnabled);
     autoScrollStatus.textContent = stateText(currentSettings.autoScrollToLatestEnabled);
     const unused = downloadPermissionGranted && !attachmentFilenameCheckbox.checked;
@@ -71,6 +83,7 @@
     attachmentFilenameStatus.textContent = unused
       ? t("status_download_permission_remaining", "Off. Chrome still allows download access.")
       : stateText(attachmentFilenameCheckbox.checked);
+    setDisabled(writeInProgress);
   }
 
   function showError(message) {
@@ -91,8 +104,8 @@
     let localResult = null;
     let permissionResult = null;
     if (!retryLoad.hidden) clearError();
-    retryLoad.hidden = true;
     setDisabled(true);
+    retryLoad.hidden = true;
     const statuses = [timelineStatus, autoScrollStatus, attachmentFilenameStatus];
     for (const status of statuses) status.textContent = t("status_loading_settings", "Loading settings...");
 
@@ -117,6 +130,7 @@
       for (const status of statuses) status.textContent = "";
       retryLoad.hidden = false;
       showError(message);
+      restoreFocus(retryLoad);
     }
 
     try {
@@ -321,13 +335,23 @@
   retryLoad.addEventListener("click", () => loadSettings());
 
   openOptionsButton.addEventListener("click", async () => {
+    if (openOptionsButton.disabled) return;
+    const focused = document.activeElement === openOptionsButton;
+    const failure = t("popup_could_not_open_options", "Could not open settings.");
+    if (popupStatus.textContent === failure) clearError();
     openOptionsButton.disabled = true;
+    let timer;
     try {
-      await chrome.runtime.openOptionsPage();
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), 5000);
+      });
+      await Promise.race([chrome.runtime.openOptionsPage(), deadline]);
     } catch (_error) {
-      showError(t("popup_could_not_open_options", "Could not open settings."));
+      showError(failure);
     } finally {
+      clearTimeout(timer);
       openOptionsButton.disabled = false;
+      if (focused && document.activeElement === document.body) openOptionsButton.focus();
     }
   });
 
