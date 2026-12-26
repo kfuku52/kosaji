@@ -1076,6 +1076,13 @@ async function openActiveTab(url) {
   }
 }
 
+function launchFollowupError(source, confirmed) {
+  return CalendarApi.codedError(source === "manual_choice" ? "CHOICE_UNCONFIRMED" : "JOIN_UNCONFIRMED",
+    confirmed ? message("join_update_failed",
+      "Chrome opened the meeting tab, but Kosaji could not finish updating your schedule. Check your tabs before trying again.")
+      : message("join_unconfirmed", "Could not confirm that the meeting opened. Check your tabs before trying again."));
+}
+
 async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings, choice, launchDeadlineMs } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
@@ -1092,13 +1099,14 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   // A tab can be in the short-lived debounce map while the completion
   // save has failed. Recover its durable claim before clearing duplicates.
   if (state.launchClaims[record.key]) {
-    onCommitted();
+    onCommitted(false);
     await finishRecord(state, record, "recovered_claim", true);
     // Suppressing a duplicate resolves the scheduling request, but cannot
     // confirm that Chrome opened the original tab.
     return { launchConfirmed: false };
   }
   if ((!manual && state.openedKeys.includes(record.key)) || (manual && recentManualLaunches.has(record.key))) {
+    onCommitted(true);
     await finishRecord(state, record, "duplicate", false);
     return;
   }
@@ -1137,11 +1145,10 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   }
   // A lost acknowledgement can follow a successful launch. Keep the saved
   // claim and sibling suppression so an alarm or restart cannot repeat it.
-  onCommitted();
+  onCommitted(Boolean(tab));
   if (!tab) {
     if (manual) await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
-    throw CalendarApi.codedError(choice ? "CHOICE_UNCONFIRMED" : "JOIN_UNCONFIRMED",
-      message("join_unconfirmed", "Could not confirm that the meeting opened. Check your tabs before trying again."));
+    throw launchFollowupError(source, false);
   }
   if (manual) recentManualLaunches.set(record.key, { at: Date.now(), tabId: tab.id });
   await finishRecord(state, record, source, true, {
@@ -1249,7 +1256,11 @@ async function routeMessage(request) {
   }
   if (type === "kosaji.openNow") {
     const launch = await openNow(request);
-    return { ...await getDashboard(), ...launch };
+    try {
+      return { ...await getDashboard(), ...launch };
+    } catch {
+      throw launchFollowupError("manual", launch?.launchConfirmed !== false);
+    }
   }
   if (type === "kosaji.skipOnce") {
     await skipOnce(request);
@@ -1634,17 +1645,28 @@ async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
   state.skippedKeys = pruneKeys([...state.skippedKeys, ...otherKeys], Date.now());
   const choice = state.pendingChoices[String(record.startMs)];
   if (choice) removeChoice(state, choice.id);
-  let committed = false;
-  let launch;
+  let launchConfirmed;
   try {
-    launch = await openMeetingRecord(state, record, source, {
+    const launch = await openMeetingRecord(state, record, source, {
       launchDeadlineMs,
       choice: source === "manual_choice" ? choice : null,
-      onCommitted: () => { committed = true; }
+      onCommitted: confirmed => { launchConfirmed = confirmed; }
     });
+    const completed = [];
+    for (const [name, candidate] of Object.entries(state.scheduled)) {
+      if (candidate.startMs === record.startMs) {
+        delete state.scheduled[name];
+        completed.push(name);
+      }
+    }
+    await saveState(state);
+    await clearCompletedAlarms(state, completed);
+    await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
+    return launch;
   } catch (error) {
     // A committed launch or unresolved claim must survive completion failures.
-    if (committed || state.launchClaims[key]) throw error;
+    if (launchConfirmed !== undefined) throw launchFollowupError(source, launchConfirmed);
+    if (state.launchClaims[key]) throw error;
     state.diagnostics = rollbackState.diagnostics;
     state.launchClaims = rollbackState.launchClaims;
     state.openedKeys = rollbackState.openedKeys;
@@ -1654,17 +1676,6 @@ async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
     await saveState(state);
     throw error;
   }
-  const completed = [];
-  for (const [name, candidate] of Object.entries(state.scheduled)) {
-    if (candidate.startMs === record.startMs) {
-      delete state.scheduled[name];
-      completed.push(name);
-    }
-  }
-  await saveState(state);
-  await clearCompletedAlarms(state, completed);
-  await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
-  return launch;
 }
 
 function meetingChangedError() {

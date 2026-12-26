@@ -463,7 +463,10 @@ test("manual completion failure retains both its durable claim and sibling suppr
   const records = Object.values((await harness.getState()).scheduled);
   const chosen = records.find(record => record.eventId === first.id);
   const sibling = records.find(record => record.eventId === second.id);
-  assert.equal((await harness.send({ type: "kosaji.openNow", eventId: first.id, startMs: chosen.startMs })).ok, false);
+  const response = await harness.send({ type: "kosaji.openNow", eventId: first.id, startMs: chosen.startMs });
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "JOIN_UNCONFIRMED");
+  assert.match(response.message, /opened the meeting tab.*check your tabs/i);
   assert.equal(harness.tabs.length, 1);
   const saved = await harness.getState();
   assert.ok(saved.launchClaims[chosen.key]);
@@ -2071,6 +2074,8 @@ test("a chooser completion save failure retains its claim across restart", async
 
   const response = await harness.send({ type: "kosaji.openChoice", key: chosen.key });
   assert.equal(response.ok, false);
+  assert.equal(response.code, "CHOICE_UNCONFIRMED");
+  assert.match(response.message, /opened the meeting tab.*check your tabs/i);
   assert.equal(harness.tabs.length, 1);
   const persisted = await harness.getState();
   assert.equal(persisted.pendingChoice, null);
@@ -2081,6 +2086,23 @@ test("a chooser completion save failure retains its claim across restart", async
   assert.equal((await restarted.getState()).openedKeys.includes(chosen.key), true);
   assert.equal([...restarted.alarms.keys()].some(name => name.startsWith("kosaji.meeting.")), false);
   assert.equal(restarted.tabs.length, 0);
+});
+
+test("a dashboard read failure after Join still tells the user that Chrome opened a tab", async () => {
+  const event = futureEvent();
+  const h = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+  const { get } = h.chrome.storage.local;
+  h.chrome.storage.local.get = (key, callback) => {
+    if (!h.tabs.length) return get(key, callback);
+    h.chrome.runtime.lastError = { message: "private read error" };
+    callback();
+    h.chrome.runtime.lastError = null;
+  };
+  const result = await h.send({ type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) });
+  assert.equal(result.code, "JOIN_UNCONFIRMED");
+  assert.match(result.message, /opened the meeting tab.*check your tabs/i);
+  assert.doesNotMatch(result.message, /private/);
+  assert.equal(h.tabs.length, 1);
 });
 
 test("failed refreshes preserve the last successful sync time and throttle dashboard retries", async () => {

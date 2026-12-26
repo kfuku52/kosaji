@@ -118,6 +118,7 @@
   "calendar_refresh_failed": { "message": "Google Calendarの予定を更新できませんでした。もう一度お試しください。" },
   "status_saving": { "message": "保存しています…" },
   "join_unconfirmed": { "message": "会議が開いたか確認できませんでした。もう一度試す前にブラウザのタブを確認してください。" },
+  "join_update_failed": { "message": "Chrome で会議のタブを開きましたが、予定の更新を完了できませんでした。もう一度試す前にブラウザのタブを確認してください。" },
   "tab_open_failed": { "message": "Chromeで新しいタブを開けませんでした。もう一度お試しください。" },
   "skip_all_unconfirmed": { "message": "すべての会議をスキップできたか確認できませんでした。一覧を再読み込みして残っている会議を確認してください。" },
   "options_read_timeout": { "message": "Kosaji Calendarから応答がありません。もう一度お試しください。" },

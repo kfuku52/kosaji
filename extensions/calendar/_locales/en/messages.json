@@ -118,6 +118,7 @@
   "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
   "join_unconfirmed": { "message": "Could not confirm that the meeting opened. Check your tabs before trying again." },
+  "join_update_failed": { "message": "Chrome opened the meeting tab, but Kosaji could not finish updating your schedule. Check your tabs before trying again." },
   "tab_open_failed": { "message": "Chrome could not open a new tab. Try again." },
   "skip_all_unconfirmed": { "message": "Could not confirm Skip all. Reload the list to check which meetings remain." },
   "options_read_timeout": { "message": "Kosaji Calendar did not respond. Try again." },
