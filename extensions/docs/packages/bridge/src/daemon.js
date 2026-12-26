@@ -253,6 +253,9 @@ export function startBridge(options = {}) {
         }, context),
         items.length,
       );
+      const replacing = target.replaceFieldId !== undefined;
+      invariant(preview.replacement === replacing && (preview.existingItemKeys.length > 0) === replacing,
+        "INVALID_EXTENSION_RESULT", "The citation preview does not match the requested operation.");
       return { ...preview, itemKeys: items.map((item) => item.itemKey) };
     }
     if (method === "inspectDocument") {
@@ -420,7 +423,16 @@ export function startBridge(options = {}) {
             }),
             prepared.items.length,
           );
-          return checkResultDocument(inserted, prepared.documentId);
+          checkResultDocument(inserted, prepared.documentId);
+          const source = prepared.replaceFieldId !== undefined ? "existingActiveField"
+            : prepared.anchorText !== undefined ? "existingDocumentText" : "currentCursor";
+          // Replay reconstructs the number from the request, without retaining
+          // rendered text. Never confirm a different field or citation.
+          invariant(inserted.anchor.source === source
+            && (prepared.replaceFieldId === undefined || inserted.activeFieldId === prepared.replaceFieldId)
+            && inserted.renderedCitation === String(prepared.citationNumber),
+          "INVALID_EXTENSION_RESULT", "The citation result does not match the requested target or number. Check the document before retrying.");
+          return inserted;
         },
         commit: async (result) => {
           persistReceipt(keyHash, completedIdempotency(requestHash, {

@@ -569,6 +569,49 @@ test("invalid citation targets and formatting never trigger a Zotero item lookup
     { code: "INVALID_REQUEST" });
 });
 
+test("citation previews distinguish new insertions from replacements with existing items", async t => {
+  const b = await bridge(t);
+  const replacement = { ...preview, replacement: true, existingItemKeys: ["BBBB2222"] };
+  const field = { replaceFieldId: inserted.activeFieldId };
+  for (const [target, result] of [
+    [field, preview], [{}, replacement], [field, { ...replacement, existingItemKeys: [] }],
+    [{}, { ...preview, existingItemKeys: replacement.existingItemKeys }],
+  ]) {
+    b.receive((m, c) => c.send({ id: m.id, ok: true, result }));
+    await assert.rejects(b.request("previewCitation", { selections, ...target }), { code: "INVALID_EXTENSION_RESULT" });
+  }
+  b.receive((m, c) => c.send({ id: m.id, ok: true, result: replacement }));
+  assert.deepEqual((await b.request("previewCitation", { selections, ...field })).existingItemKeys, ["BBBB2222"]);
+  assert.deepEqual(b.store, {});
+});
+
+test("inconsistent citation targets and numbering cannot produce completed receipts or trigger another write", async t => {
+  const b = await bridge(t);
+  const field = { replaceFieldId: inserted.activeFieldId };
+  const replaced = { ...inserted, anchor: { source: "existingActiveField", shortLived: false } };
+  const conflicts = [
+    [{ anchorText: "[Fixture]" }, inserted], [field, inserted], [{}, replaced],
+    [field, { ...replaced, activeFieldId: "Other2" }], [{ citationNumber: 7 }, inserted],
+  ];
+  for (const [index, [target, result]] of conflicts.entries()) {
+    const key = { idempotencyKey: "target-disagreement-" + index };
+    const args = { selections, ...target, ...key };
+    b.receive((m, c) => c.send({ id: m.id, ok: true, result }));
+    await assert.rejects(b.request("insertCitation", args), { code: "INVALID_EXTENSION_RESULT" });
+    assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+    await assert.rejects(b.request("insertCitation", args), { code: "IDEMPOTENCY_INDETERMINATE" });
+  }
+  const args = { selections, ...field, citationNumber: 7, idempotencyKey: "target-confirmed-07" };
+  b.receive((m, c) => c.send({ id: m.id, ok: true, result: { ...replaced, renderedCitation: "7" } }));
+  for (const replay of [false, true]) {
+    const result = await b.request("insertCitation", args);
+    assert.equal(result.activeFieldId, field.replaceFieldId);
+    assert.equal(result.renderedCitation, "7");
+    assert.equal(result.idempotentReplay, replay);
+  }
+  assert.equal(b.messages.filter(m => m.method === "extension.insertCitation").length, conflicts.length + 1);
+});
+
 test("text-anchor insertion is forwarded, idempotent, and stores no marker prose", async (t) => {
   const b = await bridge(t);
   b.receive((message, channel) => {

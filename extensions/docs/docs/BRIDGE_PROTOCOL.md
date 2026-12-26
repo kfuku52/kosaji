@@ -70,6 +70,14 @@ advertising it. Older compatible peers can continue cursor insertion but cannot
 silently treat a requested text replacement as a cursor insertion. A text
 replacement result uses `anchor.source: existingDocumentText` without returning
 the matched text.
+
+Only a replacement preview lists existing item keys. Before confirming an
+insertion, the bridge checks the reported anchor against the requested cursor,
+text or field target. A field replacement must keep the requested field ID.
+The initial citation number must match the number reconstructed on replay.
+A mismatch after dispatch leaves the operation indeterminate. Check the
+document and the original request key before deciding how to proceed.
+
 Background-tab selection uses the existing optional `documentId` on list,
 insert, and Zotero mutations. The optional ID on preview is new; older
 compatible companions can still perform the former operations but need an
