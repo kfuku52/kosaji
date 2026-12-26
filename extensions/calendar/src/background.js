@@ -363,8 +363,11 @@ async function saveState(state) {
 
 async function writeRetainedState({ state, expiredChoiceIds }) {
   await localSet(state);
-  // Conflict notifications require interaction and can outlive the worker.
-  for (const id of expiredChoiceIds) {
+  // Conflict prompts can outlive the worker. Hide their actions while the
+  // account is unavailable but keep unexpired choices for reconciliation.
+  const hidden = state.connected && !state.authorizationDisabled
+    ? expiredChoiceIds : [...expiredChoiceIds, ...Object.keys(state.pendingChoices)];
+  for (const id of hidden) {
     await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${id}`);
   }
 }
@@ -693,7 +696,8 @@ async function refreshSchedule(interactive) {
     for (const choice of choiceChanges.removed) {
       await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
     }
-    for (const choice of choiceChanges.changed) await notifyPendingChoice(choice);
+    const prompts = wasConnected ? choiceChanges.changed : Object.values(state.pendingChoices);
+    for (const choice of prompts) await notifyPendingChoice(choice);
     await updateBadge(state, settings);
     return state;
   } catch (error) {

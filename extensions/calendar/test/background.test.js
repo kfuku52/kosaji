@@ -1270,6 +1270,7 @@ test("lost authorization hides cached choices and blocks stale notifications and
   const notification = [...harness.notifications.keys()][0];
   options.listFailureStatus = 401;
   await harness.send({ type: "kosaji.refresh" });
+  assert.equal(harness.notifications.has(notification), false);
   assert.equal((await harness.send({ type: "kosaji.getPendingChoice", choiceId: choice.id })).pendingChoice, null);
   await harness.clickNotification(notification);
   const open = { type: "kosaji.openChoice", key: choice.records[0].key };
@@ -1284,6 +1285,35 @@ test("lost authorization hides cached choices and blocks stale notifications and
   options.listFailureStatus = 0;
   await harness.send({ type: "kosaji.authorize" });
   assert.equal((await harness.send({ type: "kosaji.getPendingChoice" })).pendingChoice.id, choice.id);
+  assert.equal(harness.notifications.get(notification).requireInteraction, true);
+  await harness.clickNotification(notification);
+  assert.equal(harness.tabs.length, 1);
+  harness.notifications.delete(notification);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal(harness.notifications.has(notification), false, "an ordinary sync respects dismissal");
+});
+
+test("a failed manual recheck hides pending prompts until a successful sync verifies each group", async () => {
+  const first = futureEvent();
+  const second = { ...first, id: "second" };
+  const options = { listedEvents: [first, second], eventById: { [first.id]: first, second } };
+  const harness = await createHarness(options);
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const before = (await harness.getState()).pendingChoice;
+  const [id] = harness.notifications.keys();
+  options.getFailureStatus = 401;
+  const response = await harness.send({ type: "kosaji.openChoice", choiceId: before.id, key: before.records[0].key });
+  assert.equal(response.code, "AUTH_REQUIRED");
+  assert.equal(harness.notifications.has(id), false);
+  assert.equal(harness.tabs.length, 0);
+  options.listFailureStatus = 403;
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal(harness.notifications.has(id), false);
+  options.listFailureStatus = 0;
+  harness.setCalendarEvents([]);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal(harness.notifications.has(id), false);
+  assert.equal((await harness.getState()).pendingChoice, null);
 });
 
 test("authorization loss during a manual, alarm or conflict recheck immediately requires reconnect", async () => {

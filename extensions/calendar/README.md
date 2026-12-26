@@ -8,7 +8,7 @@ If `dist/extension` is already configured, building or validating without the cl
 
 Use **Disconnect** in settings to stop background access and clear local calendar data, meeting alarms and notifications. If Chrome cannot finish cleanup, settings keep a reminder to choose **Disconnect** again. You can retry without signing in. If reconnecting fails, background access stays off until you successfully connect again.
 
-If Calendar authorization expires, the popup and meeting chooser clear the displayed meeting details. Cached meetings cannot open until a successful sync. To clear the local calendar data without reconnecting, choose **Disconnect** in settings.
+If Calendar authorization expires, the popup and meeting chooser clear the displayed meeting details. Kosaji dismisses meeting choice notifications and blocks cached meetings from opening. A successful sync restores prompts for choices that are still available. To clear the local calendar data without reconnecting, choose **Disconnect** in settings.
 
 Choosing **Disconnect** also stops pending meeting launches until you reconnect. Tabs that Chrome has already opened stay open.
 
