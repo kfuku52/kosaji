@@ -1046,6 +1046,17 @@ test("legacy zero-zero timing is visible in popup and cannot be saved until repa
   assert.equal(options.requests.length, count);
 });
 
+test("the free-block input accepts every whole-minute minimum supported by Calendar", () => {
+  const field = read("src/options.html").match(/<input[^>]*id="free-block-minimum"[^>]*>/u)[0];
+  const number = attribute => Number(field.match(new RegExp(attribute + '="([0-9]+)"'))[1]);
+  const min = number("min"), max = number("max"), step = number("step");
+  for (let minutes = 14; minutes <= 121; minutes++) {
+    const accepted = minutes >= min && minutes <= max && (minutes - min) % step === 0;
+    const saved = Settings.normalizeSettings({ minimumFreeBlockMinutes: minutes });
+    assert.equal(accepted, saved.minimumFreeBlockMinutes === minutes, String(minutes));
+  }
+});
+
 test("all static UI messages exist in English and Japanese", () => {
   const english = JSON.parse(read("_locales/en/messages.json"));
   const japanese = JSON.parse(read("_locales/ja/messages.json"));

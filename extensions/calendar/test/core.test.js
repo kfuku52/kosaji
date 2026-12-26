@@ -324,6 +324,13 @@ test("omitted, incomplete or conflicting responses cannot grant automatic launch
   }
 });
 
+test("Today Deck accepts a 25-minute block without rounding to quarter hours", () => {
+  const settings = Settings.normalizeSettings({ minimumFreeBlockMinutes: 25, workingDayEnd: "09:25" });
+  const blocks = Core.buildTodayDeck([], localDateTime(9, 0), settings).freeBlocks;
+  assert.deepEqual(blocks, [{ start: localDateTime(9, 0).toISOString(), end: localDateTime(9, 25).toISOString() }]);
+  assert.equal(Core.buildTodayDeck([], localDateTime(9, 1), settings).freeBlocks.length, 0);
+});
+
 test("Today Deck counts schedule time, free blocks, and overlaps", () => {
   const settings = {
     ...Settings.DEFAULT_SETTINGS,
