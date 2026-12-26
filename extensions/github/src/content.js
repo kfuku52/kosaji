@@ -48,12 +48,12 @@
   let activeSettings = settingsApi.normalizeSettings(null);
   let anchorAttemptCount = 0;
   let anchorFollowActive = false;
-  let autoLoadCount = 0;
+  let expandedItems = 0;
   let clickHistory = new WeakMap();
   let currentUrl = "";
   let didAlignIssueCommentAnchor = false;
   let didScrollToLatest = false;
-  let initialRemainingItems = null;
+  let countedRemainingItems = null;
   let lastPanelStatus = "limit";
   let lastRemainingItems = null;
   let loadCount = 0;
@@ -97,17 +97,10 @@
     }
   }
 
-  function autoExpandedItemCount() {
-    if (initialRemainingItems !== null && lastRemainingItems !== null) {
-      return Math.max(0, initialRemainingItems - lastRemainingItems);
-    }
-    return autoLoadCount * FALLBACK_ITEMS_PER_LOAD;
-  }
-
   function setStatus(status) {
     setRootAttribute(STATUS_ATTRIBUTE, status);
     setRootAttribute(LOAD_COUNT_ATTRIBUTE, loadCount);
-    setRootAttribute(ITEM_COUNT_ATTRIBUTE, autoExpandedItemCount());
+    setRootAttribute(ITEM_COUNT_ATTRIBUTE, expandedItems);
   }
 
   function setScrollStatus(status) {
@@ -166,10 +159,10 @@
     // Keep both the load budget and any user-requested batch in progress.
     if (fragmentOnly) return;
 
-    autoLoadCount = 0;
+    expandedItems = 0;
     clickHistory = new WeakMap();
     didScrollToLatest = false;
-    initialRemainingItems = null;
+    countedRemainingItems = null;
     lastPanelStatus = "limit";
     lastRemainingItems = null;
     loadCount = 0;
@@ -331,13 +324,11 @@
 
   function readRemainingItems() {
     const count = timelineApi.readRemainingItemCountFrom(readPaginationElements());
-    if (count === null) {
-      lastRemainingItems = null;
-      return null;
-    }
-
-    if (initialRemainingItems === null) {
-      initialRemainingItems = count;
+    // Only a new low count confirms more items. A renderer can temporarily
+    // clear or restore an older label, and the first label can arrive late.
+    if (count > 0 && (countedRemainingItems === null || count < countedRemainingItems)) {
+      if (countedRemainingItems !== null) expandedItems += countedRemainingItems - count;
+      countedRemainingItems = count;
     }
     lastRemainingItems = count;
     return count;
@@ -671,10 +662,12 @@
   }
 
   function completeWithoutLoadButton() {
-    resetLoadWait();
-    if (initialRemainingItems !== null) {
+    if (countedRemainingItems !== null) {
+      if (pendingLoadButton) expandedItems += countedRemainingItems;
+      countedRemainingItems = null;
       lastRemainingItems = 0;
     }
+    resetLoadWait();
 
     if (manualOperation) {
       finishManualOperation("all-complete");
@@ -768,7 +761,7 @@
         return;
       }
     }
-    if (!hasAnyLoadButton) {
+    if (!hasAnyLoadButton && !remainingItems) {
       completeWithoutLoadButton();
       return;
     }
@@ -802,7 +795,7 @@
     // The automatic limit can change while a manual batch is running. A
     // subsequent DOM update must not turn that batch into a longer one.
     const endedBatch = hasEndedBatch();
-    if (!manualOperation && (endedBatch || autoExpandedItemCount() >= activeSettings.autoExpandItemLimit)) {
+    if (!manualOperation && (endedBatch || expandedItems >= activeSettings.autoExpandItemLimit)) {
       resetLoadWait();
       setStatus("limit-reached");
       showControlPanel(endedBatch ? lastPanelStatus : "limit", remainingItems);
@@ -813,7 +806,7 @@
     const direction = manualOperation && manualOperation.mode !== "all"
       ? manualOperation.mode
       : "any";
-    if (direction !== "any" && !hasLoadButton(direction)) {
+    if (direction !== "any" && hasAnyLoadButton && !hasLoadButton(direction)) {
       finishManualOperation("direction-unavailable");
       return;
     }
@@ -851,8 +844,9 @@
       loadCount += 1;
       if (manualOperation) {
         manualOperation.loadCount += 1;
-      } else {
-        autoLoadCount += 1;
+      } else if (remainingItems === null) {
+        expandedItems += FALLBACK_ITEMS_PER_LOAD;
+        countedRemainingItems = null;
       }
       setStatus("loading");
       anchorFollowActive = anchorFollowActive || anchorAligned;

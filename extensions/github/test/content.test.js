@@ -990,6 +990,74 @@ test("following a comment link preserves the expansion limit until the conversat
   assert.equal(ui.attributes.get("data-kosaji-timeline-load-count"), "2");
 });
 
+test("a late first count preserves the allowance already spent on uncounted loads", () => {
+  const ui = timelineFixture({
+    count: null,
+    settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 50 },
+    onLoad() {}
+  });
+  ui.remainingItems = 225;
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "50");
+  assert.equal(ui.attributes.get("data-kosaji-timeline-loader"), "limit-reached");
+  ui.updateSettings({ autoExpandItemLimit: 100 });
+  ui.runNextTimer();
+  ui.remainingItems = 175;
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "100");
+});
+
+test("a remaining label rendered before its button does not consume the automatic allowance", () => {
+  const ui = timelineFixture({ count: 400, onLoad() {} });
+  ui.loadButton.isConnected = false;
+  ui.updateSettings({ timelineLoaderEnabled: true });
+  ui.runNextTimer();
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "0");
+  assert.equal(ui.attributes.get("data-kosaji-timeline-loader"), "waiting");
+  ui.loadButton.isConnected = true;
+  ui.notify();
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  ui.remainingItems = 300;
+  ui.drain();
+  assert.equal(ui.attributes.get("data-kosaji-timeline-loader"), "limit-reached");
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "100");
+});
+
+test("an unrequested removal of all pagination controls cannot spend the entire allowance", () => {
+  const ui = timelineFixture({ count: 400, onLoad() {} });
+  ui.loadButton.isConnected = false;
+  ui.remainingItems = null;
+  ui.updateSettings({ timelineLoaderEnabled: true });
+  ui.drain();
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "0");
+  ui.loadButton.isConnected = true;
+  ui.remainingItems = 400;
+  ui.notify();
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+});
+
+test("a missing or increasing count cannot refund a completed automatic batch", () => {
+  const ui = timelineFixture({
+    count: 400,
+    settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 100 },
+    onLoad() {}
+  });
+  ui.remainingItems = 295;
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 1);
+  for (const count of [null, 350, 410]) {
+    ui.remainingItems = count;
+    ui.notify();
+    ui.drain(32);
+    assert.equal(ui.loadClicks, 1);
+    assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "105");
+  }
+});
+
 test("a hash change keeps an in-flight manual expansion and its pending replacement", () => {
   const ui = timelineFixture();
   ui.all.listeners.click({ isTrusted: true });
