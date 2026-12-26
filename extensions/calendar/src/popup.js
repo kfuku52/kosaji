@@ -63,23 +63,16 @@
   elements.openSettings.addEventListener("click", () => chrome.runtime.openOptionsPage());
   elements.joinNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
-    if (event) {
-      joinMeeting(event);
-    }
+    if (event) requestMeetingAction("kosaji.openNow", event);
   });
   elements.skipNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
-    if (event) {
-      runAction("kosaji.skipOnce", {
-        eventId: event.id, startMs: event.startMs,
-        expectedTitle: event.title, expectedMeetingUrl: event.meetingUrl, expectedEndMs: event.endMs
-      });
-    }
+    if (event) requestMeetingAction("kosaji.skipOnce", event);
   });
   elements.upcomingList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-event-id]");
     const selected = upcomingMeetings.get(button);
-    if (selected && dashboard?.connected) joinMeeting(selected);
+    if (selected && dashboard?.connected) requestMeetingAction(selected.type, selected.event);
   });
   elements.moreEvents.addEventListener("click", () => {
     if (!dashboard || busy || elements.moreEvents.hidden) return;
@@ -130,8 +123,8 @@
 
   load();
 
-  function joinMeeting(event) {
-    runAction("kosaji.openNow", {
+  function requestMeetingAction(type, event) {
+    runAction(type, {
       eventId: event.id,
       startMs: event.startMs,
       expectedTitle: event.title,
@@ -371,7 +364,7 @@
     elements.nextTime.textContent = eventTimeRange(event);
     renderFlags(elements.nextFlags, event, guardEnabled);
     elements.nextActions.hidden = !event.meetingUrl;
-    elements.skipNext.hidden = !launchEnabled || !event.autoOpenEligible || Boolean(event.autoOpenSuppressed);
+    elements.skipNext.hidden = !canSkip(event, launchEnabled);
     updateCountdown(event.startMs);
   }
 
@@ -406,6 +399,10 @@
     return rowLabel("calendar_event_label", "Calendar event");
   }
 
+  function canSkip(event, launchEnabled) {
+    return launchEnabled && event.autoOpenEligible && !event.autoOpenSuppressed;
+  }
+
   function renderUpcoming(events, guardEnabled) {
     upcomingMeetings = new WeakMap();
     elements.upcomingList.replaceChildren();
@@ -434,15 +431,23 @@
 
       row.append(time, copy);
       if (event.meetingUrl) {
-        const join = document.createElement("button");
-        join.type = "button";
-        join.className = "join-small";
-        join.dataset.eventId = event.id;
-        join.dataset.startMs = String(event.startMs);
-        upcomingMeetings.set(join, event);
-        join.textContent = rowLabel("join_button", "Join");
-        join.ariaLabel = `${join.textContent} · ${title.textContent} · ${time.textContent}`;
-        row.append(join);
+        const range = event.end ? eventTimeRange(event) : time.textContent;
+        time.title = range;
+        const addAction = (type, label, className) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = className;
+          button.dataset.eventId = event.id;
+          button.dataset.startMs = String(event.startMs);
+          upcomingMeetings.set(button, { type, event });
+          button.textContent = label;
+          button.ariaLabel = `${label} · ${title.textContent} · ${range}`;
+          row.append(button);
+        };
+        if (canSkip(event, dashboard.settings?.meetingLaunchEnabled !== false)) {
+          addAction("kosaji.skipOnce", rowLabel("skip_once_button", "Skip once"), "text-button skip-small");
+        }
+        addAction("kosaji.openNow", rowLabel("join_button", "Join"), "join-small");
       }
       elements.upcomingList.append(row);
     });

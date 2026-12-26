@@ -613,6 +613,50 @@ test("Skip once confirms automatic opening is off, with manual Join still availa
   }
 });
 
+test("Skip once in Upcoming targets the selected occurrence and leaves Join available", async () => {
+  const startMs = Date.now() + 600_000;
+  const events = Array.from({ length: 7 }, (_, index) => ({
+    id: String(index), title: "Review " + index, flags: [], provider: "zoom",
+    startMs, start: new Date(startMs).toISOString(),
+    endMs: startMs + (index + 1) * 60_000, end: new Date(startMs + (index + 1) * 60_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789?pwd=private", autoOpenEligible: index !== 1
+  }));
+  const messages = JSON.parse(read("_locales/ja/messages.json"));
+  let enabled = true;
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.skipOnce") events[6] = { ...events[6], autoOpenSuppressed: true };
+    const value = dashboard({ settings: { ...Settings.DEFAULT_SETTINGS, meetingLaunchEnabled: enabled } });
+    Object.assign(value.deck, { events, nextEvent: events[0] });
+    return value;
+  }, { getUILanguage: () => "ja", getMessage: key => messages[key]?.message });
+  const list = nodes.get("upcoming-list");
+  const buttons = index => list.children[index].children.filter(item => item.tag === "button");
+  assert.equal(buttons(1).length, 1);
+  await nodes.get("more-events").trigger("click");
+  assert.equal(buttons(6).length, 2);
+  const [skip, join] = buttons(6);
+  assert.equal(skip.textContent, messages.skip_once_button.message);
+  assert.equal(join.textContent, messages.join_button.message);
+  assert.ok(skip.ariaLabel.includes(events[6].title));
+  assert.doesNotMatch(JSON.stringify(skip), /private|zoom\.us/);
+  await list.trigger("click", { closest: () => skip });
+  assert.deepEqual({ ...requests.at(-1) }, {
+    type: "kosaji.skipOnce", eventId: "6", startMs, expectedTitle: events[6].title,
+    expectedEndMs: events[6].endMs, expectedMeetingUrl: events[6].meetingUrl
+  });
+  assert.equal(nodes.get("skip-next").hidden, false);
+  assert.equal(buttons(6).length, 1);
+  assert.equal(list.children[6].children[1].children[1].textContent, messages.auto_open_suppressed.message);
+  await list.trigger("click", { closest: () => skip });
+  assert.equal(requests.length, 2);
+  await list.trigger("click", { closest: () => buttons(6)[0] });
+  assert.equal(requests.at(-1).type, "kosaji.openNow");
+  assert.equal(requests.at(-1).eventId, "6");
+  enabled = false;
+  await nodes.get("refresh").trigger("click");
+  assert.equal(buttons(3).length, 1);
+});
+
 test("a failed Skip cleanup reflects the saved result without repeating the action", async () => {
   for (const saved of [false, true]) {
     const startMs = Date.now() + 60_000;
