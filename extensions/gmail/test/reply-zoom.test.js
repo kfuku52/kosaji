@@ -289,6 +289,23 @@ test("Zoom refuses damaged UTF-8 and error envelopes before using a profile", as
     assert.deepEqual(dep.store.value().records, {});
   }
 });
+test("unusable Zoom token responses never replace the prior connection", async () => {
+  for (const change of [
+    { access_token: "has a space" }, { refresh_token: "\n" }, { access_token: "bad\u0000value" },
+    { access_token: "bad\ufffd" }, { refresh_token: "a".repeat(16385) }, { token_type: "other" },
+    { token_type: ["bearer"] }, { expires_in: "3600" }, { scope: zoom.SCOPES.slice(1).join(" ") }
+  ]) {
+    const dep = fixture(), state = dep.store.load(); state.credentials.expires = time; dep.store.save(state);
+    let calls = 0;
+    dep.fetch = async () => {
+      calls++;
+      return Response.json({ access_token: "NEW", refresh_token: "ROTATED", token_type: "Bearer", expires_in: 3600, scope: zoom.SCOPES.join(" "), ...change });
+    };
+    await assert.rejects(zoom.manage({ type: "zoom_status" }, null, dep), /zoom_auth_required/);
+    assert.equal(calls, 1);
+    assert.deepEqual(dep.store.load(), state);
+  }
+});
 test("Zoom refresh tokens rotate before meeting creation; connection metadata and local disconnect never expose credentials", async () => {
   const dep = fixture(), state = dep.store.load(); state.credentials.expires = time; dep.store.save(state);
   assert.deepEqual(await zoom.manage({ type: "zoom_status" }, null, dep), { connected: true, email: "host@example.test" });

@@ -123,7 +123,12 @@ async function jsonRequest(url, options, dependencies = {}) {
 }
 async function token(clientId, params, signal, dependencies) {
   const result = await jsonRequest("https://zoom.us/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ...params, client_id: clientId }).toString(), signal }, dependencies);
-  if (typeof result.access_token !== "string" || result.access_token.length > 16384 || !result.access_token || typeof result.refresh_token !== "string" || result.refresh_token.length > 16384 || !result.refresh_token || !Number.isInteger(result.expires_in) || result.expires_in < 1 || result.expires_in > 86400 || typeof result.scope !== "string" || SCOPES.some(scope => !result.scope.split(" ").includes(scope))) throw new Error("zoom_auth_required");
+  const validToken = value => typeof value === "string" && value.length <= 16384 && /^[\x21-\x7e]+$/.test(value);
+  const scopes = typeof result.scope === "string" ? result.scope.split(" ") : [];
+  if (!validToken(result.access_token) || !validToken(result.refresh_token) ||
+      (result.token_type !== undefined && (typeof result.token_type !== "string" || result.token_type.toLowerCase() !== "bearer")) ||
+      !Number.isInteger(result.expires_in) || result.expires_in < 1 || result.expires_in > 86400 ||
+      SCOPES.some(scope => !scopes.includes(scope))) throw new Error("zoom_auth_required");
   return { accessToken: result.access_token, refreshToken: result.refresh_token, expires: (dependencies.now || now)() + result.expires_in * 1000 };
 }
 async function access(store, data, signal, dependencies) {
