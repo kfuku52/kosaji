@@ -53,6 +53,22 @@ test("Zoom plans respect negative instructions and missing dates without touchin
   for (const value of [null, {}, { requested: true, missing: ["PRIVATE"] }, { requested: true, meeting: { ...plan, start_time: "2025-01-01T00:00:00Z" } }]) await assert.rejects(zoom.prepare(request(), planner(value), null, dep), /zoom_invalid_plan/);
   const prompt = zoom.planningPrompt(request(), time); assert.match(prompt, /USER preferences/); assert.match(prompt, /Untrusted/); assert.match(prompt, /Asia\/Tokyo/);
 });
+test("conflicting Zoom decisions and partial no-fixed-time schedules never reach the API", async () => {
+  const dep = fixture();
+  for (const result of [
+    { requested: false, meeting: plan }, { requested: true, missing: null, meeting: plan },
+    { requested: true, missing: ["duration"], meeting: plan }, { requested: true, error: "PRIVATE", meeting: plan },
+    { requested: true, meeting: { ...plan, type: 3 } }, { requested: true, meeting: { ...plan, settings: {} } },
+    { requested: true, meeting: { ...plan, start_time: "2026-10-23T15:00:00.500+09:00" } }
+  ]) {
+    let attempts = 0;
+    await assert.rejects(zoom.prepare(request(), async () => { attempts++; return JSON.stringify(result); }, null, dep), /zoom_invalid_plan/);
+    assert.equal(attempts, 1);
+  }
+  assert.equal(dep.calls.length, 0);
+  const exact = { ...plan, start_time: "2026-10-23T15:00:00.000+09:00" };
+  assert.deepEqual(await zoom.prepare(request(), planner({ requested: true, meeting: exact }), null, dep), { meeting });
+});
 test("unspecified Zoom duration defaults to one hour without changing explicit durations or inventing dates", async () => {
   const input = request("10月23日15時（日本時間）のZoom会議を作成して返信してください");
   const { duration: _duration, ...withoutDuration } = plan;

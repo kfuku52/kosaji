@@ -179,6 +179,15 @@ function planningPrompt(request, currentTime) {
     `Untrusted source data: ${JSON.stringify({ subject: request.subject, messages: request.messages })}`
   ].join("\n\n");
 }
+function plannedMeeting(value) {
+  // Only the planner has a closed schema. API responses include extra metadata.
+  const fields = value?.type === 2 ? ["topic", "type", "start_time", "duration", "timezone"] : ["topic", "type"];
+  if (!value || Object.keys(value).some(field => !fields.includes(field))) throw new Error("zoom_invalid_plan");
+  const meeting = api.zoomPlan(value.type === 2 && value.duration == null ? { ...value, duration: 60 } : value);
+  // The outgoing local time has second precision.
+  if (meeting.type === 2 && Date.parse(meeting.start_time) % 1000 !== 0) throw new Error("zoom_invalid_plan");
+  return meeting;
+}
 function creationFields(meeting) {
   if (meeting.type !== 2) return meeting;
   // Zoom expects wall time without a suffix when timezone is supplied. Sending
@@ -244,9 +253,9 @@ async function prepare(request, runText, signal, dependencies = {}) {
     const text = await runText(prompt + (attempt ? "\n\nRecheck the duration policy: an unspecified duration is 60 minutes. Return the complete meeting with that default when the other schedule fields are known; retain genuinely unresolved schedule choices as missing." : ""));
     if (signal?.aborted) throw new Error("cancelled");
     try { plan = JSON.parse(text); } catch { throw new Error("zoom_invalid_plan"); }
-    if (plan?.requested === false) return {};
-    if (plan?.requested !== true) throw new Error("zoom_invalid_plan");
-    if (!plan.missing) break;
+    if (plan?.requested === false && Object.keys(plan).length === 1) return {};
+    if (plan?.requested !== true || Object.keys(plan).length !== 2) throw new Error("zoom_invalid_plan");
+    if (Object.hasOwn(plan, "meeting")) break;
     const allowed = ["topic", "date", "time", "duration", "timezone"];
     if (!Array.isArray(plan.missing) || !plan.missing.length || plan.missing.some(field => !allowed.includes(field))) throw new Error("zoom_invalid_plan");
     // Some model responses still omit the meeting when duration alone was not
@@ -254,7 +263,7 @@ async function prepare(request, runText, signal, dependencies = {}) {
     if (attempt === 0 && plan.missing.includes("duration")) continue;
     return { missing: [...new Set(plan.missing)] };
   }
-  const meeting = api.zoomPlan(plan.meeting?.type === 2 && plan.meeting.duration == null ? { ...plan.meeting, duration: 60 } : plan.meeting), time = (dependencies.now || now)();
+  const meeting = plannedMeeting(plan.meeting), time = (dependencies.now || now)();
   if (meeting.type === 2 && Date.parse(meeting.start_time) <= time) throw new Error("zoom_invalid_plan");
   return store.locked(async () => {
     const data = store.load();

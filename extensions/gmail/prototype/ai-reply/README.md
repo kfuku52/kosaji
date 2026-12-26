@@ -191,7 +191,9 @@ administrator approval; the connected Codex Zoom app is a separate connection.
 Scheduled meetings use the duration requested in the reply instructions or
 agreed in the conversation. If neither specifies it, Kosaji reserves one hour
 (60 minutes). Missing dates/times and unresolved schedule alternatives still
-require clarification.
+require clarification. A no-fixed-time plan must contain only the meeting topic
+and type. Contradictory decisions, extra fields or subsecond start times stop
+the draft before the helper contacts Zoom.
 
 Zoom's [public-client PKCE and loopback flow](https://developers.zoom.us/docs/integrations/oauth/)
 uses an ephemeral `127.0.0.1` port with state checking and S256. Tokens are
