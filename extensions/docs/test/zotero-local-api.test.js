@@ -59,6 +59,28 @@ test("exact item lookups reject coercible IDs, conflicting library types and mis
   assert.equal(item.itemUri, "http://zotero.org/groups/123456/items/HVG8QRU8");
 });
 
+function lookupFixture(overrides) {
+  const value = {
+    key: selection.itemKey, library: { id: 123456 }, csljson: [{ id: 1, type: "book", title: "Private fixture" }],
+    ...overrides,
+  };
+  return fetchExactItem(selection, {
+    fetch: async () => Response.json(value, { headers: { "x-zotero-version": "9.0.6" } }),
+  });
+}
+
+test("an error envelope or malformed optional item record cannot supply citation metadata", async () => {
+  for (const value of [{ error: { message: "Private diagnostic" } }, { error: "Private" },
+    { data: null }, { data: [] }, { data: "Private" }, { data: false }]) {
+    await assert.rejects(lookupFixture(value), error => {
+      assert.equal(error.code, "INVALID_ITEM_DATA");
+      assert.doesNotMatch(error.message, /Private|HVG8QRU8|123456/);
+      return true;
+    });
+  }
+  assert.deepEqual(await lookupFixture({ data: { key: selection.itemKey }, error: null }), await lookupFixture({}));
+});
+
 test("malformed CSL identifiers and escaped incomplete title characters are never embedded", async () => {
   const malformed = [{ id: " " }, { id: "\ud800" }, { id: 1, title: "bad\udfff" },
     { id: 1, author: [{ family: "bad\ud800" }] }, { id: 1, ["\udfff"]: 1 }, [], null];

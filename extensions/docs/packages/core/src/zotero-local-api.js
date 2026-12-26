@@ -65,7 +65,9 @@ export async function fetchExactItem(selection, options = {}) {
   } finally {
     deadline.clear();
   }
-  invariant(value && typeof value === "object" && !Array.isArray(value), "INVALID_ITEM_DATA", "Zotero returned invalid item data.");
+  invariant(value && typeof value === "object" && !Array.isArray(value) && value.error == null
+    && (value.data === undefined || (value.data && typeof value.data === "object" && !Array.isArray(value.data))),
+    "INVALID_ITEM_DATA", "Zotero returned invalid item data.");
   invariant(value.key === selection.itemKey && (value.data?.key === undefined || value.data.key === selection.itemKey),
     "AMBIGUOUS_ITEM", "Exact-key lookup returned a different item.");
   const { id, type } = value.library ?? {};
