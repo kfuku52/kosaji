@@ -120,6 +120,15 @@
     return element;
   }
 
+  function replyHeading(index) {
+    return `${t("options_quick_reply_heading", "Reply")} ${index + 1}`;
+  }
+
+  function actionSubject(index) {
+    const label = quickRepliesDraft[index].label.trim();
+    return label ? `${replyHeading(index)}: ${label}` : replyHeading(index);
+  }
+
   function createActionButton(action, index, messageName, fallback, subject) {
     const actionLabel = t(messageName, fallback);
     const button = createTextElement("button", "", actionLabel);
@@ -177,23 +186,16 @@
       card.className = "quick-reply-card";
       card.dataset.quickReplyIndex = String(index);
 
-      const heading = createTextElement(
-        "h3",
-        "",
-        `${t("options_quick_reply_heading", "Reply")} ${index + 1}`
-      );
+      const heading = createTextElement("h3", "", replyHeading(index));
       heading.id = `quick-reply-heading-${index}`;
       card.setAttribute("aria-labelledby", heading.id);
-      const replyLabel = String(reply.label || "").trim();
-      const actionSubject = replyLabel
-        ? `${heading.textContent}: ${replyLabel}`
-        : heading.textContent;
+      const subject = actionSubject(index);
       const actions = document.createElement("div");
       actions.className = "quick-reply-card__actions";
       appendChildren(actions, [
-        createActionButton("up", index, "options_move_quick_reply_up", "Move up", actionSubject),
-        createActionButton("down", index, "options_move_quick_reply_down", "Move down", actionSubject),
-        createActionButton("delete", index, "options_delete_quick_reply", "Delete", actionSubject)
+        createActionButton("up", index, "options_move_quick_reply_up", "Move up", subject),
+        createActionButton("down", index, "options_move_quick_reply_down", "Move down", subject),
+        createActionButton("delete", index, "options_delete_quick_reply", "Delete", subject)
       ]);
       const header = document.createElement("div");
       header.className = "quick-reply-card__header";
@@ -489,18 +491,29 @@
       const target = event && event.target;
       const field = target && target.dataset && target.dataset.quickReplyField;
       const index = Number(target && target.dataset && target.dataset.quickReplyIndex);
-      if ((field === "label" || field === "body") && quickRepliesDraft[index]) {
-        quickRepliesDraft[index][field] = target.value;
+      if (field === undefined) return true;
+      const controls = quickReplyControls();
+      if (!controls.includes(target) || !quickRepliesDraft[index]
+        || (field !== "label" && field !== "body")) return false;
+      quickRepliesDraft[index][field] = target.value;
+      if (field === "label") {
+        const subject = actionSubject(index);
+        for (const button of controls) {
+          if (button.dataset.quickReplyAction && Number(button.dataset.quickReplyIndex) === index) {
+            button.setAttribute("aria-label", `${button.textContent}: ${subject}`);
+          }
+        }
       }
+      return true;
     } catch (_error) {
-      // The next render or edit can restore a malformed event target.
+      return false;
     }
   }
 
   function handleFormChanged(event) {
     if (unavailable || !lastSavedSettings) return;
     if (event && event.target === attachmentFilenamePreservation) return;
-    updateQuickReplyDraft(event);
+    if (!updateQuickReplyDraft(event)) return;
     formRevision += 1;
     scheduleAutoSave(autoSaveDelayForEvent(event));
   }
@@ -927,7 +940,7 @@
   function handleQuickReplyAction(event) {
     if (unavailable || formControlsLocked || !lastSavedSettings) return;
     const target = actionTarget(event && event.target);
-    if (!target || target.disabled) return;
+    if (!target || target.disabled || !quickReplyControls().includes(target)) return;
     const action = target.dataset.quickReplyAction;
     const index = Number(target.dataset.quickReplyIndex);
     if (!Number.isInteger(index) || !quickRepliesDraft[index]) return;

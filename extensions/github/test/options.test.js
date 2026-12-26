@@ -859,6 +859,38 @@ test("options render localized starter replies and expose the configured button 
   assert.equal(quickReplyAction(runtime, 0, 2).attributes["aria-label"], "Delete: Reply 1: 確認します");
 });
 
+test("action names follow live Quick Reply label edits without replacing the input", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const label = quickReplyInput(runtime, 1, "label");
+  const action = quickReplyAction(runtime, 1, 2);
+  for (const [text, expected] of [["  追加の確認  ", "Delete: Reply 2: 追加の確認"], ["  ", "Delete: Reply 2"]]) {
+    label.value = text;
+    runtime.elements["options-form"].listeners.input({ target: label });
+    assert.equal(action.attributes["aria-label"], expected);
+    assert.equal(quickReplyInput(runtime, 1, "label"), label);
+  }
+});
+
+test("old Quick Reply events cannot edit or delete a different reply after reordering", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const oldBody = quickReplyInput(runtime, 0, "body");
+  const oldDelete = quickReplyAction(runtime, 0, 2);
+  const list = runtime.elements["quick-replies-list"];
+  list.listeners.click({ target: quickReplyAction(runtime, 0, 1) });
+  const moved = quickReplyInput(runtime, 0, "body");
+  oldBody.value = "Leftover edit";
+  runtime.elements["options-form"].listeners.input({ target: oldBody });
+  list.listeners.click({ target: oldDelete });
+  assert.equal(list.children.length, 4);
+  assert.equal(quickReplyInput(runtime, 0, "body"), moved);
+  latestActiveTimer(runtime, 0).callback();
+  const saved = runtime.context.KosajiGithubSettings.readQuickReplySnapshot(runtime.syncValues);
+  assert.equal(saved.replies[0].id, "details");
+  assert.equal(saved.replies[0].body, moved.value);
+});
+
 test("editing a quick reply saves its order and body in separate sync items", () => {
   const runtime = runOptionsPage();
   const api = runtime.context.KosajiGithubSettings;
