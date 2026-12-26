@@ -53,6 +53,9 @@
   "popup_open_settings": {
     "message": "Open Kosaji settings"
   },
+  "popup_retry_load": {
+    "message": "Retry loading settings"
+  },
   "popup_could_not_open_options": {
     "message": "Could not open settings."
   },

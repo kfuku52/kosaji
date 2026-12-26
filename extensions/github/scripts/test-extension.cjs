@@ -117,8 +117,24 @@ async function main() {
     const restarted = (await browser.cdp.send("Target.getTargets")).targetInfos.find((entry) => entry.type === "service_worker" && entry.url === worker.url);
     const restartedSession = await browser.cdp.send("Target.attachToTarget", { targetId: restarted.targetId, flatten: true });
     assert.equal(await browser.cdp.evaluate("chrome.runtime.onMessage.hasListeners()", restartedSession.sessionId), true);
+    const popup = await browser.page(`${browser.extensionUrl}/src/popup.html`);
+    await browser.cdp.send("Page.enable", {}, popup.sessionId);
+    await browser.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const get = chrome.storage.sync.get.bind(chrome.storage.sync);
+      chrome.storage.sync.get = () => {
+        chrome.storage.sync.get = get;
+        throw new Error("Synthetic storage failure");
+      };
+    })()` }, popup.sessionId);
+    await popup.reload();
+    await waitFor(() => popup.evaluate("!document.querySelector('#retry-load').hidden"), "popup retry after load failure");
+    assert.equal(await popup.evaluate("document.querySelectorAll('input:disabled').length"), 3);
+    await popup.evaluate("document.querySelector('#retry-load').click()");
+    await waitFor(() => popup.evaluate("document.querySelectorAll('input:enabled').length === 3"), "popup retry completion");
+    assert.equal(await popup.evaluate("document.querySelector('#popup-status').textContent"), "");
+    assert.equal(await popup.evaluate("document.querySelector('#retry-load').hidden"), true);
     assert.equal(browser.fixtureErrors.length, 0);
-    process.stdout.write("Loaded extension passed: options persistence and draft races, isolated GitHub content script, composer replacement, and opening Quick Replies settings after service worker restart.\n");
+    process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, isolated GitHub content script, composer replacement, and opening Quick Replies settings after service worker restart.\n");
   } finally { await browser.close(); }
 }
 main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

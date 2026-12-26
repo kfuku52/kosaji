@@ -53,6 +53,9 @@
   "popup_open_settings": {
     "message": "Kosajiの設定を開く"
   },
+  "popup_retry_load": {
+    "message": "設定を再読み込み"
+  },
   "popup_could_not_open_options": {
     "message": "設定を開けませんでした。"
   },
