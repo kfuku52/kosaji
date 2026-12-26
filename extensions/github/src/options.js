@@ -15,6 +15,7 @@
   );
   const attachmentPermissionStatus = document.getElementById("attachment-permission-status");
   const removeAccess = document.getElementById("remove-download-permission");
+  const retryAttachment = document.getElementById("retry-attachment-load");
   const quickRepliesList = document.getElementById("quick-replies-list");
   const quickRepliesCount = document.getElementById("quick-replies-count");
   const addQuickReplyButton = document.getElementById("add-quick-reply");
@@ -48,6 +49,9 @@
   let generatedIdCount = 0;
   let generatedStorageTokenCount = 0;
   let downloadPermissionGranted = false;
+  let attachmentState = "ready";
+  let attachmentReadId = 0;
+  let attachmentRefreshQueued = false;
   let settingsLoadId = 0;
   let settingsLoadTimer = null;
   let syncRevision = 0;
@@ -61,6 +65,7 @@
     !quickRepliesCount ||
     !attachmentPermissionStatus ||
     !removeAccess ||
+    !retryAttachment ||
     !addQuickReplyButton ||
     !saveButton ||
     !resetButton ||
@@ -231,6 +236,13 @@
   }
 
   function renderAttachmentSetting(settings) {
+    retryAttachment.hidden = attachmentState !== "failed";
+    if (attachmentState !== "ready") {
+      removeAccess.hidden = true;
+      if (attachmentState === "failed") setAttachmentStatus(t("status_could_not_load_settings", "Could not load settings."), true);
+      else setAttachmentStatus(t("status_loading_settings", "Loading settings..."));
+      return;
+    }
     attachmentFilenamePreservation.checked = Boolean(
       settings.attachmentFilenamePreservationEnabled && downloadPermissionGranted
     );
@@ -304,8 +316,10 @@
     });
     addQuickReplyButton.disabled = fieldsDisabled || quickRepliesDraft.length >= settingsApi.MAX_QUICK_REPLIES;
     saveButton.disabled = unavailable || writeInProgress || !lastSavedSettings;
-    resetButton.disabled = unavailable || writeInProgress || !lastSavedSettings;
-    removeAccess.disabled = unavailable || writeInProgress || !lastSavedSettings;
+    retryAttachment.disabled = saveButton.disabled;
+    resetButton.disabled = saveButton.disabled || attachmentState !== "ready";
+    attachmentFilenamePreservation.disabled = resetButton.disabled;
+    removeAccess.disabled = resetButton.disabled;
   }
 
   function clearAutoSaveTimer() {
@@ -331,7 +345,15 @@
   function setWriteInProgress(inProgress, lockFormControls = false) {
     writeInProgress = inProgress;
     formControlsLocked = inProgress && lockFormControls;
+    if (inProgress && attachmentState === "loading") {
+      attachmentReadId++;
+      attachmentRefreshQueued = true;
+    }
     syncControlStates();
+    if (!inProgress && attachmentRefreshQueued) {
+      attachmentRefreshQueued = false;
+      refreshAttachment();
+    }
   }
 
   function restoreAfterWriteFailure(message) {
@@ -346,6 +368,7 @@
 
   function loadSettings() {
     if (unavailable) return;
+    attachmentReadId++;
     const loadId = ++settingsLoadId;
     const loadRevision = formRevision;
     const savedSettingsAtLoad = lastSavedSettings;
@@ -374,6 +397,7 @@
         downloadPermissionApi.readState(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (state) => {
           if (loadId !== settingsLoadId || unavailable) return;
           clearTimeout(settingsLoadTimer);
+          settingsLoadTimer = null;
           if (!state) {
             failLoad();
             return;
@@ -396,6 +420,7 @@
               ), true);
               return;
             }
+            attachmentState = "ready";
             downloadPermissionGranted = granted;
             lastSavedSettings = settingsApi.settingsFromStorage(
               storageValues,
@@ -459,14 +484,49 @@
     ));
   }
 
+  // Download access and its local flag never share a Chrome Sync write with
+  // Quick Replies. Refresh just this section without touching ongoing edits.
+  function refreshAttachment() {
+    if (unavailable) return;
+    if (writeInProgress) {
+      attachmentRefreshQueued = true;
+      return;
+    }
+    if (!lastSavedSettings || settingsLoadTimer !== null) return loadSettings();
+    const revision = ++attachmentReadId;
+    const key = settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY;
+    attachmentState = "loading";
+    renderAttachmentSetting(lastSavedSettings);
+    syncControlStates();
+    storageCall(done => downloadPermissionApi.readState(key, done), (error, state) => {
+      if (revision !== attachmentReadId || unavailable) return;
+      attachmentState = error || !state ? "failed" : "ready";
+      if (attachmentState === "ready") {
+        downloadPermissionGranted = state.granted;
+        lastSavedSettings.attachmentFilenamePreservationEnabled = state.granted && state.local[key] === true;
+      }
+      renderAttachmentSetting(lastSavedSettings);
+      syncControlStates();
+    });
+  }
+
   function wireExternalSettingsGuard() {
+    function checkAccess(details) {
+      if (details?.permissions?.includes("downloads")) refreshAttachment();
+    }
+    chrome.permissions?.onAdded?.addListener(checkAccess);
+    chrome.permissions?.onRemoved?.addListener(checkAccess);
     const guard = globalThis.KosajiStorageChangeGuard;
     if (!guard || typeof guard.install !== "function") return;
     guard.install({
       storage: chrome.storage,
       isRelevant: isSettingsStorageChange,
       shouldIgnore(_changes, areaName) {
-        if (areaName === "sync") syncRevision++;
+        if (areaName === "local") {
+          refreshAttachment();
+          return true;
+        }
+        syncRevision++;
         return writeInProgress;
       },
       hasLocalChanges: hasPendingLocalChanges,
@@ -607,7 +667,7 @@
   }
 
   function handleAttachmentChanged() {
-    if (unavailable || writeInProgress || !lastSavedSettings) {
+    if (unavailable || writeInProgress || !lastSavedSettings || attachmentState !== "ready") {
       if (lastSavedSettings) renderAttachmentSetting(lastSavedSettings);
       return;
     }
@@ -823,8 +883,8 @@
     storageWrite,
     cleanupError
   ) {
-    setWriteInProgress(false);
     lastSavedSettings = settings;
+    setWriteInProgress(false);
     lastSavedQuickReplies = storageWrite.storedReplies.map((reply) => ({ ...reply }));
     lastSavedQuickReplyRefs = storageWrite.nextRefs.map((reference) => ({ ...reference }));
     knownQuickReplyStorageKeys = cleanupError
@@ -1056,7 +1116,7 @@
   }
 
   function handleReset() {
-    if (unavailable || composingReply || writeInProgress || !lastSavedSettings) return;
+    if (unavailable || composingReply || writeInProgress || !lastSavedSettings || attachmentState !== "ready") return;
     clearAutoSaveTimer();
     saveQueued = false;
     try {
@@ -1138,6 +1198,7 @@
     form.addEventListener("change", handleFormChanged);
     attachmentFilenamePreservation.addEventListener("change", handleAttachmentChanged);
     removeAccess.addEventListener("click", removeUnusedDownloadAccess);
+    retryAttachment.addEventListener("click", refreshAttachment);
     addQuickReplyButton.addEventListener("click", addQuickReply);
     quickRepliesList.addEventListener("click", handleQuickReplyAction);
     resetButton.addEventListener("click", handleReset);

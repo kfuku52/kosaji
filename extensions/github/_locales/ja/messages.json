@@ -104,6 +104,9 @@
   "status_download_permission_denied": {
     "message": "ダウンロード権限が許可されませんでした。"
   },
+  "retry_attachment_load": {
+    "message": "添付ファイルの設定を再読み込み"
+  },
   "remove_download_permission": {
     "message": "ダウンロード権限を削除"
   },

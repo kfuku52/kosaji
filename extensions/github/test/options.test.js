@@ -97,6 +97,7 @@ function runOptionsPage(options = {}) {
     "attachment-filename-preservation-enabled": createElement({ type: "checkbox" }),
     "attachment-permission-status": createElement(),
     "remove-download-permission": createElement({ tagName: "BUTTON" }),
+    "retry-attachment-load": createElement({ tagName: "BUTTON", hidden: true }),
     "retry-settings-load": createElement({ tagName: "BUTTON", hidden: true }),
     "quick-replies-list": createElement(),
     "quick-replies-count": createElement(),
@@ -133,6 +134,8 @@ function runOptionsPage(options = {}) {
         }
       },
       permissions: {
+        onAdded: { addListener(fn) { windowListeners.permissionAdded = fn; } },
+        onRemoved: { addListener(fn) { windowListeners.permissionRemoved = fn; } },
         contains(_details, callback) {
           callback(permissionGranted);
         },
@@ -560,6 +563,95 @@ test("options can remove leftover download access without losing an unsaved repl
   latestActiveTimer(runtime).callback();
   assert.equal(pendingSets.length, 1);
   assert.equal(context.KosajiGithubSettings.readStoredQuickReplies(runtime.syncValues)[0].body, draft.value);
+});
+
+test("popup changes and permission events refresh only the local setting during a Quick Reply edit", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const { elements, context, windowListeners, storageChangeListeners } = runtime;
+  const key = context.KosajiGithubSettings.ATTACHMENT_FILENAME_STORAGE_KEY;
+  const field = quickReplyInput(runtime, 0, "body");
+  field.value = "Do not lose my draft";
+  elements["options-form"].listeners.input({ target: field });
+  const autosave = latestActiveTimer(runtime);
+  const toggle = elements["attachment-filename-preservation-enabled"];
+  context.chrome.permissions.contains = (_details, done) => done(true);
+  context.chrome.storage.local.get = (name, done) => done({ [name]: true });
+  windowListeners.permissionAdded({ permissions: ["nativeMessaging"] });
+  assert.equal(toggle.checked, false);
+  storageChangeListeners[0]({ [key]: { newValue: true } }, "local");
+  assert.equal(toggle.checked, true);
+  context.chrome.permissions.contains = (_details, done) => done(false);
+  windowListeners.permissionRemoved({ permissions: ["downloads"] });
+  assert.equal(toggle.checked, false);
+  assert.equal(elements.save.disabled, false);
+  assert.equal(quickReplyInput(runtime, 0, "body"), field);
+  assert.equal(field.value, "Do not lose my draft");
+  assert.equal(field.readOnly, false);
+  assert.equal(latestActiveTimer(runtime), autosave);
+  autosave.callback();
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.localSets.length, 0);
+  assert.equal(context.KosajiGithubSettings.readStoredQuickReplies(runtime.syncValues)[0].body, field.value);
+});
+
+test("attachment refreshes survive a pending Sync save and ignore superseded replies", () => {
+  const runtime = runOptionsPage({ deferSetCallbacks: true, permissionGranted: true });
+  finishLoad(runtime);
+  const { elements, context, windowListeners } = runtime;
+  const toggle = elements["attachment-filename-preservation-enabled"];
+  const read = () => windowListeners.permissionAdded({ permissions: ["downloads"] });
+  const responses = [];
+  context.chrome.storage.local.get = (key, done) => responses.push(value => done({ [key]: value }));
+  read();
+  read();
+  assert.equal(toggle.disabled, true);
+  assert.equal(elements.save.disabled, false);
+  assert.equal(elements.reset.disabled, true);
+  responses[1](true);
+  responses[0](false);
+  assert.equal(toggle.checked, true);
+  elements["options-form"].listeners.submit({ preventDefault() {} });
+  read();
+  read();
+  runtime.pendingSetCallbacks.shift()();
+  responses.at(-1)(false);
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+  assert.equal(elements["remove-download-permission"].hidden, false);
+  assert.equal(runtime.pendingSets.length, 1);
+});
+
+test("a stalled attachment refresh offers a local retry without clearing an invalid reply", () => {
+  const runtime = runOptionsPage({ permissionGranted: true });
+  finishLoad(runtime);
+  const { elements, context, windowListeners } = runtime;
+  const field = quickReplyInput(runtime, 0, "label");
+  field.value = "";
+  elements["options-form"].listeners.input({ target: field });
+  elements["options-form"].listeners.submit({ preventDefault() {} });
+  const warning = elements.status.textContent;
+  const retry = elements["retry-attachment-load"];
+  const toggle = elements["attachment-filename-preservation-enabled"];
+  let late;
+  context.chrome.storage.local.get = (key, done) => { late = () => done({ [key]: false }); };
+  windowListeners.permissionAdded({ permissions: ["downloads"] });
+  latestActiveTimer(runtime, 5000).callback();
+  assert.equal(toggle.disabled, true);
+  assert.equal(elements.reset.disabled, true);
+  assert.equal(retry.hidden, false);
+  assert.match(elements["attachment-permission-status"].textContent, /Could not load/);
+  context.chrome.storage.local.get = (key, done) => done({ [key]: true });
+  retry.listeners.click();
+  late();
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.checked, true);
+  assert.equal(elements.reset.disabled, false);
+  assert.equal(retry.hidden, true);
+  assert.equal(elements.status.textContent, warning);
+  assert.equal(quickReplyInput(runtime, 0, "label"), field);
+  assert.equal(field.value, "");
+  assert.equal(runtime.localSets.length, 0);
 });
 
 test("options cleanup keeps access when another tab has just enabled the feature", () => {

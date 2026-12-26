@@ -26,4 +26,6 @@ If Chrome stops responding while you change a switch in the popup, Kosaji reload
 
 Filename preservation requires optional download access. If Chrome keeps that access after you switch the feature off, choose **Remove download permission** in the popup or under **Attachment Filenames** in settings. You can retry removal without turning the feature back on.
 
+Changing download access in another tab updates **Attachment Filenames** without interrupting a Quick Reply edit. If Chrome cannot read the change, choose **Retry loading attachment settings**. You can still edit and save replies while that section is unavailable.
+
 [Comment AI](docs/COMMENT_AI.md) requires a separate local native messaging helper and a CLI you configure. Review text before submitting it. [Privacy](PRIVACY.md)

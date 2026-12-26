@@ -104,6 +104,9 @@
   "status_download_permission_denied": {
     "message": "Download permission was not granted."
   },
+  "retry_attachment_load": {
+    "message": "Retry loading attachment settings"
+  },
   "remove_download_permission": {
     "message": "Remove download permission"
   },

@@ -2,7 +2,8 @@
   margin: 0;
 }
 
-#remove-download-permission {
+#remove-download-permission,
+#retry-attachment-load {
   margin-top: 10px;
 }
 
