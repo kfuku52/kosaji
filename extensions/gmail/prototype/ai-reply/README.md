@@ -218,15 +218,18 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
 
 ## Drafting and limits
 
-- Open a reply and enter some text, then choose **返信を推敲** beside
-  **返信をドラフト**. Compare **元の本文** with **推敲案** and choose
-  **本文に反映** to update the body. The selected CLI receives the authored
-  draft and the wording preferences. Update the Mac helper to use this feature.
-  Keep the Gmail tab open to return to the proposal after reading another
-  message. If the reply was edited or Gmail reopened its editor, or the body
-  contains formatting such as links or tables, choose **推敲案をコピー** to
-  copy the proposed text to the clipboard.
-  **本文に反映** supports Chrome's normal undo shortcut.
+- Open a reply, enter some text and choose **Polish reply** (**返信を推敲**).
+  The selected CLI receives your draft and wording preferences. Update the
+  Mac helper to use this feature. Keep the Gmail tab open to return to the
+  suggestion after reading another message.
+- Compare **Original text** (**元の本文**) with **Suggested revision** (**推敲案**).
+  Choose **Apply to draft** (**本文に反映**) to replace the text. You can undo
+  the change with **⌘Z** or **Ctrl+Z**.
+- If the draft changed, Gmail reopened the editor or the text contains links or
+  tables, use **Copy suggestion** (**推敲案をコピー**) and edit the draft yourself.
+  Kosaji also disables direct application when it detects changes to confirmation
+  markers or numbers, including signs, currency symbols, percentages and AM/PM.
+  Always check the meaning, amounts and dates yourself.
 - Enter optional instructions in **返信の方針（任意）** above **返信をドラフト**
   for each message (for example, politely decline and suggest another date).
   They apply to that reply and take priority over conflicting shared preferences.
@@ -306,7 +309,9 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
   attachments or Zoom.
 - If automatic insertion stops, review the generated text in the read-only
   preview. **Copy** (**コピー**) copies the complete reply. If Chrome blocks
-  clipboard access, the text is selected for **⌘C** or **Ctrl+C**.
+  clipboard access, wait for the selection notice before pressing **⌘C** or
+  **Ctrl+C**. If you have already returned to the editor, select the preview
+  text manually. The same steps work for **Copy suggestion**.
   **Insert into reply** (**返信に挿入**) adds the text directly to an empty
   reply for the original message, above the signature and quotes. Kosaji can
   use a restored reply or open a reply for that message. If it cannot verify
@@ -336,9 +341,9 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
   without a thread heading. Native-frame
   size checks include JSON escaping and UTF-8 bytes. Settings saves
   are serialized by the worker and reject stale settings-page snapshots.
-- Japanese settings/button copy is used for this local integration. Reply-control
-  recognition covers Japanese and English. Gmail has no stable DOM API, so live
-  draft checks remain necessary after Gmail changes.
+- The extension localizes its controls in 12 languages. Gmail can change the
+  labels or structure of its own reply controls. If Kosaji cannot identify the
+  reply editor, open it from the original message and review the draft there.
 
 ## Verify
 

@@ -1096,6 +1096,28 @@ test("a delayed copy denial cannot interrupt editing or replace newer copy feedb
   }
 });
 
+test("Polish requires review for changed signs, currency, percentages and time of day", async () => {
+  for (const [original, revised, changed] of [
+    ["Balance: −100", "Balance: 100", true],
+    ["Balance: $150", "Balance: €150", true],
+    ["Tax: 10%", "Tax: 10", true],
+    ["Meet at 9:30 am", "Meet at 9:30 PM", true],
+    ["午前9時", "午後9時", true],
+    ["合計は500円", "合計は500ドル", true],
+    ["Meet at 9 AM", "Please meet at 9 a.m.", false],
+    ["合計：￥１２３", "合計は¥123です。", false],
+    ["Discount: −10 ％", "Discount: -10%", false]
+  ]) {
+    const ui = await polishPreview({ original, revised });
+    assert.equal(ui.apply.disabled, changed, revised);
+    if (changed) {
+      clickDraft(ui.apply);
+      assert.equal(ui.editor.textContent, original);
+      assert.match(ui.preview.querySelector("p").textContent, /Numbers/);
+    }
+  }
+});
+
 test("a partial Polish redraw restores one complete suggestion and retires replaced actions", async () => {
   for (const missing of ["proposal", "apply", "preview"]) {
     const copies = [];

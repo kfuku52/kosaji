@@ -950,6 +950,13 @@
     cached.notice = { reason };
     rememberPreview(polishPreviews, identity, cached);
   }
+  function polishNumbers(text) {
+    // Preserve signs and units tied to a number. Ignore typographic changes
+    // such as full-width digits, spacing before % and AM versus a.m.
+    const normalized = text.normalize("NFKC").replace(/−/gu, "-").toLowerCase();
+    const values = normalized.match(/(?:(?:[+\-\p{Sc}]|午前|午後)[ \t]*){0,2}\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:[ \t]*(?:[%‰円\p{Sc}]|[ap]\.?m\b))?/gu);
+    return (values || []).map(value => value.replace(/[ \t]/gu, "").replace(/([ap])\.m$/u, "$1m"));
+  }
   async function polish(source, ui, event) {
     const op = startOperation(source, ui, event, "polish");
     if (!op) return;
@@ -981,8 +988,7 @@
       if (result.polishProtocol !== 1) throw new Error("helper_update_required");
       entry.proposal = result.body;
       entry.markersChanged = JSON.stringify(api.replyMarkers(original).sort()) !== JSON.stringify(api.replyMarkers(result.body).sort());
-      const numbers = text => text.normalize("NFKC").match(/\p{Nd}+(?:[.,:/-]\p{Nd}+)*/gu) || [];
-      entry.numbersChanged = JSON.stringify(numbers(original)) !== JSON.stringify(numbers(result.body));
+      entry.numbersChanged = JSON.stringify(polishNumbers(original)) !== JSON.stringify(polishNumbers(result.body));
       if (entry.identity) rememberPreview(polishPreviews, entry.identity, entry);
       else ui.polishEntry = entry;
     } catch (error) {
