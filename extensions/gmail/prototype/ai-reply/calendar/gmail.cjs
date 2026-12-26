@@ -103,9 +103,13 @@ class Mailbox {
         && Number.isFinite(new Date(Number(message.internalDate)).getTime()) && message.payload, "invalid_source");
       const plain = [], html = [];
       const visit = async (part, depth = 0) => {
-        if (!part) return;
         p.assert(depth <= 20, "too_large");
-        if (!part.filename && ["text/plain", "text/html"].includes(part.mimeType)) {
+        p.assert(part && (part.parts === undefined || Array.isArray(part.parts))
+          && (part.filename === undefined || typeof part.filename === "string")
+          && (part.mimeType === undefined ? part.parts?.length : typeof part.mimeType === "string" && part.mimeType.trim()), "invalid_source");
+        const type = part.mimeType?.toLowerCase();
+        if (type?.startsWith("multipart/")) p.assert(part.parts?.length, "invalid_source");
+        if (!part.filename && ["text/plain", "text/html"].includes(type)) {
           const { size, attachmentId } = part.body || {};
           const remaining = MAX_THREAD_BYTES - total;
           if (size !== undefined) {
@@ -121,15 +125,17 @@ class Mailbox {
           const body = decodePart(source?.data, source?.size, remaining);
           p.assert(size === undefined || size === body.size, "invalid_source");
           total += body.size;
-          (part.mimeType === "text/plain" ? plain : html).push(body.text);
+          (type === "text/plain" ? plain : html).push(body.text);
         }
         for (const child of part.parts || []) await visit(child, depth + 1);
       };
+      const { headers = [] } = message.payload;
+      p.assert(Array.isArray(headers) && headers.every(h => typeof h?.name === "string" && typeof h.value === "string"), "invalid_source");
       await visit(message.payload);
       const htmlValue = html.join("\n"), activeHtml = unquotedHtml(htmlValue);
       const body = plain.join("\n") || p.htmlText(htmlValue), active = p.activeText(plain.join("\n") || p.htmlText(activeHtml));
       p.assert(body.length <= 60000, "too_large");
-      const header = name => String((message.payload?.headers || []).find(h => h.name?.toLowerCase() === name)?.value || "");
+      const header = name => headers.find(h => h.name.toLowerCase() === name)?.value || "";
       const activeUrls = [...new Set([...p.urls(active), ...htmlTargets(activeHtml)])];
       messages.push({ id: message.id, date: new Date(Number(message.internalDate)).toISOString(), sender: header("from"), subject: header("subject"), body, active, urls: activeUrls, labels: message.labelIds || [] });
     }

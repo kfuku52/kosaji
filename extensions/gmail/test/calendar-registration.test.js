@@ -481,6 +481,17 @@ test("ambiguous Gmail message identities, labels or chronology block registratio
   assert.match(protocol.REASONS.invalid_source, /Gmail/);
 });
 
+test("an incomplete Gmail MIME tree cannot hide a later cancellation or supply evidence", async t => {
+  for (const patch of [{ parts: [null] }, { parts: "broken" }, { parts: [{}] }, { filename: 1 },
+    { parts: [{ mimeType: "multipart/alternative" }] }, { parts: [{ mimeType: "multipart/mixed", parts: [] }] },
+    { headers: "bad" }, { headers: [{ name: "Subject", value: ["Confirmed"] }] }]) {
+    const f = fixture(t);
+    changeThreadResponse(f, messages => Object.assign(messages[0].payload, patch));
+    assert.equal((await f.engine().run()).error, "invalid_source");
+    assert.equal(f.stats().aiCalls + f.stats().posts + f.stats().labelWrites, 0);
+  }
+});
+
 test("corrupt or conflicting Gmail MIME bodies cannot supply Calendar evidence", async t => {
   const data = Buffer.from(body).toString("base64url");
   for (const bad of [
@@ -504,7 +515,7 @@ test("Gmail text part sizes are byte counts checked both before and after extern
   const box = new Mailbox({ async call(_method, path) {
     if (path.endsWith("/attachments/remote")) { fetches++; return response; }
     return { id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: "1", payload: {
-      mimeType: "text/plain", body: info
+      mimeType: "Text/Plain", body: info
     } }] };
   } }, config);
   const read = async () => (await box.thread("t1")).messages[0].body;
