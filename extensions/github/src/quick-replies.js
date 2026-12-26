@@ -28,6 +28,7 @@
   let toolbar = null;
   let lengthWarning = null;
   let scanTimer = null;
+  const composing = new WeakSet();
 
   function readGlobalProperty(propertyName) {
     try {
@@ -138,9 +139,11 @@
     const isCurrent = () => toolbar?.root === root && toolbar.intact() && location.pathname === path &&
       quickRepliesApi.findCommentComposer(document) === composer;
 
-    activeReplies.forEach((reply) => {
+    const canInsert = () => !composing.has(composer) && isCurrent();
+    const buttons = activeReplies.map((reply) => {
       const button = document.createElement("button");
       button.type = "button";
+      button.disabled = composing.has(composer);
       button.className = "kosaji-quick-replies__button";
       button.textContent = reply.label;
       button.title = reply.label;
@@ -149,16 +152,17 @@
         `${t("quick_reply_insert_aria_label", "Insert quick reply")}: ${reply.label}`
       );
       button.addEventListener("click", (event) => {
-        if (!event.isTrusted || !isCurrent()) return;
+        if (!event.isTrusted || !canInsert()) return;
         // Focusing an editor can synchronously replace or disable it.
         clearLengthWarning();
-        quickRepliesApi.insertQuickReply(composer, reply.body, isCurrent, () => {
+        quickRepliesApi.insertQuickReply(composer, reply.body, canInsert, () => {
           lengthWarning = feedback;
           composer.addEventListener("input", clearLengthWarning);
           feedback.textContent = t("quick_reply_too_long", "This reply would exceed the field limit. Shorten your draft and try again.");
         });
       });
       root.appendChild(button);
+      return button;
     });
 
     root.appendChild(feedback);
@@ -197,7 +201,7 @@
       return root.isConnected && composer.isConnected && anchor.parentElement === root.parentElement && anchor.contains(composer) &&
         root.children.length === children.length && children.every((child, index) => root.children[index] === child);
     }
-    return { root, children, composer, intact };
+    return { root, children, buttons, composer, intact };
   }
 
   function scan() {
@@ -265,6 +269,17 @@
         // Mutation observation still handles most GitHub navigation updates.
       }
     });
+  }
+
+  function compositionChanged(event) {
+    const field = event.target;
+    if (field?.tagName !== "TEXTAREA") return;
+    const active = event.type === "compositionstart";
+    if (active) composing.add(field);
+    else composing.delete(field);
+    if (toolbar?.composer === field) {
+      for (const button of toolbar.buttons) button.disabled = active;
+    }
   }
 
   function installIssueFormFocusListener() {
@@ -346,6 +361,8 @@
 
   installStorageListener();
   installNavigationListeners();
+  addEventListener("compositionstart", compositionChanged, true);
+  addEventListener("compositionend", compositionChanged, true);
   installIssueFormFocusListener();
   installMutationObserver();
   scheduleScan();

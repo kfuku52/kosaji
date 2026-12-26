@@ -143,12 +143,12 @@
   white-space: nowrap;
 }
 
-#kosaji-quick-replies .kosaji-quick-replies__button:hover,
+#kosaji-quick-replies .kosaji-quick-replies__button:hover:not(:disabled),
 #kosaji-comment-ai .kosaji-quick-replies__button:hover:not(:disabled) {
   background: var(--button-default-bgColor-hover, #f3f4f6);
 }
 
-#kosaji-quick-replies .kosaji-quick-replies__button:active,
+#kosaji-quick-replies .kosaji-quick-replies__button:active:not(:disabled),
 #kosaji-comment-ai .kosaji-quick-replies__button:active {
   transform: translateY(1px);
 }
@@ -225,6 +225,7 @@
   overflow-wrap: anywhere;
 }
 
+#kosaji-quick-replies .kosaji-quick-replies__button:disabled,
 #kosaji-comment-ai .kosaji-quick-replies__button:disabled {
   opacity: 0.6;
   cursor: default;

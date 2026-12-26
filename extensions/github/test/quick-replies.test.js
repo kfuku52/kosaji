@@ -301,6 +301,32 @@ test("focus handlers cannot redirect a quick reply to a stale or read-only draft
   assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
+test("Quick Replies leave IME text untouched through focus and toolbar replacement", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const find = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+  const composing = type => runtime.navigationListeners[type]({ type, target: runtime.composer });
+  const click = () => find().children[1].listeners.click({ isTrusted: true });
+  const focus = runtime.composer.focus;
+  runtime.composer.focus = () => composing("compositionstart");
+  click();
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(find().children[1].disabled, true);
+  assert.ok(!find().children.at(-1).disabled);
+  runtime.composer.focus = focus;
+  const previous = find();
+  previous.remove();
+  runtime.mutationObservers[0].callback([{ target: runtime.documentRoot, addedNodes: [], removedNodes: [previous] }]);
+  runtime.runTimers();
+  assert.equal(find().children[1].disabled, true);
+  click();
+  assert.equal(runtime.composer.focusCalls, 0);
+  composing("compositionend");
+  assert.equal(find().children[1].disabled, false);
+  click();
+  assert.equal(runtime.composer.dispatchedEvents.length, 1);
+});
+
 test("the localized settings button opens settings on user activation and leaves the draft alone", () => {
   const runtime = createRuntime({}, "ja-JP");
   const messages = [];

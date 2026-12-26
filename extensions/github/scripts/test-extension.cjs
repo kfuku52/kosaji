@@ -177,6 +177,12 @@ async function main() {
       assert.equal(await issue.evaluate("document.querySelector('textarea').value"), onFocus.includes("Restored") ? "Restored" : "Draft");
     }
     await issue.evaluate("document.querySelector('textarea').value = ''");
+    await issue.evaluate("document.querySelector('textarea').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))");
+    assert.equal(await issue.evaluate("document.querySelector('#kosaji-quick-replies button').disabled"), true);
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "");
+    await issue.evaluate("document.querySelector('textarea').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))");
+    assert.equal(await issue.evaluate("document.querySelector('#kosaji-quick-replies button').disabled"), false);
     for (const style of ["visibility:hidden", "opacity:0", "content-visibility:hidden"]) {
       await issue.evaluate(`document.querySelector('form').style.cssText = '${style}'`);
       await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${style}`);
