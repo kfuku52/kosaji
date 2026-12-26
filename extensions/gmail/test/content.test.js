@@ -1026,6 +1026,25 @@ test("removing held rows while Gmail replenishes the bottom keeps the Load count
   assert.equal(document.querySelector(barSelector), null);
 });
 
+test("a held row belongs to the original Gmail message and list only", () => {
+  const { document, list, insert, observe } = createInboxWithHold();
+  const first = insert("first");
+  const second = insert("second");
+  const change = { type: "attributes", target: first, attributeName: "data-legacy-thread-id" };
+  observe(change);
+  assert.equal(first.getAttribute(heldAttribute), "true");
+  first.setAttribute("data-legacy-thread-id", "recycled");
+  observe(change);
+  assert.equal(first.getAttribute(heldAttribute), null);
+  assert.equal(second.getAttribute(heldAttribute), "true");
+  assert.equal(document.querySelector(countSelector).textContent, "1 new message hidden");
+  const other = document.body.appendChild(new FakeElement("tbody"));
+  other.appendChild(list.removeChild(second));
+  observe({ addedNodes: [second], removedNodes: [second] });
+  assert.equal(second.getAttribute(heldAttribute), null);
+  assert.equal(document.querySelector(barSelector), null);
+});
+
 test("content holds newly inserted top inbox rows until load is clicked", () => {
   const document = createDocument();
   const firstRow = createMessageRow("old-1");

@@ -68,7 +68,7 @@
   let observeRetryAttempts = 0;
   let rowHoldInitialized = false;
   let baselineRowKeys = new Set();
-  let heldNewRows = [];
+  const heldNewRows = new Map();
   let newRowHoldBar = null;
   let activityIndicator = null;
   let nextRowElementKey = 1;
@@ -755,7 +755,7 @@
 
   function syncNewRowHoldState() {
     if (!isNewRowHoldEnabled()) {
-      if (heldNewRows.length || newRowHoldBar) {
+      if (heldNewRows.size || newRowHoldBar) {
         releaseHeldNewRows();
       }
       return;
@@ -766,7 +766,7 @@
     }
   }
 
-  function handleNewRowHoldChanges(addedRows, removedRows, topInsertedRows) {
+  function handleNewRowHoldChanges(addedRows, removedRows, topInsertedRows, identityChanged) {
     if (!isNewRowHoldEnabled()) {
       return;
     }
@@ -776,7 +776,7 @@
       return;
     }
 
-    pruneHeldNewRows();
+    pruneHeldNewRows(identityChanged || addedRows.length > 0);
 
     if (addedRows.length > MAX_NEW_ROW_HOLD_BATCH || removedRows.length > MAX_NEW_ROW_HOLD_BATCH) {
       releaseHeldNewRows();
@@ -800,7 +800,7 @@
       return;
     }
 
-    const remainingSlots = MAX_HELD_NEW_ROWS - heldNewRows.length;
+    const remainingSlots = MAX_HELD_NEW_ROWS - heldNewRows.size;
 
     if (remainingSlots <= 0 || candidates.length > remainingSlots) {
       releaseHeldNewRows();
@@ -809,7 +809,7 @@
 
     for (const row of candidates) {
       if (markNewRowHeld(row)) {
-        heldNewRows.push(row);
+        heldNewRows.set(row, { key: getMessageRowKey(row), container: getMessageRowListContainer(row) });
       }
     }
   }
@@ -1198,15 +1198,15 @@
     }
   }
 
-  function pruneHeldNewRows() {
-    heldNewRows = heldNewRows.filter((row) => {
-      if (isNodeConnected(row)) {
-        return true;
-      }
-
+  function pruneHeldNewRows(checkIdentity) {
+    for (const [row, original] of heldNewRows) {
+      // Gmail may reuse a connected element for a different thread or list.
+      if (isNodeConnected(row) && isHeldNewRow(row)
+        && getMessageRowListContainer(row) === original.container
+        && (!checkIdentity || getMessageRowKey(row) === original.key)) continue;
       unmarkNewRowHeld(row);
-      return false;
-    });
+      heldNewRows.delete(row);
+    }
   }
 
   function isNodeConnected(node) {
@@ -1232,17 +1232,15 @@
   }
 
   function releaseHeldNewRows() {
-    if (heldNewRows.length) {
-      heldNewRows.forEach(unmarkNewRowHeld);
-      heldNewRows = [];
-    }
+    for (const row of heldNewRows.keys()) unmarkNewRowHeld(row);
+    heldNewRows.clear();
 
     removeNewRowHoldBar();
     refreshNewRowBaseline();
   }
 
   function updateNewRowHoldBar() {
-    if (!heldNewRows.length) {
+    if (!heldNewRows.size) {
       removeNewRowHoldBar();
       return true;
     }
@@ -1257,7 +1255,7 @@
       const countNode = bar.querySelector(NEW_ROW_HOLD_COUNT_SELECTOR);
 
       if (countNode) {
-        const count = heldNewRows.length;
+        const count = heldNewRows.size;
         const label = count === 1
           ? t("inbox_one_new_message_hidden", "1 new message hidden")
           : t("inbox_new_messages_hidden", `${count} new messages hidden`, [String(count)]);
@@ -1491,7 +1489,7 @@
         notifyRowListChange(topInsertedRows.concat(unclassifiedAddedNodes), "noteRowsInserted");
         notifyRowListChange(removedNodes, "noteRowsRemoved");
         notifyRowListChange(identityChangeNodes, "noteRowsChanged");
-        handleNewRowHoldChanges(addedRows, removedRows, topInsertedRows);
+        handleNewRowHoldChanges(addedRows, removedRows, topInsertedRows, identityChangeNodes.length > 0);
         updateNewRowBaseline(addedRows, removedRows, identityChangeNodes.length > 0);
       });
 
