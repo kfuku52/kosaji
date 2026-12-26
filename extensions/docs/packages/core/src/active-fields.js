@@ -11,6 +11,7 @@ const DOCUMENT_NAME = /^Z_D[0-9]{3}/;
 const ITEM_CODE_PREFIX = "ITEM CSL_CITATION ";
 const EXACT_ITEM_URI = /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/;
 const MAX_FIELD_CODE = 1024 * 1024;
+const VOID_TAGS = new Set(["area", "base", "col", "embed", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const TEXT_RUN_CACHE = new WeakMap();
 
 export function listActiveFields(document) {
@@ -560,6 +561,7 @@ export function parseSafeHtml(value) {
       continue;
     }
     if (["div", "p", "li"].includes(tag) && position > 0) appendBreak();
+    if (VOID_TAGS.has(tag) || token.endsWith("/>")) continue;
     const style = styleForTag(tag, token);
     stack.push({ tag, ...style });
   }
@@ -845,6 +847,22 @@ function locationFromRange(range) {
   };
 }
 
+function formattingAttributes(tag, source) {
+  // Consume complete attributes in order. Text inside a title or data-href
+  // must not be interpreted as a link to a Zotero placeholder.
+  const attributes = new Map();
+  const attribute = /\s+([^\s=/"'<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/y;
+  attribute.lastIndex = tag.length + 1;
+  let match;
+  while ((match = attribute.exec(source))) {
+    const key = match[1].toLowerCase();
+    if ((key === "style" || key === "href") && !attributes.has(key)) {
+      attributes.set(key, match[2] ?? match[3] ?? match[4] ?? "");
+    }
+  }
+  return attributes;
+}
+
 function styleForTag(tag, source) {
   const style = {};
   if (["b", "strong"].includes(tag)) style.bold = true;
@@ -852,7 +870,8 @@ function styleForTag(tag, source) {
   if (tag === "u") style.underline = true;
   if (tag === "sup") Object.assign(style, { superscript: true, subscript: false });
   if (tag === "sub") Object.assign(style, { superscript: false, subscript: true });
-  const inlineStyle = source.match(/\bstyle\s*=\s*["']([^"']*)["']/i)?.[1] ?? "";
+  const attributes = formattingAttributes(tag, source);
+  const inlineStyle = attributes.get("style") ?? "";
   for (const declaration of inlineStyle.split(";")) {
     const [property, raw] = declaration.split(":");
     const value = raw?.trim().toLowerCase();
@@ -864,7 +883,7 @@ function styleForTag(tag, source) {
     }
   }
   if (tag === "a") {
-    const linkUrl = source.match(/\bhref\s*=\s*["']([^"']*)["']/i)?.[1];
+    const linkUrl = attributes.get("href");
     if (placeholderIdFromLink(linkUrl)) style.linkUrl = linkUrl;
   }
   return style;

@@ -262,6 +262,25 @@ test("scientific comparisons survive rich text with quoted angle brackets and co
   }
 });
 
+test("only actual href and style attributes can format Cite text or create placeholder links", () => {
+  const url = "https://www.zotero.org/?real_2";
+  const other = "https://www.zotero.org/?wrong_1";
+  const html = `<a data-href="${other}" data-style="font-weight:bold">A</a>`
+    + `<span title='style="font-style:italic"'>B</span>`
+    + `<a title='href="${other}"' HREF = "${url}" style="font-family:'Serif'; font-weight:bold">C</a>`
+    + `<a href="https://example.org/" data-href="${other}">D</a>`;
+  assert.deepEqual(parseSafeHtml(html), {
+    text: "ABCD", runs: [{ start: 2, end: 3, bold: true, linkUrl: url }],
+  });
+  const { requests } = buildInsertRichTextRequests(fixtureField().range, html);
+  assert.deepEqual(requests.map(r => r.updateTextStyle?.textStyle.link?.url).filter(Boolean), [url]);
+});
+
+test("empty formatting tags and void elements do not style following bibliography entries", () => {
+  const html = '<img style="font-weight:bold"><span style="font-style:italic"/><a href="https://www.zotero.org/?ref"/>Plain';
+  assert.deepEqual(parseSafeHtml(html), { text: "Plain", runs: [] });
+});
+
 test("unknown HTML entities are preserved literally without resolving object properties", () => {
   assert.equal(parseSafeHtml("&constructor; &unknown; &amp; &quot;").text, '&constructor; &unknown; & "');
 });
