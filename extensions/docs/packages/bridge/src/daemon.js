@@ -655,7 +655,11 @@ export function startBridge(options = {}) {
         context.signal?.removeEventListener("abort", cancel);
         reject(new KosajiError("EXTENSION_TIMEOUT", "The extension did not respond; reconcile the request outcome before retrying."));
       }, context.remaining());
+      // Client abort and the extension deadline can fire in the same turn.
+      let cancellationSent = false;
       const cancel = () => {
+        if (cancellationSent) return;
+        cancellationSent = true;
         try { channel.send({ type: "kosaji.cancelRequest", requestId: id }); } catch { /* Connection already ended. */ }
       };
       context.signal?.addEventListener("abort", cancel, { once: true });

@@ -698,6 +698,13 @@ for (const runTimers of [false, true]) test(`deadline expiry blocks a late mutat
   assert.equal(state.state, "indeterminate");
   await assert.rejects(b.request("insertCitation", params), { code: "IDEMPOTENCY_INDETERMINATE" });
   assert.equal(b.messages.filter((m) => m.method === "extension.insertCitation").length, 1);
+  // A following command on the same socket fences any cancellation messages.
+  b.receive((message, channel) => {
+    if (message.method === "extension.preview") channel.send({ id: message.id, ok: true, result: preview });
+  });
+  await b.request("previewCitation", { selections });
+  assert.deepEqual(b.messages.filter(m => m.type === "kosaji.cancelRequest").map(m => m.requestId),
+    [b.messages.find(m => m.method === "extension.insertCitation").id]);
 });
 
 test("a disconnected client can recover an operation that completed before its deadline", async (t) => {
