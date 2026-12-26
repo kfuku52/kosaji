@@ -82,6 +82,7 @@ class ZoomHttpError extends Error {
 }
 async function readResponse(url, options, dependencies) {
   const response = await (dependencies.fetch || fetch)(url, { ...options, redirect: "error" });
+  options.signal.throwIfAborted();
   if (!response.ok) {
     // A definitive rejection is useful even when the error body is unreadable.
     response.body?.cancel?.().catch(() => {});
@@ -89,6 +90,7 @@ async function readResponse(url, options, dependencies) {
   }
   const chunks = []; let size = 0;
   for await (const chunk of response.body) {
+    options.signal.throwIfAborted();
     size += chunk.byteLength;
     if (size > 131072) throw new Error();
     chunks.push(Buffer.from(chunk));
@@ -98,13 +100,25 @@ async function readResponse(url, options, dependencies) {
   return result;
 }
 async function jsonRequest(url, options, dependencies = {}) {
-  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(dependencies.timeoutMs || 20000)]);
+  if (options.signal?.aborted) throw new Error("cancelled");
+  const controller = new AbortController(), timeout = dependencies.timeoutMs || 20000;
+  const expires = Date.now() + timeout;
+  // Bound the lock even when fetch or its response body stalls during abort.
+  const { promise: stopped, reject } = Promise.withResolvers();
+  const stop = () => { reject(new Error("zoom_unavailable")); controller.abort(); };
+  const timer = setTimeout(stop, timeout);
+  options.signal?.addEventListener("abort", stop, { once: true });
   try {
-    return await readResponse(url, { ...options, signal }, dependencies);
+    const result = await Promise.race([stopped, readResponse(url, { ...options, signal: controller.signal }, dependencies)]);
+    if (controller.signal.aborted || Date.now() >= expires) throw new Error();
+    return result;
   } catch (error) {
     if (options.signal?.aborted) throw new Error("cancelled");
     if (error instanceof ZoomHttpError) throw error;
     throw new Error("zoom_unavailable");
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
   }
 }
 async function token(clientId, params, signal, dependencies) {

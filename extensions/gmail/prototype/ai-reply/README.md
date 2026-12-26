@@ -205,7 +205,8 @@ before subsequent writes. Initial authorization may need Keychain/user approval.
 Zoom Marketplace's Added Apps when needed. Neither action deletes meetings.
 
 The helper permits only GET `/users/me`, POST `/users/me/meetings`, and GET
-`/meetings/{id}`. It uses a random passcode, a waiting room, no join-before-host
+`/meetings/{id}`. Each request has a 20-second deadline including the response
+body. The helper uses a random passcode, a waiting room, no join-before-host
 and no personal meeting ID. Participant passcodes are included when the join URL
 does not embed them. No attendee/invitation API is used. Host start URLs
 and raw API errors never leave the helper. Zoom receives meeting facts only.

@@ -215,6 +215,49 @@ test("unknown POST outcomes stay blocked, definite rejections are retryable and 
   await assert.rejects(zoom.prepare(request(), planner(), null, changed), /zoom_meeting_changed/); assert.equal(changed.calls.filter(call => call.method === "POST").length, 1);
   const malformed = fixture({ created: { join_url: "https://evil.test/j/12345678901" } }); await assert.rejects(zoom.prepare(request(), planner(), null, malformed), /zoom_creation_uncertain/);
 });
+test("stalled Zoom requests release the journal lock even if fetch ignores abort", { timeout: 3000 }, async () => {
+  const dep = fixture(), original = dep.fetch, late = Promise.withResolvers();
+  let signal;
+  dep.timeoutMs = 25;
+  dep.fetch = (_url, options) => { signal = options.signal; return late.promise; };
+  await assert.rejects(zoom.prepare(request(), planner(), null, dep), /zoom_unavailable/);
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(dep.store.value().records, {});
+  dep.fetch = original; delete dep.timeoutMs;
+  assert.deepEqual(await zoom.manage({ type: "zoom_status" }, null, dep), { connected: true, email: "host@example.test" });
+  late.resolve(Response.json({ id: "host-fixture", email: "host@example.test" }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(dep.calls.length, 1);
+});
+test("an interrupted Zoom create stays pending through a late body and a subsequent retry", { timeout: 3000 }, async () => {
+  for (const cancel of [false, true]) {
+    const dep = fixture(), original = dep.fetch, controller = new AbortController();
+    let stream, signal, posts = 0;
+    dep.fetch = async (url, args) => {
+      if (args.method !== "POST") return original(url, args);
+      posts++; signal = args.signal;
+      return new Response(new ReadableStream({ start(value) { stream = value; if (cancel) setImmediate(() => controller.abort()); } }));
+    };
+    dep.timeoutMs = cancel ? 1500 : 100;
+    await assert.rejects(zoom.prepare(request(), planner(), controller.signal, dep), /zoom_creation_uncertain/);
+    assert.equal(signal.aborted, true);
+    stream.enqueue(Buffer.from(JSON.stringify(meeting))); stream.close();
+    await new Promise(resolve => setImmediate(resolve));
+    await assert.rejects(zoom.prepare(request(), planner(), null, dep), /zoom_creation_uncertain/);
+    assert.equal(posts, 1);
+  }
+});
+test("Zoom checks cancellation before dispatch and the elapsed deadline after the event loop resumes", async t => {
+  const dep = fixture(), controller = new AbortController();
+  controller.abort();
+  await assert.rejects(zoom.manage({ type: "zoom_status" }, controller.signal, dep), /cancelled/);
+  assert.equal(dep.calls.length, 0);
+  let clock = time;
+  t.mock.method(Date, "now", () => clock);
+  dep.fetch = async () => { clock += 30000; return Response.json({ id: "host-fixture", email: "host@example.test" }); };
+  await assert.rejects(zoom.prepare(request(), planner(), null, dep), /zoom_unavailable/);
+  assert.deepEqual(dep.store.value().records, {});
+});
 test("Zoom treats only a confirmed HTTP rejection as permission to retry a create", async () => {
   for (const [failure, code, retry] of [
     [() => new Response(null, { status: 403 }), "zoom_access_denied", true],
