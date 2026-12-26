@@ -283,6 +283,11 @@ async function main() {
     await waitFor(() => issue.evaluate(bothEditors + " === 2"), "restore both toolbars after an ID-only change");
     await issue.evaluate("document.querySelector('textarea').removeAttribute('id')");
     await waitFor(() => issue.evaluate(bothEditors + " === 0"), "retire both toolbars after an ID-only change");
+    await issue.evaluate("document.querySelector('form').action = '/kosaji-synthetic/review/issues/1/comments?via=web'");
+    await waitFor(() => issue.evaluate(bothEditors + " === 2"), "recognize a comment action with a query string");
+    await issue.evaluate("document.querySelector('form').action = '/search?next=/kosaji-synthetic/review/issues/1/comments'");
+    await waitFor(() => issue.evaluate(bothEditors + " === 0"), "ignore a comment URL inside another action's query");
+    await issue.evaluate("document.querySelector('form').removeAttribute('action')");
     await issue.evaluate("document.querySelector('form').className = 'js-new-comment-form'; document.querySelector('textarea').name = 'comment[body]'");
     await waitFor(() => issue.evaluate(bothEditors + " === 2"), "restore original composer");
     await issue.evaluate("document.querySelector('textarea').id = 'new_comment_field'");

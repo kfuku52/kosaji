@@ -132,6 +132,25 @@ test("explicit comment edit and review targets cannot borrow the new comment fie
   }
 });
 
+test("comment action detection uses the path and ignores query and fragment lookalikes", () => {
+  const api = loadApi();
+  const form = { action: "" };
+  const field = textarea({ form });
+  const page = { location: { pathname: "/org/repo/issues/10" }, querySelectorAll: () => [field] };
+  for (const action of ["/search?next=/org/repo/issues/10/comments", "/other#/org/repo/pull/10/comment",
+    "/org/repo/extra/issues/10/comments", "https://invalid.test/org/repo/issues/10/comments", "https://["]) {
+    form.action = action;
+    assert.equal(api.isMainCommentComposer(field), false, action);
+    assert.equal(api.findCommentComposer(page), null, action);
+  }
+  for (const action of ["/org/repo/issues/10/comments?via=web", "/org/repo/issues/10/comments/#write",
+    "https://github.com/org/repo/pull/10/comment?preview=0", "/org/repo/pull/10/comment/"]) {
+    form.action = action;
+    assert.equal(api.isMainCommentComposer(field), true, action);
+    assert.equal(api.findCommentComposer(page), field, action);
+  }
+});
+
 test("the current React comment composer is detected and mounts outside its fieldset", () => {
   const api = loadApi();
   const reactComposer = {};

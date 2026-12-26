@@ -8,7 +8,8 @@
     "#react-issue-comment-composer textarea",
     "textarea#new_comment_field",
     'textarea[name="comment[body]"]',
-    'form[action*="/issues/"][action$="/comments"] textarea'
+    'form[action*="/issues/"][action*="/comments"] textarea',
+    'form[action*="/pull/"][action*="/comment"] textarea'
   ].join(",");
   const EXISTING_COMMENT_SELECTOR = [
     '[id^="issuecomment-"]',
@@ -98,19 +99,33 @@
     }
   }
 
-  function isMainCommentComposer(textarea) {
+  function hasCommentAction(form) {
+    const action = form?.action || readAttribute(form, "action");
+    if (!action) return false;
+    try {
+      const url = new URL(action, "https://github.com");
+      return url.origin === "https://github.com" &&
+        /^\/[^/]+\/[^/]+\/(?:issues\/\d+\/comments|pull\/\d+\/comment)\/?$/.test(url.pathname);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function composerMarkers(textarea) {
     const id = String(textarea && (textarea.id || readAttribute(textarea, "id")) || "");
     const form = closest(textarea, "form");
     const formId = String(form && (form.id || readAttribute(form, "id")) || "");
     const formClass = String(form && (form.className || readAttribute(form, "class")) || "");
-    const formAction = String(form && (form.action || readAttribute(form, "action")) || "");
-    return id === "new_comment_field" ||
-      formId === "new_comment" ||
-      formId === "new_comment_form" ||
-      /\bjs-new-comment-form\b/.test(formClass) ||
-      /\/issues\/\d+\/comments(?:[?#].*)?$/.test(formAction) ||
-      /\/pull\/\d+\/comment(?:[?#].*)?$/.test(formAction) ||
-      Boolean(closest(textarea, "#react-issue-comment-composer"));
+    const commentAction = hasCommentAction(form);
+    const react = Boolean(closest(textarea, "#react-issue-comment-composer"));
+    const newComment = /\bjs-new-comment-form\b/.test(formClass);
+    if (id !== "new_comment_field" && formId !== "new_comment" && formId !== "new_comment_form" &&
+        !newComment && !commentAction && !react) return null;
+    return { id, formId, newComment, commentAction, react };
+  }
+
+  function isMainCommentComposer(textarea) {
+    return Boolean(composerMarkers(textarea));
   }
 
   function targetsConversation(textarea, pathname) {
@@ -134,25 +149,19 @@
   }
 
   function composerScore(textarea, pathname) {
-    if (
-      !isEditableTextarea(textarea) ||
-      !isMainCommentComposer(textarea) ||
-      !targetsConversation(textarea, pathname)
-    ) return -1;
+    if (!isEditableTextarea(textarea)) return -1;
+    const markers = composerMarkers(textarea);
+    if (!markers || !targetsConversation(textarea, pathname)) return -1;
     let score = 0;
-    const id = String(textarea.id || readAttribute(textarea, "id") || "");
+    const { id, formId, newComment, commentAction, react } = markers;
     const name = String(textarea.name || readAttribute(textarea, "name") || "");
-    const form = closest(textarea, "form");
-    const formId = String(form && (form.id || readAttribute(form, "id")) || "");
-    const formAction = String(form && (form.action || readAttribute(form, "action")) || "");
-    const formClass = String(form && (form.className || readAttribute(form, "class")) || "");
 
     if (closest(textarea, '[data-testid="comment-composer"]')) score += 120;
-    if (closest(textarea, "#react-issue-comment-composer")) score += 110;
+    if (react) score += 110;
     if (id === "new_comment_field") score += 100;
     if (formId === "new_comment") score += 80;
-    if (/\bjs-new-comment-form\b/.test(formClass)) score += 70;
-    if (/\/issues\/\d+\/comments(?:[?#].*)?$/.test(formAction)) score += 60;
+    if (newComment) score += 70;
+    if (commentAction) score += 60;
     if (name === "comment[body]") score += 30;
     return score;
   }
