@@ -1215,6 +1215,26 @@ test("invalid Quick Replies identify the field and take focus only on explicit S
   assert.equal(runtime.pendingSets.length, 1);
 });
 
+test("a blur change from the previous label cannot clear the body validation message", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  runtime.elements["add-quick-reply"].listeners.click();
+  const label = quickReplyInput(runtime, 4, "label");
+  const body = quickReplyInput(runtime, 4, "body");
+  const { listeners } = runtime.elements["options-form"];
+  label.value = "Label";
+  listeners.input({ type: "input", target: label });
+  body.focus = () => listeners.change({ type: "change", target: label });
+  listeners.submit({ preventDefault() {} });
+  assert.equal(runtime.elements.status.textContent, "Reply 5 needs comment text.");
+  assert.equal(body.attributes["aria-invalid"], "true");
+  assert.equal(latestActiveTimer(runtime), undefined);
+  body.value = "Only a change event";
+  listeners.change({ type: "change", target: body });
+  latestActiveTimer(runtime, 5000).callback();
+  assert.equal(runtime.pendingSets.length, 1);
+});
+
 test("adding a reply requires both fields before auto-save can persist it", () => {
   const runtime = runOptionsPage();
   const api = runtime.context.KosajiGithubSettings;

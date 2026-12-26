@@ -10,9 +10,11 @@ If GitHub's remaining count stops decreasing or its Load more control stays disa
 
 Finish composing text with your input method before choosing a Quick Reply. If GitHub restores a draft or moves the selection when the editor regains focus, Kosaji skips the insertion. Check the cursor position and choose the reply again.
 
+In settings, choose **Add reply** to focus the new button label. Kosaji waits for text composition to finish before saving. If a label or comment needs attention, **Save** takes you to the field and shows the reply number. Automatic checks leave the cursor where you are typing.
+
 Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive. If a read fails or the page stays read-only after syncing, choose **Retry loading settings**.
 
-Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. Copy any edits you want to keep before reloading.
+Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. If Chrome does not acknowledge a save, Kosaji checks the stored replies before continuing. When the page reports a conflict or cannot confirm the save, you can still select and copy your reply text before reloading.
 
 Filename preservation requires optional download access. If Chrome keeps that access after you switch the feature off, choose **Remove download permission** in the popup or under **Attachment Filenames** in settings. You can retry removal without turning the feature back on.
 

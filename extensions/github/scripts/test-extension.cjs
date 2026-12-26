@@ -70,6 +70,32 @@ async function checkTimeline(browser, options) {
   assert.ok(await reading.evaluate("scrollY > 0 && scrollY < 1000"), "the reader stays near the beginning");
 }
 
+async function checkReplyEditing(browser) {
+  const page = await browser.page(`${browser.extensionUrl}/src/options.html#quick-replies`);
+  const evaluate = script => page.evaluate(script);
+  await waitFor(() => evaluate("!!document.querySelector('#add-quick-reply:enabled')"), "reply editor ready");
+  await browser.cdp.send("Page.bringToFront", {}, page.sessionId);
+  await evaluate("document.querySelector('#add-quick-reply').click()");
+  assert.equal(await evaluate("document.activeElement.dataset.quickReplyField"), "label");
+  await browser.cdp.send("Input.insertText", { text: "対応中" }, page.sessionId);
+  await evaluate("document.querySelector('#save').click()");
+  assert.deepEqual(await evaluate(`[document.activeElement.dataset.quickReplyField,
+    document.activeElement.getAttribute('aria-invalid'),
+    document.querySelector('.quick-reply-error')?.textContent === document.querySelector('#status').textContent,
+    document.querySelector('#status').textContent.includes('5')]`), ["body", "true", true, true]);
+  await browser.cdp.send("Input.imeSetComposition", {
+    text: "かくにん", selectionStart: 4, selectionEnd: 4
+  }, page.sessionId);
+  await evaluate("document.querySelector('#options-form').requestSubmit()");
+  assert.equal(await evaluate("document.querySelector('#save').disabled"), false);
+  assert.equal(await evaluate("chrome.storage.sync.get('kosajiGithubQuickReplyIndex').then(v => v.kosajiGithubQuickReplyIndex.replies.length)"), 4);
+  await browser.cdp.send("Input.insertText", { text: "確認します。🙂" }, page.sessionId);
+  await evaluate("document.querySelector('#save').click()");
+  await waitFor(() => evaluate(`chrome.storage.sync.get(null).then(values =>
+    KosajiGithubSettings.readQuickReplySnapshot(values)?.replies[4]?.body === '確認します。🙂')`), "committed Quick Reply");
+  assert.equal(await evaluate("!!document.querySelector('[aria-invalid=true], .quick-reply-error')"), false);
+}
+
 async function main() {
   const browser = await launchExtension(resolve(__dirname, ".."));
   try {
@@ -286,6 +312,7 @@ async function main() {
     await waitFor(() => popup.evaluate(remove + ".hidden && window.removalAttempts === 2"), "permission removal retry");
     assert.equal(await popup.evaluate("document.querySelector('#attachment-filename-enabled').checked"), false);
     await checkTimeline(browser, options);
+    await checkReplyEditing(browser);
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, timeline controls and scroll position, composer replacement, and opening Quick Replies settings after service worker restart.\n");
   } finally { await browser.close(); }

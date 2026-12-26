@@ -521,6 +521,9 @@
       const controls = quickReplyControls();
       if (!controls.includes(target) || !quickRepliesDraft[index]
         || (field !== "label" && field !== "body")) return false;
+      // Focusing a validation error can blur the previously edited input.
+      // Its delayed change event must not clear the message or restart autosave.
+      if (event.type === "change" && quickRepliesDraft[index][field] === target.value) return false;
       quickRepliesDraft[index][field] = target.value;
       if (field === "label") {
         const subject = actionSubject(index);
