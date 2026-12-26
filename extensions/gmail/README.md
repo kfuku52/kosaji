@@ -16,6 +16,12 @@ With the default row protections, wait briefly after loading and move the pointe
 
 Turning off the hold setting reveals all held messages. Kosaji also releases messages if Gmail removes the Load controls, reuses a row for another conversation or moves it to another list. Large batches can appear immediately.
 
+## Checking CC and BCC before sending
+
+In **Copy Rules**, turn on **Verify copy rules before sending** to check configured recipients when you click **Send** or use Gmail’s send shortcut. This extra check is off by default. If a required address is missing, Kosaji tries to add it and continues the send once Gmail confirms the recipient.
+
+Kosaji stops the pending send if it detects a change to the message body, subject or signed-in account during that check. Review the draft and the recipients already added, then send again. If Gmail still shows an address as unfinished text, finish entering it or remove it before retrying.
+
 ## Reply View
 
 By default, Kosaji shows the subject field when you choose **Reply** or **Reply all**. It also expands quoted text in drafts. You can turn either action off under **Reply View** in the extension popup or settings. Opening the field leaves the subject unchanged. Editing it can start a new conversation.
