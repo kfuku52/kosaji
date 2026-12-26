@@ -1471,6 +1471,51 @@ test("options distinguish a persisted save from a failed refresh and can undo th
   }
 });
 
+test("Calendar releases unconfirmed disconnect and Zoom test actions without replay or timing out consent", async () => {
+  const { clock, pending } = popupClock(Date.now);
+  let finish;
+  const { nodes, storageChanged, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.getSettings") return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: true } };
+    if (request.type === "kosaji.updateSettings") return { ok: false, code: "SETTINGS_CHANGED", message: "Review your edits" };
+    return new Promise(resolve => { finish = resolve; });
+  }, undefined, clock);
+  const expire = async task => {
+    assert.equal(pending.size, 1);
+    const [timer, delay] = pending.entries().next().value;
+    assert.equal(delay, 30_000);
+    timer();
+    await task;
+    assert.equal(pending.size, 0);
+  };
+  nodes.get("work-start").value = "10:00";
+  await nodes.get("settings-form").trigger("submit");
+  await expire(nodes.get("test-zoom").trigger("click"));
+  assert.equal(nodes.get("test-zoom").disabled, false);
+  assert.equal(nodes.get("save-status").textContent, "Review your edits");
+  assert.match(nodes.get("test-zoom-status").textContent, /tabs/);
+  assert.equal(nodes.get("test-zoom-status").hidden, false);
+  assert.equal(requests.filter(r => r.type === "kosaji.testZoom").length, 1);
+  const delayed = finish;
+  const test = nodes.get("test-zoom").trigger("click");
+  finish({ ok: false, message: "Tab unavailable" });
+  await test;
+  delayed({ ok: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("test-zoom-status").textContent, "Tab unavailable");
+  await expire(nodes.get("disconnect").trigger("click"));
+  assert.equal(nodes.get("disconnect").disabled, false);
+  assert.match(nodes.get("account-status").textContent, /confirm.*disconnect/i);
+  assert.equal(requests.filter(r => r.type === "kosaji.disconnect").length, 1);
+  storageChanged({ kosajiCalendarState: { newValue: { connected: false, authorizationDisabled: true } } }, "local");
+  const signIn = nodes.get("connect").trigger("click");
+  assert.equal(pending.size, 0);
+  finish(dashboard());
+  await signIn;
+  assert.equal(nodes.get("connect").hidden, true);
+  assert.equal(nodes.get("work-start").value, "10:00");
+  assert.equal(nodes.get("save-status").textContent, "Review your edits");
+});
+
 test("Calendar settings and diagnostics release stalled reads and ignore late replies after retry", async () => {
   for (const language of ["en", "ja"]) {
     const messages = JSON.parse(read(`_locales/${language}/messages.json`));

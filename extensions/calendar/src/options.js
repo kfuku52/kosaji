@@ -18,6 +18,7 @@
     saveStatus: document.getElementById("save-status"),
     settingsForm: document.getElementById("settings-form"),
     testZoom: document.getElementById("test-zoom"),
+    testZoomStatus: document.getElementById("test-zoom-status"),
     todayDeckEnabled: document.getElementById("today-deck-enabled"),
     workEnd: document.getElementById("work-end"),
     workStart: document.getElementById("work-start")
@@ -59,7 +60,7 @@
   controls.reloadSettings.addEventListener("click", load);
   controls.connect.addEventListener("click", () => accountAction("kosaji.authorize"));
   controls.disconnect.addEventListener("click", () => accountAction("kosaji.disconnect"));
-  controls.testZoom.addEventListener("click", () => simpleAction("kosaji.testZoom"));
+  controls.testZoom.addEventListener("click", testZoom);
   controls.exportDiagnostics.addEventListener("click", exportDiagnostics);
   for (const control of [controls.leadTime, controls.lateLimit, controls.meetingLaunchEnabled, controls.workStart, controls.workEnd]) {
     control.addEventListener("input", validateSettings);
@@ -73,31 +74,37 @@
       : fallback;
   }
 
+  function missingReply(type) {
+    if (type === "kosaji.updateSettings") {
+      const error = new Error(t("settings_save_unconfirmed",
+        "Could not confirm the save. Your edits are still here. Save again to retry or reload to see the saved settings."));
+      error.code = "SAVE_UNCONFIRMED";
+      return error;
+    }
+    if (type === "kosaji.disconnect") {
+      return new Error(t("disconnect_unconfirmed", "Could not confirm disconnection. Check the account status before trying again."));
+    }
+    if (type === "kosaji.testZoom") {
+      return new Error(t("zoom_test_unconfirmed", "Could not confirm that the Zoom test opened. Check your tabs before trying again."));
+    }
+    return new Error(t("options_read_timeout", "Kosaji Calendar did not respond. Try again."));
+  }
+
   function send(type, payload = {}) {
     let timer;
     return new Promise((resolve, reject) => {
-      const saveUnconfirmed = () => {
-        const error = new Error(t("settings_save_unconfirmed",
-          "Could not confirm the save. Your edits are still here. Save again to retry or reload to see the saved settings."));
-        error.code = "SAVE_UNCONFIRMED";
-        reject(error);
-      };
-      if (type === "kosaji.getSettings" || type === "kosaji.exportDiagnostics") {
-        timer = setTimeout(() => reject(new Error(t(
-          "options_read_timeout", "Kosaji Calendar did not respond. Try again."
-        ))), 30_000);
-      } else if (type === "kosaji.updateSettings") {
-        timer = setTimeout(saveUnconfirmed, 60_000);
+      // A user may still be responding to Google's interactive sign-in.
+      if (type !== "kosaji.authorize") {
+        timer = setTimeout(() => reject(missingReply(type)), type === "kosaji.updateSettings" ? 60_000 : 30_000);
       }
       chrome.runtime.sendMessage({ type, ...payload }, (response) => {
         const runtimeError = chrome.runtime.lastError;
-        if (type === "kosaji.updateSettings" && (runtimeError || typeof response?.ok !== "boolean"
-          || (response.ok && !response.settings))) return saveUnconfirmed();
-        if (runtimeError) {
-          reject(new Error(runtimeError.message));
+        if (runtimeError || typeof response?.ok !== "boolean"
+          || (type === "kosaji.updateSettings" && response.ok && !response.settings)) {
+          reject(missingReply(type));
           return;
         }
-        if (!response || !response.ok) {
+        if (!response.ok) {
           const failure = new Error(response?.message || t("generic_error", "Request failed."));
           failure.code = response?.code;
           failure.savedSettings = response?.savedSettings;
@@ -277,15 +284,17 @@
     }
   }
 
-  async function simpleAction(type) {
+  async function testZoom() {
     if (busy) {
       return;
     }
     setBusy(true);
+    controls.testZoomStatus.hidden = true;
     try {
-      await send(type);
+      await send("kosaji.testZoom");
     } catch (error) {
-      showStatus(error.message, true);
+      controls.testZoomStatus.textContent = error.message;
+      controls.testZoomStatus.hidden = false;
     } finally {
       setBusy(false);
     }

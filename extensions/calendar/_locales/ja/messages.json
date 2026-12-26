@@ -107,6 +107,8 @@
   "calendar_refresh_failed": { "message": "Google Calendarの予定を更新できませんでした。もう一度お試しください。" },
   "status_saving": { "message": "保存しています…" },
   "options_read_timeout": { "message": "Kosaji Calendarから応答がありません。もう一度お試しください。" },
+  "disconnect_unconfirmed": { "message": "接続を解除できたか確認できませんでした。もう一度試す前にアカウントの接続状態を確認してください。" },
+  "zoom_test_unconfirmed": { "message": "Zoomのテストページを開けたか確認できませんでした。もう一度試す前にブラウザのタブを確認してください。" },
   "settings_save_unconfirmed": { "message": "保存結果を確認できませんでした。編集内容は残っています。もう一度保存するか、再読み込みして保存済みの設定を確認してください。" },
   "status_saved": { "message": "保存しました。" },
   "settings_pending": { "message": "別のタブまたは端末で設定が変更されました。編集内容を反映するには保存し、破棄するには再読み込みしてください。" },
