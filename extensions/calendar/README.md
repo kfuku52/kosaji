@@ -14,6 +14,8 @@ Choosing **Disconnect** also stops pending meeting launches until you reconnect.
 
 Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
 
+For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (including their subdomains) with the standard HTTPS port. Kosaji accepts `/j/ID`, `/s/ID`, `/my/name`, `/wc/join/ID` and `/wc/ID/join` with an optional trailing slash and meeting parameters.
+
 While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Use **Refresh** to check for schedule edits sooner.
 
 If a meeting title or link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining or skipping it. When you select **Skip all** in the chooser and the list has changed, Kosaji reloads the choices and waits for you to review them before skipping anything.

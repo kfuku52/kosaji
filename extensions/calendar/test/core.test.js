@@ -47,6 +47,25 @@ test("Zoom web-client meeting links preserve passwords without widening the allo
   ]) assert.equal(Core.normalizeZoomUrl(url), null, url);
 });
 
+test("only exact Zoom meeting routes over standard HTTPS can win the launch selection", () => {
+  const fallback = "https://zoom.us/j/123456789?pwd=keep";
+  for (const path of ["j/234567890", "s/234567890", "wc/join/234567890", "wc/234567890/join", "my/room.2"]) {
+    const url = `https://zoom.us/${path}`;
+    assert.equal(Core.normalizeZoomUrl(`${url}/?pwd=secret`), `${url}/?pwd=secret`);
+    for (const invalid of [
+      `${url}/other`, `${url}//`, `https://zoom.us:9000/${path}`,
+      `https:zoom.us/${path}`, `https://zoom.us\\${path}`, `https://zo\nom.us/${path}`
+    ]) {
+      assert.equal(Core.normalizeZoomUrl(invalid), null, invalid);
+      assert.equal(Core.extractZoomLink({
+        conferenceData: { entryPoints: [{ entryPointType: "video", uri: invalid }] },
+        description: fallback
+      }).url, fallback);
+    }
+  }
+  assert.equal(Core.normalizeZoomUrl("https://zoom.us:443/j/123456789?pwd=keep"), fallback);
+});
+
 test("zero lead and zero late allowance cannot produce an automatic alarm", () => {
   const event = Core.normalizeEvent(timedEvent({ description: "https://zoom.us/j/123456789" }), Settings.DEFAULT_SETTINGS);
   const settings = { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: 0, maximumLateMinutes: 0 };

@@ -17,11 +17,10 @@
   const TRAILING_PUNCTUATION = /[),.;!?}\]。，、；：！？）］｝】〉》」』〕〗〙〛…،؟؛۔।॥]+$/u;
   const ZOOM_HOSTS = Object.freeze(["zoom.us", "zoomgov.com"]);
   const ZOOM_PATHS = Object.freeze([
-    /^\/j\/\d{6,16}(?:\/|$)/u,
-    /^\/s\/\d{6,16}(?:\/|$)/u,
-    /^\/wc\/join\/\d{6,16}(?:\/|$)/u,
+    /^\/[js]\/\d{6,16}\/?$/u,
+    /^\/wc\/join\/\d{6,16}\/?$/u,
     /^\/wc\/\d{6,16}\/join\/?$/u,
-    /^\/my\/[A-Za-z0-9._-]+(?:\/|$)/u
+    /^\/my\/[A-Za-z0-9._-]+\/?$/u
   ]);
   const REMOTE_LOCATION_PATTERN = /(?:\b(?:zoom|online|remote|virtual|webinar|teams?|webex|google\s*meet|video\s*conference|videoconference)\b|\ben\s+l[ií]nea\b|\ba\s+distancia\b|\bremot[oa]\b|\bvideoconferencia\b|en\s+ligne|[àa]\s+distance|virtuell?e?|webinaire|visioconf[ée]rence|vid[ée]oconf[ée]rence|da\s+remoto|virtuale|videoconferenza|op\s+afstand|virtueel|videoconferentie|on-?line|remot[oa]|webin[aá]rio|videoconfer[êe]ncia|онлайн|удал[её]нн|виртуальн|вебинар|видеоконференц|zdaln|wirtualn|wideokonferenc|çevrimiçi|uzaktan|sanal|görüntülü\s*toplantı|distans|digitalt|videomöte|secara\s+daring|jarak\s+jauh|konferensi\s*video|عبر\s*الإنترنت|عن\s*بعد|افتراضي|ندوة\s*عبر\s*الويب|مؤتمر\s*فيديو|ऑनलाइन|दूरस्थ|वर्चुअल|वेबिनार|वीडियो\s*कॉन्फ्रेंस|ออนไลน์|ระยะไกล|เสมือน|เว็บบินาร์|การประชุมทางวิดีโอ|オンライン|リモート|バーチャル|ウェビナー|ビデオ会議|オンライン会議|온라인|원격|가상|웨비나|화상\s*회의|在线|線上|远程|遠端|虚拟|虛擬|网络研讨会|網路研討會|视频会议|視訊會議)/iu;
 
@@ -45,7 +44,8 @@
 
   function normalizeZoomUrl(value) {
     const candidate = safeString(value).trim().replace(TRAILING_PUNCTUATION, "");
-    if (!candidate) {
+    // Reject malformed links before URL repairs missing slashes or strips line breaks.
+    if (!/^https:\/\/[^/]/iu.test(candidate) || /[\\\r\n\t]/u.test(candidate)) {
       return null;
     }
 
@@ -58,6 +58,7 @@
 
     if (
       url.protocol !== "https:"
+      || url.port
       || url.username
       || url.password
       || !isZoomHostname(url.hostname)
