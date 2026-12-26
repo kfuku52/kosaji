@@ -841,9 +841,6 @@ function requireRequestedDocument(document, documentId) {
   if (document?.documentId !== documentId) {
     throw codedError("DOCUMENT_MISMATCH", "Google Docs did not confirm the requested document.");
   }
-  if (document.error != null) {
-    throw codedError("DOCS_API_ERROR", "Google Docs returned a document with an error.");
-  }
 }
 
 async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = DOCS_RESPONSE_LIMIT) {
@@ -879,6 +876,10 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
     }
     const value = await readBoundedJson(response, responseLimit);
     if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);
+    if (value?.error != null) {
+      throw codedError(api === "Drive" ? "INVALID_GOOGLE_RESPONSE" : "DOCS_API_ERROR",
+        `Google ${api} returned an error in a successful response.`);
+    }
     return value;
   } catch (error) {
     if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);

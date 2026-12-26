@@ -141,6 +141,27 @@ test("authorized document discovery and multi-selection preserve exact targets a
     fetchOverride = undefined;
   });
 
+  await t.test("success payloads with a provider error cannot authorize, list or open a document", async () => {
+    const counts = [created.length, focused.length];
+    const error = { message: "private-provider-error" };
+    fetchOverride = () => Response.json({ documentId: first, files: page.files, error });
+    try {
+      assert.equal((await message("kosaji.popupStatus")).documentAuthorized, false);
+      for (const [action, code] of [
+        ["kosaji.authorizeGoogle", "DOCS_API_ERROR"],
+        ["kosaji.createDocument", "DOCUMENT_CREATE_UNCONFIRMED"],
+      ]) {
+        const response = await message(action);
+        assert.equal(response.code, code);
+        assert.doesNotMatch(JSON.stringify(response), /private-provider-error/);
+      }
+      const result = await request("extension.listDocuments");
+      assert.equal(result.error?.code, "INVALID_GOOGLE_RESPONSE");
+      assert.doesNotMatch(JSON.stringify(result), /private-provider-error|Fixture Alpha/);
+      assert.deepEqual([created.length, focused.length], counts);
+    } finally { fetchOverride = undefined; }
+  });
+
   await t.test("Picker rechecks loaded documents even when their tabs need no activation", async () => {
     const counts = [created.length, focused.length];
     const query = chrome.tabs.query;
