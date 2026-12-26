@@ -353,6 +353,35 @@ test("a changed meeting list is reloaded for review without retrying Skip all", 
   assert.equal(nodes.get("empty").hidden, false);
 });
 
+test("an open chooser forgets its titles and actions at expiry even if the timer was suspended", async () => {
+  for (const trigger of ["timer", "join", "skip", "already expired"]) {
+    let now = Date.now();
+    const { clock, pending } = popupClock(() => now);
+    const pendingChoice = {
+      id: "group", expiresAtMs: now + (trigger === "already expired" ? 0 : 5_000),
+      records: [{ key: "a", title: "Private title", start: new Date(now).toISOString() }]
+    };
+    const { nodes, requests } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }), undefined, clock);
+    const list = nodes.get("choice-list");
+    const button = list.children[0]?.children.at(-1);
+    if (trigger !== "already expired") {
+      assert.equal(list.children.length, 1);
+      assert.deepEqual([...pending.values()], [5_000]);
+      now += 5_000;
+      if (trigger === "timer") [...pending.keys()][0]();
+      if (trigger === "join") await list.trigger("click", { closest: () => button });
+      if (trigger === "skip") await nodes.get("skip-all").trigger("click");
+    }
+    assert.equal(list.children.length, 0, trigger);
+    assert.equal(nodes.get("empty").hidden, false);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    assert.equal(pending.size, 0);
+    await list.trigger("click", { closest: () => button });
+    await nodes.get("skip-all").trigger("click");
+    assert.equal(requests.length, 1);
+  }
+});
+
 test("open chooser tabs discard private titles when access is lost or the group ends elsewhere", async () => {
   const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
   for (const newValue of [undefined, { connected: false }, { connected: true, authorizationDisabled: true },

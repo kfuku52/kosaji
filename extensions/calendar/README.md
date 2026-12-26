@@ -30,6 +30,8 @@ On busy days, use **Show more events** or **Show more alerts** to review six mor
 
 If a meeting title or link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining or skipping it. When you select **Skip all** in the chooser and the list has changed, Kosaji reloads the choices and waits for you to review them before skipping anything.
 
+The meeting chooser expires two hours after the prompt or the meeting start, whichever comes first. An expired chooser clears its meeting details. To join a meeting that is still in progress, use the Calendar popup.
+
 An open settings page follows connection changes and updates saved values from other tabs or devices. If you are editing a field, Kosaji keeps the form as you left it and shows a notice.
 
 Saving settings updates only the fields you edited. Kosaji keeps your edits on screen and stops the save if another tab or device changed the same field or the combined changes would invalidate the working hours or launch timing. Copy any values you want to keep before choosing **Discard edits and reload**.

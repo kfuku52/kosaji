@@ -13,6 +13,8 @@
   let refreshNeeded = false;
   let displayed = new WeakMap();
   let records = [];
+  let expiresAtMs;
+  let expiryTimer;
   const ids = new URLSearchParams(window.location.search).getAll("choice");
   let choiceId = ids[0];
   // Only an unscoped chooser may request the first pending group.
@@ -28,6 +30,7 @@
   });
   skipAll.addEventListener("click", skip);
   retryLoad.addEventListener("click", load);
+  document.addEventListener?.("visibilitychange", expireChoice);
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.kosajiCalendarState) return;
     const state = changes.kosajiCalendarState.newValue;
@@ -93,6 +96,7 @@
       if (version !== accessVersion) return;
       if (pendingChoice !== null && (!Array.isArray(pendingChoice?.records)
         || (choiceId !== undefined && pendingChoice.id !== choiceId)
+        || (pendingChoice.expiresAtMs !== undefined && !Number.isSafeInteger(pendingChoice.expiresAtMs))
         || pendingChoice.records.some(record => !record?.key || !Number.isFinite(Date.parse(record.start))))) {
         throw requestError();
       }
@@ -110,10 +114,28 @@
     retryLoad.hidden = false;
   }
 
+  function expireChoice() {
+    if (expiresAtMs === undefined || Date.now() < expiresAtMs) return false;
+    accessVersion++;
+    render(null);
+    error.hidden = true;
+    return true;
+  }
+
+  function scheduleExpiry() {
+    clearTimeout(expiryTimer);
+    if (expiresAtMs === undefined) return false;
+    if (expireChoice()) return true;
+    expiryTimer = setTimeout(scheduleExpiry, expiresAtMs - Date.now());
+    return false;
+  }
+
   function render(choice) {
     loading.hidden = true;
     displayed = new WeakMap();
     if (choice) choiceId = choice.id;
+    expiresAtMs = choice?.expiresAtMs;
+    if (scheduleExpiry()) return;
     records = choice && Array.isArray(choice.records) ? choice.records : [];
     empty.hidden = records.length > 0;
     choicePanel.hidden = records.length === 0;
@@ -144,7 +166,7 @@
   }
 
   async function choose(record) {
-    if (busy) {
+    if (busy || expireChoice()) {
       return;
     }
     setBusy(true);
@@ -153,7 +175,8 @@
       await send("kosaji.openChoice", {
         key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl
       });
-      window.close();
+      if (version === accessVersion) window.close();
+      else setBusy(false);
     } catch (caught) {
       setBusy(false);
       if (version !== accessVersion) return;
@@ -167,7 +190,7 @@
   }
 
   async function skip() {
-    if (busy || !records.length) {
+    if (busy || !records.length || expireChoice()) {
       return;
     }
     setBusy(true);
