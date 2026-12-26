@@ -298,6 +298,7 @@ globalThis.__kosajiTest = {
     },
     async clickNotificationButton(id, index) { listeners.notificationButton(id, index); await context.__kosajiTest.waitForIdle(); },
     failNextAlarmRead() { alarmGetFailures += 1; },
+    failNextAlarmCreation() { alarmCreateFailures += 1; },
     callLog,
     getEventCalls,
     get listRequestCount() {
@@ -445,6 +446,33 @@ test("a failed explicit reconnect cannot silently re-enable background synchroni
   assert.equal(restarted.listRequestCount, 0);
   assert.equal((await restarted.send({ type: "kosaji.authorize" })).connected, true);
   assert.equal((await restarted.getState()).events.length, 1);
+});
+
+test("a failure after fetching events during reconnect cannot restore private data or scheduled launches", async () => {
+  for (const fail of ["failNextAlarmRead", "failNextAlarmCreation", "failNextStateSave"]) {
+    const event = futureEvent({ summary: "Private meeting" });
+    const options = { listedEvents: [event], eventById: { [event.id]: event } };
+    const harness = await createHarness(options);
+    const alarm = Object.keys((await harness.getState()).scheduled)[0];
+    assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, true);
+    harness[fail]();
+    assert.equal((await harness.send({ type: "kosaji.authorize" })).ok, false);
+    const state = await harness.getState();
+    assert.equal(state.authorizationDisabled, true, fail);
+    assert.equal(state.connected, false);
+    assert.equal(state.lastSyncAt, null);
+    assert.doesNotMatch(JSON.stringify(state), /Private meeting|zoom\.us/);
+    assert.equal(harness.alarms.has(alarm), false);
+    const calls = harness.listRequestCount;
+    await harness.fireAlarm(alarm);
+    await harness.fireAlarm("kosaji.calendar.sync");
+    assert.equal(harness.listRequestCount, calls);
+    assert.equal(harness.tabs.length, 0);
+    const restarted = await createHarness({ ...options, localState: state });
+    assert.equal(restarted.listRequestCount, 0);
+    assert.equal((await restarted.send({ type: "kosaji.authorize" })).connected, true);
+    assert.equal(restarted.alarms.has(alarm), true);
+  }
 });
 
 test("alarm conflict detection uses the current Calendar group, including new meetings", async () => {

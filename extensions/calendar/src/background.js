@@ -458,7 +458,7 @@ function pruneStateForRetention(state, nowMs) {
 async function refreshSchedule(interactive) {
   const now = new Date();
   const settings = await loadSettings();
-  const state = await loadState();
+  let state = await loadState();
   const wasConnected = state.connected;
 
   if (state.authorizationDisabled && !interactive) {
@@ -470,6 +470,9 @@ async function refreshSchedule(interactive) {
     return state;
   }
 
+  // A reconnect is incomplete until alarm setup and the state write succeed.
+  // Keep the empty disconnected state for the failure path after a valid fetch.
+  const disconnectedState = state.authorizationDisabled ? { ...state } : null;
   try {
     const rawEvents = await calendar.listEvents({ interactive, now });
     const events = Core.normalizeEvents(rawEvents, settings);
@@ -536,6 +539,7 @@ async function refreshSchedule(interactive) {
     await updateBadge(state, settings);
     return state;
   } catch (error) {
+    if (disconnectedState) state = disconnectedState;
     state.connected = error && error.code !== "AUTH_REQUIRED" ? state.connected : false;
     state.lastSyncAttemptAt = now.toISOString();
     state.lastSyncError = error && error.code === "AUTH_REQUIRED"
