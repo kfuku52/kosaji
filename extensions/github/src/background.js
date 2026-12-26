@@ -4,6 +4,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
 
 (function initKosajiGithubBackground() {
   const SUGGESTION_TTL_MS = 60000;
+  const DOWNLOAD_CHECK_MS = 5000;
   const PENDING_SUGGESTIONS_STORAGE_KEY = "kosajiGithubPendingFilenameSuggestions";
   const attachmentApi = globalThis.KosajiGithubAttachments;
   const settingsApi = globalThis.KosajiGithubSettings;
@@ -147,12 +148,27 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
   }
 
+  function discardHint(url) {
+    return { mutate(suggestions) { delete suggestions[url]; }, callback() {} };
+  }
+
   function drainMutationQueue() {
     if (mutationInProgress || !mutationQueue.length) return;
     mutationInProgress = true;
     const request = mutationQueue.shift();
-    const current = () => request.revision === undefined || request.revision === permissionRevision;
+    let done = false;
+    const current = () => !done && (request.revision === undefined || request.revision === permissionRevision);
+    request.finish = finish;
+    const timer = request.timer ?? setTimeout(() => finish(false), DOWNLOAD_CHECK_MS);
     function finish(success, result = null, permissionRequired = false) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (!success && !permissionRequired && request.url) {
+        // The user may have finished a normal download while storage stalled.
+        // Drop the old hint before handling another menu for this URL.
+        mutationQueue.unshift(discardHint(request.url));
+      }
       mutationInProgress = false;
       try { request.callback(success, success ? result : null, permissionRequired); }
       finally { drainMutationQueue(); }
@@ -177,8 +193,18 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     });
   }
 
-  function mutatePendingSuggestions(mutate, callback = () => {}, revision) {
-    mutationQueue.push({ callback, mutate, revision });
+  function mutatePendingSuggestions(mutate, callback = () => {}, revision, url) {
+    const request = { callback, mutate, revision, url };
+    if (url) {
+      // Chrome waits from the filename event, including time spent queued.
+      request.timer = setTimeout(() => {
+        if (request.finish) return request.finish(false);
+        const index = mutationQueue.indexOf(request);
+        mutationQueue[index] = discardHint(url);
+        callback(false, null);
+      }, DOWNLOAD_CHECK_MS);
+    }
+    mutationQueue.push(request);
     drainMutationQueue();
   }
 
@@ -219,7 +245,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
         return;
       }
       suggest({ conflictAction: "uniquify", filename: suggestion.filename });
-    }, determiningRevision);
+    }, determiningRevision, attachmentUrl.href);
     return true;
   }
 
@@ -283,7 +309,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
         return;
       }
       sendResponse({ ok: succeeded && stored });
-    }, requestRevision);
+    }, requestRevision, request.url);
   }
 
   function removeSuggestion(url, suggestionId, callback = () => {}) {
@@ -347,7 +373,17 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       rememberSuggestion(suggestionRequest, sendResponse, requestRevision);
       return true;
     }
+    // Only the checks can safely time out. Once Chrome has accepted a download
+    // request, falling back to navigation could download the file twice.
+    let checking = true;
+    const timer = setTimeout(() => {
+      checking = false;
+      sendResponse({ ok: false });
+    }, DOWNLOAD_CHECK_MS);
     hasEnabledDownloadFeature((enabled) => {
+      if (!checking) return;
+      checking = false;
+      clearTimeout(timer);
       if (!enabled || requestRevision !== permissionRevision) {
         sendResponse({ ok: false, permissionRequired: true });
         return;

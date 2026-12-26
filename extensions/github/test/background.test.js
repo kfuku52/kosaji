@@ -19,8 +19,15 @@ function loadBackground({
     [attachmentSettingKey]: featureEnabled
   };
   let permissionState = permissionGranted;
+  const timers = new Set();
   const context = {
     URL,
+    setTimeout(callback, delay) {
+      assert.ok(delay > 0 && delay <= 10000);
+      timers.add(callback);
+      return callback;
+    },
+    clearTimeout(callback) { timers.delete(callback); },
     chrome: {
       downloads: {
         download(options, callback) {
@@ -101,6 +108,12 @@ function loadBackground({
   runSource("src/background.js", context);
   return {
     context,
+    timers,
+    expire() {
+      for (const callback of [...timers]) {
+        if (timers.delete(callback)) callback();
+      }
+    },
     downloads,
     listeners,
     localState,
@@ -489,6 +502,60 @@ test("a failed direct download reports failure without storing a URL hint", () =
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
 });
 
+test("a stalled permission or preference check falls back once without starting a late download", () => {
+  for (const stage of ["permission", "preference"]) {
+    const runtime = loadBackground();
+    const chrome = runtime.context.chrome;
+    const replies = [];
+    let resume;
+    if (stage === "permission") chrome.permissions.contains = (_, callback) => { resume = () => callback(true); };
+    else chrome.storage.local.get = (key, callback) => { resume = () => callback({ [key]: true }); };
+    runtime.listeners.message(attachmentMessage(), githubSender(), response => replies.push(response.ok));
+    runtime.expire();
+    assert.deepEqual(replies, [false]);
+    resume();
+    assert.deepEqual(replies, [false]);
+    assert.equal(runtime.downloads.length, 0);
+    assert.equal(runtime.timers.size, 0);
+  }
+  const runtime = loadBackground();
+  const replies = [];
+  let finish;
+  runtime.context.chrome.downloads.download = (_, callback) => { finish = callback; };
+  runtime.listeners.message(attachmentMessage(), githubSender(), response => replies.push(response.ok));
+  runtime.expire();
+  assert.deepEqual(replies, [], "a download already handed to Chrome must not trigger a second navigation");
+  finish(1);
+  assert.deepEqual(replies, [true]);
+});
+
+test("stalled filename checks release Chrome and the queue, then ignore late callbacks", () => {
+  for (const stage of ["permission", "read", "write"]) {
+    const runtime = loadBackground();
+    const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+    send(runtime, message);
+    const { permissions, storage } = runtime.context.chrome;
+    const owner = stage === "permission" ? permissions : storage.session;
+    const method = stage === "permission" ? "contains" : stage === "read" ? "get" : "set";
+    const original = owner[method];
+    let resume;
+    owner[method] = (input, callback) => {
+      owner[method] = original;
+      original(input, result => { resume = () => callback(result); });
+    };
+    const results = [];
+    runtime.listeners.determiningFilename({ url: message.url }, value => results.push(value?.filename));
+    runtime.expire();
+    assert.deepEqual(results, [undefined], stage);
+    assert.equal(determine(runtime).suggestion, undefined, "the timed-out download cannot rename a later one");
+    assert.equal(send(runtime, { ...message, filename: "2026_新.txt" }).response.ok, true);
+    resume();
+    assert.deepEqual(results, [undefined]);
+    assert.equal(determine(runtime).suggestion.filename, "2026_新.txt");
+    assert.equal(runtime.timers.size, 0);
+  }
+});
+
 test("revoking download permission clears local enablement and pending filenames", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
@@ -498,6 +565,26 @@ test("revoking download permission clears local enablement and pending filenames
   assert.equal(runtime.listeners.determiningFilename, null);
   assert.equal(runtime.localState[attachmentSettingKey], false);
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
+});
+
+test("a queued Save Link As falls back on time even if an earlier menu check stalls", () => {
+  const runtime = loadBackground();
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  const replies = [];
+  send(runtime, message);
+  const { session } = runtime.context.chrome.storage;
+  const read = session.get;
+  const delayed = [];
+  session.get = (key, callback) => delayed.push(() => read(key, callback));
+  runtime.listeners.message(message, githubSender(), result => replies.push(result.ok));
+  runtime.listeners.determiningFilename({ url: message.url }, result => replies.push(result?.filename));
+  runtime.expire();
+  assert.deepEqual(replies, [false, undefined]);
+  session.get = read;
+  for (const resume of delayed) resume();
+  assert.deepEqual(replies, [false, undefined]);
+  assert.equal(determine(runtime).suggestion, undefined);
+  assert.equal(runtime.timers.size, 0);
 });
 
 test("granting download permission completes local enablement", () => {
