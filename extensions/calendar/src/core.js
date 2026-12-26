@@ -13,7 +13,9 @@
 })(typeof globalThis === "object" ? globalThis : this, function createCoreApi() {
   "use strict";
 
-  const URL_PATTERN = /https:\/\/[^\s<>"']+/giu;
+  // Consume an entire HTTP link too, so a nested HTTPS address in its
+  // query cannot become an independent meeting link.
+  const URL_PATTERN = /https?:\/\/[^\s<>"']+/giu;
   const TRAILING_PUNCTUATION = /[),.;!?}\]。，、；：！？）］｝】〉》」』〕〗〙〛…،؟؛۔।॥]+$/u;
   const ZOOM_HOSTS = Object.freeze(["zoom.us", "zoomgov.com"]);
   const ZOOM_PATHS = Object.freeze([

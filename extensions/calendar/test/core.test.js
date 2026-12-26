@@ -103,6 +103,20 @@ test("Zoom selection never treats repaired paths or empty credentials as direct 
   }
 });
 
+test("an HTTP redirect cannot supply a nested Zoom or Meet link", () => {
+  const zoom = "https://zoom.us/j/123456789";
+  const direct = "https://zoom.us/j/987654321";
+  for (const source of ["description", "location"]) {
+    for (const url of [zoom, "https://meet.google.com/abc-defg-hij"]) {
+      const redirect = "HTTP://example.invalid/redirect?target=" + url;
+      const wrapped = Core.normalizeEvent(timedEvent({ [source]: redirect }));
+      assert.equal(wrapped.autoOpenEligible, false);
+      assert.deepEqual(wrapped.flags, ["missing_link"]);
+      assert.equal(Core.extractZoomLink({ [source]: redirect + " " + direct }).url, direct);
+    }
+  }
+});
+
 test("zero lead and zero late allowance cannot produce an automatic alarm", () => {
   const event = Core.normalizeEvent(timedEvent({ description: "https://zoom.us/j/123456789" }), Settings.DEFAULT_SETTINGS);
   const settings = { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: 0, maximumLateMinutes: 0 };
@@ -254,6 +268,7 @@ test("Meeting Guard recognizes video links without storing or launching non-Zoom
 test("Meeting Guard still flags unrelated, malformed or non-video links", () => {
   for (const fields of [
     { hangoutLink: "not a URL" },
+    { location: "http://video.example.invalid/join" },
     { hangoutLink: "https://meet.google.com/abc-defg-hij?authuser=1 bad" },
     { description: "https://meet.google.com/landing" },
     { description: "https://meet.google.com.invalid/abc-defg-hij" },
