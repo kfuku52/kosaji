@@ -36,7 +36,7 @@ import {
   compatibleBridgePeer,
 } from "./lib/core.js";
 import { GoogleDocsIntegration } from "./google-docs-integration.js";
-import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
+import { captureCursorAnchor, commitAnchor, editorConfirmed, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
 
 const NATIVE_HOST = "com.kosaji.docs.bridge";
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,256}$/;
@@ -716,7 +716,7 @@ async function readActiveDocumentContext({ deadlineAt, signal }) {
 async function readTabDocumentContext(tabId) {
   try {
     const response = await chrome.tabs.sendMessage(tabId, { type: "kosaji.documentContext" });
-    if (response?.ok === true && typeof response.documentId === "string" && DOCUMENT_ID.test(response.documentId)) {
+    if (editorConfirmed(response) && typeof response.documentId === "string" && DOCUMENT_ID.test(response.documentId)) {
       return { documentId: response.documentId, chromeTabId: tabId };
     }
   } catch {
@@ -789,7 +789,7 @@ async function googleToken(interactive) {
     // Identity errors can contain account details. Report a missing grant below.
   }
   const token = typeof result === "string" ? result : result?.token;
-  if (typeof token !== "string" || !token.trim()) {
+  if (result?.error != null || typeof token !== "string" || !/^[!-~]+$/.test(token)) {
     throw codedError(
       "GOOGLE_AUTH_REQUIRED",
       interactive

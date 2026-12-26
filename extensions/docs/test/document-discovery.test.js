@@ -589,6 +589,9 @@ test("authorized document discovery and multi-selection preserve exact targets a
       for (const getToken of [
         async () => { throw new Error("private account details"); },
         async () => ({ token: ["private"] }),
+        async () => ({ token: "synthetic-value", error: "private account failure" }),
+        async () => "private\ninvalid",
+        async () => "private value",
         async () => "   ",
       ]) {
         chrome.identity.getAuthToken = getToken;
@@ -682,6 +685,20 @@ test("authorized document discovery and multi-selection preserve exact targets a
       chrome.tabs.query = original;
       chrome.tabs.sendMessage = send;
     }
+  });
+
+  await t.test("contradictory tab responses cannot establish a document identity or start consent", async () => {
+    const { sendMessage } = chrome.tabs;
+    const before = tokenCalls.length;
+    try {
+      for (const extra of [{ code: "DOCUMENT_MISMATCH" }, { error: "private" }]) {
+        chrome.tabs.sendMessage = async () => ({ ok: true, documentId: first, ...extra });
+        assert.equal((await message("kosaji.authorizeGoogle")).code, "NO_ACTIVE_DOCUMENT");
+        const result = await request("extension.beginIntegration", { documentId: first });
+        assert.equal(result.error?.code, "DOCUMENT_TAB_NOT_FOUND");
+        assert.equal(tokenCalls.length, before);
+      }
+    } finally { chrome.tabs.sendMessage = sendMessage; }
   });
 
   await t.test("tab focus and explicit document IDs switch targets without Picker", async () => {
