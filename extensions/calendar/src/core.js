@@ -71,11 +71,14 @@
     return url.toString();
   }
 
+  const URL_ENTITIES = Object.freeze({
+    amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", ensp: " ", emsp: " ", thinsp: " "
+  });
+
   function urlsInText(value) {
-    const text = safeString(value).replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[0-9a-f]+);/giu, (entity) => {
+    const text = safeString(value).replace(/&(?:amp|quot|apos|lt|gt|nbsp|ensp|emsp|thinsp|#\d+|#x[0-9a-f]+);/giu, (entity) => {
       const name = entity.slice(1, -1).toLowerCase();
-      const named = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">" };
-      if (named[name]) return named[name];
+      if (URL_ENTITIES[name]) return URL_ENTITIES[name];
       const point = name.startsWith("#x") ? parseInt(name.slice(2), 16) : Number(name.slice(1));
       return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : entity;
     });
@@ -114,6 +117,10 @@
         if (entry?.entryPointType !== "video") continue;
         try {
           const url = new URL(safeString(entry.uri));
+          if (url.hostname === "meet.google.com") {
+            if (isMeetLink(entry.uri)) return true;
+            continue;
+          }
           if (url.protocol === "https:" && !url.username && !url.password
             && url.pathname !== "/" && !isZoomHostname(url.hostname)) return true;
         } catch (_error) {

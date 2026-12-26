@@ -33,6 +33,18 @@ test("HTML descriptions preserve Zoom password parameters", () => {
   }
 });
 
+test("HTML word separators end meeting links without becoming part of the password", () => {
+  for (const separator of ["&nbsp;", "&ensp;", "&emsp;", "&thinsp;", "&#160;", "\u00a0"]) {
+    for (const suffix of ["", "?pwd=keep"]) {
+      const url = `https://zoom.us/j/123456789${suffix}`;
+      const link = Core.extractZoomLink({ description: `Join: ${url}${separator}Meeting ID: 123` });
+      assert.equal(link?.url, url, separator);
+    }
+    const description = `https://meet.google.com/abc-defg-hij${separator}Join`;
+    assert.deepEqual(Core.normalizeEvent(timedEvent({ description })).flags, []);
+  }
+});
+
 test("Zoom web-client meeting links preserve passwords without widening the allowlist", () => {
   for (const host of ["zoom.us", "us02web.zoom.us", "zoomgov.com"]) {
     const url = `https://${host}/wc/123456789/join?pwd=secret`;
@@ -153,6 +165,7 @@ test("Meeting Guard recognizes video links without storing or launching non-Zoom
   const video = { entryPointType: "video", uri: "https://video.example.invalid/join/session" };
   for (const fields of [
     { hangoutLink: meet },
+    { conferenceData: { entryPoints: [{ entryPointType: "video", uri: meet }] } },
     { conferenceData: { entryPoints: [null, { entryPointType: "video", uri: "https://" }, video] } },
     { location: `${meet}?authuser=1` },
     { description: `<a href="${meet}">Join</a>` }
@@ -179,6 +192,8 @@ test("Meeting Guard still flags unrelated, malformed or non-video links", () => 
       { entryPointType: "phone", uri: "https://video.example.invalid/call" },
       { entryPointType: "video", uri: "http://video.example.invalid/join" },
       { entryPointType: "video", uri: "https://zoom.us/support" },
+      { entryPointType: "video", uri: "https://meet.google.com/landing" },
+      { entryPointType: "video", uri: "https://meet.google.com/abc-defg-hij/other" },
       { entryPointType: "video", uri: "https://user@video.example.invalid/join" }
     ] } }
   ]) {
