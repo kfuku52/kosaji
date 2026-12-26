@@ -394,7 +394,13 @@ function getAllAlarms() {
         reject(new Error(error.message));
         return;
       }
-      resolve(Array.isArray(alarms) ? alarms : []);
+      // Treat an unreadable list as unfinished cleanup, even on disconnect.
+      if (!Array.isArray(alarms) || alarms.some(alarm => typeof alarm?.name !== "string")
+        || new Set(alarms.map(alarm => alarm.name)).size !== alarms.length) {
+        reject(new Error("Could not confirm the Chrome alarm list."));
+        return;
+      }
+      resolve(alarms);
     });
   });
 }
@@ -405,6 +411,10 @@ function clearAlarm(name) {
       const error = chrome.runtime.lastError;
       if (error) {
         reject(new Error(error.message));
+        return;
+      }
+      if (typeof cleared !== "boolean") {
+        reject(new Error("Could not confirm Chrome alarm removal."));
         return;
       }
       resolve(cleared);
@@ -1432,6 +1442,9 @@ async function finishCleanup(tasks) {
 
 async function clearMeetingNotifications() {
   const notifications = await chrome.notifications.getAll();
+  if (!notifications || typeof notifications !== "object" || Array.isArray(notifications)) {
+    throw new Error("Could not confirm the Calendar notification list.");
+  }
   await finishCleanup(Object.keys(notifications)
     .filter(id => id.startsWith(CONFLICT_NOTIFICATION_PREFIX) || id.startsWith(CHANGE_NOTIFICATION_PREFIX))
     .map(id => clearNotification(id, true)));
@@ -1688,7 +1701,7 @@ function clearNotification(id, requireSuccess = false) {
   return new Promise((resolve, reject) => {
     chrome.notifications.clear(id, (cleared) => {
       const error = chrome.runtime.lastError;
-      if (error && requireSuccess) {
+      if (requireSuccess && (error || typeof cleared !== "boolean")) {
         reject(new Error("Could not clear a Calendar notification."));
         return;
       }

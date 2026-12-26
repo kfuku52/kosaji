@@ -82,6 +82,7 @@ async function createHarness(options = {}) {
     },
     alarms: {
       clear(name, callback) {
+        if (options.badAlarmClear === name) return callback(undefined);
         if (options.alarmClearFailure === name) {
           chrome.runtime.lastError = { message: "Alarm clear failed" };
           callback(false);
@@ -101,6 +102,7 @@ async function createHarness(options = {}) {
         alarms.set(name, { name, scheduledTime: details.when, ...details });
       },
       getAll(callback) {
+        if (options.badAlarmList) return callback(options.badAlarmList);
         if (alarmGetFailures > 0) {
           alarmGetFailures -= 1;
           chrome.runtime.lastError = { message: "Alarm read failed" };
@@ -138,9 +140,11 @@ async function createHarness(options = {}) {
     },
     notifications: {
       async getAll() {
+        if (options.badNotificationList) return options.badNotificationList;
         return Object.fromEntries([...notifications.keys()].map(id => [id, true]));
       },
       clear(id, callback) {
+        if (options.badNotificationClear === id) return callback("private");
         if (options.notificationClearFailure === id) {
           chrome.runtime.lastError = { message: "Notification cleanup failed" };
           callback(false);
@@ -503,6 +507,31 @@ test("disconnect leaves a durable retry when alarm, notification or token cleanu
     assert.equal(harness.alarms.has(alarm), false);
     assert.equal((await harness.getState()).disconnectPending, false);
     assert.equal((await harness.getState()).authorizationDisabled, true);
+  }
+});
+
+test("disconnect keeps a cleanup retry for unconfirmed Chrome listings and removals", async () => {
+  for (const failure of [
+    { badAlarmList: {} }, { badAlarmList: [{ name: 7 }] }, { badAlarmList: [null] },
+    { badAlarmList: [{ name: "same" }, { name: "same" }] },
+    { badAlarmClear: true }, { badNotificationList: [] }, { badNotificationList: "private" },
+    { badNotificationClear: "kosaji.conflict.100" }
+  ]) {
+    const options = { listedEvents: [futureEvent()] };
+    const harness = await createHarness(options);
+    const [name] = Object.keys((await harness.getState()).scheduled);
+    harness.notifications.set("kosaji.conflict.100", {});
+    Object.assign(options, failure);
+    if (options.badAlarmClear) options.badAlarmClear = name;
+    const result = await harness.send({ type: "kosaji.disconnect" });
+    assert.equal(result.code, "DISCONNECT_CLEANUP_PENDING", JSON.stringify(failure));
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+    assert.equal((await harness.getState()).disconnectPending, true);
+    for (const key of Object.keys(failure)) delete options[key];
+    assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, true);
+    assert.equal((await harness.getState()).disconnectPending, false);
+    assert.equal(harness.alarms.has(name), false);
+    assert.equal(harness.notifications.size, 0);
   }
 });
 
