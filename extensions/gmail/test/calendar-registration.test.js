@@ -284,6 +284,23 @@ test("malformed occurrence fields cannot turn into defaults or permit a partial 
   assert.equal(f.calls.some(call => call.resource?.endsWith("/events")), false);
 });
 
+test("plain JSON plans reject extra instructions and broken evidence at every level", async t => {
+  const f = fixture(t);
+  const thread = await new (require("../prototype/ai-reply/calendar/gmail.cjs").Mailbox)(f.google, config).thread("t1");
+  const item = occurrence();
+  for (const value of [
+    { ...answer(), complete: "true" }, { ...answer(), reason: ["ambiguous"] },
+    { ...answer(), extraOccurrences: [item] }, answer([null]),
+    answer([{ ...item, attendees: ["private@example.test"] }]),
+    answer([{ ...item, evidence: [null] }]),
+    answer([{ ...item, evidence: [{ ...item.evidence[0], superseded: true }] }])
+  ]) assert.throws(() => p.extract(JSON.stringify(value), thread, config, NOW), /^Error: invalid_plan$/);
+  assert.equal(p.extract({ ...answer(), reason: "ambiguous" }, thread, config, NOW).planned.length, 1);
+  f.options.plan = answer([{ ...item, cancelled: true }]);
+  assert.equal((await f.engine().run()).error, "invalid_plan");
+  assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+});
+
 test("date-only deadlines use native all-day exclusive dates; missing meeting duration is visibly inferred", async t => {
   const f = fixture(t), thread = await new (require("../prototype/ai-reply/calendar/gmail.cjs").Mailbox)(f.google, config).thread("t1");
   const allDay = p.extract(answer([occurrence({ kind: "deadline", start: "2026-11-05", end: "2026-11-06" })]), thread, config, NOW).planned[0];

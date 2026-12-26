@@ -58,12 +58,23 @@ function prompt(thread, config, now) {
     `Records (oldest first): ${JSON.stringify(thread.messages.map(m => ({ messageId: m.id, date: m.date, sender: m.sender, subject: m.subject, activeText: m.active, activeUrls: m.urls })))}`
   ].join("\n\n");
 }
+function checkFields(value, spec) {
+  assert(value && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).every(key => Object.hasOwn(spec.properties, key)));
+}
 function extract(value, thread, config, now) {
   if (typeof value === "string") { try { value = JSON.parse(value); } catch { throw new Error("invalid_plan"); } }
   assert(value?.complete === true && value.latestMessageId === thread.messages.at(-1)?.id && Array.isArray(value.occurrences));
+  // Plain JSON providers can return extra fields such as a cancellation flag
+  // that would otherwise be ignored when constructing a confirmed event.
+  const spec = schema(thread), occurrenceSpec = spec.properties.occurrences.items;
+  checkFields(value, spec);
+  // Earlier confirmed plans omitted the hold reason.
+  if (Object.hasOwn(value, "reason")) assert(HOLD.has(value.reason));
   if (value.status === "hold") { assert(HOLD.has(value.reason) && value.occurrences.length === 0); return { hold: value.reason }; }
   assert(value.status === "confirmed" && value.occurrences.length > 0); assert(value.occurrences.length <= 20, "too_large");
   const planned = value.occurrences.map(item => {
+    checkFields(item, occurrenceSpec);
     assert(["event", "deadline", "action", "follow_up"].includes(item.kind));
     const title = text(item.title, 200); assert(title);
     assert(typeof item.timezone === "string");
@@ -74,7 +85,12 @@ function extract(value, thread, config, now) {
     const end = allDay ? date(item.end) : inferredEnd ? new Date(Date.parse(start) + 3600000).toISOString() : instant(item.end);
     assert(end > start);
     assert(Array.isArray(item.evidence) && item.evidence.length > 0 && item.evidence.length <= 10);
-    const evidence = item.evidence.map(e => { const source = thread.messages.find(m => m.id === e.messageId); assert(source && typeof e.text === "string" && e.text.trim().length >= 4 && e.text.length <= 1000 && source.active.includes(e.text)); return source; });
+    const evidence = item.evidence.map(e => {
+      checkFields(e, occurrenceSpec.properties.evidence.items);
+      const source = thread.messages.find(m => m.id === e.messageId);
+      assert(source && typeof e.text === "string" && e.text.trim().length >= 4 && e.text.length <= 1000 && source.active.includes(e.text));
+      return source;
+    });
     const links = key => { assert(Array.isArray(item[key]) && item[key].length <= 20); return [...new Set(item[key].map(url => { assert(typeof url === "string" && evidence.some(m => m.urls.includes(url))); return url; }))]; };
     const joinUrls = links("joinUrls"), eventUrls = links("eventUrls"), location = text(item.location, 300);
     const description = [text(item.summary, 600), text(item.instructions, 1000), inferredEnd ? "終了時刻は開始から60分として補完。" : "", ...joinUrls.map(u => `参加URL：${u}`), ...eventUrls.map(u => `イベントURL：${u}`)].filter(Boolean).join("\n\n");
