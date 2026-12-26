@@ -214,10 +214,16 @@
         } else review();
       });
       const copy = button("copy", async () => {
-        if (!current()) return;
+        if (copy.disabled || preview?.root !== panel || !current()) return;
+        copy.disabled = true;
+        const previousStatus = status.textContent;
+        let copied = true;
         try { await navigator.clipboard.writeText(proposal); }
-        catch { status.textContent = errorText("copy_failed"); return; }
-        if (current()) status.textContent = t("copied");
+        catch { copied = false; }
+        copy.disabled = false;
+        if (preview?.root === panel && current() && status.textContent === previousStatus) {
+          status.textContent = copied ? t("copied") : errorText("copy_failed");
+        }
       });
       const close = button("close", () => { dismiss(); status.textContent = ""; render(); });
       actions.append(apply, copy, close);

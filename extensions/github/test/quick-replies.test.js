@@ -901,6 +901,33 @@ test("Comment AI keeps oversized drafts and polish proposals available to copy w
   assert.ok(find(root(), "Apply").hidden);
 });
 
+test("Comment AI keeps late clipboard results from overwriting later actions", async () => {
+  for (const action of ["close", "apply", "edit", "regenerate"]) {
+    const runtime = createCommentAiRuntime();
+    await runtime.flush();
+    runtime.compose("Original");
+    runtime.click("Polish comment");
+    runtime.requests[0].respond({ ok: true, body: "Proposed" });
+    await runtime.flush();
+    const pending = Promise.withResolvers();
+    let writes = 0;
+    runtime.context.navigator.clipboard.writeText = () => { writes++; return pending.promise; };
+    runtime.click("Copy");
+    runtime.click("Copy");
+    assert.equal(writes, 1);
+    if (action === "close") runtime.click("Close");
+    if (action === "apply") runtime.click("Apply");
+    if (action === "edit") runtime.compose("Edited");
+    if (action === "regenerate") runtime.click("Polish comment");
+    const status = runtime.status();
+    if (action === "apply" || action === "regenerate") pending.reject(new Error("denied"));
+    else pending.resolve();
+    await runtime.flush();
+    assert.equal(runtime.status(), status, action);
+    if (action === "edit") assert.equal(runtime.find(runtime.root(), "Copy").disabled, false);
+  }
+});
+
 test("Comment AI previews the polish, protects edits and composition, and cancels on detach", async () => {
   const runtime = createCommentAiRuntime();
   await runtime.flush();
