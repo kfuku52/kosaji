@@ -90,6 +90,32 @@ test("maps malformed and oversized Local API payloads to safe item-data errors",
   }), { code: "INVALID_ITEM_DATA" });
 });
 
+test("expired Zotero item headers and late body callbacks cannot populate a citation after sleep", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const phase of ["before", "headers", "body"]) {
+    let requests = 0, reads = 0, cancelled = 0;
+    await assert.rejects(fetchExactItem(selection, {
+      timeoutMs: phase === "before" ? 0 : 5000,
+      fetch: async () => {
+        requests++;
+        if (phase === "headers") t.mock.timers.tick(5000);
+        return {
+          ok: true, status: 200, headers: new Headers({ "x-zotero-version": "9.0.6" }),
+          body: { cancel() { cancelled++; } },
+          async text() {
+            reads++;
+            if (phase === "body") t.mock.timers.tick(5000);
+            return JSON.stringify({ key: selection.itemKey, library: { id: 123456 }, csljson: [{ id: 5 }] });
+          },
+        };
+      },
+    }), { code: "ZOTERO_TIMEOUT" });
+    assert.equal(requests, phase === "before" ? 0 : 1);
+    assert.equal(reads, phase === "body" ? 1 : 0);
+    assert.equal(cancelled, phase === "headers" ? 1 : 0);
+  }
+});
+
 test("bounds an unresponsive Local API request", async () => {
   await assert.rejects(fetchExactItem(selection, {
     timeoutMs: 5,

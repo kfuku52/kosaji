@@ -2,6 +2,23 @@ import { KosajiError, invariant } from "./errors.js";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+export function zoteroDeadline(timeoutMs, parent) {
+  invariant(Number.isInteger(timeoutMs) && timeoutMs >= 0 && timeoutMs <= 2_147_483_647,
+    "INVALID_DEADLINE", "The Zotero request timeout is invalid.");
+  const controller = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
+  const expiresAt = Date.now() + timeoutMs;
+  // Keep an otherwise idle Node process alive through cleanup. After sleep,
+  // the next response may run before the timer callback.
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return {
+    signal,
+    expired: () => signal.aborted || Date.now() >= expiresAt,
+    abort: () => controller.abort(),
+    clear: () => clearTimeout(timer),
+  };
+}
+
 export async function withZoteroSignal(action, signal) {
   const timeout = () => new KosajiError("ZOTERO_TIMEOUT", "Zotero request timed out.");
   if (signal.aborted) throw timeout();

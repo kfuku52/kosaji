@@ -1,6 +1,6 @@
 import { KosajiError, invariant } from "./errors.js";
 import { isUnicodeText } from "./validate.js";
-import { cancelBody, readZoteroJson, withZoteroSignal } from "./zotero-response.js";
+import { cancelBody, readZoteroJson, withZoteroSignal, zoteroDeadline } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
 
@@ -23,22 +23,22 @@ export async function fetchExactItem(selection, options = {}) {
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
   const request = options.fetch ?? globalThis.fetch;
   const url = new URL(`${baseUrl}${localApiItemPath(selection.library, selection.itemKey)}`);
-  const timeoutController = new AbortController();
-  // AbortSignal.timeout() does not keep Node's event loop alive, so an otherwise
-  // idle request can exit before its timeout fires. A referenced timer makes the
-  // bound reliable in the companion app, tests, and command-line callers.
-  const timeoutId = setTimeout(() => timeoutController.abort(), options.timeoutMs ?? 10_000);
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, timeoutController.signal])
-    : timeoutController.signal;
+  const deadline = zoteroDeadline(options.timeoutMs ?? 10_000, options.signal);
+  const { signal } = deadline;
+  const timeout = () => new KosajiError("ZOTERO_TIMEOUT", "Zotero Desktop Local API timed out.");
   let value;
   let zoteroVersion;
   try {
+    if (deadline.expired()) throw timeout();
     const response = await withZoteroSignal(() => request(url, {
       headers: { "Zotero-API-Version": "3" },
       redirect: "manual",
       signal,
     }), signal);
+    if (deadline.expired()) {
+      cancelBody(response.body);
+      throw timeout();
+    }
     if (!response.ok) cancelBody(response.body);
     if (response.status === 404) {
       throw new KosajiError("ITEM_NOT_FOUND", "The exact Zotero item key was not found.");
@@ -54,16 +54,16 @@ export async function fetchExactItem(selection, options = {}) {
       oversized: "Zotero returned oversized item data.",
       invalidJson: "Zotero returned invalid JSON.",
     });
+    if (deadline.expired()) throw timeout();
   } catch (error) {
     if (options.signal?.aborted) throw new KosajiError("CANCELLED", "The local request was cancelled.");
-    if (timeoutController.signal.aborted) {
-      throw new KosajiError("ZOTERO_TIMEOUT", "Zotero Desktop Local API timed out.");
-    }
-    timeoutController.abort();
+    const expired = deadline.expired();
+    deadline.abort();
+    if (expired) throw timeout();
     if (error instanceof KosajiError) throw error;
     throw new KosajiError("ZOTERO_UNAVAILABLE", "Zotero Desktop Local API is unavailable.");
   } finally {
-    clearTimeout(timeoutId);
+    deadline.clear();
   }
   invariant(value && typeof value === "object" && !Array.isArray(value), "INVALID_ITEM_DATA", "Zotero returned invalid item data.");
   invariant(value.key === selection.itemKey && (value.data?.key === undefined || value.data.key === selection.itemKey),

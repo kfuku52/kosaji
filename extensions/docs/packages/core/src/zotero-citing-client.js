@@ -1,6 +1,6 @@
 import { KosajiError, invariant } from "./errors.js";
 import { CLEANUP_TIMEOUT_MS, ZOTERO_CITING_TIMEOUT_MS } from "./request-deadline.js";
-import { cancelBody, readZoteroJson, withZoteroSignal } from "./zotero-response.js";
+import { cancelBody, readZoteroJson, withZoteroSignal, zoteroDeadline } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/connector/document";
 const COMMANDS = new Set(["addEditBibliography", "refresh", "setDocPrefs"]);
@@ -31,22 +31,6 @@ const PROCESSOR_COMMANDS = new Set([
 const MAX_STEPS = 4096;
 const MAX_CLEANUP_RESPONSES = 64;
 
-function citingDeadline(timeoutMs, parent) {
-  invariant(Number.isInteger(timeoutMs) && timeoutMs >= 0 && timeoutMs <= 2_147_483_647,
-    "INVALID_DEADLINE", "The Zotero request timeout is invalid.");
-  const controller = new AbortController();
-  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
-  const expiresAt = Date.now() + timeoutMs;
-  // Keep an otherwise idle Node process alive through cleanup. After sleep,
-  // the next response may run before the timer callback.
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  return {
-    signal,
-    expired: () => signal.aborted || Date.now() >= expiresAt,
-    clear: () => clearTimeout(timer),
-  };
-}
-
 export async function runZoteroCitingCommand(command, documentId, adapter, options = {}) {
   invariant(COMMANDS.has(command), "UNKNOWN_ZOTERO_COMMAND", "The Zotero integration command is not allowed.");
   invariant(
@@ -62,7 +46,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   const requiredId = options.requireDocumentId ? documentId : undefined;
   const respond = async (result, signal) =>
     parseProcessorCommand(await postJson(request, `${baseUrl}/respond`, result ?? null, signal), requiredId);
-  const deadline = citingDeadline(options.timeoutMs ?? ZOTERO_CITING_TIMEOUT_MS, options.signal);
+  const deadline = zoteroDeadline(options.timeoutMs ?? ZOTERO_CITING_TIMEOUT_MS, options.signal);
   const { signal } = deadline;
   let pendingCommand;
   let started = false;
@@ -172,7 +156,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
 async function drainTransaction(respond, adapter, failure, pendingCommand, documentId) {
   // This independent cleanup budget also works after the operation expires.
   // Refuse all document mutation commands while draining an invalid workflow.
-  const deadline = citingDeadline(CLEANUP_TIMEOUT_MS);
+  const deadline = zoteroDeadline(CLEANUP_TIMEOUT_MS);
   const { signal } = deadline;
   const errorResult = cleanupError(failure);
   try {
