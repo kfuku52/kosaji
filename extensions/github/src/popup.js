@@ -17,6 +17,7 @@
   let writeInProgress = false;
   let loadRevision = 0;
   let loadTimer = null;
+  let refreshQueued = false;
 
   if (
     !settingsApi ||
@@ -71,16 +72,20 @@
   }
 
   function loadSettings() {
+    if (writeInProgress) {
+      refreshQueued = true;
+      return;
+    }
+    refreshQueued = false;
     const revision = ++loadRevision;
     clearTimeout(loadTimer);
     currentSettings = null;
     let syncResult = null;
     let localResult = null;
     let permissionResult = null;
+    if (!retryLoad.hidden) clearError();
     retryLoad.hidden = true;
     setDisabled(true);
-    popupStatus.textContent = "";
-    popupStatus.classList.remove("is-error");
     const statuses = [timelineStatus, autoScrollStatus, attachmentFilenameStatus];
     for (const status of statuses) status.textContent = t("status_loading_settings", "Loading settings...");
 
@@ -128,6 +133,29 @@
     }
   }
 
+  function clearError() {
+    popupStatus.textContent = "";
+    popupStatus.classList.remove("is-error");
+  }
+
+  function finishRefresh() {
+    if (!writeInProgress && refreshQueued) loadSettings();
+  }
+
+  function watchSettings() {
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if ((area === "sync" && settingsApi.hasSyncSettingChange(changes)) ||
+          (area === "local" && changes?.[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY])) {
+        loadSettings();
+      }
+    });
+    const checkAccess = details => {
+      if (details?.permissions?.includes("downloads")) loadSettings();
+    };
+    chrome.permissions?.onAdded?.addListener(checkAccess);
+    chrome.permissions?.onRemoved?.addListener(checkAccess);
+  }
+
   function saveBooleanSetting(
     settingName,
     checkbox,
@@ -167,16 +195,17 @@
           if (onFailed) {
             onFailed();
           }
+          finishRefresh();
           return;
         }
 
         currentSettings = next;
-        popupStatus.textContent = "";
-        popupStatus.classList.remove("is-error");
+        clearError();
         render();
         if (onSaved) {
           onSaved();
         }
+        finishRefresh();
       });
     } catch (_error) {
       writeInProgress = false;
@@ -186,6 +215,7 @@
       if (onFailed) {
         onFailed();
       }
+      finishRefresh();
     }
   }
 
@@ -210,6 +240,7 @@
           "The feature is off, but Chrome could not remove the download permission."
         ));
       }
+      finishRefresh();
     });
   }
 
@@ -237,6 +268,7 @@
             "status_download_permission_denied",
             "Download permission was not granted."
           ));
+          finishRefresh();
           return;
         }
         attachmentFilenameCheckbox.checked = true;
@@ -272,5 +304,10 @@
     }
   });
 
+  try {
+    watchSettings();
+  } catch (_error) {
+    // The popup can still load on demand when live updates are unavailable.
+  }
   loadSettings();
 })();

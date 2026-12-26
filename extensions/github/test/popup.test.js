@@ -28,6 +28,8 @@ function loadPopup({
   const permissionRequests = [];
   const permissionRemovals = [];
   const timers = new Set();
+  const events = {};
+  const eventFor = name => ({ addListener(handler) { events[name] = handler; } });
   let permissionState = permissionGranted;
   const elements = Object.fromEntries([
     "timeline-enabled",
@@ -49,6 +51,8 @@ function loadPopup({
     clearTimeout(callback) { timers.delete(callback); },
     chrome: {
       permissions: {
+        onAdded: eventFor("granted"),
+        onRemoved: eventFor("revoked"),
         contains(_details, callback) {
           callback(permissionState);
         },
@@ -70,6 +74,7 @@ function loadPopup({
         openOptionsPage() {}
       },
       storage: {
+        onChanged: eventFor("changed"),
         local: {
           get(key, callback) {
             callback({ [key]: attachmentEnabled });
@@ -116,7 +121,7 @@ function loadPopup({
   runSource("src/settings.js", context);
   runSource("src/download-permission.js", context);
   runSource("src/popup.js", context);
-  return { context, elements, permissionRemovals, permissionRequests, writes, timers };
+  return { context, elements, permissionRemovals, permissionRequests, writes, timers, events };
 }
 
 test("popup retries a failed settings load without enabling controls with defaults", () => {
@@ -292,4 +297,59 @@ test("popup updates only the changed synchronized setting", () => {
     runtime.writes[0].value[api.SYNC_STORAGE_KEYS.timelineLoaderEnabled],
     true
   );
+});
+
+test("popup follows external timeline, local and permission changes without writing", () => {
+  const { elements, context, events, writes } = loadPopup();
+  const { storage, permissions } = context.chrome;
+  const api = context.KosajiGithubSettings;
+  const timeline = api.SYNC_STORAGE_KEYS.timelineLoaderEnabled;
+  let reads = 0;
+  storage.sync.get = (_keys, done) => { reads++; done({ [timeline]: true }); };
+  events.changed({ unrelated: {} }, "sync");
+  events.changed({ [timeline]: {} }, "session");
+  events.granted({ permissions: ["nativeMessaging"] });
+  assert.equal(reads, 0);
+  events.changed({ [timeline]: { newValue: true } }, "sync");
+  assert.equal(elements["timeline-enabled"].checked, true);
+  const checkbox = elements["attachment-filename-enabled"];
+  storage.local.get = (key, done) => done({ [key]: true });
+  events.changed({ [api.ATTACHMENT_FILENAME_STORAGE_KEY]: { newValue: true } }, "local");
+  assert.equal(checkbox.checked, false);
+  permissions.contains = (_details, done) => done(true);
+  events.granted({ permissions: ["downloads"] });
+  assert.equal(checkbox.checked, true);
+  permissions.contains = (_details, done) => done(false);
+  events.revoked({ permissions: ["downloads"] });
+  assert.equal(checkbox.checked, false);
+  assert.equal(writes.length, 0);
+});
+
+test("popup ignores a superseded refresh and reconciles changes after an in-flight save", () => {
+  const { elements, context, events } = loadPopup();
+  const { sync } = context.chrome.storage;
+  const keys = context.KosajiGithubSettings.SYNC_STORAGE_KEYS;
+  const change = { [keys.autoScrollToLatestEnabled]: { newValue: true } };
+  const reads = [];
+  sync.get = (_keys, done) => reads.push(done);
+  events.changed(change, "sync");
+  events.changed(change, "sync");
+  reads[1]({ [keys.autoScrollToLatestEnabled]: true });
+  reads[0]({});
+  assert.equal(elements["auto-scroll-enabled"].checked, true);
+  let finish;
+  sync.set = (_values, done) => { finish = done; };
+  const toggle = elements["timeline-enabled"];
+  toggle.checked = true;
+  toggle.listeners.change();
+  events.changed(change, "sync");
+  events.changed(change, "sync");
+  assert.equal(toggle.disabled, true);
+  assert.equal(reads.length, 2);
+  finish();
+  assert.equal(reads.length, 3);
+  reads[2]({ [keys.timelineLoaderEnabled]: true, [keys.autoScrollToLatestEnabled]: false });
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.checked, true);
+  assert.equal(elements["auto-scroll-enabled"].checked, false);
 });
