@@ -10,7 +10,8 @@
       const fail = expired => reject(missingReply(message.type, expired));
       if (Number.isFinite(deadline)) timer = setTimeout(() => fail(true), timeoutMs);
       try {
-        chrome.runtime.sendMessage(message, response => {
+        const opensTab = ["kosaji.openNow", "kosaji.openChoice", "kosaji.testZoom"].includes(message.type);
+        chrome.runtime.sendMessage(opensTab ? { ...message, launchDeadlineMs: deadline } : message, response => {
           const runtimeError = chrome.runtime.lastError;
           if (Date.now() >= deadline) fail(true);
           else if (runtimeError || typeof response?.ok !== "boolean") fail(false);

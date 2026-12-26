@@ -1007,7 +1007,15 @@ function checkLaunchConnection() {
   }
 }
 
-async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings, choice } = {}) {
+function checkLaunchDeadline(deadline) {
+  if (deadline !== undefined && (!Number.isSafeInteger(deadline) || Date.now() >= deadline)) {
+    throw CalendarApi.codedError("LAUNCH_CANCELLED", message(
+      "launch_expired", "The request expired before opening a tab. Check your schedule and try again."
+    ));
+  }
+}
+
+async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings, choice, launchDeadlineMs } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
     await finishRecord(state, record, "blocked_url", false);
@@ -1050,6 +1058,7 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   }
   try {
     checkLaunchConnection();
+    checkLaunchDeadline(launchDeadlineMs);
     if (choice && pendingChoiceIsExpired(choice, Date.now())) throw choiceNotFound();
     if (manual && Date.now() >= record.endMs) throw meetingChangedError();
     const tab = await chrome.tabs.create({ url, active: true });
@@ -1144,6 +1153,9 @@ function message(key, fallback, substitutions) {
 
 async function routeMessage(request) {
   const type = request && request.type;
+  if (type === "kosaji.openNow" || type === "kosaji.openChoice" || type === "kosaji.testZoom") {
+    checkLaunchDeadline(request.launchDeadlineMs);
+  }
   if (type === "kosaji.getDashboard") {
     return getDashboard({ cachedOnly: request.cachedOnly === true });
   }
@@ -1267,7 +1279,7 @@ async function openNow(request) {
     throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
   }
   const freshRecord = await recheckManualRecord(state, record, settings, false, request);
-  await openSelectedMeeting(state, freshRecord, "manual");
+  await openSelectedMeeting(state, freshRecord, "manual", request.launchDeadlineMs);
 }
 
 function matchesDisplayedMeeting(event, { expectedTitle, expectedMeetingUrl, expectedEndMs }) {
@@ -1517,10 +1529,11 @@ async function openChoice(request) {
     ));
   }
   const freshRecord = await recheckManualRecord(state, record, settings, true, request);
-  await openSelectedMeeting(state, freshRecord, "manual_choice");
+  await openSelectedMeeting(state, freshRecord, "manual_choice", request.launchDeadlineMs);
 }
 
-async function openSelectedMeeting(state, record, source) {
+async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
+  checkLaunchDeadline(launchDeadlineMs);
   const key = record.key;
   const rollbackState = {
     diagnostics: [...state.diagnostics],
@@ -1543,6 +1556,7 @@ async function openSelectedMeeting(state, record, source) {
   let committed = false;
   try {
     await openMeetingRecord(state, record, source, {
+      launchDeadlineMs,
       choice: source === "manual_choice" ? choice : null,
       onCommitted: () => { committed = true; }
     });

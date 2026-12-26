@@ -773,6 +773,37 @@ test("claim-storage latency cannot extend an automatic launch deadline", async (
   assert.equal(Object.keys((await harness.getState()).launchClaims).length, 0);
 });
 
+test("overdue popup and chooser requests cannot open tabs after queueing or saving a launch claim", async () => {
+  for (const choose of [false, true]) {
+    const first = futureEvent();
+    const second = { ...first, id: "event-2" };
+    const options = { nowMs: Date.now(), listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } };
+    const harness = await createHarness(options);
+    const record = Object.values((await harness.getState()).scheduled).find(item => item.eventId === first.id);
+    if (choose) await harness.fireAlarm(record.alarmName);
+    const before = await harness.getState();
+    const action = choose
+      ? { type: "kosaji.openChoice", key: record.key, choiceId: String(record.startMs) }
+      : { type: "kosaji.openNow", eventId: first.id, startMs: record.startMs };
+    const checks = harness.getEventCalls.length;
+    for (const launchDeadlineMs of [options.nowMs, null, String(options.nowMs + 60_000)]) {
+      assert.equal((await harness.send({ ...action, launchDeadlineMs })).code, "LAUNCH_CANCELLED");
+      assert.equal((await harness.send({ type: "kosaji.testZoom", launchDeadlineMs })).code, "LAUNCH_CANCELLED");
+    }
+    assert.equal(harness.getEventCalls.length, checks);
+    const launchDeadlineMs = options.nowMs + 60_000;
+    options.onClaimSave = () => { options.nowMs = launchDeadlineMs; };
+    assert.equal((await harness.send({ ...action, launchDeadlineMs })).code, "LAUNCH_CANCELLED");
+    assert.equal(harness.tabs.length, 0);
+    const after = await harness.getState();
+    for (const key of ["launchClaims", "openedKeys", "skippedKeys", "pendingChoices", "scheduled"]) {
+      assert.deepEqual(after[key], before[key], key);
+    }
+    assert.equal((await harness.send({ ...action, launchDeadlineMs: options.nowMs + 60_000 })).ok, true);
+    assert.equal(harness.tabs.length, 1);
+  }
+});
+
 test("a manual meeting ending while its launch claim is saved leaves other choices and alarms intact", async () => {
   for (const choose of [false, true]) {
     const first = futureEvent();
