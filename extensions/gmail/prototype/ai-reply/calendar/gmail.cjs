@@ -24,13 +24,21 @@ class Mailbox {
     return threads;
   }
   async thread(id) {
-    p.assert(p.IDS.test(id));
+    p.assert(typeof id === "string" && p.IDS.test(id), "invalid_request");
     const data = await this.google.call("GET", `${this.root}/threads/${encodeURIComponent(id)}`, { format: "full" });
-    p.assert(data.id === id && Array.isArray(data.messages) && data.messages.length <= 100, "too_large");
-    const messages = []; let total = 0;
+    p.assert(data?.id === id && Array.isArray(data.messages), "invalid_source");
+    p.assert(data.messages.length <= 100, "too_large");
+    const messages = [], ids = new Set(); let total = 0;
     for (const message of data.messages) {
+      // Check uniqueness before filtering. A second copy under a different
+      // label could otherwise hide a draft or a revoked registration.
+      p.assert(typeof message?.id === "string" && p.IDS.test(message.id) && message.threadId === id && !ids.has(message.id), "invalid_source");
+      ids.add(message.id);
+      p.assert(message.labelIds === undefined || (Array.isArray(message.labelIds)
+        && message.labelIds.every(label => typeof label === "string" && label.length)), "invalid_source");
       if (message.labelIds?.some(label => ["DRAFT", "SPAM", "TRASH"].includes(label))) continue;
-      p.assert(p.IDS.test(message.id) && message.threadId === id && Number.isFinite(Number(message.internalDate)));
+      p.assert(typeof message.internalDate === "string" && /^-?\d{1,16}$/.test(message.internalDate)
+        && Number.isFinite(new Date(Number(message.internalDate)).getTime()) && message.payload, "invalid_source");
       const plain = [], html = [];
       const visit = async (part, depth = 0) => {
         if (!part) return;

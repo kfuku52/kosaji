@@ -378,6 +378,41 @@ test("Gmail MIME reads preserve active HTML targets, exclude quoted URLs/drafts 
   const thread = await box.thread("t1"); assert.equal(thread.messages.length, 1); assert.match(thread.messages[0].active, /Confirmed/); assert.deepEqual(thread.messages[0].urls, ["https://join.example.test/?x=1&pwd=secret)"]);
   assert.equal(box.authorized(thread, ["m1"]), true); assert.equal(p.decodeEntities("&#65;&#x42;&quot;&apos;&lt;&gt;"), 'AB"\'<>');
 });
+function changeThreadResponse(f, change) {
+  const call = f.google.call;
+  f.google.call = async (...args) => {
+    const response = await call(...args);
+    if (args[1].endsWith("/threads/t1")) change(response.messages, f.stats().reads);
+    return response;
+  };
+}
+
+test("ambiguous Gmail message identities, labels or chronology block registration before AI", async t => {
+  for (const patch of [
+    { id: "m1" }, { id: ["m2"] }, { id: 2 }, { id: null }, { threadId: "other" },
+    { internalDate: null }, { internalDate: "" }, { internalDate: "1.5" }, { internalDate: "1e4" },
+    { internalDate: "8640000000000001" }, { labelIds: "DRAFT" }, { labelIds: [null] }, { payload: null }
+  ]) {
+    const f = fixture(t);
+    changeThreadResponse(f, messages => messages.push({ ...messages[0], id: "m2", labelIds: [], ...patch }));
+    assert.equal((await f.engine().run()).error, "invalid_source", JSON.stringify(patch));
+    assert.equal(f.stats().aiCalls, 0);
+    assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+    assert.deepEqual(f.stats().labels, ["request"]);
+  }
+  assert.match(protocol.REASONS.invalid_source, /Gmail/);
+});
+
+test("a conflicting message identity on the pre-write reread cannot advance a registration", async t => {
+  const f = fixture(t);
+  changeThreadResponse(f, (messages, reads) => {
+    if (reads > 1) messages.push({ ...messages[0], labelIds: ["DRAFT"] });
+  });
+  assert.equal((await f.engine().run()).error, "invalid_source");
+  assert.equal(f.stats().aiCalls, 1);
+  assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+});
+
 test("thread reconstruction orders every message and treats newer unlabeled replies as source changes", async () => {
   const { Mailbox } = require("../prototype/ai-reply/calendar/gmail.cjs"); let newer = "The original date is cancelled.";
   const message = (id, time, body, labels) => ({ id, threadId: "t1", internalDate: String(time), labelIds: labels, payload: { mimeType: "text/plain", headers: [], body: { data: Buffer.from(body).toString("base64url") } } });
