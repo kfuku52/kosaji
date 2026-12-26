@@ -216,6 +216,34 @@ test("explicit Cancel is a terminal non-success, but No and unchanged refresh ar
     { fetch: async () => response(commands.shift()) })).completed, true);
 });
 
+test("malformed or foreign Zotero controls cannot open prompts or close the current document", async () => {
+  for (const [command, args] of [
+    ["Document.displayAlert", [documentId, "Synthetic", 0, 2, "unexpected"]],
+    ["Document.displayAlert", ["OtherDocumentId", "Synthetic", 0, 2]],
+    ["Document.displayAlert", [documentId, "Synthetic", 2, 4]],
+    ["Document.displayAlert", [documentId, "Synthetic", "0", 2]],
+    ["Document.activate", [documentId, "extra"]],
+    ["Document.activate", ["OtherDocumentId"]],
+    ["Document.complete", ["OtherDocumentId"]],
+    ["Document.complete", [documentId, true]],
+  ]) {
+    let calls = 0, posts = 0;
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => { calls++; return 1; }, {
+      fetch: async () => response(++posts === 1 ? { command, arguments: args } : { command: "Document.complete", arguments: [documentId] }),
+    }), error => error.code === "INVALID_ZOTERO_PROTOCOL" && error.details?.zoteroCleanupIncomplete === true);
+    assert.equal(calls, 0);
+    assert.equal(posts, 1);
+  }
+});
+
+test("an unprefixed alert whose message matches the document ID still respects Cancel", async () => {
+  const commands = [{ command: "Document.displayAlert", arguments: [documentId, 1, 1] },
+    { command: "Document.complete", arguments: [] }];
+  const outcome = await runZoteroCitingCommand("refresh", documentId, async () => 0,
+    { fetch: async () => response(commands.shift()) });
+  assert.equal(outcome.outcome, "cancelled");
+});
+
 test("Cancel and STOP allow only passive native cleanup after the user's answer", async () => {
   for (const [icon, buttons, choice] of [[2, 1, 0], [1, 3, 0], [0, 2, 1], [0, 0, 1]]) {
     const commands = [

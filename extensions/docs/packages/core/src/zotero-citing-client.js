@@ -57,19 +57,20 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
     pendingCommand = parseProcessorCommand(initial);
     for (let step = 0; step < MAX_STEPS; step += 1) {
       const parsed = pendingCommand;
+      const alert = parsed.command === "Document.displayAlert";
+      const alertArgs = alert ? validatedAlertArguments(parsed.arguments, documentId) : undefined;
+      if ((alert && !alertArgs) || (["Document.activate", "Document.complete"].includes(parsed.command)
+        && !validDocumentArguments(parsed.arguments, documentId))) {
+        if (adapterFailure) throw adapterCommandFailure(adapterFailure, adapterFailureCommand);
+        throw new KosajiError("INVALID_ZOTERO_PROTOCOL", "Zotero returned invalid document control arguments.");
+      }
       // Receiving complete releases the native transaction. Never respond to
       // it, including when cancellation or local cleanup fails at this point.
       if (parsed.command === "Document.complete") cleanupHandled = true;
       if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
       invariant(PROCESSOR_COMMANDS.has(parsed.command), "UNSUPPORTED_ZOTERO_COMMAND", `Zotero requested unsupported command ${parsed.command}.`);
-      const alertArgs = parsed.arguments[0] === documentId ? parsed.arguments.slice(1) : parsed.arguments;
-      const alert = parsed.command === "Document.displayAlert" && alertArgs.length === 3;
-      const stop = alert && alertArgs[1] === 0;
+      const stop = alertArgs?.[1] === 0;
       let cancelled = false;
-      if (adapterFailure && parsed.command === "Document.activate"
-        && !cleanupDocumentArguments(parsed.arguments, documentId)) {
-        throw adapterCommandFailure(adapterFailure, adapterFailureCommand);
-      }
       let result;
       try {
         if (adapterFailure && !["Document.displayAlert", "Document.complete"].includes(parsed.command)) {
@@ -83,15 +84,14 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           result = await withZoteroSignal(() => adapter(parsed.command, parsed.arguments), signal);
           if (parsed.command === "Field.setText") regenerated = true;
         }
-        cancelled = alert && [1, 3].includes(alertArgs[2]) && result === 0;
+        cancelled = [1, 3].includes(alertArgs?.[2]) && result === 0;
       } catch (error) {
         if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
         if (!adapterFailure) {
           adapterFailure = error;
           adapterFailureCommand = parsed.command;
         }
-        const alertChoice = parsed.command === "Document.displayAlert"
-          ? cleanupAlertChoice(parsed.arguments, documentId) : undefined;
+        const alertChoice = cleanupAlertChoice(alertArgs);
         result = alertChoice ?? {
           error: typeof error?.code === "string" ? error.code : "KOSAJI_ADAPTER_ERROR",
           message: typeof error?.message === "string" ? error.message : "Kosaji document adapter failed.",
@@ -154,7 +154,7 @@ async function drainTransaction(request, baseUrl, adapter, failure, pendingComma
     for (let step = 0; step < 64; step++) {
       if (!pending) break; // Transport/JSON uncertainty does not prove ownership.
       if (pending.command === "Document.complete") {
-        if (!cleanupDocumentArguments(pending.arguments, documentId)) break;
+        if (!validDocumentArguments(pending.arguments, documentId)) break;
         try {
           const result = await withZoteroSignal(() => adapter(pending.command, pending.arguments), signal);
           if (!result?.error) return step + 1;
@@ -168,10 +168,10 @@ async function drainTransaction(request, baseUrl, adapter, failure, pendingComma
       }
       let result = errorResult;
       if (pending.command === "Document.activate") {
-        if (!cleanupDocumentArguments(pending.arguments, documentId)) break;
+        if (!validDocumentArguments(pending.arguments, documentId)) break;
         result = null;
       } else if (pending.command === "Document.displayAlert") {
-        const choice = cleanupAlertChoice(pending.arguments, documentId);
+        const choice = cleanupAlertChoice(validatedAlertArguments(pending.arguments, documentId));
         if (choice === undefined) break;
         result = choice;
       } else if (/^(Document|Field)\./.test(pending.command)
@@ -204,16 +204,21 @@ function adapterCommandFailure(failure, command) {
   );
 }
 
-function cleanupDocumentArguments(args, documentId) {
+function validDocumentArguments(args, documentId) {
   return args.length === 0 || (args.length === 1 && args[0] === documentId);
 }
 
-function cleanupAlertChoice(argumentsValue, documentId) {
+function validatedAlertArguments(argumentsValue, documentId) {
   const args = argumentsValue.length === 4 && argumentsValue[0] === documentId
     ? argumentsValue.slice(1) : argumentsValue;
   if (args.length !== 3 || typeof args[0] !== "string" || args[0].length === 0 || args[0].length > 64 * 1024
     || !Number.isInteger(args[1]) || args[1] < 0 || args[1] > 2
     || !Number.isInteger(args[2]) || args[2] < 0 || args[2] > 3) return undefined;
+  return args;
+}
+
+function cleanupAlertChoice(args) {
+  if (!args) return undefined;
   // Published button values: OK-only -> OK; all other sets -> Cancel or No.
   // Cleanup never accepts a Yes action or opens another interactive dialog.
   return args[2] === 0 ? 1 : 0;

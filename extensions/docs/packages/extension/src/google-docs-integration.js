@@ -105,6 +105,9 @@ export class GoogleDocsIntegration {
     // documentID returned by Application.getActiveDocument; the published
     // parameter tables omit it (docs/PROVENANCE.md, live observation).
     const args = documentCommandArguments(rawArgs, context.documentId);
+    if ((command === "Document.activate" || command === "Document.complete") && args.length !== 0) {
+      throw codedError("INVALID_ZOTERO_COMMAND", "Unexpected Zotero document control arguments.");
+    }
     if (command === "Document.activate") return this.activate();
     if (command === "Document.displayAlert") return this.displayAlert(args);
     if (command === "Document.canInsertField") return this.canInsertField();
@@ -147,7 +150,7 @@ export class GoogleDocsIntegration {
   }
 
   async displayAlert(args) {
-    if (args.length < 3) {
+    if (args.length !== 3) {
       throw codedError("INVALID_ZOTERO_COMMAND", "Zotero alert arguments are invalid.");
     }
     const dialogText = exactString(args[0], "alert text", 64 * 1024);

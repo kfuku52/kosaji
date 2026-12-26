@@ -884,6 +884,15 @@ test("identical field code preserves persisted ranges and the cached snapshot", 
   assert.equal(reads, 3, "a real code change invalidates the cached revision");
 });
 
+test("surplus Zotero control arguments cannot activate a prompt or end a pinned session", async () => {
+  const { adapter, harness } = integration();
+  for (const [command, args] of [["Document.displayAlert", ["Confirm?", 2, 3]], ["Document.complete", []], ["Document.activate", []]]) {
+    await assert.rejects(adapter.execute(command, [documentId, ...args, "extra"]), { code: "INVALID_ZOTERO_COMMAND" });
+    assert.deepEqual(harness.focusCalls, []);
+    assert.equal((await adapter.activeDocument()).documentID, documentId);
+  }
+});
+
 test("displays Zotero alerts and returns the exact selected button index", async () => {
   const { adapter, harness } = integration();
   await adapter.execute("Document.activate", [documentId]);
