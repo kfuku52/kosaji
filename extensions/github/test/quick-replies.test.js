@@ -212,12 +212,12 @@ function createRuntime(storageValues = {}, language = "en", loadToolbar = true) 
   runSource("src/quick-replies-core.js", context);
   if (loadToolbar) runSource("src/quick-replies.js", context);
 
-  function runTimers() {
+  function runTimers(maxDelay = Infinity) {
     let ran;
     do {
       ran = false;
       for (const timer of timers) {
-        if (!timer.cleared && !timer.ran) {
+        if (!timer.cleared && !timer.ran && timer.delay <= maxDelay) {
           timer.ran = true;
           timer.callback();
           ran = true;
@@ -758,7 +758,7 @@ test("composer replacement mounts new buttons that edit only the replacement dra
   assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
-function createCommentAiRuntime({ provider = "codex" } = {}) {
+function createCommentAiRuntime({ provider = "codex", getProvider } = {}) {
   const runtime = createRuntime({ kosajiGithubQuickReplyIndex: [] }, "en", false);
   const { context, composer, documentObject, storageListeners } = runtime;
   const messages = [];
@@ -773,7 +773,7 @@ function createCommentAiRuntime({ provider = "codex" } = {}) {
   let hiddenBody = false;
   context.chrome.runtime.sendMessage = message => messages.push(message.type);
   documentObject.createElement = name => Object.assign(new FakeElement(name), { value: "" });
-  context.chrome.storage.local = { get: async () => ({ kosajiGithubCommentAiProvider: provider }) };
+  context.chrome.storage.local = { get: getProvider || (async () => ({ kosajiGithubCommentAiProvider: provider })) };
   context.chrome.runtime.connect = () => {
     const active = {};
     requests.push(active);
@@ -816,7 +816,7 @@ function createCommentAiRuntime({ provider = "codex" } = {}) {
   runSource("src/comment-ai/client.js", context);
   runSource("src/comment-ai/content.js", context);
   runSource("src/quick-replies.js", context);
-  runtime.runTimers();
+  runtime.runTimers(0);
   // Exercise mounting even with no configured Quick Replies.
   const mount = context.KosajiGithubCommentAi.mount;
   const root = () => documentObject.getElementById("kosaji-comment-ai");
@@ -850,6 +850,87 @@ function createCommentAiRuntime({ provider = "codex" } = {}) {
     flush: () => new Promise(setImmediate)
   };
 }
+
+test("Comment AI offers a local settings retry after a failed, invalid or stalled read without changing the draft", async () => {
+  for (const failure of ["rejected", "invalid", "missing reply", "invalid provider"]) {
+    let reads = 0, complete;
+    const ui = createCommentAiRuntime({ getProvider() {
+      reads++;
+      if (reads > 1) return new Promise(resolve => { complete = resolve; });
+      if (failure === "missing reply") return new Promise(() => {});
+      if (failure === "rejected") throw new Error("private");
+      if (failure === "invalid provider") return { kosajiGithubCommentAiProvider: ["codex"] };
+      return null;
+    } });
+    if (failure === "missing reply") ui.runTimers();
+    await ui.flush();
+    assert.match(ui.status(), /Could not read Comment AI settings/, failure);
+    const retry = ui.find(ui.root(), "Retry loading settings");
+    const polish = ui.find(ui.root(), "Polish comment");
+    assert.equal(retry.hidden, false);
+    assert.equal(polish.hidden, true);
+    ui.click("Polish comment");
+    ui.click("Retry loading settings", false);
+    assert.equal(reads, 1);
+    ui.click("Retry loading settings");
+    ui.click("Retry loading settings");
+    assert.equal(reads, 2);
+    assert.equal(retry.disabled, true);
+    ui.compose("editing during retry");
+    complete({ kosajiGithubCommentAiProvider: "claude" });
+    await ui.flush();
+    assert.equal(ui.status(), "");
+    assert.equal(retry.hidden, true);
+    assert.equal(polish.hidden, false);
+    assert.equal(ui.composer.value, "editing during retry");
+    assert.equal(ui.requests.length, 0);
+    ui.click("Polish comment");
+    assert.equal(ui.requests[0].value.provider, "claude");
+  }
+});
+
+test("a newer provider change or disconnection wins over a late settings read", async () => {
+  for (const next of ["copilot", undefined]) {
+    let complete;
+    const ui = createCommentAiRuntime({ getProvider: () => new Promise(resolve => { complete = resolve; }) });
+    ui.selectProvider(next);
+    complete({ kosajiGithubCommentAiProvider: "codex" });
+    await ui.flush();
+    assert.equal(ui.find(ui.root(), "Retry loading settings").hidden, true);
+    ui.click("Polish comment");
+    assert.equal(ui.requests[0]?.value.provider, next);
+  }
+});
+
+test("a delayed Comment AI retry cannot erase newer provider settings, requests or feedback", async () => {
+  for (const reason of ["removed", "connected", "silent"]) {
+    let reads = 0, complete;
+    const ui = createCommentAiRuntime({ getProvider() {
+      if (++reads === 1) return Promise.reject(new Error("unavailable"));
+      return new Promise(resolve => { complete = resolve; });
+    } });
+    await ui.flush();
+    ui.context.chrome.runtime.sendMessage = (_, done) => done({ ok: false });
+    ui.click("Comment AI settings");
+    ui.click("Retry loading settings");
+    if (reason === "silent") ui.runTimers();
+    else ui.selectProvider(reason === "removed" ? undefined : "copilot");
+    await ui.flush();
+    ui.click("Polish comment");
+    complete({ kosajiGithubCommentAiProvider: "codex" });
+    await ui.flush();
+    assert.equal(ui.find(ui.root(), "Retry loading settings").hidden, reason !== "silent");
+    assert.equal(ui.find(ui.root(), "Retry loading settings").disabled, false);
+    assert.ok(ui.find(ui.root(), "Could not open settings."));
+    if (reason === "connected") {
+      assert.equal(ui.requests[0].value.provider, "copilot");
+      assert.equal(ui.requests[0].cancelled, undefined);
+    } else {
+      assert.equal(ui.requests.length, 0);
+      assert.equal(ui.find(ui.root(), "Polish comment").hidden, true);
+    }
+  }
+});
 
 test("Comment AI settings failures stay separate from the generation status and support retry", async () => {
   const runtime = createCommentAiRuntime();

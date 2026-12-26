@@ -2,7 +2,7 @@
   "use strict";
 
   const api = globalThis.KosajiGithubCommentAiProtocol;
-  const { t, errorText, request } = globalThis.KosajiGithubCommentAiClient;
+  const { t, errorText, request, readSettings } = globalThis.KosajiGithubCommentAiClient;
   const composers = globalThis.KosajiGithubQuickRepliesCore;
   const markdown = '[data-testid="markdown-body"], .markdown-body';
   const issueForm = ':is([data-testid="issue-create-pane-container"], [class*="IssueCreatePageContainer__"], [class*="CreateIssueFormWrapper__"])';
@@ -12,6 +12,7 @@
     '[data-testid="issue-title-input"], [data-testid="issue-title"], [aria-label="Add a title"], [placeholder="Title"], [placeholder="タイトル"])';
   let mounted;
   let provider = "";
+  let providerState = "loading";
   let localRevision = 0;
 
   function isDisplayed(node) {
@@ -178,6 +179,9 @@
     });
     const settingsStatus = node("p");
     settingsStatus.setAttribute("role", "status");
+    const retry = button("retry_settings", () => {
+      if (current() && providerState === "failed") loadProvider();
+    });
     const settings = button("settings", () => settingsAction.open());
     const settingsAction = composers.createSettingsAction(
       "kosaji-open-comment-ai-settings", settings, settingsStatus, current
@@ -185,7 +189,7 @@
     if (draft) controls.append(draft);
     controls.append(polish);
     if (suggest) controls.append(suggest);
-    controls.append(cancel, settings);
+    controls.append(cancel, retry, settings);
     root.append(controls, label, status, settingsStatus);
     const buttons = Array.from(controls.children);
     let revision = 0;
@@ -232,6 +236,9 @@
       if (suggest) suggest.hidden = !connected;
       if (draft) draft.hidden = !connected;
       cancel.hidden = !running;
+      retry.hidden = providerState !== "failed" && providerState !== "retrying";
+      retry.disabled = providerState === "retrying";
+      if (providerState === "failed") status.textContent = t("provider_load_failed");
       guide.disabled = Boolean(running);
       updateActions();
     }
@@ -430,7 +437,7 @@
       editorState(nextTitle) {
         return { guidance: beforeComposition ?? guide.value, composing, titleComposing: title === nextTitle && titleComposing };
       },
-      refresh() { stop(); dismiss(); status.textContent = ""; settingsAction.clear(); render(); },
+      refresh() { stop(); dismiss(); status.textContent = ""; render(); },
       dispose() {
         stop();
         dismiss();
@@ -465,11 +472,24 @@
     mount(body || composer, Boolean(body), composingFields);
   }
 
-  function setProvider(value) {
+  function setProvider(value, state = "ready") {
     const next = api.PROVIDERS.includes(value) ? value : "";
-    if (next === provider) return;
+    if (value !== undefined && value !== "" && !next) state = "failed";
+    if (next === provider && state === providerState) return;
+    providerState = state;
     provider = next;
     mounted?.refresh();
+  }
+
+  async function loadProvider() {
+    const revision = localRevision;
+    if (providerState === "failed") setProvider(undefined, "retrying");
+    try {
+      const values = await readSettings(api.KEY);
+      if (revision === localRevision) setProvider(values[api.KEY]);
+    } catch {
+      if (revision === localRevision) setProvider(undefined, "failed");
+    }
   }
 
   try {
@@ -479,9 +499,7 @@
         setProvider(changes[api.KEY].newValue);
       }
     });
-    chrome.storage.local.get(api.KEY).then(value => {
-      if (!localRevision) setProvider(value[api.KEY]);
-    }).catch(() => {});
+    loadProvider();
   } catch { /* A reloaded extension requires a page reload. */ }
 
   globalThis.KosajiGithubCommentAi = { mount, scan, issueFormSelector, needsRepair: () => mounted?.needsRepair() };

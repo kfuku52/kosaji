@@ -449,6 +449,12 @@
   "comment_ai_connect": {
     "message": "CLI に接続"
   },
+  "comment_ai_retry_settings": {
+    "message": "設定を再読み込み"
+  },
+  "comment_ai_provider_load_failed": {
+    "message": "コメント作成支援の設定を読み込めませんでした。ここで再読み込みするか、コメント作成支援の設定で CLI を確認してください。"
+  },
   "comment_ai_settings_load_failed": {
     "message": "コメント作成支援の設定または Chrome の権限を確認できませんでした。設定の読み込みを再試行してください。"
   },

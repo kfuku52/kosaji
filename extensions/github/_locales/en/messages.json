@@ -449,6 +449,12 @@
   "comment_ai_connect": {
     "message": "Connect CLI"
   },
+  "comment_ai_retry_settings": {
+    "message": "Retry loading settings"
+  },
+  "comment_ai_provider_load_failed": {
+    "message": "Could not read Comment AI settings. Retry here or open Comment AI settings to check your CLI."
+  },
   "comment_ai_settings_load_failed": {
     "message": "Could not read Comment AI settings or Chrome permissions. Retry loading settings to continue."
   },

@@ -25,6 +25,29 @@
     return t(errors.has(code) ? code : "host_unavailable");
   }
 
+  // The user-facing permission prompt has no deadline. A missing response
+  // from a passive Chrome operation must not lock the settings or Issue controls.
+  async function bounded(start) {
+    const deadline = Date.now() + 5000;
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), 5000);
+      });
+      const result = await Promise.race([start(), timeout]);
+      if (Date.now() >= deadline) throw new Error("timeout");
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function readSettings(keys) {
+    const values = await bounded(() => chrome.storage.local.get(keys));
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("unavailable");
+    return values;
+  }
+
   function request(value) {
     let port;
     let resolveResult;
@@ -62,5 +85,5 @@
     return { result, cancel: () => finish({ ok: false, error: "cancelled" }) };
   }
 
-  globalThis.KosajiGithubCommentAiClient = { t, errorText, request };
+  globalThis.KosajiGithubCommentAiClient = { t, errorText, request, bounded, readSettings };
 })();
