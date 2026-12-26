@@ -55,12 +55,33 @@ async function main() {
     const url = "https://github.com/kosaji-synthetic/review/issues/1";
     const html = '<!doctype html><html><body><form class="js-new-comment-form"><textarea id="new_comment_field" name="comment[body]" aria-label="Comment body"></textarea></form></body></html>';
     const issue = await browser.page(url, { [url]: html });
+    async function clickToolbarButton(selector) {
+      const position = await issue.evaluate(`(() => {
+        const button = document.querySelector(${JSON.stringify("#kosaji-quick-replies " + selector)});
+        button.scrollIntoView();
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await browser.cdp.send("Input.dispatchMouseEvent", { ...position, type, button: "left", clickCount: 1 }, issue.sessionId);
+      }
+    }
     await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "manifest content-script toolbar");
-    const text = await issue.evaluate(`document.querySelector('#kosaji-quick-replies button').click(); document.querySelector('textarea').value`);
-    assert.ok(text.length > 0, "real extension button inserts a stored reply");
-    await issue.evaluate(`document.querySelector('textarea').replaceWith(Object.assign(document.createElement('textarea'), { id: 'new_comment_field', name: 'comment[body]' }))`);
-    await waitFor(() => issue.evaluate("document.querySelectorAll('#kosaji-quick-replies').length === 1"), "composer remount");
     await issue.evaluate("document.querySelector('#kosaji-quick-replies button').click()");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "", "script clicks leave the draft alone");
+    for (const attribute of ["inert", "aria-disabled", "aria-hidden"]) {
+      await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', 'true')`);
+      await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${attribute}`);
+      await issue.evaluate(`document.querySelector('form').removeAttribute('${attribute}')`);
+      await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), `restore toolbar after ${attribute}`);
+    }
+    await clickToolbarButton("button");
+    const text = await issue.evaluate("document.querySelector('textarea').value");
+    assert.ok(text.length > 0, "real extension button inserts a stored reply");
+    await issue.evaluate(`window.previousToolbar = document.querySelector('#kosaji-quick-replies');
+      document.querySelector('textarea').replaceWith(Object.assign(document.createElement('textarea'), { id: 'new_comment_field', name: 'comment[body]' }))`);
+    await waitFor(() => issue.evaluate("!window.previousToolbar.isConnected && document.querySelectorAll('#kosaji-quick-replies').length === 1"), "composer remount");
+    await clickToolbarButton("button");
     assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
     const { targetInfos } = await browser.cdp.send("Target.getTargets");
     const worker = targetInfos.find((target) => target.type === "service_worker" && target.url.startsWith(browser.extensionUrl));
@@ -78,15 +99,7 @@ async function main() {
     const version = workers.findLast((entry) => entry.scriptURL === worker.url);
     await browser.cdp.send("ServiceWorker.stopWorker", { versionId: version.versionId }, options.sessionId);
     await waitFor(() => workers.findLast((entry) => entry.scriptURL === worker.url)?.runningStatus === "stopped", "service worker stop");
-    const settingsButton = await issue.evaluate(`(() => {
-      const button = document.querySelector('#kosaji-quick-replies button:last-child');
-      button.scrollIntoView();
-      const { x, y, width, height } = button.getBoundingClientRect();
-      return { x: x + width / 2, y: y + height / 2 };
-    })()`);
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      await browser.cdp.send("Input.dispatchMouseEvent", { ...settingsButton, type, button: "left", clickCount: 1 }, issue.sessionId);
-    }
+    await clickToolbarButton("button:last-child");
     const settingsUrl = `${browser.extensionUrl}/src/options.html#quick-replies`;
     let settingsTarget;
     await waitFor(async () => {

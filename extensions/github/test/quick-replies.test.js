@@ -249,11 +249,34 @@ test("the content runtime mounts localized default buttons and inserts without s
   assert.equal(toolbar.children[1].textContent, "確認します");
   assert.equal(runtime.composer.value, "draft");
 
-  toolbar.children[1].listeners.click();
+  toolbar.children[1].listeners.click({ isTrusted: true });
   assert.equal(runtime.composer.value, "draftご報告ありがとうございます。内容を確認します。");
   assert.equal(runtime.composer.dispatchedEvents.length, 1);
   assert.equal(runtime.composer.dispatchedEvents[0].type, "input");
   assert.equal(runtime.composer.focusCalls, 1);
+});
+
+test("only user activation on the current conversation may insert a stored reply", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const button = runtime.documentObject.getElementById("kosaji-quick-replies").children[1];
+  button.listeners.click({ isTrusted: false });
+  runtime.location.pathname = "/owner/repo/issues/2";
+  runtime.location.href = "https://github.com/owner/repo/issues/2";
+  button.listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.focusCalls, 0);
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
+});
+
+test("focus handlers cannot redirect a quick reply to a stale or read-only draft", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const button = runtime.documentObject.getElementById("kosaji-quick-replies").children[1];
+  runtime.composer.focus = () => { runtime.composer.readOnly = true; };
+  button.listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
 test("the localized settings button opens settings on user activation and leaves the draft alone", () => {
@@ -341,7 +364,9 @@ test("stale reply cleanup keeps the toolbar mounted while body edits refresh it"
   runtime.storageListeners[0]({ [activeKey]: { newValue: editedReply } }, "sync");
   runtime.runTimers();
   assert.notEqual(getToolbar(), toolbar);
-  getToolbar().children[1].listeners.click();
+  toolbar.children[1].listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.value, "draft");
+  getToolbar().children[1].listeners.click({ isTrusted: true });
   assert.equal(runtime.composer.value, "draftEdited");
 });
 
@@ -508,7 +533,9 @@ test("composer replacement mounts new buttons that edit only the replacement dra
   const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
   assert.ok(toolbar);
   assert.notEqual(toolbar, firstToolbar);
-  toolbar.children[1].listeners.click();
+  firstToolbar.children[1].listeners.click({ isTrusted: true });
+  assert.equal(nextComposer.value, "draft");
+  toolbar.children[1].listeners.click({ isTrusted: true });
   assert.equal(nextComposer.value, "draftFirst");
   assert.equal(runtime.composer.value, "draft");
   assert.equal(nextComposer.dispatchedEvents.length, 1);

@@ -122,6 +122,10 @@
     brand.textContent = "Kosaji";
     root.appendChild(brand);
 
+    const path = location.pathname;
+    const isCurrent = () => toolbar === root && root.isConnected && location.pathname === path &&
+      quickRepliesApi.findCommentComposer(document) === composer;
+
     activeReplies.forEach((reply) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -132,14 +136,10 @@
         "aria-label",
         `${t("quick_reply_insert_aria_label", "Insert quick reply")}: ${reply.label}`
       );
-      button.addEventListener("click", () => {
-        const target = mountedComposer && mountedComposer.isConnected !== false
-          ? mountedComposer
-          : quickRepliesApi.findCommentComposer(document);
-        if (!target) return;
-        if (quickRepliesApi.insertQuickReply(target, reply.body)) {
-          mountedComposer = target;
-        }
+      button.addEventListener("click", (event) => {
+        if (!event.isTrusted || !isCurrent()) return;
+        // Focusing an editor can synchronously replace or disable it.
+        quickRepliesApi.insertQuickReply(composer, reply.body, isCurrent);
       });
       root.appendChild(button);
     });

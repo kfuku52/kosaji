@@ -62,6 +62,7 @@
       !element.readOnly &&
       !element.hidden &&
       readAttribute(element, "aria-hidden") !== "true" &&
+      !closest(element, '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert]') &&
       isRendered(element);
   }
 
@@ -206,8 +207,8 @@
     }
   }
 
-  function insertQuickReply(textarea, replyText) {
-    return isEditableTextarea(textarea) && writeDraft(textarea, replyText, false);
+  function insertQuickReply(textarea, replyText, canInsert) {
+    return isEditableTextarea(textarea) && writeDraft(textarea, replyText, false, canInsert);
   }
 
   function replaceCommentDraft(textarea, body, canReplace) {

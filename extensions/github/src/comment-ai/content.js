@@ -10,7 +10,6 @@
   const legacyIssueBody = 'textarea#issue_body, textarea[name="issue[body]"]';
   const titleSelector = 'input:is(#issue-title, #issue-title-input, #issue_title, [name="issue[title]"], [name="title"], ' +
     '[data-testid="issue-title-input"], [data-testid="issue-title"], [aria-label="Add a title"], [placeholder="Title"], [placeholder="タイトル"])';
-  const unavailable = '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert]';
   let mounted;
   let provider = "";
   let localRevision = 0;
@@ -71,7 +70,7 @@
     const form = composer.closest("form") || composer.closest(issueForm);
     let title = null;
     for (const field of form?.querySelectorAll?.(titleSelector) ?? []) {
-      if (!composers.isEditableTitle(field) || field.closest(unavailable)) continue;
+      if (!composers.isEditableTitle(field)) continue;
       if (title) return null;
       title = field;
     }
@@ -82,7 +81,7 @@
     if (!selector) return null;
     let preferred = null;
     for (const editor of document.querySelectorAll(selector)) {
-      if (!composers.isEditableTextarea(editor) || editor.closest(unavailable)) continue;
+      if (!composers.isEditableTextarea(editor)) continue;
       if (editor === document.activeElement) return editor;
       if (!preferred || editor === mounted?.composer) preferred = editor;
     }
