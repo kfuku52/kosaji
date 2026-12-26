@@ -108,6 +108,47 @@ test("Join and chooser actions identify their displayed meetings without putting
   assert.deepEqual(Array.from(skip.requests.at(-1).expectedKeys), ["a", "b"]);
 });
 
+test("a changed meeting list is reloaded for review without retrying Skip all", async () => {
+  let skips = 0;
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.skipPendingChoice") {
+      return ++skips === 1 ? { ok: false, code: "CHOICE_CHANGED", message: "Review the list" } : { ok: true };
+    }
+    const records = (skips ? ["b", "c"] : ["a", "b"]).map(key => ({
+      key, title: key, start: "2026-01-02T12:00:00Z"
+    }));
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const skip = nodes.get("skip-all");
+  await skip.trigger("click");
+  assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
+  assert.equal(requests.at(-1).choiceId, "group");
+  assert.equal(skips, 1);
+  assert.equal(nodes.get("error").textContent, "Review the list");
+  const displayed = nodes.get("choice-list").children.map(row => row.children.at(-1).dataset.choiceKey);
+  assert.deepEqual(displayed, ["b", "c"]);
+  assert.equal(skip.disabled, false);
+  await skip.trigger("click");
+  assert.deepEqual(Array.from(requests.at(-1).expectedKeys), ["b", "c"]);
+  assert.equal(nodes.get("error").hidden, true);
+  assert.equal(nodes.get("choice-panel").hidden, true);
+  assert.equal(nodes.get("empty").hidden, false);
+});
+
+test("a choice that expired before opening leaves no stale meeting buttons", async () => {
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }] };
+  const { nodes } = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
+    ? { ok: true, pendingChoice }
+    : { ok: false, code: "CHOICE_NOT_FOUND", message: "Expired" });
+  const list = nodes.get("choice-list");
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("choice-panel").hidden, true);
+  assert.equal(nodes.get("empty").hidden, false);
+  assert.equal(nodes.get("error").textContent, "Expired");
+});
+
 test("popup shows cached sync failure instead of ready or disconnected", async () => {
   const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));
   assert.equal(nodes.get("dashboard").hidden, false);

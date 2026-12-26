@@ -109,7 +109,7 @@
   "notification_recheck_body": { "message": "Kosaji did not open the meeting. Open Calendar to confirm the latest details." },
   "notification_changed_title": { "message": "Meeting changed" },
   "meeting_changed_retry": { "message": "The meeting changed. Refresh Kosaji before opening it." },
-  "choice_changed_retry": { "message": "The meeting list changed. Reload this page to review the meetings before skipping them." },
+  "choice_changed_retry": { "message": "The meeting list changed. Review the updated meetings before skipping them." },
   "notification_changed_body": { "message": "Kosaji did not open it because the time, link, or response state changed." },
   "notification_conflict_title": { "message": "Choose a meeting" },
   "notification_conflict_body": { "message": "$1 meetings start at the same time. Kosaji did not open any of them." },

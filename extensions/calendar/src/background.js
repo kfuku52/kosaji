@@ -1256,7 +1256,7 @@ async function skipPendingChoice(choiceId, expectedKeys) {
     const displayed = new Set(Array.isArray(expectedKeys) ? expectedKeys : []);
     if (displayed.size !== records.length || records.some(record => !displayed.has(record.key))) {
       throw CalendarApi.codedError("CHOICE_CHANGED", message(
-        "choice_changed_retry", "The meeting list changed. Reload this page to review the meetings before skipping them."
+        "choice_changed_retry", "The meeting list changed. Review the updated meetings before skipping them."
       ));
     }
   }

@@ -34,7 +34,9 @@
           return;
         }
         if (!response || !response.ok) {
-          reject(new Error(response && response.message ? response.message : t("generic_error", "Request failed.")));
+          const failure = new Error(response?.message || t("generic_error", "Request failed."));
+          failure.code = response?.code;
+          reject(failure);
           return;
         }
         resolve(response);
@@ -91,6 +93,7 @@
       window.close();
     } catch (caught) {
       showError(caught.message);
+      if (caught.code === "CHOICE_NOT_FOUND") render(null);
       setBusy(false);
     }
   }
@@ -105,6 +108,8 @@
       render(null);
     } catch (caught) {
       showError(caught.message);
+      // Reload only this group. The new list needs a separate user decision.
+      if (caught.code === "CHOICE_CHANGED") await load();
     } finally {
       setBusy(false);
     }
@@ -112,6 +117,10 @@
 
   function setBusy(value) {
     busy = value;
+    if (value) {
+      error.hidden = true;
+      error.textContent = "";
+    }
     document.querySelectorAll("button").forEach((button) => {
       button.disabled = value;
     });
