@@ -117,7 +117,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "kosaji.diagnostics") {
     collectDiagnostics()
       .then((report) => sendResponse({ ok: true, report }))
-      .catch((error) => sendResponse(safeFailure(error, "DIAGNOSTICS_FAILED", "Could not create diagnostics.")));
+      .catch(() => sendResponse({ ok: false, code: "DIAGNOSTICS_FAILED", message: "Could not create diagnostics." }));
     return true;
   }
 });
@@ -995,18 +995,23 @@ async function sha256(value) {
 }
 
 async function popupStatus() {
-  const context = await activeDocumentContext().catch(() => null);
+  const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
+  const context = await activeDocumentContext(options).catch(error => {
+    if (error?.code === "NO_ACTIVE_DOCUMENT") return null;
+    throw error;
+  });
   let documentAuthorized = false;
   let googleAuthorized = false;
   let accessCheckError;
   try {
-    const token = await googleToken(false);
+    const token = await withinDeadline(() => googleToken(false), options);
     googleAuthorized = true;
     if (context) {
-      await verifyDocumentAccess(context.documentId, token);
+      await withinDeadline(() => verifyDocumentAccess(context.documentId, token, options), options);
       documentAuthorized = true;
     }
   } catch (error) {
+    if (error.code === "REQUEST_EXPIRED") throw error;
     // An issued token alone does not confirm access. Never prompt during a status check.
     if (error.code === "GOOGLE_AUTH_REQUIRED") googleAuthorized = false;
     if (context && error.code !== "DOCUMENT_ACCESS_DENIED") {
@@ -1015,8 +1020,9 @@ async function popupStatus() {
     }
   }
   // An open native port alone does not mean the companion is incompatible.
-  if (bridgeHandshake) await bridgeHandshake.promise;
-  if (context) await confirmActiveDocument(context);
+  const ready = bridgeHandshake?.promise;
+  if (ready) await withinDeadline(() => ready, options);
+  if (context) await confirmActiveDocument(context, options);
   return {
     connected: Boolean(nativePort && !bridgeHandshake),
     bridgeVersionCompatible: compatibleBridgePeer(bridgeInfo),

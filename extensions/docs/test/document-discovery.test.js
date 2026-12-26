@@ -228,6 +228,49 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
   });
 
+  await t.test("passive setup checks share one deadline and ignore late identity results", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const { getAuthToken } = chrome.identity;
+    const { query } = chrome.tabs;
+    const before = calls.length;
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    chrome.tabs.query = filter => {
+      t.mock.timers.tick(8_000);
+      return query(filter);
+    };
+    chrome.identity.getAuthToken = () => { started.resolve(); return pending.promise; };
+    const status = message("kosaji.popupStatus");
+    try {
+      await started.promise;
+      t.mock.timers.tick(12_000);
+      const failure = await Promise.race([status, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(failure?.errorCode, "REQUEST_EXPIRED");
+    } finally {
+      chrome.tabs.query = query;
+      chrome.identity.getAuthToken = getAuthToken;
+      pending.resolve({ token: "synthetic-late" });
+      await status;
+    }
+    assert.equal(calls.length, before);
+    assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
+  });
+
+  await t.test("failed tab discovery cannot produce a misleading setup or diagnostics report", async () => {
+    const { query } = chrome.tabs;
+    chrome.tabs.query = async () => { throw new Error("private tab details"); };
+    try {
+      const status = await message("kosaji.popupStatus");
+      assert.equal(status.errorCode, "STATUS_FAILED");
+      const diagnostics = await message("kosaji.diagnostics");
+      assert.equal(diagnostics.ok, false);
+      assert.equal(diagnostics.report, undefined);
+      assert.doesNotMatch(JSON.stringify(diagnostics), /private/);
+    } finally {
+      chrome.tabs.query = query;
+    }
+  });
+
   await t.test("setup distinguishes revoked grants, disabled Docs API and temporary access failures", async () => {
     const original = chrome.identity.removeCachedAuthToken;
     const removed = [];
