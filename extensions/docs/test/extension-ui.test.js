@@ -92,6 +92,12 @@ test("popup reports each readiness state and keeps action failures visible", asy
   for (const [code, key] of [
     ["PICKER_CANCELLED", "picker_cancelled"], ["PICKER_FAILED", "picker_failed"],
     ["PICKER_TABS_FAILED", "picker_tabs_failed"],
+    ["PICKER_NO_RESPONSE", "picker_failed"], ["INVALID_PICKER_RESPONSE", "picker_failed"],
+    ["INVALID_PICKER_ORIGIN", "picker_failed"], ["PICKER_STATE_MISMATCH", "picker_failed"],
+    ["INVALID_DOCUMENT_ID", "picker_failed"], ["GOOGLE_AUTH_FAILED", "document_check_failed"],
+    ["DOCS_API_TIMEOUT", "document_check_failed"], ["DOCS_API_ERROR", "document_check_failed"],
+    ["DOCS_API_UNAVAILABLE", "document_check_failed"], ["DOCS_RESPONSE_TOO_LARGE", "document_check_failed"],
+    ["REQUEST_EXPIRED", "document_check_failed"],
     ["PICKER_OPEN_FAILED", "picker_failed"], ["DOCUMENT_MISMATCH", "document_changed"],
     ["NO_ACTIVE_DOCUMENT", "status_document_missing"], ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
     ["GOOGLE_AUTH_REQUIRED", "google_auth_required"], ["DOCS_API_NOT_ENABLED", "docs_api_disabled"],

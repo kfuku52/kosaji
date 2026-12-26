@@ -3,6 +3,7 @@ import {
   BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY,
   DOCUMENT_ITEM_REUSE_CAPABILITY,
   DOCUMENT_METADATA_CAPABILITY,
+  KosajiError,
   exactObject,
   BRIDGE_PROTOCOL_VERSION,
   BRIDGE_CAPABILITIES,
@@ -84,17 +85,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "kosaji.popupStatus") {
     popupStatus()
       .then(sendResponse)
-      .catch((error) => sendResponse({ connected: false, errorCode: error?.code ?? "STATUS_FAILED" }));
+      .catch(error => sendResponse({ connected: false, errorCode: error instanceof KosajiError ? error.code : "STATUS_FAILED" }));
     return true;
   }
   if (message?.type === "kosaji.authorizeGoogle") {
     authorizeGoogle()
       .then(() => sendResponse({ ok: true }))
-      .catch((error) => sendResponse({
-        ok: false,
-        code: typeof error?.code === "string" ? error.code : "GOOGLE_AUTH_FAILED",
-        message: typeof error?.message === "string" ? error.message : "Google authorization failed.",
-      }));
+      .catch(error => sendResponse(safeFailure(error, "GOOGLE_AUTH_FAILED", "Google authorization failed.")));
     return true;
   }
   if (message?.type === "kosaji.createDocument") {
@@ -839,7 +836,7 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
     return value;
   } catch (error) {
     if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);
-    if (typeof error?.code === "string") throw error;
+    if (error instanceof KosajiError) throw error;
     if (timeout.signal.aborted) {
       throw codedError("DOCS_API_TIMEOUT", `Google ${api} API did not respond in time.`);
     }
@@ -992,9 +989,7 @@ async function readBoundedJson(response, limit = DOCS_RESPONSE_LIMIT) {
 }
 
 function codedError(code, message) {
-  const error = new Error(message);
-  error.code = code;
-  return error;
+  return new KosajiError(code, message);
 }
 
 async function sha256(value) {
@@ -1211,9 +1206,7 @@ async function collectDiagnostics() {
 }
 
 function safeFailure(error, code, message) {
-  return {
-    ok: false,
-    code: typeof error?.code === "string" ? error.code : code,
-    message: typeof error?.message === "string" ? error.message : message,
-  };
+  // Browser and network errors can carry arbitrary account, tab and URL data.
+  if (error instanceof KosajiError) return { ok: false, code: error.code, message: error.message };
+  return { ok: false, code, message };
 }

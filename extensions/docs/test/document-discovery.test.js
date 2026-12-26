@@ -271,6 +271,28 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("only Kosaji errors may carry codes and messages back to setup", async () => {
+    const { query } = chrome.tabs;
+    const rejected = async () => { throw Object.assign(new Error("private browser details"), { code: "PRIVATE_CODE" }); };
+    chrome.tabs.query = rejected;
+    try {
+      const status = await message("kosaji.popupStatus");
+      const authorization = await message("kosaji.authorizeGoogle");
+      assert.doesNotMatch(JSON.stringify([status, authorization]), /private/i);
+      assert.equal(authorization.code, "GOOGLE_AUTH_FAILED");
+      chrome.tabs.query = query;
+      fetchOverride = rejected;
+      selected = [first];
+      for (const result of [await picker(), await message("kosaji.authorizeGoogle")]) {
+        assert.equal(result.code, "DOCS_API_UNAVAILABLE");
+        assert.doesNotMatch(JSON.stringify(result), /private/i);
+      }
+    } finally {
+      chrome.tabs.query = query;
+      fetchOverride = undefined;
+    }
+  });
+
   await t.test("setup distinguishes revoked grants, disabled Docs API and temporary access failures", async () => {
     const original = chrome.identity.removeCachedAuthToken;
     const removed = [];
