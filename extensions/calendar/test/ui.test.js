@@ -450,6 +450,29 @@ test("Skip once confirms automatic opening is off, with manual Join still availa
   }
 });
 
+test("a failed Skip cleanup reflects the saved result without repeating the action", async () => {
+  for (const saved of [false, true]) {
+    const startMs = Date.now() + 60_000;
+    const event = {
+      id: "review", title: "Review", flags: [], startMs, autoOpenEligible: true,
+      start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+      meetingUrl: "https://zoom.us/j/123456789"
+    };
+    const { nodes, requests } = await pageHarness("popup", request => {
+      if (request.type === "kosaji.skipOnce") return { ok: false, message: "Cleanup failed" };
+      const value = dashboard();
+      value.deck.nextEvent = { ...event, autoOpenSuppressed: request.cachedOnly && saved };
+      return value;
+    });
+    await nodes.get("skip-next").trigger("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nodes.get("skip-next").hidden, saved);
+    assert.equal(nodes.get("action-error").textContent, "Cleanup failed");
+    assert.deepEqual(requests.map(request => request.type), ["kosaji.getDashboard", "kosaji.skipOnce", "kosaji.getDashboard"]);
+    assert.equal(requests.at(-1).cachedOnly, true);
+  }
+});
+
 test("the Calendar popup rechecks persisted pause and resume after a failed schedule update", async () => {
   let paused = false;
   const { nodes, requests } = await pageHarness("popup", request => {
@@ -463,6 +486,7 @@ test("the Calendar popup rechecks persisted pause and resume after a failed sche
     assert.equal(nodes.get("pause").textContent, label);
     assert.equal(nodes.get("action-error").textContent, "Cannot refresh");
     assert.deepEqual(requests.slice(-2).map(r => r.type), [type, "kosaji.getDashboard"]);
+    assert.equal(requests.at(-1).cachedOnly, true);
   }
 });
 

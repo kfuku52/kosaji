@@ -919,6 +919,26 @@ test("invalid zero-zero launch settings are rejected before persistence but can 
   assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false, leadTimeMinutes: 0, maximumLateMinutes: 0 } })).ok, true);
 });
 
+test("a passive dashboard read enforces retention without triggering another Calendar request", async () => {
+  const nowMs = new Date(2026, 5, 15, 9).getTime();
+  const event = futureEvent({
+    start: { dateTime: new Date(nowMs + 600_000).toISOString() },
+    end: { dateTime: new Date(nowMs + 1_800_000).toISOString() }
+  });
+  const harness = await createHarness({ nowMs, listedEvents: [event] });
+  const reads = harness.listRequestCount;
+  const state = await harness.getState();
+  for (const age of [180_000, 86_400_000]) {
+    state.lastSyncAt = state.lastSyncAttemptAt = new Date(nowMs - age).toISOString();
+    await harness.setState(state);
+    const value = await harness.send({ type: "kosaji.getDashboard", cachedOnly: true });
+    assert.equal(value.deck.events.length, age === 180_000 ? 1 : 0);
+    assert.equal(harness.listRequestCount, reads);
+  }
+  assert.equal((await harness.send({ type: "kosaji.getDashboard" })).deck.events.length, 1);
+  assert.equal(harness.listRequestCount, reads + 1);
+});
+
 test("dashboard refresh failure returns connected cached data and a visible error consistently", async () => {
   const event = futureEvent();
   const options = { listedEvents: [event], eventById: { [event.id]: event } };

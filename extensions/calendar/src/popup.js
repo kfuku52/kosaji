@@ -148,9 +148,9 @@
         Object.keys(latest).some(key => dashboard.settings?.[key] !== latest[key])) load();
   }
 
-  async function readDashboard(version) {
+  async function readDashboard(version, cachedOnly = false) {
     try {
-      const response = await send("kosaji.getDashboard");
+      const response = await send("kosaji.getDashboard", cachedOnly ? { cachedOnly: true } : {});
       if (version === accessVersion) render(response);
     } catch (error) {
       if (version === accessVersion) showLoadFailure(error);
@@ -190,11 +190,11 @@
       } else if (!dashboard) {
         showLoadFailure(error);
       } else {
-        // Pause and Resume persist before alarms and calendar data refresh.
-        // Read the actual switch position even on a later scheduling error.
-        if (type === "kosaji.pauseToday" || type === "kosaji.resume") {
+        // Pause, Resume and Skip persist before alarm cleanup. Check the
+        // saved state without retrying the failed operation or network call.
+        if (type === "kosaji.pauseToday" || type === "kosaji.resume" || type === "kosaji.skipOnce") {
           pendingSettings = null;
-          await readDashboard(version);
+          await readDashboard(version, true);
           if (version !== accessVersion || !dashboard) return;
         }
         if (type === "kosaji.refresh") {

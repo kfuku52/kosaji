@@ -1041,7 +1041,7 @@ function message(key, fallback, substitutions) {
 async function routeMessage(request) {
   const type = request && request.type;
   if (type === "kosaji.getDashboard") {
-    return getDashboard();
+    return getDashboard({ cachedOnly: request.cachedOnly === true });
   }
   if (type === "kosaji.authorize") {
     // Only a successful interactive refresh may undo an explicit disconnect.
@@ -1100,7 +1100,7 @@ async function routeMessage(request) {
   throw CalendarApi.codedError("UNKNOWN_MESSAGE", "Unknown Kosaji request.");
 }
 
-async function getDashboard() {
+async function getDashboard({ cachedOnly = false } = {}) {
   let state = await loadState();
   const settings = await loadSettings();
   const nowMs = Date.now();
@@ -1112,7 +1112,7 @@ async function getDashboard() {
   const retryIsDue = !lastAttemptMs
     || lastAttemptMs > nowMs + CACHE_FRESHNESS_MS
     || nowMs - lastAttemptMs > CACHE_FRESHNESS_MS;
-  if (cacheIsStale && retryIsDue) {
+  if (!cachedOnly && cacheIsStale && retryIsDue) {
     try {
       state = await refreshSchedule(false);
     } catch (error) {
