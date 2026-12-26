@@ -11,6 +11,7 @@
   const attachmentFilenameStatus = document.getElementById("attachment-filename-status");
   const popupStatus = document.getElementById("popup-status");
   const retryLoad = document.getElementById("retry-load");
+  const removeAccess = document.getElementById("remove-download-permission");
   const openOptionsButton = document.getElementById("open-options");
   let currentSettings = null;
   let downloadPermissionGranted = false;
@@ -30,6 +31,7 @@
     !attachmentFilenameStatus ||
     !popupStatus ||
     !retryLoad ||
+    !removeAccess ||
     !openOptionsButton
   ) {
     return;
@@ -51,6 +53,7 @@
     enabledCheckbox.disabled = value;
     autoScrollCheckbox.disabled = value;
     attachmentFilenameCheckbox.disabled = value;
+    removeAccess.disabled = value;
   }
 
   function render() {
@@ -63,7 +66,11 @@
     setDisabled(writeInProgress);
     timelineStatus.textContent = stateText(currentSettings.timelineLoaderEnabled);
     autoScrollStatus.textContent = stateText(currentSettings.autoScrollToLatestEnabled);
-    attachmentFilenameStatus.textContent = stateText(attachmentFilenameCheckbox.checked);
+    const unused = downloadPermissionGranted && !attachmentFilenameCheckbox.checked;
+    removeAccess.hidden = !unused;
+    attachmentFilenameStatus.textContent = unused
+      ? t("status_download_permission_remaining", "Off. Chrome still allows download access.")
+      : stateText(attachmentFilenameCheckbox.checked);
   }
 
   function showError(message) {
@@ -243,6 +250,26 @@
       finishRefresh();
     });
   }
+
+  removeAccess.addEventListener("click", () => {
+    if (!currentSettings || writeInProgress || removeAccess.hidden) return;
+    writeInProgress = true;
+    setDisabled(true);
+    clearError();
+    downloadPermissionApi.removeUnused(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, result => {
+      writeInProgress = false;
+      if (result === "removed") downloadPermissionGranted = false;
+      if (result === "enabled") currentSettings.attachmentFilenamePreservationEnabled = true;
+      render();
+      if (result === "unavailable") {
+        showError(t("status_could_not_load_settings", "Could not load settings."));
+      } else if (result === "failed") {
+        showError(t("status_download_permission_remove_failed",
+          "The feature is off, but Chrome could not remove the download permission."));
+      }
+      finishRefresh();
+    });
+  });
 
   attachmentFilenameCheckbox.addEventListener("change", () => {
     if (!currentSettings || writeInProgress) {

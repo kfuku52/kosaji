@@ -68,11 +68,22 @@
     });
   }
 
+  function removeUnused(key, callback) {
+    // Another settings page may have re-enabled the feature since the button appeared.
+    readState(key, state => {
+      if (!state) return callback("unavailable");
+      if (!state.granted) return callback("removed");
+      if (state.local[key] === true) return callback("enabled");
+      remove(removed => callback(removed ? "removed" : "failed"));
+    });
+  }
+
   const api = Object.freeze({
     DOWNLOAD_PERMISSION,
     contains,
     readState,
     remove,
+    removeUnused,
     request
   });
 

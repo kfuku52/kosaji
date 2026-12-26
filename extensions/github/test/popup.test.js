@@ -40,6 +40,7 @@ function loadPopup({
     "attachment-filename-status",
     "popup-status",
     "retry-load",
+    "remove-download-permission",
     "open-options",
   ].map((id) => [id, element()]));
   const context = {
@@ -278,6 +279,47 @@ test("popup reports a permission left behind after an enable save failure", () =
     runtime.elements["popup-status"].textContent,
     "The feature is off, but Chrome could not remove the download permission."
   );
+});
+
+test("the popup can retry leftover download access removal without re-enabling the feature", () => {
+  const runtime = loadPopup({ permissionGranted: true, attachmentEnabled: false, permissionRemoveSucceeded: false });
+  const { elements, context, permissionRequests, permissionRemovals, writes } = runtime;
+  const button = elements["remove-download-permission"];
+  assert.equal(button.hidden, false);
+  assert.match(elements["attachment-filename-status"].textContent, /Chrome still allows/);
+  button.listeners.click();
+  assert.equal(permissionRemovals.length, 1);
+  assert.equal(button.hidden, false);
+  assert.match(elements["popup-status"].textContent, /could not remove/);
+  const { permissions } = context.chrome;
+  let finish;
+  permissions.remove = (_details, done) => { finish = () => {
+    permissions.contains = (_request, callback) => callback(false);
+    done(true);
+  }; };
+  button.listeners.click();
+  assert.equal(button.disabled, true);
+  finish();
+  assert.equal(elements["attachment-filename-enabled"].checked, false);
+  assert.equal(button.hidden, true);
+  assert.equal(elements["popup-status"].textContent, "");
+  assert.equal(permissionRequests.length, 0);
+  assert.equal(writes.length, 0);
+});
+
+test("popup cleanup rechecks access and the latest local preference before removing permission", () => {
+  for (const stage of ["enabled", "revoked", "unreadable"]) {
+    const { context, elements, permissionRemovals } = loadPopup({ permissionGranted: true, attachmentEnabled: false });
+    context.chrome.storage.local.get = (key, done) => done(stage === "unreadable" ? null : { [key]: stage === "enabled" });
+    if (stage === "revoked") context.chrome.permissions.contains = (_details, done) => done(false);
+    const button = elements["remove-download-permission"];
+    button.listeners.click();
+    assert.equal(permissionRemovals.length, 0);
+    assert.equal(button.hidden, stage !== "unreadable");
+    assert.equal(button.disabled, false);
+    assert.equal(elements["attachment-filename-enabled"].checked, stage === "enabled");
+    if (stage === "unreadable") assert.match(elements["popup-status"].textContent, /Could not load/);
+  }
 });
 
 test("popup updates only the changed synchronized setting", () => {

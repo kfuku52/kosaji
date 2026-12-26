@@ -98,6 +98,12 @@
   "status_download_permission_denied": {
     "message": "ダウンロード権限が許可されませんでした。"
   },
+  "remove_download_permission": {
+    "message": "ダウンロード権限を削除"
+  },
+  "status_download_permission_remaining": {
+    "message": "機能はオフですが、Chrome のダウンロード権限が残っています。"
+  },
   "status_download_permission_remove_failed": {
     "message": "機能はオフですが、Chromeからダウンロード権限を削除できませんでした。"
   },

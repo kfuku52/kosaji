@@ -98,6 +98,12 @@
   "status_download_permission_denied": {
     "message": "Download permission was not granted."
   },
+  "remove_download_permission": {
+    "message": "Remove download permission"
+  },
+  "status_download_permission_remaining": {
+    "message": "Off. Chrome still allows download access."
+  },
   "status_download_permission_remove_failed": {
     "message": "The feature is off, but Chrome could not remove the download permission."
   },
