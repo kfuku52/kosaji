@@ -157,6 +157,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     mutationInProgress = true;
     const request = mutationQueue.shift();
     let done = false;
+    const overdue = () => request.deadline !== undefined && Date.now() >= request.deadline;
     const current = () => !done && (request.revision === undefined || request.revision === permissionRevision);
     request.finish = finish;
     const timer = request.timer ?? setTimeout(() => finish(false), DOWNLOAD_CHECK_MS);
@@ -176,19 +177,20 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
 
     function read() {
       readPendingSuggestions((readSucceeded, suggestions) => {
-        if (!readSucceeded || !current()) return finish(false);
+        if (!readSucceeded || !current() || overdue()) return finish(false);
         let result;
         try { result = request.mutate(suggestions); }
         catch (_error) { return finish(false); }
-        writePendingSuggestions(suggestions, succeeded => finish(succeeded, result));
+        writePendingSuggestions(suggestions, succeeded => finish(succeeded && !overdue(), result));
       });
     }
 
     // Preserve gesture order even if Chrome resolves permission checks out of
     // order. Cleanup must still run when the feature has been turned off.
     if (request.revision === undefined) return read();
+    if (overdue()) return finish(false);
     hasEnabledDownloadFeature(enabled => {
-      if (enabled === null) return finish(false);
+      if (enabled === null || overdue()) return finish(false);
       if (!enabled || !current()) return finish(false, null, true);
       read();
     });
@@ -198,6 +200,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     const request = { callback, mutate, revision, url };
     if (url) {
       // Chrome waits from the filename event, including time spent queued.
+      request.deadline = Date.now() + DOWNLOAD_CHECK_MS;
       request.timer = setTimeout(() => {
         if (request.finish) return request.finish(false);
         const index = mutationQueue.indexOf(request);

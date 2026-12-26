@@ -640,6 +640,57 @@ test("a stalled permission or preference check falls back once without starting 
   assert.deepEqual(replies, [true]);
 });
 
+test("filename checks enforce elapsed time even when the browser resumes callbacks before timers", () => {
+  for (const action of ["remember", "save"]) {
+    for (const stage of ["permission", "read", "write"]) {
+      const runtime = loadBackground();
+      let now = 1000;
+      runtime.context.Date = { now: () => now };
+      const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+      assert.equal(send(runtime, message).response.ok, true);
+      const { permissions, storage } = runtime.context.chrome;
+      const service = stage === "permission" ? permissions : storage.session;
+      const method = stage === "permission" ? "contains" : stage === "read" ? "get" : "set";
+      const original = service[method];
+      let resume;
+      service[method] = (arg, callback) => {
+        service[method] = original;
+        original(arg, response => { resume = () => callback(response); });
+      };
+      const results = [];
+      if (action === "remember") runtime.listeners.message(message, githubSender(), response => results.push(response.ok));
+      else runtime.listeners.determiningFilename({ url: message.url }, value => results.push(Boolean(value)));
+      now += 5000;
+      resume();
+      runtime.expire();
+      assert.deepEqual(results, [false], action + "/" + stage);
+      assert.equal(determine(runtime).suggestion, undefined);
+      assert.equal(runtime.timers.size, 0);
+    }
+  }
+});
+
+test("a queued filename check starts with the time left from the original event", () => {
+  const runtime = loadBackground();
+  let now = 1000, finish;
+  runtime.context.Date = { now: () => now };
+  const { session } = runtime.context.chrome.storage;
+  const original = session.get;
+  session.get = (key, callback) => {
+    session.get = original;
+    finish = () => original(key, callback);
+  };
+  const replies = [];
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  runtime.listeners.message(message, githubSender(), response => replies.push(response.ok));
+  runtime.listeners.message(message, githubSender(), response => replies.push(response.ok));
+  now += 5001;
+  finish();
+  assert.deepEqual(replies, [false, false]);
+  assert.equal(determine(runtime).suggestion, undefined);
+  assert.equal(runtime.timers.size, 0);
+});
+
 test("stalled filename checks release Chrome and the queue, then ignore late callbacks", () => {
   for (const stage of ["permission", "read", "write"]) {
     const runtime = loadBackground();
