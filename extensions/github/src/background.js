@@ -424,7 +424,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       }
       permissionRevision += 1;
       if (change.newValue === true) {
+        const enablingRevision = permissionRevision;
         hasDownloadPermission((granted) => {
+          if (enablingRevision !== permissionRevision) return;
           if (granted) {
             ensureFilenameListener();
             prunePendingSuggestions();

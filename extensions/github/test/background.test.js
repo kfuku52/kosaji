@@ -400,6 +400,23 @@ test("a later permission revocation wins over an earlier grant", () => {
   assert.equal(runtime.listeners.determiningFilename, null);
 });
 
+test("delayed enablement checks never override a later revocation or grant", () => {
+  for (const staleGrant of [true, false]) {
+    const runtime = loadBackground();
+    const permissions = runtime.context.chrome.permissions;
+    let finish;
+    permissions.contains = (_, callback) => { finish = callback; };
+    runtime.listeners.storageChanged({ [attachmentSettingKey]: { newValue: true } }, "local");
+    runtime.listeners.permissionRemoved({ permissions: ["downloads"] });
+    if (!staleGrant) runtime.listeners.permissionAdded({ permissions: ["downloads"] });
+    const writes = runtime.storageWrites.local.length;
+    finish(staleGrant);
+    assert.equal(runtime.storageWrites.local.length, writes);
+    assert.equal(runtime.localState[attachmentSettingKey], !staleGrant);
+    assert.equal(Boolean(runtime.listeners.determiningFilename), !staleGrant);
+  }
+});
+
 test("turning the local feature off removes the global filename listener and queue", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
