@@ -715,9 +715,12 @@
     if (pauseReason) {
       if (hasAnyLoadButton || remainingItems > 0 || pauseReason === "stopped") {
         pauseExpansion(remainingItems, pauseReason);
-        return;
+      } else {
+        // A responsive layout swap can briefly remove both the button and
+        // the count. Keep the pause until the reader explicitly retries.
+        removeControlPanel();
       }
-      pauseReason = null;
+      return;
     }
     // A sync change may have disabled expansion or lowered the item limit.
     // Don't let the previous preference trigger another automatic click.

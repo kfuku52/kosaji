@@ -1168,6 +1168,26 @@ test("losing the remaining count with a live button pauses instead of repeating 
   }
 });
 
+test("a GitHub layout swap after a stalled request cannot silently retry automatic loading", () => {
+  const ui = timelineFixture({ count: 400, settings: { timelineLoaderEnabled: true }, onLoad() {} });
+  ui.drain(32);
+  assert.match(ui.status, /paused/i);
+  ui.loadButton.isConnected = false;
+  ui.remainingItems = null;
+  ui.navigation.resize();
+  ui.drain();
+  ui.loadButton.isConnected = true;
+  ui.remainingItems = 400;
+  ui.navigation.resize();
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 1);
+  assert.match(ui.status, /paused/i);
+  assert.equal(ui.all.disabled, false);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 2);
+});
+
 test("manual expansion waits for a slow update instead of clicking a second time", () => {
   const ui = timelineFixture({ onLoad() {} });
   ui.all.listeners.click({ isTrusted: true });
