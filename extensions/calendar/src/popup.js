@@ -47,6 +47,7 @@
   let accessVersion = 0;
   let pendingSettings = null;
   let pendingLocalRead = false;
+  let awaitingJoinReview = false;
   let upcomingMeetings = new WeakMap();
   let pendingSkipFocus = null;
   let busy = false;
@@ -62,7 +63,10 @@
     ? openSettings()
     : runAction("kosaji.authorize"));
   elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
-  elements.retryLoad.addEventListener("click", () => load());
+  elements.retryLoad.addEventListener("click", () => {
+    awaitingJoinReview = false;
+    return load();
+  });
   elements.pause.addEventListener("click", () => {
     runAction(dashboard && dashboard.paused ? "kosaji.resume" : "kosaji.pauseToday");
   });
@@ -118,6 +122,9 @@
     // Another popup, a chooser or an alarm may have changed the displayed
     // schedule. Read the retained deck from the worker without another sync.
     if (access.connected) {
+      // A delayed claim or completion write says nothing about whether the
+      // tab appeared. Leave the warning visible until the user's next read.
+      if (awaitingJoinReview) return;
       if (busy) pendingLocalRead = true;
       else load(true);
       return;
@@ -262,6 +269,7 @@
       if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED") {
         showDisconnected(error.message);
       } else if (error.code === "JOIN_UNCONFIRMED") {
+        awaitingJoinReview = true;
         pendingLocalRead = false;
         showLoadFailure(error);
       } else if (!dashboard) {
@@ -640,6 +648,7 @@
   }
 
   function showDisconnected(errorMessage) {
+    awaitingJoinReview = false;
     clearDeck();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;

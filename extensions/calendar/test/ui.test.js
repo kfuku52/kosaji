@@ -1402,8 +1402,16 @@ test("a recovered launch claim does not tell a popup or chooser that a meeting o
   assert.equal(popup.nodes.get("dashboard").hidden, true);
   assert.match(popup.nodes.get("action-error").textContent, /tabs/);
   assert.equal(popup.nodes.get("retry-load").hidden, false);
+  popup.storageChanged({ kosajiCalendarState: { newValue: { connected: true } } }, "local");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(popup.requests.length, 2, "late storage writes cannot dismiss the warning");
+  assert.match(popup.nodes.get("action-error").textContent, /tabs/);
   await popup.nodes.get("retry-load").trigger("click");
   assert.equal(popup.requests.filter(r => r.type === "kosaji.openNow").length, 1);
+  popup.storageChanged({ kosajiCalendarState: { newValue: { connected: true } } }, "local");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(popup.requests.at(-1).cachedOnly, true);
+  assert.equal(popup.nodes.get("dashboard").hidden, false);
   const chooser = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
     ? { ok: true, pendingChoice: { id: "group", records: [{ ...event, key: "a" }] } }
     : { ok: true, launchConfirmed: false });
@@ -1413,6 +1421,24 @@ test("a recovered launch claim does not tell a popup or chooser that a meeting o
   assert.equal(list.children.length, 0);
   assert.equal(chooser.nodes.get("retry-load").hidden, false);
   assert.match(chooser.nodes.get("error").textContent, /tabs/);
+});
+
+test("disconnect supersedes a Join warning and a later reconnect restores the deck", async () => {
+  const value = dashboard();
+  value.deck.nextEvent = { id: "test", flags: [], title: "Synthetic", start: "2026-01-02T10:00:00Z",
+    end: "2026-01-02T11:00:00Z", meetingUrl: "https://zoom.us/j/123456789" };
+  const page = await pageHarness("popup", request => request.type === "kosaji.openNow"
+    ? { ok: false, code: "JOIN_UNCONFIRMED", message: "Check your tabs." } : value);
+  await page.nodes.get("join-next").trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(page.nodes.get("action-error").textContent, /tabs/);
+  page.storageChanged({ kosajiCalendarState: { newValue: { authorizationDisabled: true } } }, "local");
+  assert.equal(page.nodes.get("action-error").hidden, true);
+  assert.equal(page.nodes.get("disconnected").hidden, false);
+  page.storageChanged({ kosajiCalendarState: { newValue: { connected: true } } }, "local");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.nodes.get("dashboard").hidden, false);
+  assert.equal(page.requests.filter(r => r.type === "kosaji.openNow").length, 1);
 });
 
 test("a popup Join with no confirmation stops offering the stale action and never launches twice", async () => {
