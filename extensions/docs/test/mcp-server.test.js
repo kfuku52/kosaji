@@ -86,6 +86,12 @@ test("serves protocol metadata and tool schemas without bridge access", async ()
   assert.match(bibliographyTool.description, /refuses an existing bibliography/);
   const insertTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_insert_citation");
   assert.equal(insertTool.inputSchema.properties.anchorText.maxLength, 1024);
+  assert.deepEqual(insertTool.inputSchema.not.required, ["anchorText", "replaceFieldId"]);
+  const style = insertTool.inputSchema.properties.styleId;
+  assert.equal(style.maxLength, 256);
+  const invalidStyle = new RegExp(style.not.pattern);
+  assert.match("http://www.zotero.org/styles/..", invalidStyle);
+  assert.doesNotMatch("http://www.zotero.org/styles/nature", invalidStyle);
   const previewTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_preview_citation");
   assert.ok(previewTool.inputSchema.properties.documentId);
   assert.equal(previewTool.inputSchema.properties.reuseDocumentItems.default, true);

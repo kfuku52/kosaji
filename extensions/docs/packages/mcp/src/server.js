@@ -65,6 +65,7 @@ const TOOLS = {
       type: "object",
       additionalProperties: false,
       required: ["selections", "idempotencyKey"],
+      not: { required: ["anchorText", "replaceFieldId"] },
       properties: {
         selections: selectionArraySchema(),
         reuseDocumentItems: { type: "boolean", default: true },
@@ -79,6 +80,7 @@ const TOOLS = {
           type: "string",
           maxLength: 256,
           pattern: "^https?://www\\.zotero\\.org/styles/[A-Za-z0-9._-]+$",
+          not: { pattern: "/\\.{1,2}$" },
         },
         superscript: { type: "boolean", default: true },
         documentTabId: {

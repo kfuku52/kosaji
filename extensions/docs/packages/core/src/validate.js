@@ -46,7 +46,7 @@ export function nonEmptyString(value, label, maximum = 4096) {
 
 export function optionalString(value, label, maximum = 1024) {
   if (value === undefined) return undefined;
-  invariant(typeof value === "string" && value.length <= maximum, "INVALID_REQUEST", `${label} is invalid.`);
+  invariant(isUnicodeText(value) && value.length <= maximum, "INVALID_REQUEST", `${label} is invalid.`);
   return value;
 }
 
@@ -102,8 +102,8 @@ export function anchorText(value) {
 }
 
 export function citationStyleId(value) {
-  const match = typeof value === "string" ? value.match(STYLE_ID) : undefined;
-  invariant(match, "INVALID_STYLE_ID", "styleId is invalid.");
+  const match = typeof value === "string" && value.length <= 256 ? value.match(STYLE_ID) : undefined;
+  invariant(match && match[1] !== "." && match[1] !== "..", "INVALID_STYLE_ID", "styleId is invalid.");
   return `http://www.zotero.org/styles/${match[1]}`;
 }
 

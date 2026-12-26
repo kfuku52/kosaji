@@ -21,6 +21,27 @@ test("accepts exact Zotero identity and citation options", () => {
   assert.deepEqual(value.options, { locator: "12", label: "page", suppressAuthor: true });
 });
 
+test("citation option text preserves complete Unicode and rejects broken UTF-16", () => {
+  for (const field of ["prefix", "suffix", "locator", "label"]) {
+    const select = text => citationSelection({
+      libraryUri: "http://zotero.org/groups/42", itemKey: "HVG8QRU8", options: { [field]: text },
+    });
+    assert.equal(select("表 📚").options[field], "表 📚");
+    for (const invalid of ["x\ud800", "\udc00", 2]) {
+      assert.throws(() => select(invalid), { code: "INVALID_REQUEST" });
+    }
+  }
+});
+
+test("style IDs must identify a style within the advertised URL length", () => {
+  const base = "http://www.zotero.org/styles/";
+  const longest = base.padEnd(256, "a");
+  assert.equal(citationStyleId(longest), longest);
+  for (const invalid of [longest + "a", base + ".", base + "..", null]) {
+    assert.throws(() => citationStyleId(invalid), { code: "INVALID_STYLE_ID" });
+  }
+});
+
 test("accepts exact single-paragraph replacement text and rejects unsafe markers", () => {
   const marker = "[Zotero: Fixture 2006, key HVG8QRU8]";
   assert.equal(anchorText(marker), marker);
