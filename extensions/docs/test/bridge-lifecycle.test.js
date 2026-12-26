@@ -65,6 +65,43 @@ test("bridge reports premature close promptly", async (t) => {
   await assert.rejects(bridgeRequest("status", {}, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_DISCONNECTED" });
 });
 
+test("a response cannot confirm a request before a compatible client handshake", async (t) => {
+  for (const response of [
+    { id: "known", ok: true, result: { done: true } }, { ...ready, role: "extension" },
+    { type: "error", error: { code: "EXAMPLE", message: { toString: null } } }
+  ]) {
+    const socketPath = await serve(t, socket => socket.once("data", () => socket.end(JSON.stringify(response) + "\n")));
+    await assert.rejects(bridgeRequest("insertCitation", {}, { socketPath, randomUUIDImpl: () => "known", timeoutMs: 1000 }),
+      { code: "INVALID_BRIDGE_RESPONSE" });
+  }
+});
+
+test("malformed responses cannot confirm a submitted write or expose arbitrary error details", async (t) => {
+  for (const response of [
+    { ok: "false", result: { done: true } }, { ok: true }, { ok: true, result: null },
+    { id: "unrelated", ok: true, result: {} }, { ok: true, result: [] },
+    { ok: true, result: {}, error: { code: "CONTRADICTORY", message: "private" } },
+    { ok: false, error: { code: 123, message: "private" } },
+    { ok: false, error: { code: "PRIVATE", message: { toString: null } } },
+    { type: "error", error: { code: "UNRELATED", message: "private" } }
+  ]) {
+    const socketPath = await serve(t, socket => socket.once("data", () => {
+      socket.once("data", data => {
+        const { id } = JSON.parse(data);
+        socket.end(JSON.stringify({ id, ...response }) + "\n");
+      });
+      socket.write(JSON.stringify(ready) + "\n");
+    }));
+    for (const method of ["status", "refreshCitations"]) {
+      await assert.rejects(bridgeRequest(method, {}, { socketPath, timeoutMs: 1000 }), error => {
+        assert.equal(error.code, method === "status" ? "INVALID_BRIDGE_RESPONSE" : "OPERATION_OUTCOME_UNKNOWN");
+        assert.doesNotMatch(error.message, /private/i);
+        return true;
+      });
+    }
+  }
+});
+
 test("bibliography markers refuse an older companion before dispatch", async (t) => {
   let received = false;
   const socketPath = await serve(t, socket => socket.once("data", () => {

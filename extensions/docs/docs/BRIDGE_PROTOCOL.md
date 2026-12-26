@@ -13,6 +13,13 @@ Chrome Native Messaging uses a four-byte length prefix and the same 1 MiB
 limit for each UTF-8 JSON body. The native host stops on invalid input or a
 broken stream so the extension can reconnect without forwarding altered text.
 
+After the handshake, each reply carries the matching request ID and a boolean
+`ok`. Success carries a `result`, while failure carries an `error` with a string
+code and message. A malformed acknowledgement from the extension ends its
+connection. If a submitted document change has no trustworthy reply, the
+client reports `OPERATION_OUTCOME_UNKNOWN`. Check the original request key
+before considering another write.
+
 Each queued request stays with the extension connection that was active when
 the bridge received it. A replacement connection cannot inherit prepared items,
 Zotero commands or session cleanup. After a connection change, check request

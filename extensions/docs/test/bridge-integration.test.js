@@ -668,6 +668,25 @@ test("an extension disconnect preserves indeterminate state and blocks a duplica
   await assert.rejects(b.request("insertCitation", params), { code: "IDEMPOTENCY_INDETERMINATE" });
 });
 
+test("a malformed extension acknowledgement cannot commit a receipt or permit a duplicate write", async (t) => {
+  for (const response of [
+    { ok: "false", result: inserted },
+    { ok: true, result: inserted, error: { code: "IGNORED", message: "private" } },
+    { ok: false, error: { code: "INVALID", message: { toString: null } } },
+    { ok: true }
+  ]) {
+    const b = await bridge(t);
+    const key = { idempotencyKey: "invalid-insert-acknowledgement" };
+    const params = { ...key, documentId, selections };
+    b.receive((m, c) => c.send({ id: m.id, ...response }));
+    await assert.rejects(b.request("insertCitation", params), { code: "OPERATION_OUTCOME_UNKNOWN" });
+    assert.equal((await b.request("status")).extension, "disconnected");
+    assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+    await assert.rejects(b.request("insertCitation", params), { code: "IDEMPOTENCY_INDETERMINATE" });
+    assert.equal(b.messages.filter(m => m.method === "extension.insertCitation").length, 1);
+  }
+});
+
 test("bad session acknowledgements release only a successfully opened integration before any write", async (t) => {
   const b = await bridge(t, { runZoteroCitingCommand: async () => assert.fail("unexpected command") });
   const key = { idempotencyKey: "invalid-integration-reply" };

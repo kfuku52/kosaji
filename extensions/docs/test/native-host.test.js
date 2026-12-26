@@ -58,6 +58,11 @@ test("oversized, malformed, and incompatible native traffic fails closed", () =>
   const incompatible = native(); startNativeHost(incompatible.options);
   incompatible.socket.emit("data", JSON.stringify({ type: "ready", productVersion: "0.2.5", protocolVersion: 2 }) + "\n");
   assert.deepEqual(incompatible.exits, [6]);
+  const wrongRole = native(); startNativeHost(wrongRole.options);
+  wrongRole.socket.emit("data", JSON.stringify({ type: "ready", role: "client", productVersion: PRODUCT_VERSION,
+    protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES }) + "\n");
+  assert.deepEqual(wrongRole.exits, [6]);
+  assert.deepEqual(wrongRole.frames, []);
   const disconnected = native(); startNativeHost(disconnected.options);
   disconnected.socket.emit("error", new Error("synthetic disconnect"));
   assert.deepEqual(disconnected.exits, [5]);

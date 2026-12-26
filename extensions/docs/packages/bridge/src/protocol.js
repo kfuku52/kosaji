@@ -4,6 +4,24 @@ import { invariant } from "../../core/src/errors.js";
 import { compatibleBridgePeer } from "../../core/src/version.js";
 import { timingSafeEqual } from "node:crypto";
 
+/** @param {unknown} value */
+export function validBridgeError(value) {
+  if (!value || typeof value !== "object") return false;
+  const { code, message } = /** @type {Record<string, unknown>} */ (value);
+  return typeof code === "string" && code.length > 0 && typeof message === "string";
+}
+
+/** @param {unknown} value */
+export function validBridgeResponse(value) {
+  if (!value || typeof value !== "object") return false;
+  const reply = /** @type {Record<string, unknown>} */ (value);
+  if (typeof reply.id !== "string" || Object.hasOwn(reply, "type")) return false;
+  // Some Zotero commands acknowledge success with an explicit null result.
+  return reply.ok === true
+    ? Object.hasOwn(reply, "result") && !Object.hasOwn(reply, "error")
+    : reply.ok === false && !Object.hasOwn(reply, "result") && validBridgeError(reply.error);
+}
+
 /** @param {unknown} input @param {string} capability @param {string[]} allowedOrigins */
 export function validateHandshake(input, capability, allowedOrigins) {
   const message = exactObject(input, ["type", "role", "token", "protocolVersion", "productVersion", "capabilities", "origin"], "handshake");

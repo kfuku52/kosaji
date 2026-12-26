@@ -29,6 +29,7 @@ import {
   sanitizeDocumentList,
   sanitizeDocumentMetadata,
   validateHandshake,
+  validBridgeResponse,
 } from "./protocol.js";
 import { ensureRuntimeDirectory, getCapability, readConfig } from "./runtime.js";
 import { createRequestDispatcher } from "./request-dispatcher.js";
@@ -668,9 +669,12 @@ export function startBridge(options = {}) {
   function receiveExtensionResponse(channel, message) {
     const pending = pendingExtension.get(message?.id);
     if (!pending || pending.channel !== channel) return;
+    // Leave the pending entry for the disconnect handler. A malformed reply
+    // cannot establish an outcome or leave an integration session reusable.
+    if (!validBridgeResponse(message)) { channel.destroy(); return; }
     pendingExtension.delete(message.id);
     if (message.ok) pending.resolve(message.result);
-    else pending.reject(new KosajiError(message.error?.code ?? "EXTENSION_ERROR", message.error?.message ?? "Extension operation failed."));
+    else pending.reject(new KosajiError(message.error.code, message.error.message));
   }
 
   function cleanupContext(context) {

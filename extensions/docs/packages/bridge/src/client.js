@@ -1,6 +1,7 @@
 import { connect } from "node:net";
 import { randomUUID } from "node:crypto";
 import { LineChannel } from "./line-channel.js";
+import { validBridgeError, validBridgeResponse } from "./protocol.js";
 import { getCapability, runtimePaths } from "./runtime.js";
 import { KosajiError } from "../../core/src/errors.js";
 import { BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION, BRIDGE_CAPABILITIES, DOCUMENT_ITEM_REUSE_CAPABILITY, DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, compatibleBridgePeer } from "../../core/src/version.js";
@@ -35,6 +36,7 @@ export async function bridgeRequest(method, params, options = {}) {
     const disconnected = (code, message) => rejectOnce(
       mutation && sent ? uncertainOutcome() : new KosajiError(code, message),
     );
+    const invalidResponse = () => disconnected("INVALID_BRIDGE_RESPONSE", "The local bridge sent an invalid response.");
     const timeout = setTimeout(() => {
       disconnected("BRIDGE_TIMEOUT", "The local bridge did not respond.");
     }, timeoutMs);
@@ -46,12 +48,14 @@ export async function bridgeRequest(method, params, options = {}) {
     });
     channel.on("message", (message) => {
       if (settled) return;
-      if (message.type === "error") {
-        rejectOnce(new KosajiError(message.error?.code ?? "BRIDGE_ERROR", message.error?.message ?? "The bridge rejected the connection."));
+      if (message?.type === "error") {
+        if (sent || !validBridgeError(message.error)) { invalidResponse(); return; }
+        rejectOnce(new KosajiError(message.error.code, message.error.message));
         return;
       }
-      if (message.type === "ready") {
+      if (message?.type === "ready") {
         if (sent) return;
+        if (message.role !== undefined && message.role !== "client") { invalidResponse(); return; }
         if (!compatibleBridgePeer(message)) {
           rejectOnce(new KosajiError("VERSION_MISMATCH", "The installed Kosaji companion is incompatible."));
           return;
@@ -82,18 +86,22 @@ export async function bridgeRequest(method, params, options = {}) {
         }
         return;
       }
-      if (message.id !== id) return;
+      if (!sent || !validBridgeResponse(message) || message.id !== id ||
+          (message.ok && (!message.result || typeof message.result !== "object" || Array.isArray(message.result)))) {
+        invalidResponse();
+        return;
+      }
       settled = true;
       clearTimeout(timeout);
       channel.close();
       if (message.ok) resolve(message.result);
       else {
-        const code = message.error?.code ?? "BRIDGE_ERROR";
+        const code = message.error.code;
         // The daemon can report extension transport loss before our own timer
         // expires. Neither ordering proves that a submitted mutation failed.
         reject(mutation && sent && ["EXTENSION_TIMEOUT", "EXTENSION_DISCONNECTED"].includes(code)
           ? uncertainOutcome()
-          : new KosajiError(code, message.error?.message ?? "Bridge operation failed."));
+          : new KosajiError(code, message.error.message));
       }
     });
     socket.on("connect", () => {

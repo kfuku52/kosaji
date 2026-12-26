@@ -47,7 +47,10 @@ export function startNativeHost(options = {}) {
 
   channel.on("message", (message) => {
     if (message.type === "ready") {
-      if (!compatibleBridgePeer(message)) { stop(6); return; }
+      if (!compatibleBridgePeer(message) || (message.role !== undefined && message.role !== "extension")) {
+        stop(6);
+        return;
+      }
       writeNativeMessage({
         type: "kosaji.bridgeReady",
         productVersion: message.productVersion,
