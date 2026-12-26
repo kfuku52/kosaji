@@ -204,6 +204,57 @@ test("current Chrome identity result objects are accepted", async () => {
   assert.equal(authorization, "Bearer object-token");
 });
 
+test("a stalled passive token read frees the queue without sending late credentials or timing out consent", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chromeApi = chromeMock();
+  let reply;
+  chromeApi.identity.getAuthToken = (_options, callback) => { reply = callback; };
+  const calls = [];
+  const client = CalendarApi.createClient({
+    chromeApi, requestTimeoutMs: 50,
+    fetchFn: async (_url, { headers }) => { calls.push(headers.Authorization); return Response.json({ items: [] }); }
+  });
+  const passive = client.listEvents().catch(error => error);
+  t.mock.timers.tick(50);
+  const timeout = await Promise.race([passive, new Promise(resolve => setImmediate(resolve))]);
+  assert.equal(timeout?.code, "CALENDAR_REQUEST_TIMEOUT");
+  reply("stale-token");
+  const consent = client.listEvents({ interactive: true });
+  t.mock.timers.tick(5_000);
+  reply("new-token");
+  assert.deepEqual(await consent, []);
+  assert.deepEqual(calls, ["Bearer new-token"]);
+});
+
+test("stalled token removal allows one refresh and stalled disconnect cleanup remains retryable", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chromeApi = chromeMock(["expired", "fresh"]);
+  const callbacks = [];
+  chromeApi.identity.removeCachedAuthToken = (_options, callback) => callbacks.push(callback);
+  chromeApi.identity.clearAllCachedAuthTokens = callback => callbacks.push(callback);
+  const client = CalendarApi.createClient({
+    chromeApi, requestTimeoutMs: 100,
+    fetchFn: async (_url, { headers }) => headers.Authorization === "Bearer expired"
+      ? Response.json({}, { status: 401 }) : Response.json({ items: [{ id: "fresh" }] })
+  });
+  const events = client.listEvents();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(callbacks.length, 1);
+  t.mock.timers.tick(100);
+  assert.deepEqual(await Promise.race([events, new Promise(resolve => setImmediate(resolve))]), [{ id: "fresh" }]);
+  const cleanup = client.disconnect().catch(error => error);
+  t.mock.timers.tick(100);
+  const failure = await Promise.race([cleanup, new Promise(resolve => setImmediate(resolve))]);
+  assert.equal(failure?.code, "DISCONNECT_FAILED");
+  let errorsRead = 0;
+  chromeApi.runtime = { get lastError() { errorsRead++; return { message: "private" }; } };
+  for (const callback of callbacks) callback();
+  assert.equal(errorsRead, 2);
+  chromeApi.runtime = {};
+  chromeApi.identity.clearAllCachedAuthTokens = callback => callback();
+  await client.disconnect();
+});
+
 test("invalid identity responses never reach Calendar as bearer tokens", async () => {
   for (const token of [true, 7, [], {}, " ", "bad token", "token\r\n", "token\0", " token", "token\t"]) {
     for (const interactive of [false, true]) {

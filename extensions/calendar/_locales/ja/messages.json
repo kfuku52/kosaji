@@ -98,6 +98,8 @@
   "calendar_reconnect_required": { "message": "Google Calendarの認証期限が切れました。再接続してください。" },
   "calendar_connect_failed": { "message": "Google Calendarに接続できませんでした。Googleアカウントを確認して、もう一度お試しください。" },
   "calendar_access_denied": { "message": "Google Calendarへのアクセスが拒否されました。権限を確認して、もう一度お試しください。" },
+  "calendar_request_timeout": { "message": "Google Calendarの応答がないため、処理を中断しました。もう一度お試しください。" },
+  "calendar_refresh_failed": { "message": "Google Calendarの予定を更新できませんでした。もう一度お試しください。" },
   "status_saving": { "message": "保存しています…" },
   "status_saved": { "message": "保存しました。" },
   "diagnostics_exported": { "message": "診断情報をエクスポートしました。" },

@@ -98,6 +98,8 @@
   "calendar_reconnect_required": { "message": "Google Calendar authorization expired. Reconnect to continue." },
   "calendar_connect_failed": { "message": "Could not connect to Google Calendar. Check your Google account and try again." },
   "calendar_access_denied": { "message": "Google Calendar denied access. Check your permissions and try again." },
+  "calendar_request_timeout": { "message": "Google Calendar did not respond in time. Try again." },
+  "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
   "status_saved": { "message": "Saved." },
   "diagnostics_exported": { "message": "Diagnostics exported." },

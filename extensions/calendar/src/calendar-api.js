@@ -68,38 +68,41 @@
       }
     }
 
-    function getToken(interactive) {
+    // Passive Chrome callbacks share the Calendar request timeout. A delayed
+    // callback must still consume lastError, but cannot resume an expired call.
+    function identityCall(start, interactive = false) {
+      let timer;
       return new Promise((resolve, reject) => {
+        if (!interactive) {
+          timer = setTimeout(() => reject(codedError(
+            "CALENDAR_REQUEST_TIMEOUT", "Google Calendar request timed out."
+          )), requestTimeoutMs);
+        }
         try {
-          chromeApi.identity.getAuthToken({ interactive: Boolean(interactive) }, (result) => {
-            const token = typeof result === "string" ? result : result?.token;
-            if (hasRuntimeError() || typeof token !== "string" || !/^[!-~]+$/u.test(token)) {
-              reject(codedError(
-                interactive ? "AUTH_FAILED" : "AUTH_REQUIRED",
-                interactive ? "Could not connect to Google Calendar." : "Google Calendar is not connected."
-              ));
-              return;
-            }
-            resolve(token);
-          });
+          start(result => resolve({ result, failed: hasRuntimeError() }));
         } catch (_error) {
           reject(codedError("AUTH_FAILED", "Could not connect to Google Calendar."));
         }
-      });
+      }).finally(() => clearTimeout(timer));
+    }
+
+    async function getToken(interactive) {
+      const { result, failed } = await identityCall(callback =>
+        chromeApi.identity.getAuthToken({ interactive: Boolean(interactive) }, callback), interactive);
+      const token = typeof result === "string" ? result : result?.token;
+      if (failed || typeof token !== "string" || !/^[!-~]+$/u.test(token)) {
+        throw codedError(
+          interactive ? "AUTH_FAILED" : "AUTH_REQUIRED",
+          interactive ? "Could not connect to Google Calendar." : "Google Calendar is not connected."
+        );
+      }
+      return token;
     }
 
     function removeToken(token) {
-      return new Promise((resolve) => {
-        try {
-          chromeApi.identity.removeCachedAuthToken({ token }, () => {
-            // Best effort. Chrome may still provide a fresh token on retry.
-            hasRuntimeError();
-            resolve();
-          });
-        } catch (_error) {
-          resolve();
-        }
-      });
+      // Best effort. Chrome may still provide a fresh token on retry.
+      return identityCall(callback => chromeApi.identity.removeCachedAuthToken({ token }, callback))
+        .catch(() => undefined);
     }
 
     async function fetchWithTimeout(url, fetchOptions) {
@@ -284,18 +287,12 @@
       return event;
     }
 
-    function disconnect() {
-      return new Promise((resolve, reject) => {
-        const fail = () => reject(codedError("DISCONNECT_FAILED", "Could not clear Google Calendar authorization."));
-        try {
-          chromeApi.identity.clearAllCachedAuthTokens(() => {
-            if (hasRuntimeError()) fail();
-            else resolve();
-          });
-        } catch (_error) {
-          fail();
-        }
-      });
+    async function disconnect() {
+      const result = await identityCall(callback => chromeApi.identity.clearAllCachedAuthTokens(callback))
+        .catch(() => null);
+      if (!result || result.failed) {
+        throw codedError("DISCONNECT_FAILED", "Could not clear Google Calendar authorization.");
+      }
     }
 
     return Object.freeze({ disconnect, getEvent, getToken, listEvents });

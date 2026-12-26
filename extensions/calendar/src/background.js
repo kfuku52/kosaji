@@ -229,6 +229,10 @@ function failure(error) {
     text = message("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.");
   } else if (code === "CALENDAR_ACCESS_DENIED") {
     text = message("calendar_access_denied", "Google Calendar denied access. Check your permissions and try again.");
+  } else if (code === "CALENDAR_REQUEST_TIMEOUT") {
+    text = message("calendar_request_timeout", "Google Calendar did not respond in time. Try again.");
+  } else if (["CALENDAR_REQUEST_FAILED", "CALENDAR_INVALID_RESPONSE", "CALENDAR_PAGINATION_FAILED"].includes(code)) {
+    text = message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
   }
   return {
     ok: false,
@@ -580,7 +584,8 @@ async function refreshSchedule(interactive) {
       state.connected = false;
       state.lastSyncError = message("calendar_not_connected", "Google Calendar is not connected.");
     } else {
-      state.lastSyncError = "Could not refresh Google Calendar.";
+      state.lastSyncError = error?.code === "CALENDAR_REQUEST_TIMEOUT" ? failure(error).message
+        : message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
     }
     state.diagnostics = appendDiagnostic(
       state.diagnostics,

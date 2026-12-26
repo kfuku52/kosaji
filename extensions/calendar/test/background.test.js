@@ -120,7 +120,8 @@ async function createHarness(options = {}) {
         callback();
         chrome.runtime.lastError = null;
       },
-      getAuthToken(_details, callback) {
+      getAuthToken(details, callback) {
+        if (options.getToken) return options.getToken(details, callback);
         callback("test-token");
       },
       removeCachedAuthToken(_details, callback) {
@@ -821,6 +822,36 @@ test("dashboard refresh failure returns connected cached data and a visible erro
     assert.equal(response.deck.events.length, 1);
     assert.ok(response.lastSyncError);
   }
+});
+
+test("a missing Chrome token callback releases queued Calendar controls without losing the connected cache", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const options = { listedEvents: [futureEvent()] };
+  const harness = await createHarness(options);
+  const before = await harness.getState();
+  const started = deferred();
+  let lateReply;
+  options.getToken = (details, callback) => {
+    assert.equal(details.interactive, false);
+    lateReply = callback;
+    started.resolve();
+  };
+  const refresh = harness.send({ type: "kosaji.refresh" });
+  await started.promise;
+  const settings = harness.send({ type: "kosaji.getSettings" });
+  t.mock.timers.tick(12_000);
+  const result = await refresh;
+  assert.equal(result.code, "CALENDAR_REQUEST_TIMEOUT");
+  assert.match(result.message, /try again/i);
+  const { state } = await settings;
+  assert.equal(state.connected, true);
+  assert.equal(state.lastSyncError, result.message);
+  assert.deepEqual(state.events, before.events);
+  assert.deepEqual(state.scheduled, before.scheduled);
+  lateReply("late");
+  options.getToken = undefined;
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.equal(harness.listRequestCount, 2);
 });
 
 test("dashboard does not hide a failure to persist its sync error", async () => {
