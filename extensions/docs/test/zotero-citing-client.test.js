@@ -527,20 +527,73 @@ test("lost initial dispatch or response cannot answer or cancel a newly owned na
   }
 });
 
+test("invalid and exhausted citing deadlines cannot dispatch a native command", async () => {
+  for (const timeoutMs of [0, -1, 1.5, "20", Infinity, 2 ** 31]) {
+    let requests = 0;
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => null, {
+      timeoutMs, fetch: async () => { requests++; return response({ command: "Document.complete", arguments: [] }); },
+    }), { code: timeoutMs === 0 ? "ZOTERO_TIMEOUT" : "INVALID_DEADLINE" });
+    assert.equal(requests, 0);
+  }
+});
+
+test("an expired native response or document callback cannot outrun the citing timer after sleep", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const stage of ["native", "adapter", "completion"]) {
+    const calls = [], bodies = [];
+    const pending = stage === "completion" ? "Document.complete" : "Field.setText";
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      if (stage !== "native" && command === pending) t.mock.timers.tick(5000);
+      return null;
+    }, { timeoutMs: 5000, fetch: async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      if (bodies.length === 1 && stage === "native") t.mock.timers.tick(5000);
+      return response({ command: bodies.length === 1 ? pending : "Document.complete", arguments: [documentId] });
+    } }), { code: "ZOTERO_TIMEOUT" });
+    assert.deepEqual(calls, stage === "adapter" ? [pending, "Document.complete"] : ["Document.complete"]);
+    assert.equal(bodies.length, stage === "completion" ? 1 : 2);
+    if (bodies.length === 2) assert.equal(bodies[1].error, "ZOTERO_TIMEOUT");
+  }
+});
+
+test("a suspended cleanup cannot respond again or confirm a late local release", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const stage of ["remote", "local"]) {
+    const calls = [];
+    let requests = 0;
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      if (command === "Document.complete") t.mock.timers.tick(20_000);
+      return command === "Document.displayAlert" ? 0 : null;
+    }, { fetch: async () => {
+      requests++;
+      if (requests === 1) return response({ command: "Document.displayAlert", arguments: [documentId, "Synthetic", 2, 1] });
+      if (requests === 2) return response({ command: "Document.activate", arguments: [documentId] });
+      if (stage === "remote" && requests === 3) {
+        t.mock.timers.tick(20_000);
+        return response({ command: "Field.delete", arguments: [documentId, "Ab3xY9"] });
+      }
+      return response({ command: "Document.complete", arguments: [documentId] });
+    } }), error => {
+      assert.deepEqual(error.details, stage === "remote" ? { zoteroCleanupIncomplete: true } : { zoteroLocalCleanupIncomplete: true });
+      return true;
+    });
+    assert.equal(requests, 3);
+    assert.deepEqual(calls, stage === "remote" ? ["Document.displayAlert"] : ["Document.displayAlert", "Document.complete"]);
+  }
+});
+
 test("deadline bounds an unresponsive adapter and drains only its known pending command", { timeout: 1000 }, async () => {
   const calls = [], requests = [];
   let finishOriginal;
-  // AbortSignal.timeout is unref'd. Keep this isolated synthetic test alive
-  // until its deadline, as a real socket/browser request would do.
-  const keepAlive = setTimeout(() => {}, 1000);
-  try { await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+  await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
     calls.push(command);
     return command === "Document.getFields" ? new Promise(resolve => { finishOriginal = resolve; }) : null;
   }, { timeoutMs: 5, fetch: async (url, init) => {
     requests.push({ url, body: JSON.parse(init.body) });
     return response({ command: requests.length === 1 ? "Document.getFields" : "Document.complete", arguments: [documentId] });
-  } }), { code: "ZOTERO_TIMEOUT" }); }
-  finally { clearTimeout(keepAlive); }
+  } }), { code: "ZOTERO_TIMEOUT" });
   assert.deepEqual(calls, ["Document.getFields", "Document.complete"]);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].body.error, "ZOTERO_TIMEOUT");

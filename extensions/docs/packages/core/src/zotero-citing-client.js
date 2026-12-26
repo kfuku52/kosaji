@@ -1,5 +1,5 @@
 import { KosajiError, invariant } from "./errors.js";
-import { ZOTERO_CITING_TIMEOUT_MS } from "./request-deadline.js";
+import { CLEANUP_TIMEOUT_MS, ZOTERO_CITING_TIMEOUT_MS } from "./request-deadline.js";
 import { cancelBody, readZoteroJson, withZoteroSignal } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/connector/document";
@@ -31,6 +31,22 @@ const PROCESSOR_COMMANDS = new Set([
 const MAX_STEPS = 4096;
 const MAX_CLEANUP_RESPONSES = 64;
 
+function citingDeadline(timeoutMs, parent) {
+  invariant(Number.isInteger(timeoutMs) && timeoutMs >= 0 && timeoutMs <= 2_147_483_647,
+    "INVALID_DEADLINE", "The Zotero request timeout is invalid.");
+  const controller = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal;
+  const expiresAt = Date.now() + timeoutMs;
+  // Keep an otherwise idle Node process alive through cleanup. After sleep,
+  // the next response may run before the timer callback.
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return {
+    signal,
+    expired: () => signal.aborted || Date.now() >= expiresAt,
+    clear: () => clearTimeout(timer),
+  };
+}
+
 export async function runZoteroCitingCommand(command, documentId, adapter, options = {}) {
   invariant(COMMANDS.has(command), "UNKNOWN_ZOTERO_COMMAND", "The Zotero integration command is not allowed.");
   invariant(
@@ -46,10 +62,8 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   const requiredId = options.requireDocumentId ? documentId : undefined;
   const respond = async (result, signal) =>
     parseProcessorCommand(await postJson(request, `${baseUrl}/respond`, result ?? null, signal), requiredId);
-  const timeoutMs = options.timeoutMs ?? ZOTERO_CITING_TIMEOUT_MS;
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)])
-    : AbortSignal.timeout(timeoutMs);
+  const deadline = citingDeadline(options.timeoutMs ?? ZOTERO_CITING_TIMEOUT_MS, options.signal);
+  const { signal } = deadline;
   let pendingCommand;
   let started = false;
   let dispatchAttempted = false;
@@ -58,6 +72,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   let adapterFailureCommand;
   let regenerated = false;
   try {
+    if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
     const initial = await postJson(request, `${baseUrl}/execCommand`, { command, docId: documentId }, signal,
       () => { started = true; }, () => { dispatchAttempted = true; });
     pendingCommand = parseProcessorCommand(initial, requiredId);
@@ -73,7 +88,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       // Receiving complete releases the native transaction. Never respond to
       // it, including when cancellation or local cleanup fails at this point.
       if (parsed.command === "Document.complete") cleanupHandled = true;
-      if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
+      if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
       invariant(PROCESSOR_COMMANDS.has(parsed.command), "UNSUPPORTED_ZOTERO_COMMAND", `Zotero requested unsupported command ${parsed.command}.`);
       const stop = alertArgs?.[1] === 0;
       let cancelled = false;
@@ -97,7 +112,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           cancelled = [1, 3].includes(buttons) && result === 0;
         }
       } catch (error) {
-        if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
+        if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
         if (!adapterFailure) {
           adapterFailure = error;
           adapterFailureCommand = parsed.command;
@@ -108,7 +123,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           message: typeof error?.message === "string" ? error.message : "Kosaji document adapter failed.",
         };
       }
-      if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
+      if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
       if (parsed.command === "Document.complete") {
         if (result?.error) {
           throw new KosajiError(result.error, result.message ?? "Kosaji document adapter failed.");
@@ -151,22 +166,23 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       markCleanupIncomplete(error);
     }
     throw error;
-  }
+  } finally { deadline.clear(); }
 }
 
 async function drainTransaction(respond, adapter, failure, pendingCommand, documentId) {
   // This independent cleanup budget also works after the operation expires.
   // Refuse all document mutation commands while draining an invalid workflow.
-  const signal = AbortSignal.timeout(20_000);
+  const deadline = citingDeadline(CLEANUP_TIMEOUT_MS);
+  const { signal } = deadline;
   const errorResult = cleanupError(failure);
   try {
     let pending = pendingCommand;
-    for (let replies = 0; pending; replies++) {
+    for (let replies = 0; pending && !deadline.expired(); replies++) {
       if (pending.command === "Document.complete") {
         if (!validDocumentArguments(pending.arguments, documentId)) break;
         try {
           const result = await withZoteroSignal(() => adapter(pending.command, pending.arguments), signal);
-          if (!result?.error) return replies + 1;
+          if (!result?.error && !deadline.expired()) return replies + 1;
         } catch {
           // The native transaction is released even if the expired browser
           // session cannot acknowledge local resource cleanup.
@@ -194,6 +210,7 @@ async function drainTransaction(respond, adapter, failure, pendingCommand, docum
       pending = await respond(result, signal);
     }
   } catch { /* Preserve the first failure; the bridge also releases its session. */ }
+  finally { deadline.clear(); }
   markCleanupIncomplete(failure);
 }
 
