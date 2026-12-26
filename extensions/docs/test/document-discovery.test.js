@@ -51,7 +51,8 @@ test("authorized document discovery and multi-selection preserve exact targets a
     calls.push({ url: new URL(url), init });
     if (fetchOverride) return fetchOverride(url, init);
     const isDrive = new URL(url).hostname === "www.googleapis.com";
-    return new Response(JSON.stringify(isDrive ? page : { documentId: first }), {
+    const requestedId = new URL(url).pathname.split("/").at(-1);
+    return new Response(JSON.stringify(isDrive ? page : { documentId: requestedId }), {
       status: String(url).includes(`/documents/${denied}?`) ? 403 : 200,
       headers: { "content-type": "application/json" },
     });
@@ -65,7 +66,8 @@ test("authorized document discovery and multi-selection preserve exact targets a
     await bridgeListener({ id, method, params, deadlineAt: Date.now() + 20_000 });
     return replies.find(r => r.id === id);
   };
-  const picker = () => new Promise(resolve => runtimeListener({ type: "kosaji.openPicker" }, {}, resolve));
+  const message = type => new Promise(resolve => runtimeListener({ type }, {}, resolve));
+  const picker = () => message("kosaji.openPicker");
 
   await t.test("multi-selection verifies grants, reuses loaded tabs and opens only missing documents", async () => {
     assert.equal((await picker()).ok, true);
@@ -88,6 +90,50 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.deepEqual(created.slice(-2), selected.map((id, index) => ({ url: `https://docs.google.com/document/d/${id}/edit`, active: index === 0 })));
     activeId = 7;
     denied = undefined;
+  });
+
+  await t.test("access checks verify every returned identity before opening or focusing any document", async () => {
+    const counts = [created.length, focused.length];
+    selected = [closed, second];
+    for (const unexpected of [{}, null, { documentId: first }, { documentId: ["private"] }]) {
+      fetchOverride = url => Response.json(String(url).includes(closed) ? { documentId: closed } : unexpected);
+      const response = await picker();
+      assert.equal(response.code, "DOCUMENT_MISMATCH");
+      assert.equal(response.ok, false);
+      assert.doesNotMatch(response.message, /private|1Abcdefghijklmnop|2OtherDocumentId/);
+      assert.deepEqual([created.length, focused.length], counts);
+    }
+    fetchOverride = () => Response.json({ documentId: second });
+    assert.equal((await message("kosaji.popupStatus")).documentAuthorized, false);
+    assert.equal((await message("kosaji.authorizeGoogle")).code, "DOCUMENT_MISMATCH");
+    fetchOverride = undefined;
+  });
+
+  await t.test("active document checks stay with the tab and document selected before consent", async () => {
+    const authorize = () => message("kosaji.authorizeGoogle");
+    const before = calls.length;
+    const tokenCount = tokenCalls.length;
+    activeId = 99;
+    assert.equal((await authorize()).code, "NO_ACTIVE_DOCUMENT");
+    assert.equal(tokenCalls.length, tokenCount);
+    activeId = 7;
+    const getToken = chrome.identity.getAuthToken;
+    chrome.identity.getAuthToken = options => { activeId = 9; return getToken(options); };
+    assert.equal((await authorize()).code, "DOCUMENT_MISMATCH");
+    assert.equal(calls.length, before);
+    chrome.identity.getAuthToken = getToken;
+    activeId = 7;
+    fetchOverride = () => {
+      contexts.set(7, second);
+      return Response.json({ documentId: first });
+    };
+    assert.equal((await authorize()).code, "DOCUMENT_MISMATCH");
+    contexts.set(7, first);
+    assert.equal((await message("kosaji.popupStatus")).errorCode, "DOCUMENT_MISMATCH");
+    contexts.set(7, first);
+    fetchOverride = undefined;
+    assert.equal((await authorize()).ok, true);
+    assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
   });
 
   await t.test("malformed callback identities, origins, states and mixed errors never open tabs", async () => {

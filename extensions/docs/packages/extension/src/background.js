@@ -681,10 +681,19 @@ async function readTabDocumentContext(tabId) {
   return null;
 }
 
+async function confirmActiveDocument(expected) {
+  const current = await activeDocumentContext();
+  if (current.chromeTabId !== expected.chromeTabId || current.documentId !== expected.documentId) {
+    throw codedError("DOCUMENT_MISMATCH", "The active Google Doc changed. Check access again in the intended tab.");
+  }
+}
+
 async function authorizeGoogle() {
-  const token = await googleToken(true);
   const context = await activeDocumentContext();
+  const token = await googleToken(true);
+  await confirmActiveDocument(context);
   await verifyDocumentAccess(context.documentId, token);
+  await confirmActiveDocument(context);
 }
 
 async function createKosajiDocument() {
@@ -729,12 +738,15 @@ function getDocument(documentId, token, options) {
   );
 }
 
-function verifyDocumentAccess(documentId, token, options) {
-  return docsRequest(
+async function verifyDocumentAccess(documentId, token, options) {
+  const document = await docsRequest(
     `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}?fields=documentId`,
     token,
     options,
   );
+  if (document?.documentId !== documentId) {
+    throw codedError("DOCUMENT_MISMATCH", "Google Docs did not confirm the requested document.");
+  }
 }
 
 async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = DOCS_RESPONSE_LIMIT) {
@@ -914,35 +926,27 @@ async function sha256(value) {
 }
 
 async function popupStatus() {
-  let activeDocument = false;
+  const context = await activeDocumentContext().catch(() => null);
   let documentAuthorized = false;
   let googleAuthorized = false;
   try {
-    const context = await activeDocumentContext();
-    activeDocument = true;
-    try {
-      const token = await googleToken(false);
-      googleAuthorized = true;
+    const token = await googleToken(false);
+    googleAuthorized = true;
+    if (context) {
       await verifyDocumentAccess(context.documentId, token);
       documentAuthorized = true;
-    } catch {
-      // Status collection must not trigger consent or expose document identity.
     }
   } catch {
-    try {
-      await googleToken(false);
-      googleAuthorized = true;
-    } catch {
-      // No cached Google authorization is a normal onboarding state.
-    }
+    // A missing grant is normal during setup. Never prompt for consent here.
   }
+  if (context) await confirmActiveDocument(context);
   return {
     connected: Boolean(nativePort),
     bridgeVersionCompatible: compatibleBridgePeer(bridgeInfo),
     productVersion: PRODUCT_VERSION,
     locale: chrome.i18n?.getUILanguage?.() ?? "unknown",
     googleAuthorized,
-    activeDocument,
+    activeDocument: Boolean(context),
     documentAuthorized,
     pickerConfigured: pickerIsConfigured(),
   };
