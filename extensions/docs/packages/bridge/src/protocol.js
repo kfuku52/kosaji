@@ -1,5 +1,5 @@
 // @ts-check
-import { MAX_CITATION_ITEMS, exactObject, isUnicodeText } from "../../core/src/validate.js";
+import { MAX_CITATION_ITEMS, citationOptions, exactObject, isUnicodeText } from "../../core/src/validate.js";
 import { invariant, KosajiError } from "../../core/src/errors.js";
 import { compatibleBridgePeer } from "../../core/src/version.js";
 import { timingSafeEqual } from "node:crypto";
@@ -384,12 +384,8 @@ function validItemKey(value) {
 /** @param {unknown} input */
 function validCitationOptions(input) {
   try {
-    const value = exactObject(input, ["locator", "label", "prefix", "suffix", "suppressAuthor"], "citation options");
-    return (value.locator === undefined || (typeof value.locator === "string" && value.locator.length <= 128))
-      && (value.label === undefined || (typeof value.label === "string" && value.label.length <= 64))
-      && (value.prefix === undefined || (typeof value.prefix === "string" && value.prefix.length <= 256))
-      && (value.suffix === undefined || (typeof value.suffix === "string" && value.suffix.length <= 256))
-      && (value.suppressAuthor === undefined || typeof value.suppressAuthor === "boolean");
+    citationOptions(input);
+    return true;
   } catch {
     return false;
   }

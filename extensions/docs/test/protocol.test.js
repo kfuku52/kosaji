@@ -295,6 +295,20 @@ test("active-field lists preserve unique string identities and ordered item sele
   }
 });
 
+test("listed citation options must round-trip through exact selection validation", () => {
+  const list = options => ({
+    document: { source: "activeGoogleDocsTab", idHash: "a".repeat(64) }, bibliographies: [],
+    citations: [{ fieldId: "Ab3xY9", kind: "citation", noteIndex: 0, itemKeys: ["HVG8QRU8"],
+      selections: [{ libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8", options }] }],
+  });
+  const valid = list({ prefix: "参照 🐧", locator: "7", suppressAuthor: false });
+  assert.equal(sanitizeCitationList(valid), valid);
+  for (const options of [{ label: "broken\ud800" }, { suffix: "\udfff" }, { locator: ["7"] },
+    { prefix: "x".repeat(257) }, { suppressAuthor: 1 }, { other: true }, null]) {
+    assert.throws(() => sanitizeCitationList(list(options)), { code: "INVALID_EXTENSION_RESULT" });
+  }
+});
+
 test("IPC rejects coerced document hashes and unknown roles while accepting replacement results", () => {
   const handshake = { type: "hello", token: capability, protocolVersion: BRIDGE_PROTOCOL_VERSION,
     productVersion: PRODUCT_VERSION, capabilities: BRIDGE_CAPABILITIES };

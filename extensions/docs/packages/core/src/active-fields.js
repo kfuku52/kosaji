@@ -1,7 +1,7 @@
 import { decodeNamedRanges, documentDataShape, encodeNamedRanges, existingDocumentDataString, randomIdentifier, validateDocumentDataString } from "./citation-field.js";
 import { invariant } from "./errors.js";
 import { buildClearTextLinkRequest } from "./docs-request.js";
-import { MAX_CITATION_ITEMS, matchExactItemUri, validateDocsInsertText } from "./validate.js";
+import { MAX_CITATION_ITEMS, citationOptions, matchExactItemUri, validateDocsInsertText } from "./validate.js";
 
 export { validateDocumentDataString } from "./citation-field.js";
 
@@ -557,13 +557,14 @@ function parseCitationItems(value) {
       if (match) break;
     }
     if (!match) return undefined;
-    const options = {};
-    if (typeof item.locator === "string") options.locator = item.locator;
-    if (typeof item.label === "string") options.label = item.label;
-    if (typeof item.prefix === "string") options.prefix = item.prefix;
-    if (typeof item.suffix === "string") options.suffix = item.suffix;
-    if (typeof item["suppress-author"] === "boolean") options.suppressAuthor = item["suppress-author"];
-    items.push({ libraryUri: match[1], itemKey: match[2], options });
+    const { locator, label, prefix, suffix, "suppress-author": suppressAuthor } = item;
+    try {
+      const options = citationOptions({ locator, label, prefix, suffix, suppressAuthor });
+      items.push({ libraryUri: match[1], itemKey: match[2], options });
+    } catch {
+      // Never publish a partial selection that loses a page number or affix.
+      return undefined;
+    }
   }
   return items.length > 0 ? items : undefined;
 }

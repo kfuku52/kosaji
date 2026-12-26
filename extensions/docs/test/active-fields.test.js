@@ -127,6 +127,25 @@ test("an oversized Zotero cluster stays intact without blocking other citation l
   assert.equal(large.code, "ITEM CSL_CITATION " + JSON.stringify({ citationItems: items }));
 });
 
+test("unsupported options keep the complete field opaque without dropping or coercing a locator", () => {
+  const document = fixtureDocument();
+  const uris = ["http://zotero.org/users/987/items/ABCDEFGH"];
+  const valid = { uris, locator: "頁 7", prefix: "参照 🐧", "suppress-author": false };
+  const bad = [{ prefix: "broken\udfff" }, { locator: "x".repeat(129) }, { label: ["page"] },
+    { suffix: "x".repeat(257) }, { "suppress-author": "false" }, { locator: 3 }];
+  appendCitationField(document, "Usable", [valid], 10);
+  bad.forEach((extra, index) => appendCitationField(document, "Wrong" + index, [valid, { uris, ...extra }], 11 + index));
+  const fields = listActiveFields(document);
+  const managed = fields.filter(field => field.kind === "citation").map(safeFieldSummary);
+  assert.deepEqual(managed.map(item => item.fieldId), ["Ab3xY9", "Usable"]);
+  assert.deepEqual(managed[1].selections[0].options, { prefix: "参照 🐧", locator: "頁 7", suppressAuthor: false });
+  for (const [index, extra] of bad.entries()) {
+    const field = fields.find(item => item.fieldId === "Wrong" + index);
+    assert.equal(field.kind, "unmanagedCitation");
+    assert.equal(field.code, "ITEM CSL_CITATION " + JSON.stringify({ citationItems: [valid, { uris, ...extra }] }));
+  }
+});
+
 test("reuses text runs for fields in the same document segment", () => {
   let contentReads = 0;
   const content = [{

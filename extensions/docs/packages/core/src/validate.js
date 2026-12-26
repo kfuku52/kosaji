@@ -127,8 +127,9 @@ export function citationStyleId(value) {
   return `http://www.zotero.org/styles/${match[1]}`;
 }
 
-export function citationOptions(value = {}) {
-  exactObject(value, ["locator", "label", "prefix", "suffix", "suppressAuthor"], "citation options");
+/** @param {unknown} [input] */
+export function citationOptions(input = {}) {
+  const value = exactObject(input, ["locator", "label", "prefix", "suffix", "suppressAuthor"], "citation options");
   const result = {
     locator: optionalString(value.locator, "locator", 128),
     label: optionalString(value.label, "label", 64),

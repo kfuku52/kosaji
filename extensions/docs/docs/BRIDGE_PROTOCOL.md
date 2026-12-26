@@ -64,8 +64,10 @@ companion still receives the original list shape and can list managed citations,
 but cannot report the omitted-citation count until reinstalled. The extension
 keeps opaque Zotero field codes available to `Document.getFields`; the count
 contains no field IDs, item URIs, or document text.
-An existing cluster of more than 32 items counts as unmanaged. Its original
-code remains available to Zotero, and smaller citations can still be listed.
+An existing cluster counts as unmanaged if it has more than 32 items or a
+locator, label, prefix, suffix or author suppression option that cannot be
+represented by an exact selection. Its original code remains available to
+Zotero, and other citations can still be listed.
 `anchor-text-v1` is also optional. The bridge sends `anchorText` only to an
 extension advertising it, and the extension accepts it only from a bridge
 advertising it. Older compatible peers can continue cursor insertion but cannot
