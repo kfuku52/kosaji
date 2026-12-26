@@ -129,6 +129,22 @@ async function checkReplyEditing(browser) {
   await browser.cdp.send("Input.imeSetComposition", {
     text: "かくにん", selectionStart: 4, selectionEnd: 4
   }, page.sessionId);
+  // A local change should never replace the editor or end an IME session,
+  // even if Chrome cannot read the download permission on the first try.
+  await evaluate(`(() => {
+    window.composingField = document.activeElement;
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    chrome.permissions.contains = (_details, reply) => {
+      chrome.permissions.contains = contains;
+      reply(undefined);
+    };
+    return chrome.storage.local.set({[KosajiGithubSettings.ATTACHMENT_FILENAME_STORAGE_KEY]:false});
+  })()`);
+  await waitFor(() => evaluate("!document.querySelector('#retry-attachment-load').hidden"), "local retry during composition");
+  assert.equal(await evaluate("document.activeElement === window.composingField && !document.querySelector('#save').disabled"), true);
+  await evaluate("document.querySelector('#retry-attachment-load').click()");
+  await waitFor(() => evaluate("!document.querySelector('#attachment-filename-preservation-enabled').disabled"), "attachment preference reloaded");
+  assert.equal(await evaluate("document.activeElement === window.composingField"), true);
   await evaluate("document.querySelector('#options-form').requestSubmit()");
   assert.equal(await evaluate("document.querySelector('#save').disabled"), false);
   assert.equal(await evaluate("chrome.storage.sync.get('kosajiGithubQuickReplyIndex').then(v => v.kosajiGithubQuickReplyIndex.replies.length)"), 4);
@@ -357,18 +373,38 @@ async function main() {
     await popup.reload();
     await waitFor(() => popup.evaluate("!document.querySelector('#retry-load').hidden"), "popup retry after load failure");
     assert.equal(await popup.evaluate("document.querySelectorAll('input:disabled').length"), 3);
-    await popup.evaluate("document.querySelector('#retry-load').click()");
+    await popup.evaluate("document.querySelector('#retry-load').focus();document.querySelector('#retry-load').click()");
     await waitFor(() => popup.evaluate("document.querySelectorAll('input:enabled').length === 3"), "popup retry completion");
+    assert.equal(await popup.evaluate("document.activeElement.id"), "timeline-enabled");
     assert.equal(await popup.evaluate("document.querySelector('#popup-status').textContent"), "");
     assert.equal(await popup.evaluate("document.querySelector('#retry-load').hidden"), true);
     const remove = "document.querySelector('#remove-download-permission')";
     assert.equal(await popup.evaluate(remove + ".hidden"), false);
-    await popup.evaluate(remove + ".click()");
+    await popup.evaluate(remove + ".focus();" + remove + ".click()");
     await waitFor(() => popup.evaluate("window.removalAttempts === 1 && !!document.querySelector('#popup-status').textContent"), "failed permission removal");
+    assert.equal(await popup.evaluate("document.activeElement.id"), "remove-download-permission");
     assert.equal(await popup.evaluate("document.body.scrollWidth <= 320 && document.body.scrollHeight <= 600"), true);
     await popup.evaluate(remove + ".click()");
     await waitFor(() => popup.evaluate(remove + ".hidden && window.removalAttempts === 2"), "permission removal retry");
+    assert.equal(await popup.evaluate("document.activeElement.id"), "attachment-filename-enabled");
     assert.equal(await popup.evaluate("document.querySelector('#attachment-filename-enabled').checked"), false);
+    await popup.evaluate(`(() => {
+      const field = document.querySelector('#timeline-enabled');
+      const original = window.setTimeout;
+      let expire;
+      window.setTimeout = (fn, delay) => { if (delay === 5000) expire = fn; return original(fn, delay); };
+      chrome.storage.sync.set = (_entries, done) => { window.lateSave = done; };
+      window.beforeSave = field.checked;
+      field.focus();
+      field.click();
+      window.setTimeout = original;
+      expire();
+    })()`);
+    await waitFor(() => popup.evaluate("!document.querySelector('#timeline-enabled').disabled"), "unconfirmed popup save");
+    assert.equal(await popup.evaluate("window.lateSave();document.activeElement.id"), "timeline-enabled");
+    assert.equal(await popup.evaluate("document.querySelector('#timeline-enabled').checked === window.beforeSave"), true);
+    assert.equal(await popup.evaluate("document.querySelector('#popup-status').textContent.includes('confirm')"), true);
+    await popup.evaluate("chrome.storage.local.remove(KosajiGithubSettings.ATTACHMENT_FILENAME_STORAGE_KEY)");
     await checkManualExpansion(browser);
     await checkTimeline(browser, options);
     await checkReplyEditing(browser);
