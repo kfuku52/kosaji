@@ -139,7 +139,10 @@
     }
     setBusy(true);
     try {
-      await send("kosaji.skipPendingChoice", { expectedKeys: records.map(record => record.key) });
+      await send("kosaji.skipPendingChoice", {
+        expectedKeys: records.map(record => record.key),
+        expectedRecords: records.map(({ key, title, meetingUrl }) => ({ key, title, meetingUrl }))
+      });
       render(null);
     } catch (caught) {
       showActionError(caught);

@@ -658,6 +658,53 @@ test("a refreshed calendar cannot redirect a Join click from an older popup", as
   assert.equal(harness.tabs[0].url, changed.description);
 });
 
+test("Skip once leaves a renamed or relinked meeting scheduled until reviewed", async () => {
+  const event = futureEvent();
+  const harness = await createHarness({ listedEvents: [event] });
+  const before = (await harness.getState()).events[0];
+  const request = {
+    type: "kosaji.skipOnce", eventId: event.id, startMs: before.startMs,
+    expectedMeetingUrl: before.meetingUrl, expectedTitle: before.title
+  };
+  const relinked = { ...event, description: "https://zoom.us/j/987654321", conferenceData: undefined };
+  for (const changed of [{ ...event, summary: "Replacement" }, relinked]) {
+    harness.setCalendarEvents([changed]);
+    await harness.fireAlarm("kosaji.calendar.sync");
+    assert.equal((await harness.send(request)).code, "MEETING_CHANGED");
+    assert.equal((await harness.getState()).skippedKeys.length, 0);
+    assert.equal(harness.alarms.has(Core.alarmName(before)), true);
+  }
+  assert.equal((await harness.send({ ...request, expectedMeetingUrl: relinked.description })).ok, true);
+  assert.equal(harness.alarms.has(Core.alarmName(before)), false);
+});
+
+test("Skip all checks the displayed titles and links even when every event key is unchanged", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { first, second } });
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const before = (await harness.getState()).pendingChoice;
+  const request = {
+    type: "kosaji.skipPendingChoice", choiceId: before.id,
+    expectedKeys: before.records.map(record => record.key), expectedRecords: before.records
+  };
+  const relinked = { ...second, description: "https://zoom.us/j/987654321", conferenceData: undefined };
+  for (const changed of [{ ...second, summary: "Replacement" }, relinked]) {
+    harness.setCalendarEvents([first, changed]);
+    await harness.fireAlarm("kosaji.calendar.sync");
+    assert.equal((await harness.send(request)).code, "CHOICE_CHANGED");
+    assert.equal((await harness.getState()).skippedKeys.length, 0);
+    assert.equal(harness.notifications.size, 1);
+  }
+  const current = (await harness.getState()).pendingChoice.records.reverse();
+  for (const expectedRecords of [null, [], [current[0], current[0]], [...current, null]]) {
+    assert.equal((await harness.send({ ...request, expectedRecords })).code, "CHOICE_CHANGED");
+  }
+  assert.equal((await harness.send({ ...request, expectedRecords: current })).ok, true);
+  assert.equal((await harness.getState()).skippedKeys.length, 2);
+  assert.equal((await harness.send(request)).code, "CHOICE_NOT_FOUND");
+});
+
 test("Skip all from a stale chooser cannot skip a newly added candidate", async () => {
   const first = futureEvent({ id: "first" });
   const second = { ...first, id: "second" };
@@ -812,6 +859,10 @@ test("lost authorization hides cached choices and blocks stale notifications and
   assert.equal((await harness.send({ type: "kosaji.getPendingChoice", choiceId: choice.id })).pendingChoice, null);
   await harness.clickNotification(notification);
   const open = { type: "kosaji.openChoice", key: choice.records[0].key };
+  const skip = { type: "kosaji.skipOnce", eventId: first.id, startMs: choice.startMs };
+  assert.equal((await harness.send(skip)).code, "AUTH_REQUIRED");
+  assert.equal((await harness.send({ type: "kosaji.skipPendingChoice", choiceId: choice.id })).code, "AUTH_REQUIRED");
+  assert.equal((await harness.getState()).skippedKeys.length, 0);
   for (const choiceId of [undefined, choice.id]) {
     assert.equal((await harness.send({ ...open, choiceId })).code, "AUTH_REQUIRED");
   }

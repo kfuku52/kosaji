@@ -94,6 +94,10 @@ test("Join and chooser actions identify their displayed meetings without putting
   assert.equal(popup.requests.length, 3);
   assert.equal(popup.requests.at(-1).type, "kosaji.openNow");
   assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+  await popup.nodes.get("skip-next").trigger("click");
+  assert.equal(popup.requests.at(-1).type, "kosaji.skipOnce");
+  assert.equal(popup.requests.at(-1).expectedTitle, event.title);
+  assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
 
   const pendingChoice = { id: String(startMs), records: [{ ...event, key: "a" }, { ...event, key: "b" }] };
   const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
@@ -107,6 +111,8 @@ test("Join and chooser actions identify their displayed meetings without putting
   await skip.nodes.get("skip-all").trigger("click");
   assert.equal(skip.requests.at(-1).choiceId, pendingChoice.id);
   assert.deepEqual(Array.from(skip.requests.at(-1).expectedKeys), ["a", "b"]);
+  assert.deepEqual(Array.from(skip.requests.at(-1).expectedRecords, record => ({ ...record })),
+    ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
 });
 
 test("chooser load failures leave a retry instead of an empty group or raw browser error", async () => {

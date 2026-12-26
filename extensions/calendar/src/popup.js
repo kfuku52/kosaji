@@ -59,7 +59,10 @@
   elements.skipNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
     if (event) {
-      runAction("kosaji.skipOnce", { eventId: event.id, startMs: event.startMs });
+      runAction("kosaji.skipOnce", {
+        eventId: event.id, startMs: event.startMs,
+        expectedTitle: event.title, expectedMeetingUrl: event.meetingUrl
+      });
     }
   });
   elements.upcomingList.addEventListener("click", (event) => {

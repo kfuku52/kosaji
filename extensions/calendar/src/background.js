@@ -945,7 +945,7 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.skipOnce") {
-    await skipOnce(request.eventId, request.startMs);
+    await skipOnce(request);
     return getDashboard();
   }
   if (type === "kosaji.pauseToday") {
@@ -978,7 +978,7 @@ async function routeMessage(request) {
     return {};
   }
   if (type === "kosaji.skipPendingChoice") {
-    await skipPendingChoice(request.choiceId, request.expectedKeys);
+    await skipPendingChoice(request.choiceId, request.expectedKeys, request.expectedRecords);
     return {};
   }
   throw CalendarApi.codedError("UNKNOWN_MESSAGE", "Unknown Kosaji request.");
@@ -1039,13 +1039,18 @@ async function openNow(eventId, startMs, expectedMeetingUrl) {
   await openSelectedMeeting(state, freshRecord, "manual");
 }
 
-async function skipOnce(eventId, startMs) {
+async function skipOnce({ eventId, startMs, expectedTitle, expectedMeetingUrl }) {
   const state = await loadState();
+  requireConnection(state);
   const event = state.events.find(
     (candidate) => candidate.id === eventId && candidate.startMs === Number(startMs)
   );
   if (!event) {
     throw CalendarApi.codedError("EVENT_NOT_FOUND", "The event was not found.");
+  }
+  if ((expectedTitle !== undefined && expectedTitle !== event.title)
+    || (expectedMeetingUrl !== undefined && expectedMeetingUrl !== event.meetingUrl)) {
+    throw meetingChangedError();
   }
   const key = Core.meetingKey(event);
   state.skippedKeys = pruneKeys([...state.skippedKeys, key], Date.now());
@@ -1266,7 +1271,7 @@ async function openSelectedMeeting(state, record, source) {
 
 function meetingChangedError() {
   return CalendarApi.codedError("MEETING_CHANGED", message(
-    "meeting_changed_retry", "The meeting changed. Refresh Kosaji before opening it."
+    "meeting_changed_retry", "The meeting changed. Refresh Kosaji and review the meeting before continuing."
   ));
 }
 
@@ -1303,20 +1308,34 @@ async function recheckManualRecord(state, record, settings, requireAutoOpenEligi
   return Core.buildManualRecord(currentEvent, now);
 }
 
-async function skipPendingChoice(choiceId, expectedKeys) {
+function matchesDisplayedChoices(records, expectedKeys, expectedRecords) {
+  if (expectedKeys !== undefined) {
+    if (!Array.isArray(expectedKeys) || expectedKeys.length !== records.length) return false;
+    const keys = new Set(expectedKeys);
+    if (keys.size !== records.length || records.some(record => !keys.has(record.key))) return false;
+  }
+  // Notification buttons and older chooser tabs have no detail snapshot.
+  if (expectedRecords === undefined) return true;
+  if (!Array.isArray(expectedRecords) || expectedRecords.length !== records.length) return false;
+  const displayed = new Map(expectedRecords.map(record => [record?.key, record]));
+  return displayed.size === records.length && records.every(record => {
+    const previous = displayed.get(record.key);
+    return previous && previous.title === record.title && previous.meetingUrl === record.meetingUrl;
+  });
+}
+
+async function skipPendingChoice(choiceId, expectedKeys, expectedRecords) {
   // A stale chooser must never apply its button to another pending group.
   if (choiceId === undefined) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "Choose a meeting group first.");
   const state = await loadState();
+  requireConnection(state);
   const choice = findChoice(state, choiceId);
-  if (!choice) return;
+  if (!choice) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
   const records = choice.records;
-  if (expectedKeys !== undefined) {
-    const displayed = new Set(Array.isArray(expectedKeys) ? expectedKeys : []);
-    if (displayed.size !== records.length || records.some(record => !displayed.has(record.key))) {
-      throw CalendarApi.codedError("CHOICE_CHANGED", message(
-        "choice_changed_retry", "The meeting list changed. Review the updated meetings before skipping them."
-      ));
-    }
+  if (!matchesDisplayedChoices(records, expectedKeys, expectedRecords)) {
+    throw CalendarApi.codedError("CHOICE_CHANGED", message(
+      "choice_changed_retry", "The meeting list changed. Review the updated meetings before skipping them."
+    ));
   }
   state.skippedKeys = pruneKeys(
     [...state.skippedKeys, ...records.map((record) => record.key)], Date.now()
