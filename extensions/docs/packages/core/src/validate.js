@@ -68,6 +68,12 @@ export function itemKey(value) {
   return value;
 }
 
+export function matchExactItemUri(value) {
+  return typeof value === "string"
+    ? /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/.exec(value)
+    : null;
+}
+
 export function libraryUri(value) {
   invariant(typeof value === "string", "INVALID_LIBRARY_URI", "An exact Zotero library URI is required.");
   const match = value.match(LIBRARY_URI);

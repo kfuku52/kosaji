@@ -199,7 +199,10 @@ write intent is recorded for a failed lookup.
 Each selection may specify `source: "document"` alongside exact `libraryUri`
 and `itemKey`. This resolves only that embedded identity, without any Local API
 lookup, even when automatic reuse is false or DOI is ambiguous. An absent item
-fails with `DOCUMENT_ITEM_NOT_FOUND`. It is not a library search or library write.
+fails with `DOCUMENT_ITEM_NOT_FOUND`. If the source has multiple exact URIs,
+the new field puts the selected one first among them so listing and replacement
+return the same identity. Other aliases keep their relative order. The source
+metadata stays unchanged. This operation does not search or write the library.
 
 Both results include one `reusedItems` decision per selection:
 `{ requested: { libraryUri, itemKey }, used: { libraryUri, itemKey }, reason }`.

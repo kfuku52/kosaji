@@ -1,7 +1,7 @@
 import { decodeNamedRanges, documentDataShape, encodeNamedRanges, existingDocumentDataString, randomIdentifier, validateDocumentDataString } from "./citation-field.js";
 import { invariant } from "./errors.js";
 import { buildClearTextLinkRequest } from "./docs-request.js";
-import { validateDocsInsertText } from "./validate.js";
+import { matchExactItemUri, validateDocsInsertText } from "./validate.js";
 
 export { validateDocumentDataString } from "./citation-field.js";
 
@@ -9,7 +9,6 @@ export { validateDocumentDataString } from "./citation-field.js";
 const FIELD_NAME = /^Z_F([A-Za-z0-9]{6})[0-9]{3}/;
 const DOCUMENT_NAME = /^Z_D/;
 const ITEM_CODE_PREFIX = "ITEM CSL_CITATION ";
-const EXACT_ITEM_URI = /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/;
 const MAX_FIELD_CODE = 1024 * 1024;
 const VOID_TAGS = new Set(["area", "base", "col", "embed", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const TEXT_RUN_CACHE = new WeakMap();
@@ -52,7 +51,7 @@ export function documentCitationItems(document) {
   return listActiveFields(document)
     .filter(field => ["citation", "unmanagedCitation"].includes(field.kind))
     .flatMap(field => JSON.parse(field.code.slice(ITEM_CODE_PREFIX.length)).citationItems.flatMap(item => {
-      const uris = [...new Set((Array.isArray(item?.uris) ? item.uris : []).filter(uri => typeof uri === "string" && EXACT_ITEM_URI.test(uri)))];
+      const uris = [...new Set((Array.isArray(item?.uris) ? item.uris : []).filter(matchExactItemUri))];
       return uris.map(itemUri => ({ fieldId: field.fieldId, itemUri, processorId: item.id,
         itemData: item.itemData, uris: [...item.uris] }));
     }));
@@ -552,8 +551,7 @@ function parseCitationItems(value) {
   for (const item of citation.citationItems) {
     let match;
     for (const uri of Array.isArray(item?.uris) ? item.uris : []) {
-      if (typeof uri !== "string") continue;
-      match = EXACT_ITEM_URI.exec(uri);
+      match = matchExactItemUri(uri);
       if (match) break;
     }
     if (!match) return undefined;

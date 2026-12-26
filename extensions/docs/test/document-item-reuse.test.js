@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   normalizeDoi, resolveDocumentCitationItems, auditDuplicateDocumentItems,
   buildCitationField, stableProcessorId, documentCitationItems, encodeNamedRanges,
-  citationSelection, reuseDocumentItems,
+  citationSelection, reuseDocumentItems, listActiveFields, safeFieldSummary,
 } from "../packages/core/src/index.js";
 
 const localUri = "http://zotero.org/users/123456/items/HVG8QRU8";
@@ -51,6 +51,38 @@ test("multiple document identities for one DOI stop unless the exact document it
   assert.equal(result.items[0].itemUri, documentUri);
   assert.equal(result.reusedItems[0].reason, "documentSelection");
   assert.throws(() => resolveDocumentCitationItems([{ ...explicit, itemUri: thirdUri }], records), { code: "DOCUMENT_ITEM_NOT_FOUND" });
+});
+
+test("an explicitly selected secondary Zotero URI remains the selected identity after a field round trip", () => {
+  const localAlias = "http://zotero.org/users/local/7/items/ABCDEFGH";
+  const fieldDocument = code => {
+    const namedRanges = Object.fromEntries(encodeNamedRanges("Z_FAlias1", code).map((name, i) => [name,
+      { namedRanges: [{ name, namedRangeId: `part-${i}`, ranges: [{ startIndex: 2, endIndex: 3 }] }] }]));
+    return { namedRanges };
+  };
+  const uris = [localAlias, documentUri, thirdUri];
+  const original = fieldDocument("ITEM CSL_CITATION " + JSON.stringify({ citationItems: [
+    { id: 42, uris, itemData: record.itemData }
+  ] }));
+  const records = documentCitationItems(original);
+  assert.throws(() => resolveDocumentCitationItems([requested], records), { code: "AMBIGUOUS_DOCUMENT_ITEM" });
+  for (const itemUri of [documentUri, thirdUri]) {
+    const { items, reusedItems } = resolveDocumentCitationItems([{ itemUri, source: "document", options: {} }], records);
+    const field = buildCitationField(items);
+    const [copied] = listActiveFields(fieldDocument(field.fieldCode));
+    assert.deepEqual(safeFieldSummary(copied).selections, [reusedItems[0].used]);
+    assert.deepEqual(items[0].uris, itemUri === documentUri ? uris : [localAlias, thirdUri, documentUri]);
+    assert.deepEqual(items[0].itemData, record.itemData);
+  }
+  assert.deepEqual(records.map(item => item.uris), [uris, uris]);
+  assert.equal(safeFieldSummary(listActiveFields(original)[0]).itemKeys[0], "ABCDEFGH");
+});
+
+test("a malformed alias list cannot silently substitute a different document item", () => {
+  for (const uris of [undefined, documentUri, [], [thirdUri], [null, documentUri], [documentUri, "broken\ud800"]]) {
+    assert.throws(() => resolveDocumentCitationItems([requested], [{ ...record, uris }]), { code: "INCONSISTENT_DOCUMENT_ITEM" });
+  }
+  assert.throws(() => resolveDocumentCitationItems([{ ...requested, itemUri: [localUri] }], []), { code: "INVALID_ITEM_DATA" });
 });
 
 test("same-URI inconsistent data or processor IDs fail without selecting an arbitrary field", () => {

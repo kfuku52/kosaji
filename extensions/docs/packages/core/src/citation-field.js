@@ -1,5 +1,5 @@
 import { invariant } from "./errors.js";
-import { isUnicodeText, validCslValue, validateDocsInsertText } from "./validate.js";
+import { isUnicodeText, matchExactItemUri, validCslValue, validateDocsInsertText } from "./validate.js";
 
 const MAX_NAMED_RANGE_NAME = 255;
 const MAX_DOCUMENT_DATA = 1024 * 1024;
@@ -165,7 +165,7 @@ export function normalizeDoi(value) {
 }
 
 function exactIdentity(itemUri) {
-  const match = /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/.exec(itemUri);
+  const match = matchExactItemUri(itemUri);
   invariant(match, "INVALID_ITEM_DATA", "An exact item identity is required.");
   return { libraryUri: match[1], itemKey: match[2] };
 }
@@ -216,7 +216,18 @@ function embeddedItem(records, itemUri, options) {
   invariant(ids.size <= 1, "INCONSISTENT_DOCUMENT_ITEM",
     "Document processor IDs differ for the same exact document identity.");
   const [processorId = stableProcessorId(itemUri)] = ids;
-  return { ...exactIdentity(itemUri), itemUri, itemData: structuredClone(first.itemData), uris: [...first.uris], processorId, source: "document", options };
+  // Listing and replacement read the first exact URI. Preserve opaque aliases
+  // and the source field, but make that first exact URI the one the user chose.
+  invariant(Array.isArray(first.uris) && first.uris.includes(itemUri) && first.uris.every(isUnicodeText),
+    "INCONSISTENT_DOCUMENT_ITEM", "The embedded citation contains an invalid item URI list.");
+  const uris = [...first.uris];
+  const selected = uris.indexOf(itemUri);
+  const primary = uris.findIndex(matchExactItemUri);
+  if (selected > primary) {
+    uris.splice(selected, 1);
+    uris.splice(primary, 0, itemUri);
+  }
+  return { ...exactIdentity(itemUri), itemUri, itemData: structuredClone(first.itemData), uris, processorId, source: "document", options };
 }
 
 export function resolveDocumentCitationItems(requestedItems, documentItems, reuse = true) {
