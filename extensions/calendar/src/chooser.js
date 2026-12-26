@@ -72,6 +72,10 @@
     });
     if (unchanged) return;
     // Replacing the list under a pointer could redirect a click to a new meeting.
+    offerReview();
+  }
+
+  function offerReview() {
     offerReload(t("chooser_updated", "The meeting list changed. Review the current meetings before choosing."));
     retryLoad.textContent = t("review_meetings_button", "Review meetings");
   }
@@ -190,6 +194,10 @@
     });
   }
 
+  function displayedRecords() {
+    return records.map(({ key, title, meetingUrl, endMs }) => ({ key, title, meetingUrl, endMs }));
+  }
+
   async function choose(record) {
     if (busy || expireChoice()) {
       return;
@@ -198,6 +206,7 @@
     const version = accessVersion;
     try {
       await send("kosaji.openChoice", {
+        expectedRecords: displayedRecords(),
         key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl, expectedEndMs: record.endMs
       });
       if (version === accessVersion) {
@@ -206,7 +215,9 @@
       }
     } catch (caught) {
       if (version !== accessVersion) return;
-      if (caught.code === "MEETING_CHANGED") {
+      if (caught.code === "CHOICE_CHANGED") {
+        offerReview();
+      } else if (caught.code === "MEETING_CHANGED") {
         refreshNeeded = true;
         offerReload(caught.message);
       } else {
@@ -226,7 +237,7 @@
     try {
       await send("kosaji.skipPendingChoice", {
         expectedKeys: records.map(record => record.key),
-        expectedRecords: records.map(({ key, title, meetingUrl, endMs }) => ({ key, title, meetingUrl, endMs }))
+        expectedRecords: displayedRecords()
       });
       if (version === accessVersion) render(null);
     } catch (caught) {

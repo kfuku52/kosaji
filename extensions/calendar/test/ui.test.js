@@ -120,6 +120,8 @@ test("Join and chooser actions identify their displayed meetings without putting
   assert.equal(chooser.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
   assert.equal(chooser.requests.at(-1).key, "b");
   assert.equal(chooser.requests.at(-1).expectedEndMs, event.endMs);
+  assert.deepEqual(Array.from(chooser.requests.at(-1).expectedRecords, record => ({ ...record })),
+    ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl, endMs: event.endMs })));
   const skip = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
   await skip.nodes.get("skip-all").trigger("click");
   assert.equal(skip.requests.at(-1).choiceId, pendingChoice.id);
@@ -317,6 +319,22 @@ test("a failed chooser reload clears previous actions and retries only the same 
   assert.equal(requests.length, 4);
   assert.equal(requests.at(-1).choiceId, "group");
   assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
+});
+
+test("a group change during Join offers review without repeating the open action", async () => {
+  const records = [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }];
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.openChoice") return { ok: false, code: "CHOICE_CHANGED", message: "Review" };
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const list = nodes.get("choice-list");
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("retry-load").textContent, "Review meetings");
+  await nodes.get("retry-load").trigger("click");
+  assert.deepEqual(requests.slice(2).map(request => request.type), ["kosaji.getPendingChoice"]);
+  assert.equal(list.children.length, 1);
 });
 
 test("a changed meeting offers a calendar refresh without repeating the open action", async () => {

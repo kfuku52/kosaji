@@ -1374,6 +1374,12 @@ async function openChoice(request) {
     ? choice.records.find((candidate) => candidate.key === key)
     : null;
   if (!record) throw choiceNotFound();
+  // Opening one meeting also skips the other candidates at this start time.
+  if (!matchesDisplayedChoices(choice.records, undefined, request.expectedRecords)) {
+    throw CalendarApi.codedError("CHOICE_CHANGED", message(
+      "chooser_updated", "The meeting list changed. Review the current meetings before choosing."
+    ));
+  }
   const freshRecord = await recheckManualRecord(state, record, settings, true, request);
   await openSelectedMeeting(state, freshRecord, "manual_choice");
 }

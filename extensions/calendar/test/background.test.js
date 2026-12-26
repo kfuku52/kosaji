@@ -816,6 +816,26 @@ test("an end time change requires review before a manual join or skip", async ()
   assert.equal((await harness.send({ ...action, expectedEndMs: endMs + 60_000 })).ok, true);
 });
 
+test("choosing a meeting cannot silently skip a different sibling after a sync", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { first, second } });
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const before = (await harness.getState()).pendingChoice;
+  const request = {
+    type: "kosaji.openChoice", choiceId: before.id, expectedRecords: before.records,
+    key: before.records.find(record => record.eventId === first.id).key
+  };
+  harness.setCalendarEvents([first, { ...second, summary: "Replacement" }]);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal((await harness.send(request)).code, "CHOICE_CHANGED");
+  const state = await harness.getState();
+  assert.deepEqual(state.skippedKeys, []);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.send({ ...request, expectedRecords: state.pendingChoice.records })).ok, true);
+  assert.equal(harness.tabs.length, 1);
+});
+
 test("Skip all checks the displayed titles, links and end times even when every event key is unchanged", async () => {
   const first = futureEvent({ id: "first" });
   const second = { ...first, id: "second" };
