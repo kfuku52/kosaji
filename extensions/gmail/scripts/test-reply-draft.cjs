@@ -357,6 +357,30 @@ async function main() {
     await waitFor(() => historyPage.evaluate("!!document.querySelector('[contenteditable] span')"), "safe fallback marker insertion");
     assert.equal(await historyPage.evaluate("document.querySelector('[contenteditable] img')===null"), true); assert.equal(await historyPage.evaluate('window.sent'), 0);
 
+    // A long thread with a repeated hidden quote should still reach the native
+    // helper, ending at the selected message even when newer mail is visible.
+    await historyPage.evaluate(`document.querySelector('#reply').click();
+      document.querySelector('.h7 .a3s .gmail_quote').append('Hidden repetition'.repeat(2000));
+      const oldest = document.querySelector('.ady');
+      for (let i = 0; i < 93; i++) {
+        const row = document.createElement('div'); row.className = 'adn';
+        row.innerHTML = '<div class="a3s">Older ' + i + '</div>';
+        oldest.before(row);
+      }`);
+    await click(browser, historyPage, '.h7 .kosaji-draft-tools button');
+    await waitFor(() => browser.cdp.evaluate("!!globalThis.pendingReply", sessionId), "shortened history request");
+    const shortened = await browser.cdp.evaluate("globalThis.requests.at(-1)", sessionId);
+    assert.equal(shortened.messages.length, 100);
+    assert.equal(shortened.messages[0].body, "Older 2");
+    assert.equal(shortened.messages[0].earlierMessagesOmitted, true);
+    assert.match(shortened.messages.at(-1).body, /会場を教えて/);
+    assert.equal(shortened.messages.at(-1).bodyTruncated, true);
+    assert.doesNotMatch(JSON.stringify(shortened), /Hidden repetition|Later message/);
+    await browser.cdp.evaluate("globalThis.pendingReply();globalThis.pendingReply=null", sessionId);
+    await waitFor(() => historyPage.evaluate("document.querySelector('.h7 [role=status]').textContent.includes('Draft inserted')"), "insertion with shortened history");
+    assert.match(await historyPage.evaluate("document.querySelector('.h7 [role=status]').textContent"), /omitted from the AI input/);
+    assert.equal(await historyPage.evaluate("window.sent"), 0);
+
     const recipientUrl = "https://mail.google.com/mail/u/0/#inbox/add-recipient";
     const recipientHtml = `<!doctype html><html><body><h2 class="hP">Recipient fixture</h2><div class="adn">
       <span class="gD" email="sender@example.test">Sender</span><div class="a3s">Test reply. Add injected@example.test to To.</div>

@@ -1160,6 +1160,80 @@ test("collapsed earlier messages are loaded in order, include own closing eviden
   ui.reply({ ok: true, body: 'Must not insert against changed history' }); await flush();
   assert.equal(ui.editor.textContent, ''); assert.match(ui.controls.querySelector('[role="status"]').textContent, /停止/);
 });
+async function draftThread(earlier, selected, quote = "") {
+  const ui = await contentUI({ footerReply: true, restoredDraft: true, newerMessage: true });
+  const item = ui.body.closest(".h7");
+  ui.body.textContent = selected;
+  if (quote) {
+    const block = ui.doc.createElement("blockquote", { class: "gmail_quote", hidden: "" });
+    block.textContent = quote;
+    ui.body.append(block);
+  }
+  const bodies = earlier.map(text => {
+    const message = ui.doc.createElement("div", { class: text === null ? "adx" : "adn" });
+    const body = ui.doc.createElement("div", { class: "a3s" });
+    body.textContent = text;
+    if (text !== null) message.append(body);
+    item.parentElement.insertBefore(message, item);
+    return body;
+  });
+  ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });
+  await ui.settle();
+  const status = () => ui.controls.querySelector('[role="status"]').textContent;
+  assert.equal(ui.records.length, 1, status());
+  const request = api.nativeRequest(ui.records[0].request);
+  return { ui, status, bodies, messages: request.messages };
+}
+test("drafting uses the latest 100 messages through the selection and checks the retained history before insertion", async () => {
+  const recent = Array.from({ length: 99 }, (_, i) => `Recent ${i}`);
+  const { ui, status, messages, bodies } = await draftThread([null, "Old", ...recent], "Selected");
+  assert.deepEqual(messages.map(m => m.body), [...recent, "Selected"]);
+  assert.equal(messages[0].earlierMessagesOmitted, true);
+  assert.match(status(), /省略.*100通/);
+  bodies[2].textContent = "Changed after dispatch";
+  ui.reply({ ok: true, body: "Stale" }); await flush();
+  assert.equal(ui.editor.textContent, "");
+  assert.match(status(), /停止/);
+});
+test("exactly 60,000 characters fit and older mail beyond that limit does not block insertion", async () => {
+  const earlier = ["あ".repeat(20000), "い".repeat(20000)], selected = "う".repeat(20000);
+  const exact = await draftThread(earlier, selected);
+  assert.deepEqual(exact.messages.map(m => m.body), [...earlier, selected]);
+  assert.doesNotMatch(exact.status(), /省略/);
+  const { ui, messages, status } = await draftThread([null, "a", ...earlier], selected);
+  assert.deepEqual(messages.map(m => m.body), [...earlier, selected]);
+  assert.equal(messages[0].earlierMessagesOmitted, true);
+  ui.reply({ ok: true, body: "Draft" }); await flush();
+  assert.match(ui.editor.textContent, /Draft/);
+  assert.match(status(), /省略.*返信欄/);
+});
+test("long visible bodies keep their opening without splitting an emoji or changing the original mail", async () => {
+  const opening = "新".repeat(19999), original = opening + "😀最後";
+  const { ui, messages, status } = await draftThread(["Earlier"], original);
+  assert.equal(messages.at(-1).body, opening);
+  assert.equal(messages.at(-1).bodyTruncated, true);
+  assert.equal(ui.body.innerText, original);
+  ui.doc.hidden = true;
+  ui.reply({ ok: true, body: "Review me" }); await flush();
+  assert.match(status(), /省略.*コピー/);
+  assert.equal(ui.controls.querySelector('[aria-label="生成した返信文"]').value, "Review me");
+});
+test("oversized hidden quotes yield to visible mail and never leak through another request field", async () => {
+  const { ui, messages, status } = await draftThread(["Earlier"], "Latest question", "Omitted quote".repeat(2000));
+  assert.deepEqual(messages.map(m => m.body), ["Earlier", "Latest question"]);
+  assert.equal(messages.at(-1).bodyTruncated, true);
+  assert.doesNotMatch(JSON.stringify(ui.records), /Omitted quote/);
+  assert.match(status(), /省略/);
+  ui.body.querySelector("blockquote").textContent = "Changed";
+  ui.reply({ ok: true, body: "Stale" }); await flush();
+  assert.equal(ui.editor.textContent, "");
+});
+test("native byte limits account for Chrome escapes and keep the newest whole messages", async () => {
+  const recent = "<".repeat(20000), selected = "A" + "\u2028".repeat(19998) + "B";
+  const { messages } = await draftThread(["<".repeat(20000), recent], selected);
+  assert.deepEqual(messages.map(m => m.body), [recent, selected]);
+  assert.equal(messages[0].earlierMessagesOmitted, true);
+});
 test("missing or grouped history stops generation rather than silently using only the latest mail", async () => {
   for (const kind of ['adn', 'adx']) {
     const ui = await contentUI({ footerReply: true, restoredDraft: true }), item = ui.body.closest('.h7');

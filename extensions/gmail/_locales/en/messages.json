@@ -1329,7 +1329,10 @@
     "message": "Generation timed out. Try again."
   },
   "reply_draft_error_too_large": {
-    "message": "This conversation exceeds 100 messages or 60,000 characters. Drafting stopped to avoid omitting history."
+    "message": "The input is too large for the AI to draft a reply."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Part of this long conversation was omitted from the AI input."
   },
   "reply_draft_error_polish_too_large": {
     "message": "You can polish up to 20,000 characters."
@@ -1927,7 +1930,7 @@
     "message": "Calendar Registration"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "“Draft reply” sends the message bodies, senders and subjects up to the selected message, plus your instructions, to the selected AI service via the CLI on your Mac. Kosaji loads earlier collapsed messages. When searching other emails for attachments, it also sends candidate subjects, senders, dates and filenames. File contents stay out of the AI request. Kosaji inserts the generated text and selected files into the reply draft for you to review and send."
+    "message": "“Draft reply” sends the message bodies, senders and subjects up to the selected message, plus your instructions, to the selected AI service via the CLI on your Mac. Kosaji loads earlier collapsed messages. In long conversations, Kosaji prioritizes recent messages and may omit older messages, quotes or the ends of long messages. When searching other emails for attachments, it also sends candidate subjects, senders, dates and filenames. File contents stay out of the AI request. Kosaji inserts the generated text and selected files into the reply draft for you to review and send."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Show reply buttons"

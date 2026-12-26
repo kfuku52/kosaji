@@ -1329,7 +1329,10 @@
     "message": "La generación se acabó. Prueba otra vez."
   },
   "reply_draft_error_too_large": {
-    "message": "Esta conversación supera 100 mensajes o 60.000 caracteres. La redacción se detuvo para evitar omitir la historia."
+    "message": "La entrada es demasiado grande para que la IA redacte una respuesta."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Por la extensión de la conversación, se omitió parte del contenido enviado a la IA."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Puedes pulir hasta 20.000 caracteres."
@@ -1927,7 +1930,7 @@
     "message": "Registro de eventos"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "«Redactar respuesta» envía los textos, remitentes y asuntos hasta el mensaje seleccionado, junto con tus instrucciones, al servicio de IA seleccionado a través de la CLI de tu Mac. Kosaji también carga los mensajes anteriores contraídos. Si buscas archivos adjuntos en otros correos, también envía los asuntos, remitentes, fechas y nombres de archivo de los resultados. El contenido de los archivos queda fuera de la solicitud a la IA. Kosaji inserta el texto y los archivos elegidos en el borrador para que lo revises y lo envíes."
+    "message": "«Redactar respuesta» envía los textos, remitentes y asuntos hasta el mensaje seleccionado, junto con tus instrucciones, al servicio de IA seleccionado a través de la CLI de tu Mac. Kosaji también carga los mensajes anteriores contraídos. En conversaciones largas, Kosaji da prioridad a los mensajes recientes y puede omitir mensajes antiguos, citas o el final de mensajes largos. Si buscas archivos adjuntos en otros correos, también envía los asuntos, remitentes, fechas y nombres de archivo de los resultados. El contenido de los archivos queda fuera de la solicitud a la IA. Kosaji inserta el texto y los archivos elegidos en el borrador para que lo revises y lo envíes."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Mostrar botones de respuesta"

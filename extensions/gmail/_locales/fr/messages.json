@@ -1329,7 +1329,10 @@
     "message": "La génération s'est évanouie. Essaie encore."
   },
   "reply_draft_error_too_large": {
-    "message": "Cette conversation dépasse 100 messages ou 60 000 caractères. La rédaction s'est arrêtée pour éviter d'oublier l'histoire."
+    "message": "Le contenu est trop volumineux pour que l’IA puisse rédiger une réponse."
+  },
+  "reply_draft_history_shortened": {
+    "message": "La conversation étant longue, seule une partie a été transmise à l’IA."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Vous pouvez polir jusqu'à 20 000 caractères."
@@ -1927,7 +1930,7 @@
     "message": "Enregistrement d’événements"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "« Rédiger une réponse » envoie le contenu, les expéditeurs et les objets des messages jusqu’au message sélectionné, ainsi que vos consignes, au service d’IA choisi via l’outil en ligne de commande sur votre Mac. Kosaji charge aussi les messages précédents repliés. Lors d’une recherche de pièces jointes dans d’autres e-mails, les objets, expéditeurs, dates et noms de fichiers des résultats sont également transmis. Le contenu des fichiers reste hors de la requête à l’IA. Kosaji insère le texte généré et les fichiers choisis dans le brouillon pour que vous puissiez le vérifier et l’envoyer."
+    "message": "« Rédiger une réponse » envoie le contenu, les expéditeurs et les objets des messages jusqu’au message sélectionné, ainsi que vos consignes, au service d’IA choisi via l’outil en ligne de commande sur votre Mac. Kosaji charge aussi les messages précédents repliés. Dans les longues conversations, Kosaji privilégie les messages récents et peut omettre des messages plus anciens, des citations ou la fin des longs messages. Lors d’une recherche de pièces jointes dans d’autres e-mails, les objets, expéditeurs, dates et noms de fichiers des résultats sont également transmis. Le contenu des fichiers reste hors de la requête à l’IA. Kosaji insère le texte généré et les fichiers choisis dans le brouillon pour que vous puissiez le vérifier et l’envoyer."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Afficher les boutons de réponse"

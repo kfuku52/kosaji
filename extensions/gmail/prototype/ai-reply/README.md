@@ -251,15 +251,20 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
   For replies without attachment search or Zoom creation, the helper reads
   the recipient instructions and generates the body concurrently. The planner
   receives only the per-reply instructions and validates complete addresses.
-- The integrated extension's **返信をドラフト** click reads all earlier messages
+- The integrated extension's **返信をドラフト** click reads the conversation
   through the selected message, opening collapsed mail with native Gmail controls.
   It sends displayed sender addresses, bodies, subject and reply preferences to
   the selected CLI and its AI service. Attachment contents are excluded from AI
   prompts. Requested attachment searches may include candidate headers and file
-  names as described above. Missing history
-  stops drafting and asks for manual expansion. Limits are 100 messages, 20,000
-  characters per body, 60,000 total body characters and a 256 KiB encoded request;
-  over-limit threads stop without silently truncating the exchange. The legacy
+  names as described above. Kosaji works backward from the selected message
+  and sends the most recent messages in chronological order. It keeps up to
+  100 messages, the first 20,000 characters of each body and 60,000 body
+  characters overall, allowing room for instructions within 256 KiB.
+  Visible text takes priority over hidden quotes. The status indicates when
+  content was omitted. The AI receives `earlierMessagesOmitted` on the first
+  retained message and `bodyTruncated` on shortened bodies when applicable.
+  A missing message within the required history still stops drafting and
+  prompts you to expand the conversation. The legacy
   standalone prototype remains a migration companion with its earlier DOM behavior.
   Neither extension clicks Send or invokes a Gmail sending API.
   Hidden quoted history inside a message is also read without clicking its links

@@ -1329,7 +1329,10 @@
     "message": "世代超时. 再试一次。"
   },
   "reply_draft_error_too_large": {
-    "message": "这次谈话超过100条信息或6万个字符. 起草工作停止,以避免忽略历史。"
+    "message": "输入内容过多，AI 无法起草回复。"
+  },
+  "reply_draft_history_shortened": {
+    "message": "由于会话较长，发送给 AI 的内容已省略一部分。"
   },
   "reply_draft_error_polish_too_large": {
     "message": "最多可以打磨2万个字符."
@@ -1927,7 +1930,7 @@
     "message": "日程登记"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "点击「起草回复」后，Kosaji 会通过 Mac 上的 CLI 将截至所选邮件的正文、发件人和主题以及你的指示发送给所选的 AI 服务。Kosaji 也会载入之前折叠的邮件。搜索其他邮件中的附件时，也会发送候选邮件的主题、发件人、日期和文件名。文件内容不会发送给 AI。Kosaji 会把生成的文本和所选文件加入回复草稿，供你检查并发送。"
+    "message": "点击「起草回复」后，Kosaji 会通过 Mac 上的 CLI 将截至所选邮件的正文、发件人和主题以及你的指示发送给所选的 AI 服务。Kosaji 也会载入之前折叠的邮件。会话较长时，Kosaji 会优先保留最近的邮件，可能省略较早的邮件、引用内容或长邮件的末尾部分。搜索其他邮件中的附件时，也会发送候选邮件的主题、发件人、日期和文件名。文件内容不会发送给 AI。Kosaji 会把生成的文本和所选文件加入回复草稿，供你检查并发送。"
   },
   "reply_draft_show_reply_buttons": {
     "message": "显示回复按钮"

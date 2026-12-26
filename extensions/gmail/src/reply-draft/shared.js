@@ -9,6 +9,8 @@
   const KEY = "kosajiReplyDraftPrototype";
   const MAX_NATIVE_BYTES = 256 * 1024;
   const MAX_MESSAGES = 100;
+  const MAX_MESSAGE_CHARS = 20000;
+  const MAX_HISTORY_CHARS = 60000;
   const ZOOM_ERRORS = Object.freeze(["zoom_auth_required", "zoom_access_denied", "zoom_api_rejected", "zoom_unavailable", "zoom_invalid_plan", "zoom_creation_uncertain", "zoom_meeting_changed", "zoom_storage_failed", "zoom_busy"]);
   function zoomIntent(text) { return /zoom/iu.test(text) && /作|発行|設定|用意|予約|リンク|URL|create|schedule|generate|set\s*up|link/iu.test(text); }
   function zoomClientId(value) {
@@ -142,20 +144,24 @@
     let size = 0;
     for (const m of value.messages) {
       if (!m || typeof m.sender !== "string" || m.sender.length > 500 || typeof m.body !== "string" || !m.body.trim()) throw new Error("invalid_request");
-      if (m.body.length > 20000) throw new Error("too_large");
+      if (m.body.length > MAX_MESSAGE_CHARS) throw new Error("too_large");
+      if (m.bodyTruncated !== undefined && m.bodyTruncated !== true || m.earlierMessagesOmitted !== undefined && m.earlierMessagesOmitted !== true) throw new Error("invalid_request");
       if (m.fromUser !== undefined && typeof m.fromUser !== "boolean") throw new Error("invalid_request");
       if (m.signatureClosing !== undefined && (m.fromUser !== true || typeof m.signatureClosing !== "string" || m.signatureClosing.length > 800)) throw new Error("invalid_request");
       size += m.body.length;
     }
-    if (size > 60000) throw new Error("too_large");
+    if (size > MAX_HISTORY_CHARS) throw new Error("too_large");
     return validateFrame(value);
   }
-  function validateFrame(value) {
+  function nativeBytes(value) {
     // Chromium also escapes '<', U+2028 and U+2029 when serializing native
     // messages. JSON.stringify alone can undercount the frame and make the
     // host close a request that passed validation here.
     const nativeJSON = JSON.stringify(value).replace(/</g, "\\u003C").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-    if (new TextEncoder().encode(nativeJSON).length > MAX_NATIVE_BYTES) throw new Error("too_large");
+    return new TextEncoder().encode(nativeJSON).length;
+  }
+  function validateFrame(value) {
+    if (nativeBytes(value) > MAX_NATIVE_BYTES) throw new Error("too_large");
     return value;
   }
   function draftInstructions(instructions, replyInstructions) {
@@ -166,10 +172,10 @@
     if (combined.length > 4000) throw new Error("instructions_too_large");
     return combined;
   }
-  function nativeRequest(value) {
+  function prepareRequest(value) {
     const { replyInstructions, ...request } = value || {};
     request.instructions = draftInstructions(request.instructions, replyInstructions);
-    if (request.type === "polish") return validate(request);
+    if (request.type === "polish") return request;
     delete request.recipientGuidance;
     if (recipientIntent(replyInstructions || "")) request.recipientGuidance = replyInstructions.trim();
     delete request.attachmentSearch;
@@ -178,8 +184,47 @@
     delete request.zoomProtocol;
     if (zoomIntent(request.instructions)) { request.zoomCreate = true; request.zoomProtocol = 1; }
     if (attachmentIntent(request.instructions)) { request.attachmentSearch = true; request.attachmentProtocol = 1; }
-    // Validate the actual helper frame once, after combining the instructions.
-    return validate(request);
+    return request;
+  }
+  function nativeRequest(value) {
+    return validate(prepareRequest(value));
+  }
+  function draftMessages(request, history, omittedEarlier) {
+    // Budget for the larger signature variant before Gmail opens the editor.
+    // The CLI also needs room for its drafting instructions within 256 KiB.
+    const frame = prepareRequest({ ...request, messages: [], signaturePresent: false, signatureProtocol: 1 });
+    const promptReserve = 4096;
+    let bytes = MAX_NATIVE_BYTES - nativeBytes(frame) - promptReserve, chars = MAX_HISTORY_CHARS;
+    const messages = [];
+    // Keep a contiguous suffix of visible messages. Gmail often repeats the
+    // entire exchange in each hidden quote, so add those only with spare room.
+    for (let i = history.length - 1; i >= 0 && messages.length < MAX_MESSAGES; i--) {
+      const { text, ...message } = history[i];
+      if (message.body.length > MAX_MESSAGE_CHARS) {
+        message.body = message.body.slice(0, MAX_MESSAGE_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+      }
+      if (text !== message.body) message.bodyTruncated = true;
+      const cost = nativeBytes(message) + (messages.length ? 1 : 0);
+      if (cost > bytes || message.body.length > chars) break;
+      messages.push(message);
+      bytes -= cost;
+      chars -= message.body.length;
+    }
+    if (!messages.length) throw new Error("too_large");
+    for (const [i, message] of messages.entries()) {
+      if (!message.bodyTruncated) continue;
+      const { text } = history[history.length - 1 - i];
+      const extra = text.length - message.body.length;
+      if (extra > chars || text.length > MAX_MESSAGE_CHARS) continue;
+      const cost = nativeBytes(text) - nativeBytes(message.body);
+      if (cost > bytes) continue;
+      message.body = text;
+      delete message.bodyTruncated;
+      bytes -= cost;
+      chars -= extra;
+    }
+    if (omittedEarlier || messages.length < history.length) messages.at(-1).earlierMessagesOmitted = true;
+    return messages.reverse();
   }
   function recipientIntent(text) {
     return /宛先|送信先|同報|受信者|にも(?:この(?:メール|返信)を)?送|\b(?:bcc|cc|recipients?)\b|\bto\s*(?:に|欄)|\b(?:add|include|copy|put)\b[^\r\n!?]*\bto\b/iu.test(text);
@@ -242,5 +287,5 @@
     }
     return result;
   }
-  return Object.freeze({ HOST, KEY, MAX_NATIVE_BYTES, MAX_MESSAGES, PROVIDERS, MODELS, COPILOT_PLANS, modelCatalog, EFFORT_LABELS, effortChoices, DEFAULTS, settings, validate, draftInstructions, nativeRequest, recipientPlan, attachmentIntent, validateSettings, replyMarkup, replyMarkers, ZOOM_ERRORS, zoomIntent, zoomClientId, zoomPlan, zoomMeeting });
+  return Object.freeze({ HOST, KEY, MAX_NATIVE_BYTES, MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_HISTORY_CHARS, PROVIDERS, MODELS, COPILOT_PLANS, modelCatalog, EFFORT_LABELS, effortChoices, DEFAULTS, settings, validate, draftInstructions, draftMessages, nativeRequest, recipientPlan, attachmentIntent, validateSettings, replyMarkup, replyMarkers, ZOOM_ERRORS, zoomIntent, zoomClientId, zoomPlan, zoomMeeting });
 });

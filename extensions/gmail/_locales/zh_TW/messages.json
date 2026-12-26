@@ -1329,7 +1329,10 @@
     "message": "世代超時. 再試一次。"
   },
   "reply_draft_error_too_large": {
-    "message": "這次談話超過100條資訊或6萬個字元. 起草工作停止,以避免忽略歷史。"
+    "message": "輸入內容過多，AI 無法撰寫回覆。"
+  },
+  "reply_draft_history_shortened": {
+    "message": "由於對話較長，傳送給 AI 的內容已省略一部分。"
   },
   "reply_draft_error_polish_too_large": {
     "message": "最多可以打磨2萬個字元."
@@ -1927,7 +1930,7 @@
     "message": "行程登錄"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "按下「撰寫回覆」後，Kosaji 會透過 Mac 上的 CLI 將截至所選郵件的內文、寄件者和主旨以及你的指示傳送給所選的 AI 服務。Kosaji 也會載入先前收合的郵件。搜尋其他郵件的附件時，也會傳送候選郵件的主旨、寄件者、日期和檔名。檔案內容不會傳送給 AI。Kosaji 會將產生的文字與所選檔案加入回覆草稿，供你檢查後傳送。"
+    "message": "按下「撰寫回覆」後，Kosaji 會透過 Mac 上的 CLI 將截至所選郵件的內文、寄件者和主旨以及你的指示傳送給所選的 AI 服務。Kosaji 也會載入先前收合的郵件。對話較長時，Kosaji 會優先保留最近的郵件，並可能省略較早的郵件、引文或長郵件的末尾部分。搜尋其他郵件的附件時，也會傳送候選郵件的主旨、寄件者、日期和檔名。檔案內容不會傳送給 AI。Kosaji 會將產生的文字與所選檔案加入回覆草稿，供你檢查後傳送。"
   },
   "reply_draft_show_reply_buttons": {
     "message": "顯示回覆按鈕"

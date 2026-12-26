@@ -1329,7 +1329,10 @@
     "message": "Generatie uitgeschakeld. Probeer het nog eens."
   },
   "reply_draft_error_too_large": {
-    "message": "Dit gesprek gaat verder dan 100 berichten of 60.000 karakters. Het schrijven stopte om geschiedenis te vermijden."
+    "message": "De invoer is te groot om met AI een antwoord op te stellen."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Vanwege de lengte van dit gesprek is slechts een deel aan de AI doorgegeven."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Je kunt tot 20.000 personages poetsen."
@@ -1927,7 +1930,7 @@
     "message": "Agenda-afspraken registreren"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "‘Antwoord opstellen’ stuurt via de CLI op je Mac de berichtteksten, afzenders en onderwerpen tot en met het geselecteerde bericht en je instructies naar de gekozen AI-dienst. Kosaji laadt ook eerdere ingeklapte berichten. Bij het zoeken naar bijlagen in andere e-mails worden ook de onderwerpen, afzenders, datums en bestandsnamen van de resultaten verzonden. Bestandsinhoud blijft buiten het AI-verzoek. Kosaji voegt de gegenereerde tekst en gekozen bestanden toe aan het concept, zodat je het kunt nakijken en versturen."
+    "message": "‘Antwoord opstellen’ stuurt via de CLI op je Mac de berichtteksten, afzenders en onderwerpen tot en met het geselecteerde bericht en je instructies naar de gekozen AI-dienst. Kosaji laadt ook eerdere ingeklapte berichten. Bij lange gesprekken geeft Kosaji voorrang aan recente berichten en kan het oudere berichten, citaten of het einde van lange berichten weglaten. Bij het zoeken naar bijlagen in andere e-mails worden ook de onderwerpen, afzenders, datums en bestandsnamen van de resultaten verzonden. Bestandsinhoud blijft buiten het AI-verzoek. Kosaji voegt de gegenereerde tekst en gekozen bestanden toe aan het concept, zodat je het kunt nakijken en versturen."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Antwoordknoppen tonen"

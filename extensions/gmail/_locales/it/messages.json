@@ -1329,7 +1329,10 @@
     "message": "La generazione e' pronta. Riprova."
   },
   "reply_draft_error_too_large": {
-    "message": "Questa conversazione supera 100 messaggi o 60.000 caratteri. La bozza si fermò per evitare di omettere la storia."
+    "message": "Il contenuto è troppo grande perché l’IA possa scrivere una risposta."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Data la lunghezza della conversazione, solo una parte è stata inviata all’IA."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Puoi lucidare fino a 20.000 caratteri."
@@ -1927,7 +1930,7 @@
     "message": "Registrazione eventi"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "«Scrivi una risposta» invia i testi, i mittenti e gli oggetti fino al messaggio selezionato, insieme alle tue istruzioni, al servizio di IA scelto tramite la CLI sul Mac. Kosaji carica anche i messaggi precedenti compressi. Quando cerchi allegati in altre email, invia anche oggetti, mittenti, date e nomi dei file trovati. Il contenuto dei file non viene inviato all’IA. Kosaji inserisce il testo generato e i file scelti nella bozza, che potrai controllare e inviare."
+    "message": "«Scrivi una risposta» invia i testi, i mittenti e gli oggetti fino al messaggio selezionato, insieme alle tue istruzioni, al servizio di IA scelto tramite la CLI sul Mac. Kosaji carica anche i messaggi precedenti compressi. Nelle conversazioni lunghe, Kosaji dà priorità ai messaggi recenti e può omettere i messaggi più vecchi, le citazioni o la fine dei messaggi lunghi. Quando cerchi allegati in altre email, invia anche oggetti, mittenti, date e nomi dei file trovati. Il contenuto dei file non viene inviato all’IA. Kosaji inserisce il testo generato e i file scelti nella bozza, che potrai controllare e inviare."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Mostra i pulsanti di risposta"

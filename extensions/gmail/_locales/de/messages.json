@@ -1329,7 +1329,10 @@
     "message": "Die Generation ist ausgezeitet. Versuchen Sie es noch einmal."
   },
   "reply_draft_error_too_large": {
-    "message": "Dieses Gespräch übersteigt 100 Nachrichten oder 60.000 Zeichen. Die Ausarbeitung wurde gestoppt, um zu vermeiden, die Geschichte auszulassen."
+    "message": "Die Eingabe ist zu groß, um mit der KI eine Antwort zu entwerfen."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Wegen der Länge der Unterhaltung wurde nur ein Teil an die KI übermittelt."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Sie können bis zu 20.000 Zeichen polieren."
@@ -1927,7 +1930,7 @@
     "message": "Kalenderregistrierung"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "„Antwort entwerfen“ sendet E-Mail-Texte, Absender und Betreffzeilen bis zur ausgewählten Nachricht sowie Ihre Anweisungen über die CLI auf Ihrem Mac an den gewählten KI-Dienst. Kosaji lädt auch ältere eingeklappte Nachrichten. Bei der Suche nach Anhängen in anderen E-Mails werden auch Betreff, Absender, Datum und Dateiname der Treffer übermittelt. Dateiinhalte werden nicht an die KI gesendet. Kosaji fügt den generierten Text und die ausgewählten Dateien in den Antwortentwurf ein. Sie können den Entwurf prüfen und senden."
+    "message": "„Antwort entwerfen“ sendet E-Mail-Texte, Absender und Betreffzeilen bis zur ausgewählten Nachricht sowie Ihre Anweisungen über die CLI auf Ihrem Mac an den gewählten KI-Dienst. Kosaji lädt auch ältere eingeklappte Nachrichten. Bei langen Unterhaltungen bevorzugt Kosaji neuere Nachrichten und kann ältere Nachrichten, Zitate oder das Ende langer Nachrichten auslassen. Bei der Suche nach Anhängen in anderen E-Mails werden auch Betreff, Absender, Datum und Dateiname der Treffer übermittelt. Dateiinhalte werden nicht an die KI gesendet. Kosaji fügt den generierten Text und die ausgewählten Dateien in den Antwortentwurf ein. Sie können den Entwurf prüfen und senden."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Antwort-Buttons anzeigen"

@@ -1329,7 +1329,10 @@
     "message": "A geração cronometrou. Tenta outra vez."
   },
   "reply_draft_error_too_large": {
-    "message": "Esta conversa excede 100 mensagens ou 60.000 caracteres. A elaboração parou para evitar omitir a história."
+    "message": "O conteúdo é grande demais para a IA redigir uma resposta."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Como a conversa é longa, apenas parte dela foi enviada à IA."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Você pode polir até 20.000 caracteres."
@@ -1927,7 +1930,7 @@
     "message": "Registro de eventos"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "“Redigir resposta” envia ao serviço de IA escolhido o texto, os remetentes e os assuntos até o e-mail selecionado, além das suas instruções, pela CLI do Mac. O Kosaji também carrega as mensagens anteriores recolhidas. Ao buscar anexos em outros e-mails, são enviados os assuntos, remetentes, datas e nomes de arquivo dos resultados. O conteúdo dos arquivos fica fora da solicitação à IA. O Kosaji insere o texto gerado e os arquivos selecionados no rascunho para você revisar e enviar."
+    "message": "“Redigir resposta” envia ao serviço de IA escolhido o texto, os remetentes e os assuntos até o e-mail selecionado, além das suas instruções, pela CLI do Mac. O Kosaji também carrega as mensagens anteriores recolhidas. Em conversas longas, o Kosaji prioriza as mensagens recentes e pode omitir mensagens antigas, citações ou o fim de mensagens longas. Ao buscar anexos em outros e-mails, são enviados os assuntos, remetentes, datas e nomes de arquivo dos resultados. O conteúdo dos arquivos fica fora da solicitação à IA. O Kosaji insere o texto gerado e os arquivos selecionados no rascunho para você revisar e enviar."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Mostrar os botões de resposta"
