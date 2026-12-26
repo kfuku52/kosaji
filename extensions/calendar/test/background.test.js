@@ -1304,6 +1304,37 @@ test("dashboard refresh failure returns connected cached data and a visible erro
   }
 });
 
+test("dashboard and diagnostics retain the schedule and distinguish a Chrome timeout from a Calendar outage", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const nowMs = new Date(2030, 2, 1, 10).getTime();
+  const event = futureEvent({
+    start: { dateTime: new Date(nowMs + 600_000).toISOString() },
+    end: { dateTime: new Date(nowMs + 1_800_000).toISOString() }
+  });
+  const options = { nowMs, listedEvents: [event] };
+  const h = await createHarness(options);
+  options.nowMs += 180_000;
+  h.setCalendarEvents([]);
+  const started = deferred();
+  const { getAll } = h.chrome.alarms;
+  h.chrome.alarms.getAll = () => {
+    h.chrome.alarms.getAll = getAll;
+    started.resolve();
+  };
+  const pending = h.send({ type: "kosaji.getDashboard" });
+  await started.promise;
+  t.mock.timers.tick(8_000);
+  const response = await pending;
+  assert.equal(response.ok, true);
+  assert.equal(response.connected, true);
+  assert.equal(response.deck.nextEvent.id, event.id);
+  assert.match(response.lastSyncError, /Chrome did not respond/);
+  const { report } = await h.send({ type: "kosaji.exportDiagnostics" });
+  assert.equal(report.lastSyncError, response.lastSyncError);
+  assert.equal(report.diagnostics.at(-1).code, "CHROME_RESPONSE_TIMEOUT");
+  assert.doesNotMatch(JSON.stringify(report), /zoom\.us|background test/i);
+});
+
 test("a missing Chrome token callback releases queued Calendar controls without losing the connected cache", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const options = { listedEvents: [futureEvent()] };

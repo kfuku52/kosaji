@@ -28,6 +28,8 @@ If the popup stops receiving replies, it offers a retry after one minute, or 30 
 
 If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the last successful schedule until it expires. This includes timed events with a missing start, end or time zone offset. All-day and cancelled events stay out of the meeting list.
 
+If Chrome stops responding while Kosaji updates meeting alarms, the popup keeps the last confirmed schedule and shows a warning. Choose **Refresh** to rebuild the alarms.
+
 Kosaji retries temporary Calendar errors up to twice per page. If Google asks it to wait more than five seconds, Kosaji ends the current request and leaves the next attempt to a later refresh.
 
 If the final Calendar check fails, Kosaji stops automatic opening for all scheduled meetings with that start time. Choose **Refresh** and use **Join** to open the meeting you want, or check Google Calendar directly.

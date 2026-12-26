@@ -287,6 +287,8 @@ function failure(error) {
     text = message("calendar_access_denied", "Google Calendar denied access. Check your permissions and try again.");
   } else if (code === "CALENDAR_REQUEST_TIMEOUT") {
     text = message("calendar_request_timeout", "Google Calendar did not respond in time. Try again.");
+  } else if (code === "CHROME_RESPONSE_TIMEOUT") {
+    text = message("calendar_chrome_timeout", "Chrome did not respond in time. Check your schedule and try again.");
   } else if (["CALENDAR_REQUEST_FAILED", "CALENDAR_INVALID_RESPONSE", "CALENDAR_PAGINATION_FAILED"].includes(code)) {
     text = message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
   }
@@ -392,8 +394,7 @@ async function ensureSettings() {
 // worker queue. Only the caller may continue with more scheduling or cleanup.
 async function waitForChrome(pending) {
   const deadline = Date.now() + CHROME_REPLY_TIMEOUT_MS;
-  const timeout = () => CalendarApi.codedError("CHROME_RESPONSE_TIMEOUT",
-    message("calendar_chrome_timeout", "Chrome did not respond in time. Check your schedule and try again."));
+  const timeout = () => CalendarApi.codedError("CHROME_RESPONSE_TIMEOUT", "Chrome response timed out.");
   let timer;
   try {
     const result = await Promise.race([pending, new Promise((_, reject) => {
@@ -1306,7 +1307,8 @@ async function getDashboard({ cachedOnly = false } = {}) {
     try {
       state = await refreshSchedule(false);
     } catch (error) {
-      if (!error || typeof error.code !== "string" || !error.code.startsWith("CALENDAR_")) throw error;
+      if (typeof error?.code !== "string"
+        || (!error.code.startsWith("CALENDAR_") && error.code !== "CHROME_RESPONSE_TIMEOUT")) throw error;
       // Refresh persists its failure; retain the connected cache instead of inventing logout.
       state = await loadState();
     }
@@ -1526,7 +1528,8 @@ function exportedSyncError(value) {
   const known = [
     message("calendar_not_connected", "Google Calendar is not connected."),
     failure({ code: "AUTH_REQUIRED" }).message,
-    failure({ code: "CALENDAR_REQUEST_TIMEOUT" }).message
+    failure({ code: "CALENDAR_REQUEST_TIMEOUT" }).message,
+    failure({ code: "CHROME_RESPONSE_TIMEOUT" }).message
   ];
   return known.includes(value) ? value : message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
 }
