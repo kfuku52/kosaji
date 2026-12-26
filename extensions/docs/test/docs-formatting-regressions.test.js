@@ -140,6 +140,34 @@ test("rich text shares typography while only cursor insertion can create placeho
   }
 });
 
+test("small-cap names do not change spelling or spread to the rest of a bibliography on refresh", () => {
+  const field = fixtureField();
+  const html = '<div><span style="font-variant: small-caps">Mc<i>Kay</i>'
+    + '<span style="FONT-VARIANT-CAPS: normal"> Jr.</span></span> 🧪 Study</div>'
+    + '<div><span style="font-variant-caps: SMALL-CAPS">Tōno</span> 2026</div>';
+  const text = "McKay Jr. 🧪 Study\nTōno 2026";
+  for (const inherited of [false, true]) {
+    const textStyle = { ...sourceStyle, smallCaps: inherited };
+    for (const batch of [
+      buildInsertRichTextRequests(field.range, html, { textStyle }),
+      buildReplaceFieldTextRequests(field, html, { textStyle }),
+    ]) {
+      assert.equal(batch.text, text);
+      const cells = applyBatch("Before MARK After\n", textStyle, batch.requests);
+      const { startIndex, endIndex } = batch.range;
+      assert.equal(cells[startIndex - 1].style.smallCaps, inherited);
+      assert.equal(cells[endIndex].style.smallCaps, inherited);
+      for (const [index, { style }] of cells.slice(startIndex, endIndex).entries()) {
+        const second = text.indexOf("Tōno");
+        assert.equal(style.smallCaps, index < 5 || (index >= second && index < second + 4), String(index));
+        assert.equal(style.italic, index >= 2 && index < 5);
+        assert.equal(style.strikethrough, true);
+      }
+    }
+  }
+  assert.deepEqual(parseSafeHtml('<span style="font-variant: oldstyle-nums">123</span>').runs, []);
+});
+
 test("placeholder conversion does not introduce link underlining", () => {
   const field = fixtureField();
   const style = { ...sourceStyle, link: { url: "https://www.zotero.org/?placeholder_1" } };

@@ -291,6 +291,10 @@ allowing a same-key retry. Lost responses and later failures stay indeterminate.
 Zotero field-returning commands use objects with `id`, `code`, `noteIndex`, and
 the field's exact current `text`; multi-field results are in document order.
 This lets Zotero distinguish unchanged text from actual manual citation edits.
+During field refresh and rich-text insertion, Kosaji maps the inline CSS
+values `small-caps` and `normal` for `font-variant` and `font-variant-caps`
+to the Docs small-caps style. The original spelling stays intact. If the HTML
+does not specify either value, the document's small-caps setting is preserved.
 Bibliography writes apply writable indentation and spacing settings in the same
 atomic batch as the field text. Google Docs API exposes paragraph `tabStops` as
 read-only, so Kosaji never includes it in a write or field mask and leaves any

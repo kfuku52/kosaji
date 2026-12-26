@@ -209,14 +209,14 @@ export function buildInsertRichTextRequests(anchor, html, options = {}) {
 function appendRichTextStyles(requests, range, runs, { allowPlaceholderLinks = false } = {}) {
   // Docs insertText inherits adjacent styling. Reset only the properties
   // controlled by this HTML adapter before applying individual rich-text runs.
-  requests.push({ updateTextStyle: {
-    range,
-    textStyle: { bold: false, italic: false, underline: false, baselineOffset: "NONE" },
-    fields: "bold,italic,underline,baselineOffset",
-  } });
+  const base = { bold: false, italic: false, underline: false, baselineOffset: "NONE" };
+  // The old first author may already be in small caps. Keep inherited
+  // typography only when this markup leaves the property unspecified.
+  if (runs.some(run => run.smallCaps !== undefined)) base.smallCaps = false;
+  requests.push({ updateTextStyle: { range, textStyle: base, fields: Object.keys(base).join(",") } });
   for (const run of runs) {
     const textStyle = {};
-    for (const key of ["bold", "italic", "underline"]) {
+    for (const key of ["bold", "italic", "underline", "smallCaps"]) {
       if (run[key] !== undefined) textStyle[key] = run[key];
     }
     if (run.superscript) textStyle.baselineOffset = "SUPERSCRIPT";
@@ -814,12 +814,16 @@ function styleForTag(tag, source) {
   const attributes = formattingAttributes(tag, source);
   const inlineStyle = attributes.get("style") ?? "";
   for (const declaration of inlineStyle.split(";")) {
-    const [property, raw] = declaration.split(":");
+    const [name, raw] = declaration.split(":");
+    const property = name.trim().toLowerCase();
     const value = raw?.trim().toLowerCase();
-    if (property.trim().toLowerCase() === "font-style" && ["italic", "normal"].includes(value)) style.italic = value === "italic";
-    if (property.trim().toLowerCase() === "font-weight" && /^(?:bold|normal|[1-9]00)$/.test(value)) style.bold = value === "bold" || Number(value) >= 600;
-    if (["text-decoration", "text-decoration-line"].includes(property.trim().toLowerCase()) && ["underline", "none"].includes(value)) style.underline = value === "underline";
-    if (property.trim().toLowerCase() === "vertical-align" && ["super", "sub", "baseline"].includes(value)) {
+    if (property === "font-style" && ["italic", "normal"].includes(value)) style.italic = value === "italic";
+    if (property === "font-weight" && /^(?:bold|normal|[1-9]00)$/.test(value)) style.bold = value === "bold" || Number(value) >= 600;
+    if (["font-variant", "font-variant-caps"].includes(property) && ["normal", "small-caps"].includes(value)) {
+      style.smallCaps = value === "small-caps";
+    }
+    if (["text-decoration", "text-decoration-line"].includes(property) && ["underline", "none"].includes(value)) style.underline = value === "underline";
+    if (property === "vertical-align" && ["super", "sub", "baseline"].includes(value)) {
       Object.assign(style, { superscript: value === "super", subscript: value === "sub" });
     }
   }
