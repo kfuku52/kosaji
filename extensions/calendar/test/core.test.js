@@ -232,6 +232,7 @@ test("Meeting Guard recognizes video links without storing or launching non-Zoom
   const video = { entryPointType: "video", uri: "https://video.example.invalid/join/session" };
   for (const fields of [
     { hangoutLink: meet },
+    { hangoutLink: "https://meet.google.com:443/abc-defg-hij/?authuser=1" },
     { conferenceData: { entryPoints: [{ entryPointType: "video", uri: meet }] } },
     { conferenceData: { entryPoints: [null, { entryPointType: "video", uri: "https://" }, video] } },
     { location: `${meet}?authuser=1` },
@@ -253,11 +254,17 @@ test("Meeting Guard recognizes video links without storing or launching non-Zoom
 test("Meeting Guard still flags unrelated, malformed or non-video links", () => {
   for (const fields of [
     { hangoutLink: "not a URL" },
+    { hangoutLink: "https://meet.google.com/abc-defg-hij?authuser=1 bad" },
     { description: "https://meet.google.com/landing" },
     { description: "https://meet.google.com.invalid/abc-defg-hij" },
     { conferenceData: { entryPoints: [
       { entryPointType: "phone", uri: "https://video.example.invalid/call" },
       { entryPointType: "video", uri: "http://video.example.invalid/join" },
+      { entryPointType: "video", uri: "https:video.example.invalid/join" },
+      { entryPointType: "video", uri: "https://video.example.invalid\\join" },
+      { entryPointType: "video", uri: "https://@video.example.invalid/join" },
+      { entryPointType: "video", uri: "https://video.example.invalid/a/../join" },
+      { entryPointType: "video", uri: "https://meet.google.com./landing" },
       { entryPointType: "video", uri: "https://zoom.us/support" },
       { entryPointType: "video", uri: "https://meet.google.com/landing" },
       { entryPointType: "video", uri: "https://meet.google.com/abc-defg-hij/other" },

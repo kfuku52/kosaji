@@ -114,25 +114,22 @@
   }
 
   // These links only inform Meeting Guard. Only extractZoomLink supplies launch URLs.
+  function usableVideoLink(value, structured) {
+    const url = directVideoUrl(value);
+    if (!url) return false;
+    if (url.hostname.replace(/\.$/u, "") === "meet.google.com") {
+      return !url.port && /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?$/iu.test(url.pathname);
+    }
+    return structured && url.pathname !== "/" && !isZoomHostname(url.hostname);
+  }
+
   function hasOtherVideoLink(event) {
-    const isMeetLink = (value) => /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}\/?(?:[?#]|$)/iu
-      .test(safeString(value).trim().replace(TRAILING_PUNCTUATION, ""));
+    const isMeetLink = (value) => usableVideoLink(value, false);
     if (isMeetLink(event.hangoutLink)) return true;
     const entries = event.conferenceData?.entryPoints;
     if (Array.isArray(entries)) {
       for (const entry of entries) {
-        if (entry?.entryPointType !== "video") continue;
-        try {
-          const url = new URL(safeString(entry.uri));
-          if (url.hostname === "meet.google.com") {
-            if (isMeetLink(entry.uri)) return true;
-            continue;
-          }
-          if (url.protocol === "https:" && !url.username && !url.password
-            && url.pathname !== "/" && !isZoomHostname(url.hostname)) return true;
-        } catch (_error) {
-          // An invalid entry should not hide other valid links.
-        }
+        if (entry?.entryPointType === "video" && usableVideoLink(entry.uri, true)) return true;
       }
     }
     return urlsInText(event.location).some(isMeetLink) || urlsInText(event.description).some(isMeetLink);
