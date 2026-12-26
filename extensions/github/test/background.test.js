@@ -206,6 +206,25 @@ test("delayed session reads and writes preserve concurrent filename suggestions"
   assert.equal(await take(urls[0]), undefined);
 });
 
+test("a failed session read cannot replace other pending attachment names with an empty list", () => {
+  for (const result of [null, undefined, [], "unavailable"]) {
+    const runtime = loadBackground();
+    const { session } = runtime.context.chrome.storage;
+    const original = session.get;
+    const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+    const other = { ...message, url: message.url.replace("31362785", "9") };
+    assert.equal(send(runtime, other).response.ok, true);
+    assert.equal(send(runtime, message).response.ok, true);
+    session.get = (_, callback) => {
+      session.get = original;
+      callback(result);
+    };
+    assert.equal(send(runtime, { ...message, filename: "2026_新.txt" }).response.ok, false);
+    assert.equal(determine(runtime).suggestion, undefined);
+    assert.equal(determine(runtime, other.url).suggestion.filename, other.filename);
+  }
+});
+
 test("background rejects non-GitHub senders and non-attachment URLs", () => {
   const runtime = loadBackground();
   const untrusted = send(runtime, attachmentMessage(), {

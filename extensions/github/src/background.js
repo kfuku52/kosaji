@@ -122,13 +122,11 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     try {
       chrome.storage.session.get(PENDING_SUGGESTIONS_STORAGE_KEY, (result) => {
         const runtimeError = chrome.runtime.lastError;
-        if (runtimeError) {
+        if (runtimeError || !settingsApi.isStorageResult(result)) {
           callback(false, {});
           return;
         }
-        callback(true, normalizeStoredSuggestions(
-          result && result[PENDING_SUGGESTIONS_STORAGE_KEY]
-        ));
+        callback(true, normalizeStoredSuggestions(result[PENDING_SUGGESTIONS_STORAGE_KEY]));
       });
     } catch (_error) {
       callback(false, {});
