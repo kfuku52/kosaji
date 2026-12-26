@@ -514,11 +514,11 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
         remainingItems = Math.max(0, remainingItems - 50);
         this.isConnected = false;
         activeLoadButton = null;
-        queueTimer(() => observerCallback([{ target: loadButtonParent }]), 0);
+        queueTimer(() => observerCallback([{ target: loadButtonParent, removedNodes: [this] }]), 0);
         if (remainingItems > 0) {
           queueTimer(() => {
             activeLoadButton = createLoadButton();
-            observerCallback([{ target: loadButtonParent }]);
+            observerCallback([{ target: loadButtonParent, addedNodes: [activeLoadButton] }]);
           }, 100);
         }
       },
@@ -632,6 +632,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
     get panel() { return insertedPanel; },
     get batch() { return createdElements.findLast(element => element.tagName === "INPUT"); },
     get top() { return createdElements.findLast(element => element.textContent === "Expand from top"); },
+    get stop() { return createdElements.findLast(element => element.textContent === "Stop expanding"); },
     get all() { return createdElements.findLast(element => element.textContent === "Expand all remaining"); },
     get status() { return createdElements.findLast(element => element.role === "status")?.textContent; },
     drain(limit = 16) {
@@ -772,6 +773,56 @@ test("partial timeline controls are replaced before any stale button can use a d
     ui.drain();
     assert.equal(ui.loadClicks, 1);
   }
+});
+
+test("Stop expanding cancels further loads across delayed replacements, sync and comment links", () => {
+  const ui = timelineFixture({ count: 450 });
+  assert.equal(ui.stop.hidden, true);
+  ui.all.listeners.click({ isTrusted: true });
+  assert.equal(ui.stop.hidden, false);
+  assert.equal(ui.stop.disabled, false);
+  ui.stop.listeners.click({ isTrusted: false });
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  const old = ui.stop;
+  ui.stop.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.stop.hidden, true);
+  assert.equal(ui.all.disabled, false);
+  assert.match(ui.status, /Expansion stopped/);
+  ui.updateSettings({ loadDelayMs: 1000 });
+  ui.location.href += "#discussion";
+  ui.navigation.hashchange();
+  ui.panel.remove();
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  assert.match(ui.status, /Expansion stopped/);
+  ui.editBatch("75");
+  ui.top.listeners.click({ isTrusted: true });
+  old.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 3);
+  assert.match(ui.status, /requested batch/);
+  assert.equal(ui.stop.hidden, true);
+});
+
+test("a stop before the first manual load prevents a queued click even after the automatic limit rises", () => {
+  const ui = timelineFixture({ count: 300, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 50 } });
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  ui.top.listeners.click({ isTrusted: true });
+  ui.stop.listeners.click({ isTrusted: true });
+  ui.updateSettings({ autoExpandItemLimit: 500 });
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.top.disabled, false);
+  ui.location.href = "https://github.com/owner/repo/issues/12";
+  ui.location.pathname = "/owner/repo/issues/12";
+  ui.navigation.popstate();
+  ui.drain(48);
+  assert.equal(ui.remainingItems, 0);
 });
 
 test("the emergency timeline limit leaves no enabled expansion actions", () => {

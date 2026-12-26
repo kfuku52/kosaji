@@ -313,6 +313,12 @@
   "timeline_control_all": {
     "message": "残りをすべて展開"
   },
+  "timeline_control_stop": {
+    "message": "展開を停止"
+  },
+  "timeline_control_status_stopped": {
+    "message": "展開を停止しました。読み込み中の項目は引き続き表示されることがあります。"
+  },
   "timeline_control_batch_note": {
     "message": "GitHubの読み込み単位により、指定件数を少し超えることがあります。"
   },

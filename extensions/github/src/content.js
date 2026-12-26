@@ -65,7 +65,7 @@
   let pendingLoadStartedAt = null;
   let pendingRemainingItems = null;
   let unavailableSince = null;
-  let loadPaused = false;
+  let pauseReason = null;
   let scrollAttemptCount = 0;
   let scrollFollowActive = false;
   let userScrollUrl = null;
@@ -176,7 +176,7 @@
     manualBatchOverride = null;
     manualOperation = null;
     resetLoadWait();
-    loadPaused = false;
+    pauseReason = null;
     scrollAttemptCount = 0;
     clearScheduledScan();
     removeControlPanel();
@@ -476,13 +476,18 @@
         "kosaji-timeline-controls__button kosaji-timeline-controls__button--accent",
         t("timeline_control_all", "Expand all remaining")
       );
-      [topButton, bottomButton, allButton].forEach((button) => {
+      const stopButton = createTextElement(
+        "button",
+        "kosaji-timeline-controls__button kosaji-timeline-controls__button--stop",
+        t("timeline_control_stop", "Stop expanding")
+      );
+      [topButton, bottomButton, allButton, stopButton].forEach((button) => {
         button.type = "button";
       });
 
       const actions = document.createElement("div");
       actions.className = "kosaji-timeline-controls__actions";
-      appendChildren(actions, [batchLabel, topButton, bottomButton, allButton]);
+      appendChildren(actions, [batchLabel, topButton, bottomButton, allButton, stopButton]);
 
       const note = createTextElement(
         "p",
@@ -506,17 +511,19 @@
         note,
         root,
         status,
+        stopButton,
         summary,
         topButton
       };
 
-      for (const [button, mode] of [[topButton, "top"], [bottomButton, "bottom"], [allButton, "all"]]) {
+      for (const [button, mode] of [[topButton, "top"], [bottomButton, "bottom"], [allButton, "all"], [stopButton, "stop"]]) {
         button.addEventListener("click", (event) => {
           if (!event.isTrusted || button.disabled || panelElements?.root !== root ||
             currentUrl !== location.href || !timelineApi.isTimelineElement(root) ||
             !timelineApi.isTimelineElement(button) || !panelIsIntact()) return;
           invalidateLoadButtons();
-          startManualOperation(mode);
+          if (mode === "stop") stopExpansion();
+          else startManualOperation(mode);
         });
       }
       return panelElements;
@@ -536,6 +543,7 @@
       "loading-bottom": ["timeline_control_status_loading_bottom", "Expanding a batch from the bottom..."],
       "loading-top": ["timeline_control_status_loading_top", "Expanding a batch from the top..."],
       "load-paused": ["timeline_control_status_paused", "Expansion paused. Check GitHub's Load more control and try again."],
+      stopped: ["timeline_control_status_stopped", "Expansion stopped. A batch already requested may still appear."],
       disabled: ["timeline_control_status_disabled", "Automatic expansion is off. Manual controls remain available."],
       limit: ["timeline_control_status_limit", "Automatic expansion limit reached."]
     };
@@ -567,6 +575,8 @@
     setDisabled(panel.allButton, busy || !available.length);
     setDisabled(panel.topButton, busy || !timelineApi.hasLoadButtonIn(available, "top"));
     setDisabled(panel.bottomButton, busy || !timelineApi.hasLoadButtonIn(available, "bottom"));
+    setDisabled(panel.stopButton, !manualOperation);
+    if (panel.stopButton.hidden !== !manualOperation) panel.stopButton.hidden = !manualOperation;
   }
 
   function startManualOperation(mode) {
@@ -587,7 +597,7 @@
       if (settingsApi.normalizeSettings({ manualBatchSize: targetItems }).manualBatchSize !== targetItems) return;
     }
     const startRemaining = readRemainingItems();
-    loadPaused = false;
+    pauseReason = null;
     resetLoadWait();
     manualOperation = {
       loadCount: 0,
@@ -629,12 +639,21 @@
     unavailableSince = null;
   }
 
-  function pauseExpansion(remainingItems) {
+  function stopExpansion() {
+    if (!manualOperation) return;
+    clearScheduledScan();
+    // A response from GitHub can still change the page. Keep the reader's
+    // position and require another explicit action to request more items.
+    userScrollUrl = currentUrl;
+    pauseExpansion(readRemainingItems(), "stopped");
+  }
+
+  function pauseExpansion(remainingItems, reason = "load-paused") {
     resetLoadWait();
     manualOperation = null;
-    loadPaused = true;
+    pauseReason = reason;
     setStatus("limited");
-    showControlPanel("load-paused", remainingItems);
+    showControlPanel(reason, remainingItems);
     finishScrollFollowing();
   }
 
@@ -679,12 +698,12 @@
 
     const remainingItems = readRemainingItems();
     const hasAnyLoadButton = hasLoadButton("any");
-    if (loadPaused) {
-      if (hasAnyLoadButton || remainingItems > 0) {
-        pauseExpansion(remainingItems);
+    if (pauseReason) {
+      if (hasAnyLoadButton || remainingItems > 0 || pauseReason === "stopped") {
+        pauseExpansion(remainingItems, pauseReason);
         return;
       }
-      loadPaused = false;
+      pauseReason = null;
     }
     if (!activeSettings.timelineLoaderEnabled && !manualOperation) {
       anchorFollowActive = false;
@@ -846,7 +865,7 @@
           activeSettings = settingsApi.settingsFromStorage(result);
           if (wasLoadingEnabled !== activeSettings.timelineLoaderEnabled && !manualOperation) {
             resetLoadWait();
-            loadPaused = false;
+            pauseReason = null;
           }
           if (!wasAutoScrollEnabled && activeSettings.autoScrollToLatestEnabled) {
             didScrollToLatest = false;

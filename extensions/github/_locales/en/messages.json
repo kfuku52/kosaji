@@ -313,6 +313,12 @@
   "timeline_control_all": {
     "message": "Expand all remaining"
   },
+  "timeline_control_stop": {
+    "message": "Stop expanding"
+  },
+  "timeline_control_status_stopped": {
+    "message": "Expansion stopped. A batch already requested may still appear."
+  },
   "timeline_control_batch_note": {
     "message": "GitHub loads items in batches, so a requested count may be exceeded slightly."
   },
