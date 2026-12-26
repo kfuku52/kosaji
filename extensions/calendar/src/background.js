@@ -403,6 +403,19 @@ function clearMeetingAlarms() {
   return syncMeetingAlarms({});
 }
 
+// Once removal is committed, a stale alarm no longer has a record to run.
+// The next sync retries cleanup. Keep the launch result and any prompt usable.
+async function clearCompletedAlarms(state, names) {
+  if (!names.length) return;
+  try {
+    await finishCleanup(names.map(clearAlarm));
+  } catch (error) {
+    state.diagnostics = appendDiagnostic(state.diagnostics,
+      diagnosticEntry("alarm", "cleanup_failed", null, error));
+    await saveState(state);
+  }
+}
+
 function keyStartMs(key) {
   const value = Number(String(key).split(":").pop());
   return Number.isFinite(value) ? value : 0;
@@ -746,7 +759,7 @@ async function failAlarmRecheck(state, settings, record, error) {
     state.skippedKeys.push(sibling.key);
   }
   await finishRecord(state, record, "recheck_failed", false, error);
-  for (const sibling of siblings) await clearAlarm(sibling.alarmName);
+  await clearCompletedAlarms(state, siblings.map(sibling => sibling.alarmName));
   if (expired) await updateBadge(state, settings);
   await notify(
     `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
@@ -919,8 +932,8 @@ async function finishRecord(state, record, outcome, opened, detail) {
     state.diagnostics,
     diagnosticEntry("meeting_launch", outcome, record, detail)
   );
-  await clearAlarm(record.alarmName);
   await saveState(state);
+  await clearCompletedAlarms(state, [record.alarmName]);
 }
 
 function checkLaunchConnection() {
@@ -1012,7 +1025,7 @@ async function createPendingChoice(state, records) {
     })
   );
   await saveState(state);
-  for (const record of unique) await clearAlarm(record.alarmName);
+  await clearCompletedAlarms(state, unique.map(record => record.alarmName));
   await notifyPendingChoice(state.pendingChoices[id]);
 }
 
@@ -1445,13 +1458,15 @@ async function openSelectedMeeting(state, record, source) {
     await saveState(state);
     throw error;
   }
+  const completed = [];
   for (const [name, candidate] of Object.entries(state.scheduled)) {
     if (candidate.startMs === record.startMs) {
       delete state.scheduled[name];
-      await clearAlarm(name);
+      completed.push(name);
     }
   }
   await saveState(state);
+  await clearCompletedAlarms(state, completed);
   await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
 }
 

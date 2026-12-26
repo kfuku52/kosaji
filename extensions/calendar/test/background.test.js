@@ -81,6 +81,12 @@ async function createHarness(options = {}) {
     },
     alarms: {
       clear(name, callback) {
+        if (options.alarmClearFailure === name) {
+          chrome.runtime.lastError = { message: "Alarm clear failed" };
+          callback(false);
+          chrome.runtime.lastError = null;
+          return;
+        }
         const existed = alarms.delete(name);
         if (callback) {
           callback(existed);
@@ -570,6 +576,65 @@ test("a failed alarm check cannot silently choose another meeting with the same 
     assert.equal((await restart.send({ type: "kosaji.openNow", eventId: b.eventId, startMs: b.startMs })).ok, true);
     assert.equal(restart.tabs.length, 1);
   }
+});
+
+test("an alarm cleanup error cannot hide lost authorization or leave another candidate armed", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const options = { listedEvents: [first, second], eventById: { first, second } };
+  const harness = await createHarness(options);
+  const [a, b] = Object.values((await harness.getState()).scheduled);
+  options.alarmClearFailure = a.alarmName;
+  options.getFailureStatus = 401;
+  await harness.fireAlarm(a.alarmName);
+  const state = await harness.getState();
+  assert.equal(state.connected, false);
+  assert.equal(harness.badgeText, "?");
+  assert.equal(harness.notifications.size, 1);
+  assert.deepEqual(Object.keys(state.scheduled), []);
+  assert.equal(harness.alarms.has(b.alarmName), false);
+  assert.equal(state.diagnostics.at(-1).outcome, "cleanup_failed");
+  options.getFailureStatus = 0;
+  await harness.fireAlarm(a.alarmName);
+  assert.equal(harness.tabs.length, 0);
+});
+
+test("a saved chooser is still announced if a superseded Chrome alarm cannot be removed", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const options = { listedEvents: [first, second], eventById: { first, second } };
+  const harness = await createHarness(options);
+  const [a, b] = Object.values((await harness.getState()).scheduled);
+  options.alarmClearFailure = a.alarmName;
+  await harness.fireAlarm(a.alarmName);
+  assert.equal(harness.notifications.size, 1);
+  assert.equal(harness.alarms.has(b.alarmName), false);
+  const choice = (await harness.getState()).pendingChoice;
+  const join = await harness.send({ type: "kosaji.openChoice", key: a.key, choiceId: choice.id });
+  assert.equal(join.ok, true);
+  assert.equal(harness.notifications.size, 0);
+  await harness.fireAlarm(a.alarmName);
+  assert.equal(harness.tabs.length, 1);
+  options.alarmClearFailure = null;
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal(harness.alarms.has(a.alarmName), false);
+});
+
+test("a manual join remains committed when a sibling alarm cannot be cleared", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const options = { listedEvents: [first, second], eventById: { first, second } };
+  const harness = await createHarness(options);
+  const [a, b] = Object.values((await harness.getState()).scheduled);
+  options.alarmClearFailure = b.alarmName;
+  const response = await harness.send({ type: "kosaji.openNow", eventId: a.eventId, startMs: a.startMs });
+  assert.equal(response.ok, true);
+  const state = await harness.getState();
+  assert.deepEqual(Object.keys(state.scheduled), []);
+  assert.ok(state.openedKeys.includes(a.key));
+  assert.ok(state.skippedKeys.includes(b.key));
+  await harness.fireAlarm(b.alarmName);
+  assert.equal(harness.tabs.length, 1);
 });
 
 test("a failed conflict-group recheck never opens an automatic meeting", async () => {
