@@ -1,5 +1,7 @@
 import { localize } from "./i18n.js";
-import { accessCheckMessage, bindSetupActions, confirmBrowserAction, createStatusLoader, sendSetupQuery } from "./setup-actions.js";
+import {
+  accessCheckMessage, bindSetupActions, confirmBrowserAction, createStatusLoader, disableSetupControls, sendSetupQuery,
+} from "./setup-actions.js";
 
 localize();
 const setupStatus = document.querySelector("#setup-status");
@@ -49,8 +51,7 @@ bindSetupActions({
 }, loadStatus.invalidate);
 
 diagnostics.addEventListener("click", () => {
-  diagnostics.disabled = true;
-  const focus = document.activeElement;
+  const { restore, stillFocused } = disableSetupControls(diagnostics);
   diagnosticsStatus.textContent = message("operation_working");
   selectReport.hidden = diagnosticsOutput.hidden = true;
   diagnosticsOutput.value = "";
@@ -63,7 +64,7 @@ diagnostics.addEventListener("click", () => {
       diagnosticsOutput.value = response.report;
       diagnosticsOutput.hidden = false;
       // The user may be copying something else while the report is prepared.
-      if (!document.hasFocus() || document.activeElement !== focus) {
+      if (!stillFocused()) {
         diagnosticsStatus.textContent = message("diagnostics_ready");
         return;
       }
@@ -73,7 +74,7 @@ diagnostics.addEventListener("click", () => {
       diagnosticsStatus.textContent = message("diagnostics_failed");
     } finally {
       selectReport.hidden = diagnosticsOutput.hidden;
-      diagnostics.disabled = false;
+      restore();
     }
   });
 });

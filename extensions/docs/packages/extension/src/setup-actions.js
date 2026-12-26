@@ -88,25 +88,53 @@ function validStatus(value) {
   return true;
 }
 
+// Chrome drops focus when a button becomes disabled. Restore it only if the
+// user stayed on this page and has not moved to another control.
+export function disableSetupControls(trigger, controls = [trigger]) {
+  const focused = document.activeElement === trigger;
+  for (const button of controls) button.disabled = true;
+  const after = document.activeElement;
+  let moved = false;
+  const leave = () => { moved = true; };
+  document.addEventListener("focusin", leave, { once: true });
+  window.addEventListener("blur", leave, { once: true });
+  function stillFocused() {
+    return !moved && document.hasFocus() && document.activeElement === after;
+  }
+  function restore() {
+    document.removeEventListener("focusin", leave);
+    window.removeEventListener("blur", leave);
+    for (const button of controls) button.disabled = false;
+    if (focused && stillFocused() && document.activeElement === document.body) {
+      trigger.focus({ preventScroll: true });
+    }
+  }
+  return { restore, stillFocused };
+}
+
 // Consent and document creation can finish after the initial status request.
 // A slow earlier check must never replace a more recent result.
 export function createStatusLoader(render, checking) {
   const refresh = document.querySelector("#refresh");
   let revision = 0;
+  let pending;
+  function finish(value) {
+    pending?.restore();
+    pending = undefined;
+    render(value);
+  }
   function load() {
     const request = ++revision;
-    refresh.disabled = true;
+    pending ??= disableSetupControls(refresh);
     checking();
     sendSetupQuery("kosaji.popupStatus", response => {
       if (request !== revision) return;
-      refresh.disabled = false;
-      render(validStatus(response) ? response : null);
+      finish(validStatus(response) ? response : null);
     });
   }
   load.invalidate = () => {
     revision++;
-    refresh.disabled = false;
-    render(null);
+    finish(null);
   };
   refresh.addEventListener("click", load);
   return load;
@@ -114,12 +142,14 @@ export function createStatusLoader(render, checking) {
 
 export function bindSetupActions(actions, feedback, onSuccess, invalidateStatus) {
   const buttons = Object.entries(actions).map(([id, type]) => [document.querySelector(id), type]);
+  const controls = buttons.map(([button]) => button);
   for (const [trigger, type] of buttons) {
     trigger.addEventListener("click", () => {
-      for (const [button] of buttons) button.disabled = true;
+      if (trigger.disabled) return;
+      const { restore } = disableSetupControls(trigger, controls);
       feedback.textContent = chrome.i18n.getMessage("operation_working");
       sendSetupMessage(type, response => {
-        for (const [button] of buttons) button.disabled = false;
+        restore();
         if (response?.ok !== true) {
           // A previous or pending readiness result can predate a revoked grant.
           if (type === "kosaji.authorizeGoogle" || response?.code === "GOOGLE_AUTH_REQUIRED" ||

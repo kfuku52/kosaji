@@ -1,5 +1,5 @@
 import { localize } from "./i18n.js";
-import { accessCheckMessage, bindSetupActions, confirmBrowserAction, createStatusLoader } from "./setup-actions.js";
+import { accessCheckMessage, bindSetupActions, confirmBrowserAction, createStatusLoader, disableSetupControls } from "./setup-actions.js";
 
 localize();
 const status = document.querySelector("#status");
@@ -36,12 +36,12 @@ bindSetupActions({
 }, loadStatus.invalidate);
 
 settings.addEventListener("click", async () => {
-  settings.disabled = true;
+  const { restore } = disableSetupControls(settings);
   settingsFeedback.textContent = "";
   try {
     if (await confirmBrowserAction(() => chrome.runtime.openOptionsPage())) return window.close();
   } catch { /* A failed dispatch leaves the popup available for retry. */ }
-  settings.disabled = false;
+  restore();
   settingsFeedback.textContent = chrome.i18n.getMessage("settings_open_failed");
 });
 

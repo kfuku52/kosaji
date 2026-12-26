@@ -41,12 +41,20 @@ async function ui(file, options = {}) {
   const callbacks = [];
   const copied = [];
   let closed = false;
+  const page = new EventTarget();
   const element = (id) => {
     if (!elements.has(id)) elements.set(id, { dataset: {}, textContent: "", listeners: {},
+      focus() { document.activeElement = this; page.dispatchEvent(new Event("focusin")); },
+      get disabled() { return Boolean(this.busy); },
+      set disabled(value) {
+        this.busy = value;
+        if (value && document.activeElement === this) document.activeElement = document.body;
+      },
       addEventListener(type, fn) { this.listeners[type] = fn; }, replaceChildren(...children) { this.children = children; } });
     return elements.get(id);
   };
-  globalThis.document = { documentElement: {}, hasFocus: () => !options.background,
+  globalThis.document = { documentElement: {}, body: {}, hasFocus: () => !options.background,
+    addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page),
     querySelector(selector) {
       assert.ok(selectors.has(selector), `${file}.html is missing ${selector}`);
       return element(selector);
@@ -58,7 +66,7 @@ async function ui(file, options = {}) {
     runtime: { lastError: options.lastError, sendMessage(message, callback) {
       callbacks.push({ message, callback });
     }, async openOptionsPage() { element("options").opened = true; } } };
-  globalThis.window = { close() { closed = true; } };
+  globalThis.window = Object.assign(new EventTarget(), { close() { closed = true; } });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { async writeText(value) {
     if (options.clipboardFails) throw new Error("clipboard unavailable");
     await options.clipboardReady;
@@ -74,6 +82,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
   const h = await ui("popup");
   const initial = h.latestStatus();
   const openOptionsPage = chrome.runtime.openOptionsPage;
+  h.element("#settings").focus();
   chrome.runtime.openOptionsPage = () => undefined;
   await h.element("#settings").listeners.click();
   assert.equal(h.closed(), false);
@@ -83,12 +92,14 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.closed(), false);
   assert.equal(h.element("#settings").disabled, false);
   assert.equal(h.element("#settings-feedback").textContent, translated("settings_open_failed"));
+  assert.equal(document.activeElement, h.element("#settings"));
   chrome.runtime.openOptionsPage = openOptionsPage;
   const refresh = h.element("#refresh");
   assert.equal(refresh.disabled, true);
   t.mock.timers.tick(25_000);
   assert.equal(refresh.disabled, false);
   assert.equal(h.element("#status").textContent, translated("status_unavailable"));
+  refresh.focus();
   refresh.listeners.click();
   initial({ connected: false });
   assert.equal(refresh.disabled, true);
@@ -102,6 +113,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
   slowCheck({ connected: true });
   assert.equal(h.element("#authorization").textContent, translated("document_authorized"));
   h.latestStatus()(null);
+  assert.equal(document.activeElement, refresh);
   assert.equal(h.element("#authorization").textContent, "");
   const ready = { connected: true, bridgeVersionCompatible: true, googleAuthorized: true,
     activeDocument: true, documentAuthorized: true, pickerConfigured: true };
@@ -141,8 +153,10 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.element("#authorization").textContent, "");
   refresh.listeners.click();
   const staleGrant = h.latestStatus();
+  h.element("#authorize").focus();
   h.element("#authorize").listeners.click();
   h.callbacks.at(-1).callback({ ok: false, code: "DOCUMENT_ACCESS_DENIED" });
+  assert.equal(document.activeElement, h.element("#authorize"));
   staleGrant({ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true });
   assert.equal(h.element("#status").textContent, translated("status_unavailable"));
   assert.equal(h.element("#authorization").textContent, translated("document_access_denied"));
@@ -257,10 +271,12 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#setup-progress").textContent, translated("status_checking"));
   h.latestStatus()({ activeDocument: true, googleAuthorized: true, accessCheckError: "DOCUMENT_CHECK_FAILED" });
   assert.equal(h.element("#setup-status").children[7].textContent, translated("document_check_failed"));
+  h.element("#diagnostics").focus();
   h.element("#diagnostics").listeners.click();
   const delayed = h.callbacks.at(-1);
   t.mock.timers.tick(25_000);
   assert.equal(h.element("#diagnostics").disabled, false);
+  assert.equal(document.activeElement, h.element("#diagnostics"));
   assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
   await delayed.callback({ ok: true, report: "Stale diagnostics" });
   assert.equal(h.element("#diagnostics-output").hidden, true);
@@ -271,6 +287,25 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#diagnostics").disabled, false);
   assert.equal(h.element("#diagnostics-output").hidden, true);
   assert.deepEqual(h.copied, []);
+  for (const moved of ["tab", "action"]) {
+    const diagnostics = h.element("#diagnostics");
+    diagnostics.focus();
+    diagnostics.listeners.click();
+    const report = h.callbacks.at(-1);
+    if (moved === "tab") window.dispatchEvent(new Event("blur"));
+    else {
+      refresh.focus();
+      refresh.listeners.click();
+    }
+    await report.callback({ ok: true, report: "Review only" });
+    assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_ready"));
+    assert.deepEqual(h.copied, []);
+    assert.equal(document.activeElement, document.body);
+    if (moved === "action") {
+      h.latestStatus()(null);
+      assert.equal(document.activeElement, refresh);
+    }
+  }
   for (const clipboardFails of [false, true]) {
     options.clipboardFails = clipboardFails;
     assert.equal(refresh.disabled, false);
@@ -359,10 +394,12 @@ test("options displays companion compatibility and reports clipboard and command
     assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
   }
   for (const change of ["other tab", "other control"]) {
+    h.element("#diagnostics").focus();
     h.element("#diagnostics").listeners.click();
     options.background = change === "other tab";
-    if (!options.background) document.activeElement = refresh;
+    if (!options.background) refresh.focus();
     await h.callbacks.at(-1).callback({ ok: true, report: change });
+    if (!options.background) assert.equal(document.activeElement, refresh);
     assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_ready"));
     assert.equal(output.value, change);
     assert.equal(output.hidden, false);

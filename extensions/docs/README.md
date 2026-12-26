@@ -10,7 +10,7 @@ Open **Setup and diagnostics** to check the companion and Google authorization. 
 
 Use **Check again** in the popup or setup page to refresh the status without prompting for consent, opening Picker or creating a document.
 
-**Copy diagnostic information** displays a local report. If focus is elsewhere when the report arrives, Kosaji skips the clipboard write. Use **Select report** and press Command+C to copy it manually. If Chrome does not confirm a copy within ten seconds, check the clipboard before retrying. A failed report request clears the previous output.
+**Copy diagnostic information** displays a local report. If you switch tabs or focus another control while the report is being prepared, Kosaji skips the clipboard write even if you return before it finishes. Use **Select report** and press Command+C to copy it manually. If Chrome does not confirm a copy within ten seconds, check the clipboard before retrying. A failed report request clears the previous output.
 
 Place the cursor outside existing Zotero citations and bibliographies before inserting a new field. If Kosaji reports incomplete cleanup, check for a temporary `⟦FD-…⟧` marker in the intended document and remove only that marker before retrying.
 
