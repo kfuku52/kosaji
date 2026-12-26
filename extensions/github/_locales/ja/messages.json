@@ -606,6 +606,9 @@
   "comment_ai_history_unavailable": {
     "message": "Issue を読み取れませんでした。Issue を再読み込みしてからお試しください。"
   },
+  "comment_ai_history_changed": {
+    "message": "返信の作成中に Issue の表示内容が変わりました。提案を残すには「コピー」を、最新の内容で作り直すには「返信をドラフト」を押してください。"
+  },
   "comment_ai_editor_changed": {
     "message": "提案の作成中に下書きが変更されました。提案を使うには「コピー」を押してください。最新の下書きでやり直す場合は、提案を閉じてからコメント作成支援を実行してください。"
   },

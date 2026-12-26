@@ -606,6 +606,9 @@
   "comment_ai_history_unavailable": {
     "message": "The Issue could not be read. Reload the Issue and try again."
   },
+  "comment_ai_history_changed": {
+    "message": "The visible Issue changed while the reply was being drafted. Choose Copy to keep the proposal or Draft reply to use the latest conversation."
+  },
   "comment_ai_editor_changed": {
     "message": "The draft changed while preparing this proposal. Choose Copy to keep the proposal, or close it and run Comment AI again with the latest draft."
   },

@@ -827,6 +827,33 @@ test("Comment AI refuses mixed Issue contexts during overlapping page transition
   }
 });
 
+test("Comment AI leaves a draft for copying if visible Issue content changes before insertion", async () => {
+  for (const change of ["new comment", "hidden body", "missing title", "focus"]) {
+    const runtime = createCommentAiRuntime();
+    const { click, composer, requests, root, find, setHistory, flush } = runtime;
+    await flush();
+    runtime.compose("");
+    click("Draft reply");
+    if (change === "new comment") setHistory({ count: 2 });
+    if (change === "hidden body") setHistory({ bodyHidden: true });
+    if (change === "missing title") setHistory({ missing: true });
+    if (change === "focus") composer.focus = () => setHistory({ text: "Edited comment" });
+    requests[0].respond({ ok: true, body: "Earlier reply" });
+    await flush();
+    assert.equal(composer.value, "", change);
+    assert.equal(composer.dispatchedEvents.length, 0);
+    if (change !== "focus") assert.equal(composer.focusCalls, 0);
+    assert.match(runtime.status(), /Issue changed/);
+    assert.ok(find(root(), "Apply").hidden);
+    click("Apply");
+    click("Copy");
+    await flush();
+    assert.deepEqual(runtime.copies, ["Earlier reply"]);
+    assert.equal(requests.length, 1);
+    assert.equal(composer.value, "");
+  }
+});
+
 test("title suggestions protect both fields during editing, composition and form replacement", async () => {
   const runtime = createCommentAiRuntime();
   await runtime.flush();

@@ -246,6 +246,15 @@ process.stdin.on("end", () => {
     await issue.evaluate(`${guidance}.value = 'hold'`);
     await click(browser, issue, "Draft reply");
     await waitFor(() => issue.evaluate(`${status}.includes('Generating')`), "draft in flight");
+    const comment = `document.querySelector('[data-testid="comment-viewer-outer-box-IC_fixture"] [data-testid="markdown-body"]')`;
+    await issue.evaluate(`${comment}.textContent = 'Updated while drafting'`);
+    await waitFor(() => issue.evaluate(`${status}.includes('Issue changed')`), "reply based on previous conversation");
+    assert.equal(await issue.evaluate(`${editor}.value`), "");
+    assert.equal(await issue.evaluate(`${preview}.querySelector('button').hidden`), true);
+    await click(browser, issue, "Close");
+    await issue.evaluate(`${comment}.textContent = 'Please clarify the export format.'`);
+    await click(browser, issue, "Draft reply");
+    await waitFor(() => issue.evaluate(`${status}.includes('Generating')`), "second draft in flight");
     await setDraft("Keep my changes");
     await waitFor(() => issue.evaluate(`Boolean(${preview})`), "copy-only preview after editing");
     assert.equal(await issue.evaluate(`${editor}.value`), "Keep my changes");

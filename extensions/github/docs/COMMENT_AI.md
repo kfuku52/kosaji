@@ -27,6 +27,8 @@ Drafting uses the visible Issue title, description, comments, and author names. 
 
 If GitHub briefly shows two Issues during navigation, **Draft reply** stops before sending content. Wait for the target Issue to finish opening and try again.
 
+If a new comment arrives, older comments load or the visible Issue text changes during drafting, Kosaji leaves the editor untouched. Choose **Copy** to keep the proposal or **Draft reply** to use the latest conversation. Kosaji checks for changes locally and sends another request only when you ask.
+
 The helper is installed separately from the extension with its own native messaging registration. Gmail and GitHub share the CLI runner and can use the same signed-in CLI accounts. Each product has its own connection and settings.
 
 In Comment AI settings, select a CLI, enter a model ID or alias, and choose **Save model**. The setting applies to reply drafting, comment polishing, new Issue body polishing, and title suggestions for that CLI. The CLI chooses its default model when you save the field blank. If you installed the helper before model selection was added, run the displayed install command again to use a specified model.

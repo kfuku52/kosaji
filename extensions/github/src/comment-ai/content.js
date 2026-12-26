@@ -179,8 +179,15 @@
           title.value === snapshot.original && title === findIssueTitle(composer)));
     }
 
+    function sameIssue(snapshot) {
+      // Only Draft reply depends on the visible timeline. Expanding it or
+      // receiving a new comment can change the context without a URL change.
+      return !snapshot.issue || JSON.stringify(issueContext().issue) === JSON.stringify(snapshot.issue);
+    }
+
     function replace(snapshot, proposal, valid = () => true) {
-      const guard = () => valid() && unchanged(snapshot);
+      const guard = () => valid() && unchanged(snapshot) && sameIssue(snapshot);
+      if (!guard()) return false;
       return snapshot.isTitle ? composers.replaceIssueTitle(title, proposal, guard)
         : composers.replaceCommentDraft(composer, proposal, guard);
     }
@@ -237,14 +244,15 @@
       }
       function review() {
         const tooLong = composers.exceedsFieldLimit(snapshot.isTitle ? title : composer, proposal);
-        apply.hidden = tooLong || !unchanged(snapshot);
+        const changed = !unchanged(snapshot);
+        apply.hidden = tooLong || changed || !sameIssue(snapshot);
         status.textContent = tooLong ? t(snapshot.isTitle ? "title_too_long" : "body_too_long")
-          : apply.hidden ? errorText("editor_changed") : t("preview_ready");
+          : changed ? errorText("editor_changed") : apply.hidden ? t("history_changed") : t("preview_ready");
         render();
       }
       const apply = button("apply", () => {
         if (!displayed(apply) || apply.hidden || !current()) return;
-        const applied = unchanged(snapshot) && replace(snapshot, proposal, () => displayed(apply));
+        const applied = replace(snapshot, proposal, () => displayed(apply));
         if (!displayed(apply)) return;
         if (applied) {
           dismiss();
@@ -291,6 +299,7 @@
       const value = { ...context, instructions: guide.value.trim(), ...content };
       const error = api.validate({ version: 1, ...value });
       if (error) { status.textContent = errorText(error, context); return; }
+      snapshot.issue = content.issue;
 
       dismiss();
       const job = request(value);
@@ -304,7 +313,7 @@
       if (!current()) { status.textContent = t("cancelled"); return; }
       if (!response.ok) { status.textContent = errorText(response.error, context); return; }
       const body = response.body;
-      if (type !== "polish" && !snapshot.original.trim() && unchanged(snapshot)
+      if (type !== "polish" && !snapshot.original.trim()
         && !composers.exceedsFieldLimit(isTitle ? title : composer, body) && replace(snapshot, body)) {
         status.textContent = t(isTitle ? "title_ready" : "draft_ready");
         return;
