@@ -202,6 +202,30 @@ process.stdin.on("end", () => {
     const setDraft = value => issue.evaluate(`${editor}.value = ${JSON.stringify(value)}; ${editor}.dispatchEvent(new Event('input', {bubbles:true}))`);
 
     await waitFor(() => issue.evaluate("Array.from(document.querySelectorAll('#kosaji-comment-ai button')).some(button => button.textContent === 'Draft reply' && !button.hidden)"), "AI controls");
+    const clipboard = await stubClipboard(browser, issue);
+    await setDraft("Work in progress");
+    await options.evaluate("chrome.storage.local.set({kosajiGithubCommentAiProvider:['claude']})");
+    await waitFor(() => issue.evaluate(`${status}.includes("Could not read Comment AI settings")`), "unreadable provider");
+    await browser.cdp.send("Page.bringToFront", {}, issue.sessionId);
+    await issue.evaluate(`Array.from(document.querySelectorAll("#kosaji-comment-ai button"))
+      .find(button => button.textContent === "Retry loading settings").focus()`);
+    // Pause one read in this isolated content script while settings change.
+    await clipboard(`const read = chrome.storage.local.get;
+      chrome.storage.local.get = () => new Promise(resolve => {
+        chrome.storage.local.get = read;
+        globalThis.replyLate = () => resolve({});
+      });`);
+    for (const type of ["rawKeyDown", "char", "keyUp"]) {
+      await browser.cdp.send("Input.dispatchKeyEvent", { type, key: " ", text: type === "char" ? " " : "", code: "Space", windowsVirtualKeyCode: 32 }, issue.sessionId);
+    }
+    await waitFor(() => issue.evaluate("document.activeElement.textContent === 'Loading Comment AI settings…'"), "retry keyboard focus");
+    await options.evaluate("chrome.storage.local.set({kosajiGithubCommentAiProvider:'claude'})");
+    await waitFor(() => issue.evaluate("document.activeElement.textContent === 'Polish comment'"), "restored action focus");
+    await clipboard("replyLate()");
+    assert.equal(await issue.evaluate("document.activeElement.textContent"), "Polish comment");
+    assert.equal(await issue.evaluate(`${editor}.value`), "Work in progress");
+    assert.equal(await issue.evaluate("window.posted"), 0);
+    await setDraft("");
     assert.doesNotMatch(await issue.evaluate("document.querySelector('#kosaji-comment-ai').textContent"), /Drafting sends|Polishing sends/);
     await issue.evaluate(`${editor}.hidden = true`);
     await waitFor(() => issue.evaluate("!document.getElementById('kosaji-comment-ai')"), "Preview mode hides AI controls");
@@ -253,7 +277,6 @@ process.stdin.on("end", () => {
     await waitFor(() => issue.evaluate(`${preview}?.querySelectorAll("button").length === 3`), "restore displaced proposal buttons");
     assert.equal(await issue.evaluate("document.querySelector('body > button') === null"), true);
     assert.equal(await issue.evaluate(`${proposal}.textContent`), expected);
-    const clipboard = await stubClipboard(browser, issue);
     await clipboard("globalThis.denyCopy = true");
     await click(browser, issue, "Copy");
     await waitFor(() => issue.evaluate(`${status}.includes("proposal is selected")`), "manual copy fallback");
