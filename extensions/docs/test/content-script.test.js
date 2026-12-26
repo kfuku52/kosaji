@@ -663,6 +663,70 @@ test("never undoes a later user edit while rolling back an anchor", () => {
   assert.equal(commands.some((entry) => entry.command === "undo"), false);
 });
 
+test("neither rollback nor expiry can undo a later input or an edit in another surface", () => {
+  for (const change of [
+    h => h.editorDocument.dispatchEvent(new Event("input")),
+    h => { h.editorTarget.isConnected = false; },
+    h => { h.editorDocument.activeElement = { isContentEditable: true }; },
+    h => { h.editorTarget.editContext = {}; },
+    h => { h.context.document.querySelector = () => ({ contentDocument: {} }); },
+    h => { h.context.document.querySelector = () => null; },
+    h => { h.context.location.pathname = "/document/d/1OtherDocumentXX/edit"; },
+  ]) {
+    for (const expire of [true, false]) {
+      const h = harness();
+      const { anchor } = h.send({ type: "kosaji.captureAnchor" });
+      change(h);
+      if (expire) h.expire();
+      else {
+        const documentId = h.context.location.pathname.split("/")[3];
+        assert.equal(h.send({ type: "kosaji.rollbackAnchor", documentId, anchor }).ok, false);
+      }
+      assert.deepEqual(h.commands.map(entry => entry.command), ["insertText"]);
+    }
+  }
+});
+
+test("a rejected or throwing editor Undo warns once without a second attempt", () => {
+  for (const throws of [true, false]) {
+    for (const expire of [true, false]) {
+      const h = harness();
+      const { anchor } = h.send({ type: "kosaji.captureAnchor" });
+      let attempts = 0;
+      h.editorDocument.execCommand = () => {
+        attempts++;
+        if (throws) throw new Error("unavailable");
+        return false;
+      };
+      if (expire) h.expire();
+      else assert.equal(h.send({ type: "kosaji.rollbackAnchor", anchor }).removed, false);
+      assert.equal(h.timers.size, 0);
+      assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_EXPIRED");
+      h.advance(150_000);
+      assert.equal(attempts, 1);
+    }
+  }
+});
+
+test("a missing rollback token neither throws nor clears a pending editor operation", () => {
+  const h = harness();
+  assert.equal(h.send({ type: "kosaji.rollbackAnchor" }).removed, false);
+  const { anchor } = h.send({ type: "kosaji.captureAnchor" });
+  assert.equal(h.send({ type: "kosaji.rollbackAnchor" }).removed, false);
+  assert.equal(h.send({ type: "kosaji.rollbackAnchor", anchor }).removed, true);
+});
+
+test("a document replacement cannot acknowledge or commit the previous document's cursor token", () => {
+  const h = harness();
+  const { anchor } = h.send({ type: "kosaji.captureAnchor" });
+  h.context.location.pathname = "/document/d/1OtherDocumentXX/edit";
+  const other = { documentId: "1OtherDocumentXX", anchor };
+  assert.equal(h.send({ type: "kosaji.anchorWriteStarted", ...other }).ok, false);
+  assert.equal(h.send({ type: "kosaji.commitAnchor", ...other }).ok, false);
+  h.context.location.pathname = "/document/d/1Abcdefghijklmnop/edit";
+  assert.equal(h.send({ type: "kosaji.rollbackAnchor", anchor }).removed, true);
+});
+
 test("clears local anchor state after an API commit", () => {
   const { commands, send } = harness();
   const captured = send({ type: "kosaji.captureAnchor" });

@@ -6,7 +6,6 @@ const ROLLBACK_WINDOW_MS = 90_000;
 const ANCHOR_ACK_WINDOW_MS = 2_000;
 let pendingAnchor = null;
 let expiredAnchor = null;
-let expiredAnchorRequiresCleanup = false;
 let expirationTimer;
 let activeAlert;
 
@@ -35,11 +34,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return;
     }
     if (expiredAnchor) {
-      if (!expiredAnchorRequiresCleanup) expiredAnchor = null;
+      const { requiresCleanup } = expiredAnchor;
+      if (!requiresCleanup) expiredAnchor = null;
       sendResponse({
         ok: false,
         code: "ANCHOR_EXPIRED",
-        message: expiredAnchorRequiresCleanup
+        message: requiresCleanup
           ? "A previous cursor insertion could not be reconciled. Inspect the document for a Kosaji anchor and reload its tab before retrying."
           : "A previous Kosaji cursor anchor expired. Remove the visible anchor before retrying.",
       });
@@ -62,7 +62,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return true;
       }
       insertAtCursor(anchor, editorDocument, target, message);
-      registerPendingAnchor(anchor, editorDocument, message.deadlineAt, true);
+      registerPendingAnchor(anchor, editorDocument, target, message, true);
       sendResponse({ ok: true, anchor });
     } catch (error) {
       sendResponse({ ok: false, code: error.code === "REQUEST_EXPIRED" ? error.code : "CURSOR_UNAVAILABLE", message: error.message });
@@ -70,39 +70,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
   if (message?.type === "kosaji.anchorWriteStarted") {
-    const valid = Boolean(pendingAnchor && message.anchor === pendingAnchor.anchor && pendingAnchor.confirmed);
+    const valid = matchesAnchor(pendingAnchor, message) && pendingAnchor.confirmed;
     if (valid) pendingAnchor.remoteWriteAttempted = true;
     sendResponse({ ok: valid });
     return;
   }
   if (message?.type === "kosaji.commitAnchor") {
-    if (message.anchor === pendingAnchor?.anchor) clearPendingAnchor();
-    if (message.anchor === expiredAnchor) {
-      expiredAnchor = null;
-      expiredAnchorRequiresCleanup = false;
-    }
-    sendResponse({ ok: true });
+    const pending = matchesAnchor(pendingAnchor, message);
+    const expired = matchesAnchor(expiredAnchor, message);
+    if (pending) clearPendingAnchor();
+    if (expired) expiredAnchor = null;
+    sendResponse({ ok: pending || expired });
     return;
   }
   if (message?.type === "kosaji.rollbackAnchor") {
-    const canUndo = message.anchor === pendingAnchor?.anchor
-      && ANCHOR_PATTERN.test(message.anchor)
-      && Date.now() - pendingAnchor.createdAt <= ROLLBACK_WINDOW_MS
-      && pendingAnchor.localUndoSafe === true
-      && pendingAnchor.remoteWriteAttempted === false
-      && pendingAnchor.dirty === false;
-    if (canUndo) {
-      const editorDocument = pendingAnchor.editorDocument;
-      clearPendingAnchor();
-      const removed = editorDocument.execCommand("undo");
+    if (matchesAnchor(pendingAnchor, message)) {
+      const age = Date.now() - pendingAnchor.createdAt;
+      const removed = expirePendingAnchor(age >= 0 && age <= ROLLBACK_WINDOW_MS);
       sendResponse({ ok: removed, removed });
       return;
     }
-    if (message.anchor === pendingAnchor?.anchor) {
-      if (!pendingAnchor.localUndoSafe) expirePendingAnchor();
-      else clearPendingAnchor();
-    }
-    if (message.anchor === expiredAnchor && !expiredAnchorRequiresCleanup) expiredAnchor = null;
+    if (matchesAnchor(expiredAnchor, message) && !expiredAnchor.requiresCleanup) expiredAnchor = null;
     sendResponse({ ok: false, removed: false });
     return;
   }
@@ -216,13 +204,14 @@ function editContextCursor(context) {
   return { text, selectionStart, selectionEnd };
 }
 
-function registerPendingAnchor(anchor, editorDocument, deadlineAt, localUndoSafe) {
+function registerPendingAnchor(anchor, editorDocument, target, { documentId, deadlineAt }, localUndoSafe) {
   const state = {
-    anchor, editorDocument, createdAt: Date.now(), dirty: false,
+    anchor, documentId, editorDocument, target, createdAt: Date.now(), dirty: false,
     remoteWriteAttempted: false, localUndoSafe, confirmed: localUndoSafe,
   };
   pendingAnchor = state;
   editorDocument.addEventListener("beforeinput", markPendingDirty, true);
+  editorDocument.addEventListener("input", markPendingDirty, true);
   expirationTimer = setTimeout(expirePendingAnchor, Math.min(ROLLBACK_WINDOW_MS, deadlineAt - Date.now() + 20_000));
   return state;
 }
@@ -290,7 +279,7 @@ function captureEditContextAnchor(editorDocument, target, anchor, message, sendR
   }
   // Register before dispatch: Docs can acknowledge asynchronously, and another
   // capture must not insert a second token while this outcome is unknown.
-  state = registerPendingAnchor(anchor, editorDocument, message.deadlineAt, false);
+  state = registerPendingAnchor(anchor, editorDocument, target, message, false);
   state.finishCapture = fail;
   ackTimer = setTimeout(() => fail(Date.now() >= message.deadlineAt ? "REQUEST_EXPIRED" : "CURSOR_UNAVAILABLE"),
     Math.min(ANCHOR_ACK_WINDOW_MS, message.deadlineAt - Date.now()));
@@ -315,6 +304,11 @@ function editorInsertionTarget(editorDocument) {
   return candidates[0];
 }
 
+function matchesAnchor(state, message) {
+  return Boolean(state && state.documentId === message.documentId && state.anchor === message.anchor &&
+    ANCHOR_PATTERN.test(message.anchor));
+}
+
 function markPendingDirty() {
   if (pendingAnchor) pendingAnchor.dirty = true;
 }
@@ -323,28 +317,27 @@ function clearPendingAnchor() {
   if (!pendingAnchor) return;
   const state = pendingAnchor;
   state.editorDocument.removeEventListener("beforeinput", markPendingDirty, true);
+  state.editorDocument.removeEventListener("input", markPendingDirty, true);
   clearTimeout(expirationTimer);
   expirationTimer = undefined;
   pendingAnchor = null;
   state.finishCapture?.("ANCHOR_EXPIRED");
 }
 
-function expirePendingAnchor() {
-  if (!pendingAnchor) return;
-  const anchor = pendingAnchor.anchor;
-  const localUndoSafe = pendingAnchor.localUndoSafe;
-  if (localUndoSafe && pendingAnchor.dirty === false && pendingAnchor.remoteWriteAttempted === false) {
-    const editorDocument = pendingAnchor.editorDocument;
-    clearPendingAnchor();
-    if (editorDocument.execCommand("undo")) return;
-  } else {
-    expiredAnchor = anchor;
-    expiredAnchorRequiresCleanup = !localUndoSafe;
-    clearPendingAnchor();
-    return;
+function expirePendingAnchor(allowUndo = true) {
+  if (!pendingAnchor) return false;
+  const { anchor, documentId, editorDocument, target, localUndoSafe, dirty, remoteWriteAttempted } = pendingAnchor;
+  clearPendingAnchor();
+  if (allowUndo && localUndoSafe && !dirty && !remoteWriteAttempted &&
+      isCurrentEditor(documentId, editorDocument, target) && target.editContext == null) {
+    try {
+      if (editorDocument.execCommand("undo") === true) return true;
+    } catch {
+      // A discarded editor can reject Undo. Keep the warning for the next capture.
+    }
   }
-  expiredAnchor = anchor;
-  expiredAnchorRequiresCleanup = !localUndoSafe;
+  expiredAnchor = { anchor, documentId, requiresCleanup: !localUndoSafe };
+  return false;
 }
 
 function selectFieldLink(linkUrl) {

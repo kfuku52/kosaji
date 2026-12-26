@@ -339,6 +339,9 @@ Local Undo is disabled for this asynchronous path, including expiry and failed
 capture. The pending anchor remains fenced until confirmed API cleanup or
 commit; an unconfirmed capture requires document inspection before retrying.
 Legacy editable textboxes retain their guarded DOM-selection insertion path.
+Local Undo requires the original document, editing frame and focused textbox
+to remain in place. A later input event blocks Undo even if the browser
+skipped the corresponding `beforeinput` event.
 
 ## Recovering an operation
 
