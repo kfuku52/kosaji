@@ -17,6 +17,7 @@
   // A sync covers at most today plus 36 hours. Even a stream of unique
   // cursors must release the queue for pause, disconnect and later refreshes.
   const MAX_EVENT_PAGES = 20;
+  const MAX_RETRY_DELAY_MS = 5_000;
   const EVENT_FIELDS = [
     "id",
     "status",
@@ -205,15 +206,14 @@
     function retryDelay(response, retryIndex) {
       let retryAfter = "";
       try {
-        retryAfter = response.headers && response.headers.get
-          ? response.headers.get("retry-after") || ""
-          : "";
+        retryAfter = response.headers?.get("retry-after")?.trim() || "";
       } catch (_error) {
         retryAfter = "";
       }
-      const retryAfterSeconds = Number(retryAfter);
-      if (retryAfter !== "" && Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0) {
-        return Math.min(5_000, retryAfterSeconds * 1000);
+      if (/^\d+$/u.test(retryAfter)) return Number(retryAfter) * 1000;
+      if (retryAfter.endsWith(" GMT")) {
+        const date = new Date(retryAfter);
+        if (date.toUTCString() === retryAfter) return Math.max(0, date.getTime() - Date.now());
       }
       return Math.min(2_000, 250 * (2 ** retryIndex));
     }
@@ -268,9 +268,12 @@
 
         if (retry) {
           const delay = retryDelay(response, session.transientRetries);
-          session.transientRetries += 1;
-          await waitToRetry(signal, delay);
-          continue;
+          // Keep the queue available without shortening a server-requested wait.
+          if (delay <= MAX_RETRY_DELAY_MS) {
+            session.transientRetries += 1;
+            await waitToRetry(signal, delay);
+            continue;
+          }
         }
 
         if (!response.ok) {

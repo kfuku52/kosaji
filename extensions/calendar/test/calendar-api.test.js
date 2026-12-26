@@ -551,6 +551,35 @@ test("Retry-After seconds are honored within the bounded delay", async () => {
   assert.deepEqual(delays, [1000]);
 });
 
+test("Calendar respects Retry-After dates and stops instead of retrying before a long delay", async t => {
+  const now = Date.UTC(2026, 11, 26, 12, 0, 0, 250);
+  t.mock.method(Date, "now", () => now);
+  const at = seconds => new Date(now + seconds * 1000).toUTCString();
+  for (const [header, delay] of [
+    [at(3), 2_750], [at(-1), 0], ["0", 0], ["5", 5_000],
+    ["1e0", 250], ["0x2", 250], ["-1", 250], ["bad", 250],
+    [at(8), null], ["6", null], ["9".repeat(350), null]
+  ]) {
+    const delays = [];
+    let calls = 0;
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(),
+      sleepFn: async ms => delays.push(ms),
+      fetchFn: async () => ++calls === 1
+        ? new Response(null, { status: 429, headers: { "Retry-After": header } })
+        : Response.json({ items: [] })
+    });
+    if (delay === null) {
+      await assert.rejects(client.listEvents(), { code: "CALENDAR_REQUEST_FAILED" });
+      assert.equal(calls, 1);
+      assert.deepEqual(delays, []);
+    } else {
+      assert.deepEqual(await client.listEvents(), []);
+      assert.deepEqual(delays, [delay], header);
+    }
+  }
+});
+
 test("cancelling a passive Calendar read releases each wait and prevents more requests", async () => {
   for (const stage of ["queued", "identity", "fetch", "json", "backoff", "replacement"]) {
     const controller = new AbortController();
