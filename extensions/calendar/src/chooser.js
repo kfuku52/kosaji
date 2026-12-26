@@ -93,7 +93,7 @@
       window.close();
     } catch (caught) {
       showError(caught.message);
-      if (caught.code === "CHOICE_NOT_FOUND") render(null);
+      if (caught.code === "CHOICE_NOT_FOUND" || caught.code === "AUTH_REQUIRED") render(null);
       setBusy(false);
     }
   }

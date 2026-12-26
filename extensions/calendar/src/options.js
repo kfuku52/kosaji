@@ -122,13 +122,18 @@
   }
 
   function renderAccount(state) {
+    const lostConnection = !state.connected && !state.authorizationDisabled && Boolean(state.lastSyncAt);
     controls.connect.hidden = Boolean(state.connected);
-    controls.disconnect.hidden = !state.connected && !state.disconnectPending;
+    controls.disconnect.hidden = !state.connected && !state.disconnectPending && !lostConnection;
     if (state.disconnectPending) {
       showAccountStatus(t(
         "calendar_disconnect_pending",
         "Calendar stopped syncing. Choose Disconnect again to finish removing Calendar data from Chrome."
       ), true);
+      return;
+    }
+    if (lostConnection) {
+      showAccountStatus(t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue."), true);
       return;
     }
     showAccountStatus(state.connected

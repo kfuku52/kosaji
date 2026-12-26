@@ -6,6 +6,8 @@ Follow the [Google setup guide](../../docs/google-setup.md), then [load the buil
 
 Use **Disconnect** in settings to stop background access and clear local calendar data, meeting alarms and notifications. If Chrome cannot finish cleanup, settings keep a reminder to choose **Disconnect** again. You can retry without signing in. If reconnecting fails, background access stays off until you successfully connect again.
 
+If Calendar authorization expires, cached meetings cannot open until a successful sync. To clear the local calendar data without reconnecting, choose **Disconnect** in settings.
+
 Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
 
 While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Use **Refresh** to check for schedule edits sooner.

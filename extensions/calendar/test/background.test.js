@@ -776,6 +776,48 @@ test("repeated authorization rejection switches the dashboard to reconnect and p
   assert.equal(recovered.lastSyncError, null);
 });
 
+test("a lost Calendar connection blocks an old alarm and popup until a full sync succeeds", async () => {
+  const event = futureEvent({ summary: "Private cached title" });
+  const options = { listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const alarm = Object.keys((await harness.getState()).scheduled)[0];
+  options.listFailureStatus = 401;
+  const response = await harness.send({ type: "kosaji.refresh" });
+  assert.equal(response.connected, false);
+  assert.doesNotMatch(JSON.stringify(response.deck), /Private cached title|zoom\.us/);
+  options.listFailureStatus = 0;
+  const open = { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) };
+  assert.equal((await harness.send(open)).code, "AUTH_REQUIRED");
+  await harness.fireAlarm(alarm);
+  assert.deepEqual(harness.getEventCalls, []);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.send({ type: "kosaji.authorize" })).connected, true);
+  assert.equal((await harness.send(open)).ok, true);
+  assert.equal(harness.tabs.length, 1);
+});
+
+test("lost authorization hides cached choices and blocks stale notifications and chooser tabs", async () => {
+  const first = futureEvent();
+  const second = { ...first, id: "second" };
+  const options = { listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } };
+  const harness = await createHarness(options);
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const choice = (await harness.getState()).pendingChoice;
+  const notification = [...harness.notifications.keys()][0];
+  options.listFailureStatus = 401;
+  await harness.send({ type: "kosaji.refresh" });
+  assert.equal((await harness.send({ type: "kosaji.getPendingChoice", choiceId: choice.id })).pendingChoice, null);
+  await harness.clickNotification(notification);
+  const open = { type: "kosaji.openChoice", key: choice.records[0].key };
+  for (const choiceId of [undefined, choice.id]) {
+    assert.equal((await harness.send({ ...open, choiceId })).code, "AUTH_REQUIRED");
+  }
+  assert.equal(harness.tabs.length, 0);
+  options.listFailureStatus = 0;
+  await harness.send({ type: "kosaji.authorize" });
+  assert.equal((await harness.send({ type: "kosaji.getPendingChoice" })).pendingChoice.id, choice.id);
+});
+
 test("disabled launches stay closed after schedule replacement fails", async () => {
   const event = futureEvent();
   const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });

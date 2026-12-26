@@ -158,6 +158,7 @@ function setChoices(state, choices) {
 }
 
 function findChoice(state, id) {
+  if (!state.connected || state.authorizationDisabled) return null;
   return id === undefined ? state.pendingChoice : state.pendingChoices[String(id)] || null;
 }
 
@@ -645,7 +646,8 @@ async function handleAlarm(alarm) {
     return;
   }
 
-  if (!Settings.isLaunchTimingValid(settings) || !settings.meetingLaunchEnabled || state.authorizationDisabled) {
+  if (!Settings.isLaunchTimingValid(settings) || !settings.meetingLaunchEnabled
+    || !state.connected || state.authorizationDisabled) {
     await finishRecord(state, record, "disabled", false);
     return;
   }
@@ -1002,12 +1004,19 @@ async function getDashboard() {
     lastSyncError: state.lastSyncError,
     paused: Settings.isPaused(settings, new Date()),
     settings,
-    deck: Core.buildTodayDeck(state.events, new Date(), settings)
+    deck: Core.buildTodayDeck(state.connected ? state.events : [], new Date(), settings)
   };
+}
+
+function requireConnection(state) {
+  if (!state.connected || state.authorizationDisabled) {
+    throw CalendarApi.codedError("AUTH_REQUIRED", "Reconnect to Google Calendar before opening a meeting.");
+  }
 }
 
 async function openNow(eventId, startMs, expectedMeetingUrl) {
   const state = await loadState();
+  requireConnection(state);
   const settings = await loadSettings();
   const event = state.events.find(
     (candidate) => candidate.id === eventId && candidate.startMs === Number(startMs)
@@ -1188,6 +1197,7 @@ async function openChoicePage(choiceId) {
 
 async function openChoice(key, choiceId, expectedMeetingUrl) {
   const state = await loadState();
+  requireConnection(state);
   const settings = await loadSettings();
   const choice = choiceId === undefined
     ? Object.values(state.pendingChoices).find(entry => entry.records.some(record => record.key === key))

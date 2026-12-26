@@ -136,18 +136,20 @@ test("a changed meeting list is reloaded for review without retrying Skip all", 
   assert.equal(nodes.get("empty").hidden, false);
 });
 
-test("a choice that expired before opening leaves no stale meeting buttons", async () => {
+test("an expired choice or authorization leaves no stale meeting buttons", async () => {
   const pendingChoice = { id: "group", records: [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }] };
-  const { nodes } = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
-    ? { ok: true, pendingChoice }
-    : { ok: false, code: "CHOICE_NOT_FOUND", message: "Expired" });
-  const list = nodes.get("choice-list");
-  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(list.children.length, 0);
-  assert.equal(nodes.get("choice-panel").hidden, true);
-  assert.equal(nodes.get("empty").hidden, false);
-  assert.equal(nodes.get("error").textContent, "Expired");
+  for (const code of ["CHOICE_NOT_FOUND", "AUTH_REQUIRED"]) {
+    const { nodes } = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
+      ? { ok: true, pendingChoice }
+      : { ok: false, code, message: "Expired" });
+    const list = nodes.get("choice-list");
+    await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(list.children.length, 0);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    assert.equal(nodes.get("empty").hidden, false);
+    assert.equal(nodes.get("error").textContent, "Expired");
+  }
 });
 
 test("the popup honors Today Deck and Meeting Guard separately on every refresh", async () => {
@@ -399,7 +401,7 @@ test("account actions update the Calendar account panel and preserve pending set
     if (request.type === "kosaji.getSettings") return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false } };
     if (request.type === "kosaji.updateSettings") return { ok: false, code: "SETTINGS_CHANGED", message: "Review your edits" };
     if (!allow) return { ok: false, code: "AUTH_FAILED", message: "Could not connect" };
-    return dashboard({ connected: request.type === "kosaji.authorize" });
+    return request.type === "kosaji.authorize" ? dashboard() : dashboard({ connected: false, lastSyncAt: null });
   });
   nodes.get("work-end").value = "19:30";
   await nodes.get("settings-form").trigger("submit");
@@ -430,7 +432,7 @@ test("Calendar settings keep incomplete disconnect cleanup visible and retryable
       pending = true;
       return { ok: false, code: "DISCONNECT_CLEANUP_PENDING", message: "Partial cleanup" };
     }
-    return dashboard({ connected: false });
+    return dashboard({ connected: false, lastSyncAt: null });
   };
   const initial = await pageHarness("options", respond);
   await initial.nodes.get("disconnect").trigger("click");
@@ -444,6 +446,17 @@ test("Calendar settings keep incomplete disconnect cleanup visible and retryable
   assert.equal(reloaded.nodes.get("disconnect").hidden, true);
   assert.equal(reloaded.nodes.get("connect").hidden, false);
   assert.doesNotMatch(reloaded.nodes.get("account-status").textContent, /Disconnect again/);
+});
+
+test("settings offer Disconnect to clear a previously synced Calendar after authorization expires", async () => {
+  const { nodes } = await pageHarness("options", request => request.type === "kosaji.getSettings"
+    ? { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false, lastSyncAt: new Date().toISOString() } }
+    : dashboard({ connected: false, lastSyncAt: null }));
+  assert.equal(nodes.get("connect").hidden, false);
+  assert.equal(nodes.get("disconnect").hidden, false);
+  assert.match(nodes.get("account-status").textContent, /Reconnect/);
+  await nodes.get("disconnect").trigger("click");
+  assert.equal(nodes.get("disconnect").hidden, true);
 });
 
 test("Calendar settings submit only edits, preserve conflicts and reload only on request", async () => {
