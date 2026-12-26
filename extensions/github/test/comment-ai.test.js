@@ -250,7 +250,7 @@ function port(sender) {
   };
 }
 
-function worker({ provider = "codex", granted = true, model } = {}) {
+function worker({ provider = "codex", granted = true, model, now = Date.now } = {}) {
   const hooks = { onConnect: event(), onRemoved: event(), onChanged: event() };
   const native = [];
   let removed;
@@ -269,7 +269,7 @@ function worker({ provider = "codex", granted = true, model } = {}) {
   };
   const timers = new Set();
   const context = vm.createContext({
-    chrome, URL, TextEncoder,
+    chrome, URL, TextEncoder, Date: { now },
     setTimeout: callback => (timers.add(callback), callback), clearTimeout: callback => timers.delete(callback)
   });
   runSource("src/comment-ai/shared.js", context);
@@ -284,6 +284,54 @@ function worker({ provider = "codex", granted = true, model } = {}) {
   };
 }
 
+test("stalled Comment AI settings and permission reads time out and release the tab for retry", async () => {
+  for (const stage of ["settings", "permission", "status"]) {
+    const instance = worker();
+    const local = instance.chrome.storage.local;
+    const permissions = instance.chrome.permissions;
+    const read = local.get, contains = permissions.contains;
+    let complete;
+    const stall = () => new Promise(resolve => { complete = resolve; });
+    if (stage === "settings") local.get = stall;
+    else permissions.contains = stall;
+    const connection = instance.connect(stage === "status" ? options : issuer);
+    const pending = connection.onMessage.send(stage === "status" ? status : request);
+    await new Promise(setImmediate);
+    assert.equal(instance.timers.size, 1, stage);
+    [...instance.timers][0]();
+    assert.equal(connection.messages[0].error, "timeout");
+    assert.equal(connection.disconnected, true);
+    local.get = read;
+    permissions.contains = contains;
+    const retry = instance.connect();
+    await retry.onMessage.send(request);
+    assert.equal(instance.native.length, 1);
+    complete(stage === "settings" ? await read() : true);
+    await pending;
+    assert.equal(instance.native.length, 1);
+    assert.equal(connection.messages.length, 1);
+    retry.onDisconnect.send();
+    assert.equal(instance.timers.size, 0);
+  }
+});
+
+test("late Comment AI callbacks after sleep cannot start a job or publish an overdue proposal", async () => {
+  let now = 0;
+  const instance = worker({ now: () => now });
+  const connection = instance.connect();
+  const pending = connection.onMessage.send(request);
+  now += 60000;
+  await pending;
+  assert.equal(connection.messages[0].error, "timeout");
+  assert.equal(instance.native.length, 0);
+  const retry = instance.connect();
+  await retry.onMessage.send(request);
+  now += 200000;
+  instance.native[0].onMessage.send({ version: 1, ok: true, body: "Overdue" });
+  assert.equal(retry.messages[0].error, "timeout");
+  assert.equal(instance.timers.size, 0);
+});
+
 test("the worker restricts sends by frame, origin, operation, permission and selected provider", async () => {
   const instance = worker();
   for (const sender of [null, { ...issuer, frameId: 1 }, { ...issuer, url: "https://example.test/owner/repo/issues/12" },
@@ -295,7 +343,7 @@ test("the worker restricts sends by frame, origin, operation, permission and sel
     await connection.onMessage.send(value);
     assert.equal(connection.messages[0].error, "invalid_request");
   }
-  for (const instance of [worker({ provider: "claude" }), worker({ granted: false })]) {
+  for (const instance of [worker({ provider: "claude" }), worker({ granted: false }), worker({ granted: "false" })]) {
     const connection = instance.connect();
     await connection.onMessage.send(request);
     assert.equal(connection.messages[0].error, "connect_required");
@@ -454,6 +502,8 @@ test("a port disappearing while the result is posted releases its native job", a
   const connection = instance.connect();
   await connection.onMessage.send(request);
   connection.postMessage = () => { throw new Error("disconnected port"); };
+  connection.disconnect = () => { throw new Error("closed tab"); };
+  instance.native[0].disconnect = function () { this.disconnected = true; throw new Error("closed helper"); };
   instance.native[0].onMessage.send({ version: 1, ok: true, body: "Add `mode`, please." });
   assert.equal(instance.native[0].disconnected, true);
   assert.equal(instance.timers.size, 0);
@@ -462,6 +512,12 @@ test("a port disappearing while the result is posted releases its native job", a
   await retry.onMessage.send(request);
   assert.equal(instance.native.length, 2);
   retry.onDisconnect.send();
+
+  const abandoned = instance.connect();
+  abandoned.onDisconnect.send();
+  await abandoned.onMessage.send(request);
+  assert.equal(instance.native.length, 2);
+  assert.equal(instance.timers.size, 0);
 
   delete instance.chrome.runtime.connectNative;
   const setup = instance.connect(options);

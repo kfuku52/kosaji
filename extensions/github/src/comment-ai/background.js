@@ -44,7 +44,7 @@
     let started = false;
     let live = true;
     let native;
-    let timer;
+    let timer, deadline;
     let owned = false;
 
     function close() {
@@ -52,7 +52,8 @@
       live = false;
       clearTimeout(timer);
       if (owned) jobs.delete(tab);
-      native?.disconnect();
+      try { native?.disconnect(); }
+      catch { /* The native port may already be gone. */ }
     }
 
     function finish(result) {
@@ -60,13 +61,24 @@
       close();
       try { port.postMessage(result); }
       catch { /* The tab can disconnect before Chrome delivers onDisconnect. */ }
-      finally { port.disconnect(); }
+      try { port.disconnect(); }
+      catch { /* The originating tab has closed. */ }
     }
 
     const fail = error => finish({ ok: false, error });
+    function armTimeout(ms) {
+      clearTimeout(timer);
+      deadline = Date.now() + ms;
+      timer = setTimeout(() => fail("timeout"), ms);
+    }
+    function expired() {
+      // After sleep an overdue read or helper response can beat its timer.
+      if (live && Date.now() >= deadline) fail("timeout");
+      return !live;
+    }
     port.onDisconnect.addListener(close);
     port.onMessage.addListener(async request => {
-      if (started) return;
+      if (started || !live) return;
       started = true;
       try {
         const error = api.validateFields(request);
@@ -76,13 +88,14 @@
             (context !== "issue_form" && request.type === "title") ||
             Object.hasOwn(request, "model")) { fail("invalid_request"); return; }
         let nativeRequest = request;
+        armTimeout(request.type === "status" ? 8000 : 15000);
         if (context !== "options") {
           if (jobs.has(tab) || jobs.size >= 2) { fail("busy"); return; }
           jobs.set(tab, { provider: request.provider, cancel: () => fail("connect_required") });
           owned = true;
           const modelKey = api.MODEL_KEYS[request.provider];
           const stored = await chrome.storage.local.get([api.KEY, modelKey]);
-          if (!live) return;
+          if (expired()) return;
           if (stored[api.KEY] !== request.provider) { fail("connect_required"); return; }
           const model = stored[modelKey] ?? "";
           if (!api.validModel(model)) { fail("invalid_model"); return; }
@@ -90,12 +103,14 @@
         }
         const frameError = api.validateFrame(nativeRequest);
         if (frameError) { fail(frameError); return; }
-        if (!(await chrome.permissions.contains(api.PERMISSION))) { fail("connect_required"); return; }
-        if (!live) return;
+        const granted = await chrome.permissions.contains(api.PERMISSION);
+        if (expired()) return;
+        if (granted !== true) { fail("connect_required"); return; }
         if (typeof chrome.runtime.connectNative !== "function") { fail("native_api_unavailable"); return; }
         native = chrome.runtime.connectNative(api.HOST);
         native.onDisconnect.addListener(() => fail(nativeError(chrome.runtime.lastError?.message)));
         native.onMessage.addListener(result => {
+          if (expired()) return;
           if (result?.version !== 1) { fail("invalid_output"); return; }
           if (result.ok === false && typeof result.error === "string") {
             // Older helpers reject title requests or the model field before running the CLI.
@@ -108,7 +123,7 @@
           }
           finish(request.type === "status" ? { ok: true } : { ok: true, body: result.body });
         });
-        timer = setTimeout(() => fail("timeout"), request.type === "status" ? 8000 : 190000);
+        armTimeout(request.type === "status" ? 8000 : 190000);
         native.postMessage(nativeRequest);
       } catch {
         fail("host_unavailable");
