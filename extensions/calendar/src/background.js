@@ -167,7 +167,7 @@ async function readCalendar(read) {
 
 async function initialize() {
   await ensureSettings();
-  await ensureSyncAlarm();
+  await ensureSyncAlarm(await getAllAlarms());
   await refreshSchedule(false);
 }
 
@@ -420,9 +420,8 @@ async function createAlarm(name, details) {
   }
 }
 
-async function ensureSyncAlarm() {
-  const alarms = await getAllAlarms();
-  if (!alarms.some((alarm) => alarm.name === SYNC_ALARM)) {
+async function ensureSyncAlarm(alarms) {
+  if (!alarms.some(alarm => alarm.name === SYNC_ALARM && alarm.periodInMinutes === SYNC_PERIOD_MINUTES)) {
     await createAlarm(SYNC_ALARM, {
       delayInMinutes: SYNC_PERIOD_MINUTES,
       periodInMinutes: SYNC_PERIOD_MINUTES
@@ -430,14 +429,16 @@ async function ensureSyncAlarm() {
   }
 }
 
-async function syncMeetingAlarms(scheduled) {
+async function syncMeetingAlarms(scheduled, { repairSyncTimer = false } = {}) {
+  const alarms = await getAllAlarms();
+  if (repairSyncTimer) await ensureSyncAlarm(alarms);
   const pending = new Map(Object.entries(scheduled));
   const obsolete = [];
-  for (const alarm of await getAllAlarms()) {
+  for (const alarm of alarms) {
     if (!alarm.name.startsWith(MEETING_ALARM_PREFIX)) continue;
     const record = pending.get(alarm.name);
     if (!record) obsolete.push(alarm.name);
-    else if (alarm.scheduledTime === record.openAtMs) pending.delete(alarm.name);
+    else if (alarm.scheduledTime === record.openAtMs && alarm.periodInMinutes === undefined) pending.delete(alarm.name);
   }
   await finishCleanup(obsolete.map(clearAlarm));
   // Creating an alarm with the same name updates its time without a gap.
@@ -702,7 +703,7 @@ async function refreshSchedule(interactive) {
         scheduled[record.alarmName] = record;
       }
     }
-    await syncMeetingAlarms(scheduled);
+    await syncMeetingAlarms(scheduled, { repairSyncTimer: true });
     state.scheduled = scheduled;
     state.diagnostics = appendDiagnostic(
       state.diagnostics,

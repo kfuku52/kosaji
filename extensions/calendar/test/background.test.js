@@ -340,6 +340,10 @@ globalThis.__kosajiTest = {
       listeners.alarm({ name, scheduledTime });
       await context.__kosajiTest.waitForIdle();
     },
+    async startup() {
+      listeners.startup();
+      await context.__kosajiTest.waitForIdle();
+    },
     async getState() {
       return context.__kosajiTest.loadState();
     },
@@ -2494,6 +2498,33 @@ test("a sync leaves an unchanged Chrome alarm in place and repairs a missing one
   harness.setCalendarEvents([]);
   assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
   assert.deepEqual([...harness.alarms.keys()], ["kosaji.calendar.sync"]);
+});
+
+test("startup and refresh repair the periodic sync timer without moving a healthy one", async () => {
+  const harness = await createHarness();
+  const name = "kosaji.calendar.sync";
+  const original = harness.alarms.get(name);
+  assert.equal(original.periodInMinutes, 10);
+  await harness.startup();
+  assert.equal(harness.alarms.get(name), original);
+  harness.alarms.set(name, { name, scheduledTime: Date.now() + 5000 });
+  await harness.startup();
+  assert.deepEqual(harness.alarms.get(name), original);
+  harness.alarms.set(name, { ...original, periodInMinutes: 60 });
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.deepEqual(harness.alarms.get(name), original);
+  harness.alarms.delete(name);
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.deepEqual(harness.alarms.get(name), original);
+});
+
+test("refresh replaces a recurring meeting alarm even when its next time matches", async () => {
+  const harness = await createHarness({ listedEvents: [futureEvent()] });
+  const [name] = Object.keys((await harness.getState()).scheduled);
+  const original = harness.alarms.get(name);
+  harness.alarms.set(name, { ...original, periodInMinutes: 1 });
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.deepEqual(harness.alarms.get(name), original);
 });
 
 test("Chrome alarm API failures are surfaced instead of silently ignored", async () => {
