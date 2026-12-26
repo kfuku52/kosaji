@@ -1701,6 +1701,31 @@ test("Pause today wakes at local midnight for early meetings without catching up
   assert.deepEqual(harness.getEventCalls, ["early"]);
 });
 
+test("a sync crossing midnight uses the current pause, end time and launch window", async () => {
+  const midnight = new Date(2030, 5, 4).getTime();
+  const at = (id, start, end) => futureEvent({
+    id, start: { dateTime: new Date(midnight + start).toISOString() },
+    end: { dateTime: new Date(midnight + end).toISOString() }
+  });
+  const listedEvents = [
+    at("previous", -1000, 60_000), at("ended", 0, 1000),
+    at("late", 1000, 60_000), at("upcoming", 30_000, 60_000)
+  ];
+  for (const pausedUntil of [new Date(midnight).toISOString(), null]) {
+    const options = {
+      nowMs: midnight - 5000, listedEvents, syncSettings: { pausedUntil, maximumLateMinutes: 0 },
+      onListRequest() { options.nowMs = midnight + 5000; }
+    };
+    const harness = await createHarness(options);
+    const state = await harness.getState();
+    const records = Object.values(state.scheduled);
+    assert.deepEqual(records.map(record => record.eventId), ["upcoming"]);
+    assert.equal(records[0].openAtMs, options.nowMs + 500);
+    assert.equal(Date.parse(state.lastSyncAttemptAt), midnight - 5000);
+    assert.equal(Date.parse(state.lastSyncAt), options.nowMs);
+  }
+});
+
 test("a failed sync retains the midnight wake but stale alarms cannot launch yesterday's meeting", async () => {
   const midnight = new Date(2030, 5, 4).getTime();
   const event = futureEvent({ start: { dateTime: new Date(midnight - 60_000).toISOString() },

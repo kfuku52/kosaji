@@ -513,14 +513,14 @@ function pruneStateForRetention(state, nowMs) {
 }
 
 async function refreshSchedule(interactive) {
-  const now = new Date();
+  const startedAt = new Date();
   const settings = await loadSettings();
   let state = await loadState();
   const wasConnected = state.connected;
 
   if (state.authorizationDisabled && !interactive) {
     state.connected = false;
-    state.lastSyncAttemptAt = now.toISOString();
+    state.lastSyncAttemptAt = startedAt.toISOString();
     state.lastSyncError = message("calendar_not_connected", "Google Calendar is not connected.");
     await saveState(state);
     await updateBadge(state, settings);
@@ -531,14 +531,15 @@ async function refreshSchedule(interactive) {
   try {
     // The next periodic sync can be ten minutes after midnight. Wake at
     // the end of the pause even if the current calendar request fails.
-    const paused = Settings.isPaused(settings, now);
-    if (settings.meetingLaunchEnabled && paused) {
+    if (settings.meetingLaunchEnabled && Settings.isPaused(settings, startedAt)) {
       await createAlarm(RESUME_ALARM, { when: Date.parse(settings.pausedUntil) });
     } else {
       await clearAlarm(RESUME_ALARM);
     }
-    const rawEvents = await calendar.listEvents({ interactive, now });
+    const rawEvents = await calendar.listEvents({ interactive, now: startedAt });
     const events = Core.normalizeEvents(rawEvents, settings);
+    // Consent, retries and pagination can cross midnight or a launch deadline.
+    const now = new Date();
     // Stage replacements without mutating the last good schedule. Alarm
     // changes and the local write must both succeed before publishing it.
     previousSchedule = state;
@@ -560,7 +561,7 @@ async function refreshSchedule(interactive) {
     state.connected = true;
     state.authorizationDisabled = false;
     state.lastSyncAt = now.toISOString();
-    state.lastSyncAttemptAt = now.toISOString();
+    state.lastSyncAttemptAt = startedAt.toISOString();
     state.lastSyncError = null;
     state.events = events;
     state.openedKeys = pruneKeys(state.openedKeys, now.getTime());
@@ -577,7 +578,7 @@ async function refreshSchedule(interactive) {
     );
 
     const scheduled = {};
-    if (settings.meetingLaunchEnabled && !paused) {
+    if (settings.meetingLaunchEnabled && !Settings.isPaused(settings, now)) {
       for (const event of events) {
         // Yesterday's meetings remain skipped even inside the late allowance.
         if (Settings.isPaused(settings, new Date(event.startMs))) continue;
@@ -612,7 +613,7 @@ async function refreshSchedule(interactive) {
     if (state.authorizationDisabled) {
       await clearAlarm(RESUME_ALARM);
     }
-    state.lastSyncAttemptAt = now.toISOString();
+    state.lastSyncAttemptAt = startedAt.toISOString();
     if (error?.code === "AUTH_REQUIRED" && (wasConnected || state.lastSyncAt)) {
       markAuthorizationExpired(state);
     } else if (error?.code === "AUTH_REQUIRED") {
