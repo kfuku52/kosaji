@@ -339,6 +339,31 @@ const disabledLabelledBcc = new FakeElement({
 });
 assert.equal(content.findRecipientInput(fakeRecipientRoot([disabledNamedCc, enabledLabelledCc]), "cc"), enabledLabelledCc);
 assert.equal(content.findRecipientInput(fakeRecipientRoot([disabledLabelledBcc]), "bcc"), null);
+for (const other of ["to", "cc"]) {
+  const wrong = new FakeElement({ tagName: "input", attributes: { name: other, "data-tooltip": "Bcc" } });
+  const nested = new FakeElement({ tagName: "input", attributes: { role: "combobox", "aria-label": "Bcc" } });
+  const different = new FakeElement({ attributes: { name: other }, children: [nested] });
+  const subject = new FakeElement({ tagName: "input", attributes: { name: "subjectbox", placeholder: "Bcc" } });
+  const fields = fakeRecipientRoot([wrong, different, subject]);
+  assert.equal(content.findRecipientInput(fields, "bcc"), null,
+    "descriptions must not redirect a Bcc address into a different field");
+  const real = fields.appendChild(new FakeElement({ tagName: "input", attributes: { "aria-label": "Bcc" } }));
+  assert.equal(content.findRecipientInput(fields, "bcc"), real);
+}
+
+const oldBcc = new FakeElement({ attributes: { name: "bcc", hidden: "" }, children: [
+  new FakeElement({ tagName: "span", attributes: { email: "old@example.com" } })
+] });
+const liveBcc = new FakeElement({ attributes: { name: "bcc" }, children: [
+  new FakeElement({ tagName: "span", attributes: { email: "current@example.com" } }),
+  new FakeElement({ tagName: "input", attributes: { name: "bcc" } })
+] });
+const changingBcc = fakeRecipientRoot([oldBcc, liveBcc]);
+assert.equal(content.recipientExistsForMode(changingBcc, "bcc", "old@example.com"), false);
+assert.equal(content.recipientExistsForMode(changingBcc, "bcc", "current@example.com"), true);
+changingBcc.children = [oldBcc];
+assert.equal(content.recipientExistsForMode(changingBcc, "bcc", "old@example.com"), true,
+  "Gmail may collapse the only row after a successful commit");
 
 const peopleKitCompose = new FakeElement({
   children: [

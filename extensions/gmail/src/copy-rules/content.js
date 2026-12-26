@@ -1461,15 +1461,21 @@
   }
 
   function findRecipientInput(root, mode) {
+    // A stale label or tooltip must never override the actual recipient row.
+    const acceptsMode = input => {
+      if (!isDraftControl(input) || safeGetAttribute(input, "name") === "subjectbox") return false;
+      const area = safeClosest(input, RECIPIENT_AREA_SELECTOR);
+      return !area || safeGetAttribute(area, "name") === mode;
+    };
     const named = safeQuerySelectorAll(root, `textarea[name="${mode}"], input[name="${mode}"]:not([type="hidden"]), [name="${mode}"] input[role="combobox"]`);
-    const byName = named.find(isDraftControl);
+    const byName = named.find(acceptsMode);
     if (byName) {
       return byName;
     }
 
     const candidates = safeQuerySelectorAll(root, "textarea, input");
     for (const candidate of candidates) {
-      if (!isDraftControl(candidate)) {
+      if (!acceptsMode(candidate)) {
         continue;
       }
 
@@ -1845,20 +1851,16 @@
 
   function findRecipientField(root, mode) {
     const modeContainers = safeQuerySelectorAll(root, `[name="${mode}"]`);
+    let collapsed = null;
     for (const container of modeContainers) {
-      // Gmail can collapse a real recipient row after committing a chip.
-      // A named element in pasted or quoted text is never that row.
-      if (!isDisabled(container) && !safeClosest(container, MESSAGE_CONTENT_SELECTOR)) {
-        return container;
-      }
+      if (isDisabled(container) || safeClosest(container, MESSAGE_CONTENT_SELECTOR)) continue;
+      if (isVisible(container)) return container;
+      collapsed ??= container;
     }
 
-    const editableField = findRecipientInput(root, mode);
-    if (editableField) {
-      return editableField;
-    }
-
-    return null;
+    // Gmail can collapse the row after committing a chip. Never let a stale
+    // hidden copy authorize a send while a replacement row is being edited.
+    return findRecipientInput(root, mode) || collapsed;
   }
 
   function closestRecipientRow(root, field, mode) {
