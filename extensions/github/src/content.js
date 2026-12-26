@@ -870,7 +870,9 @@
   function loadSettings() {
     const read = ++settingsRead;
     settingsState = "loading";
-    let deadline;
+    const timeoutMs = 5000;
+    const deadline = Date.now() + timeoutMs;
+    let timer;
     const failed = () => {
       if (read !== settingsRead || settingsState !== "loading") return;
       settingsState = "unavailable";
@@ -882,9 +884,9 @@
       chrome.storage.sync.get(settingsApi.syncStorageGetKeys(), (result) => {
         try {
           const error = chrome.runtime && chrome.runtime.lastError;
-          if (deadline !== undefined) clearTimeout(deadline);
+          if (timer !== undefined) clearTimeout(timer);
           if (read !== settingsRead || settingsState !== "loading") return;
-          if (error || !settingsApi.isStorageResult(result)) return failed();
+          if (error || Date.now() >= deadline || !settingsApi.isStorageResult(result)) return failed();
 
           const wasAutoScrollEnabled = activeSettings.autoScrollToLatestEnabled;
           const wasLoadingEnabled = activeSettings.timelineLoaderEnabled;
@@ -911,7 +913,7 @@
           failed();
         }
       });
-      if (settingsState === "loading") deadline = setTimeout(failed, 5000);
+      if (settingsState === "loading") timer = setTimeout(failed, timeoutMs);
     } catch (_error) {
       failed();
     }

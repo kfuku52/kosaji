@@ -616,6 +616,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
   assert.equal(runNextTimer(), true);
   return {
     attributes, statusHistory, runNextTimer, navigation, location: context.location,
+    sleep(ms) { now += ms; },
     updateSettings(values) {
       Object.assign(settings, values);
       storageChanged({ kosajiGithubSettings: { newValue: settings } }, "sync");
@@ -893,6 +894,19 @@ test("pending or failed Timeline Loader settings cannot keep automatic expansion
     ui.drain(32);
     assert.equal(ui.loadClicks, 4, mode);
   }
+});
+
+test("an expired settings callback delivered ahead of its timer after sleep cannot restart automatic loading", () => {
+  const ui = timelineFixture({ count: 350 });
+  const finish = ui.interruptSettings("delay");
+  ui.sleep(5000);
+  finish({ timelineLoaderEnabled: true, autoExpandItemLimit: 1000 });
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 0);
+  assert.match(ui.status, /settings.*unavailable/i);
+  ui.updateSettings({ timelineLoaderEnabled: true, autoExpandItemLimit: 50 });
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 1);
 });
 
 test("latest settings can stop pending timeline loads before another click", () => {
