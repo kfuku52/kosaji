@@ -148,10 +148,25 @@
     enablePanelDragging(panel, summary);
     panel.addEventListener("toggle", () => { if (!panel.hidden && panel.open) send("status", {}, false); });
     bindPanelVisibility(close, panel);
-    get("settings").addEventListener("click", event => { if (event.isTrusted) chrome.runtime.sendMessage({ channel: "kosaji-calendar-settings" }, () => { const ignored = chrome.runtime.lastError; }); });
+    get("settings").addEventListener("click", event => {
+      if (!event.isTrusted) return;
+      const failed = () => { status.textContent = t("popup_could_not_open_options"); };
+      try {
+        chrome.runtime.sendMessage({ channel: "kosaji-calendar-settings" }, result => {
+          if (chrome.runtime.lastError || !result?.ok) failed();
+        });
+      } catch { failed(); }
+    });
   }
   let revision = 0, dirty = false, editVersion = 0, actionVersion = 0, statusVersion = 0;
-  const buttonRequests = new WeakMap();
+  const commands = (options
+    ? ["run", "preview", "save", "connect", "connect-calendar", "check", "disconnect"]
+    : ["run", "preview"]).map(get);
+  let actionPending = false;
+  function setActionPending(pending) {
+    actionPending = pending;
+    for (const button of commands) button.disabled = pending;
+  }
   const output = get("status"), form = get("form");
   function currentThread() {
     const ids = new Set();
@@ -238,35 +253,53 @@
     if (!options && !list.children.length) { const empty = document.createElement("li"); empty.textContent = t("calendar_no_thread_records"); list.append(empty); }
   }
   function send(action, fields = {}, requestPermission = true) {
+    const isStatus = action === "status";
+    if (!isStatus && actionPending) return;
     const startedEditVersion = editVersion;
-    const isStatus = action === "status", startedAction = isStatus ? actionVersion : ++actionVersion, startedStatus = isStatus ? ++statusVersion : 0;
+    const startedAction = isStatus ? actionVersion : ++actionVersion;
+    const startedStatus = isStatus ? ++statusVersion : 0;
     const request = { version: 1, type: "calendar", id: crypto.randomUUID(), action, ...fields };
     if (!options) {
       const account = globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location);
-      if (account?.status !== "found" || !api.email(account.email)) { get("requests").replaceChildren(); output.textContent = t("calendar_kosaji_could_not_identify_the_gmail"); return; }
-      request.expectedAccount = account.email;
       request.threadId = currentThread();
-      if (!request.threadId) { get("requests").replaceChildren(); output.textContent = t("calendar_open_the_email_whose_calendar_events"); return; }
+      const hasAccount = account?.status === "found" && api.email(account.email);
+      if (!hasAccount || !request.threadId) {
+        if (isStatus) get("refresh").disabled = false;
+        get("requests").replaceChildren();
+        output.textContent = t(hasAccount ? "calendar_open_the_email_whose_calendar_events" : "calendar_kosaji_could_not_identify_the_gmail");
+        return;
+      }
+      request.expectedAccount = account.email;
     }
-    const button = get(action === "status" ? "refresh" : action === "connect" && fields.role === "calendar" ? "connect-calendar" : action), invoke = granted => {
-      if (!granted || chrome.runtime.lastError) { output.textContent = reason("helper_unavailable"); return; }
-      if (button) { button.disabled = true; buttonRequests.set(button, request.id); }
-      if (action === "connect") get("clientSecret").value = "";
+    // The helper accepts one operation at a time. Keep status reads available during it.
+    if (isStatus) get("refresh").disabled = true;
+    else setActionPending(true);
+    if (action === "connect") get("clientSecret").value = "";
+    const current = () => startedAction === actionVersion && (!isStatus || startedStatus === statusVersion)
+      && (options || currentThread() === request.threadId);
+    const finish = result => {
+      if (!isStatus) setActionPending(false);
+      else if (startedStatus === statusVersion) get("refresh").disabled = false;
+      if (!current()) return;
+      if (!isStatus) actionVersion++;
+      if (!result?.ok) { get("requests").replaceChildren(); output.textContent = reason(result?.error || "helper_unavailable"); return; }
+      if (!options && globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location)?.email?.toLowerCase() !== request.expectedAccount.toLowerCase()) { get("requests").replaceChildren(); output.textContent = reason("account_mismatch"); return; }
+      if (action === "save") { revision = result.calendar.revision; if (startedEditVersion === editVersion) dirty = false; }
+      render(result.calendar);
+    };
+    const invoke = granted => {
+      if (chrome.runtime.lastError || !granted || !current()) { finish(null); return; }
       output.textContent = action === "connect" ? t("calendar_allow_the_google_connection_in_your") : t("calendar_checking_calendar_registration_on_your_mac");
-      chrome.runtime.sendMessage({ channel: "kosaji-calendar", request }, result => {
-        const runtimeError = chrome.runtime.lastError;
-        if (button && buttonRequests.get(button) === request.id) { button.disabled = false; buttonRequests.delete(button); }
-        if (!options && currentThread() !== request.threadId) return;
-        if (startedAction !== actionVersion || isStatus && startedStatus !== statusVersion) return;
-        if (!isStatus) actionVersion++;
-        if (runtimeError || !result?.ok) { get("requests").replaceChildren(); output.textContent = reason(result?.error || "helper_unavailable"); return; }
-        if (!options && globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location)?.email?.toLowerCase() !== request.expectedAccount.toLowerCase()) { get("requests").replaceChildren(); output.textContent = reason("account_mismatch"); return; }
-        if (action === "save") { revision = result.calendar.revision; if (startedEditVersion === editVersion) dirty = false; }
-        render(result.calendar);
-      });
+      try {
+        chrome.runtime.sendMessage({ channel: "kosaji-calendar", request }, result => finish(chrome.runtime.lastError ? null : result));
+      } catch { finish(null); }
     };
     if (!options) invoke(true);
-    else (requestPermission ? chrome.permissions.request : chrome.permissions.contains)({ permissions: ["nativeMessaging"] }, invoke);
+    else {
+      try {
+        (requestPermission ? chrome.permissions.request : chrome.permissions.contains)({ permissions: ["nativeMessaging"] }, invoke);
+      } catch { finish(null); }
+    }
   }
   if (!options) {
     const panel = document.getElementById("kosaji-calendar-panel");

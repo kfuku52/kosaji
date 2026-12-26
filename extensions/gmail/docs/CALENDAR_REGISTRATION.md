@@ -31,6 +31,9 @@ verified completion, never merely read or expired. Held mail retains Calendar.
    Tokens and the client secret never enter Chrome storage or helper journals.
    Initial authorization allows ten minutes for account selection and consent;
    an expired attempt can be restarted without clearing the other saved grant.
+   Kosaji clears the secret field as soon as you start a connection. While
+   the permission prompt or a helper operation is pending, you can refresh
+   status and edit the form. Wait for completion before starting another operation.
    Existing attachment-search `gws` authentication remains separate and read-only.
 5. Press **両アカウント・所有者権限を確認**. Gmail profile, both OAuth subjects,
    Calendar's primary account and exact target owner role must match. No test
@@ -159,6 +162,8 @@ arriving for a previous conversation are ignored. A mail with no receipt shows
 that explicitly; an unidentified/closed conversation never shows account-wide
 history. The settings page retains the complete account-wide list. Thread
 filtering precedes receipt/detail limits so an older conversation is still found.
+The extension also checks the returned account and filters receipts and preview
+results by thread before sending them to the Gmail tab.
 **今すぐ処理・再試行** and **書込みなしで確認** in Gmail process only that
 conversation, including unfinished label recovery. They cannot register or resume
 another mail. **今すぐ処理・再試行** also makes the open conversation a registration

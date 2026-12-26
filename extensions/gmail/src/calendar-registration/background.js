@@ -28,7 +28,23 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           if (result?.id !== request.id) return;
           if (!result.ok) { finish({ ok: false, error: Object.hasOwn(KosajiCalendar.REASONS, result.error) ? result.error : "helper_update_required" }); return; }
           if (result.calendar?.protocol !== 1) { finish({ ok: false, error: "helper_update_required" }); return; }
-          try { finish({ ok: true, calendar: KosajiCalendar.response(result.calendar) }); }
+          try {
+            const calendar = KosajiCalendar.response(result.calendar);
+            // Older helpers may return an account-wide snapshot for a scoped request.
+            if (gmail) {
+              if (calendar.settings.account !== request.expectedAccount.toLowerCase()) {
+                finish({ ok: false, error: "account_mismatch" });
+                return;
+              }
+              const matches = item => item.threadId === request.threadId;
+              calendar.requests = calendar.requests.filter(matches);
+              if (calendar.run) {
+                calendar.run.results = calendar.run.results.filter(matches);
+                calendar.run.totalResults = calendar.run.results.length;
+              }
+            }
+            finish({ ok: true, calendar });
+          }
           catch { finish({ ok: false, error: "helper_update_required" }); }
         });
         port.onDisconnect.addListener(() => { const ignored = chrome.runtime.lastError; finish({ ok: false, error: "helper_unavailable" }); });

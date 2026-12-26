@@ -100,9 +100,26 @@ async function main() {
     await waitFor(() => browser.cdp.evaluate("calendarRequests.some(r=>r.action==='save')", sessionId), "Calendar save");
     const saved = await browser.cdp.evaluate("calendarRequests.find(r=>r.action==='save')", sessionId);
     assert.deepEqual(saved.ai, { provider: "claude", model: "sonnet", effort: "low" }); assert.doesNotMatch(JSON.stringify(saved), /PRIVATE_REPLY_PREFERENCES/); assert.equal(saved.settings.intervalMinutes, 15);
-    await options.evaluate("document.querySelector('#calendar-clientId').closest('details').open=true;document.querySelector('#calendar-clientId').value='client.apps.googleusercontent.com';document.querySelector('#calendar-clientSecret').value='PRIVATE_OAUTH_SECRET';");
+    await waitFor(() => options.evaluate("!document.querySelector('#calendar-connect').disabled"), "Calendar save finished");
+    await options.evaluate(`
+      document.querySelector('#calendar-clientId').closest('details').open = true;
+      document.querySelector('#calendar-clientId').value = 'client.apps.googleusercontent.com';
+      document.querySelector('#calendar-clientSecret').value = 'PRIVATE_OAUTH_SECRET';
+      chrome.permissions.request = (_p, cb) => { window.grantCalendarPermission = () => cb(true); };
+    `);
     await click(browser, options, "#calendar-connect");
     await waitFor(() => options.evaluate("document.querySelector('#calendar-clientSecret').value===''"), "OAuth secret removed from form");
+    assert.equal(await options.evaluate(`["run", "preview", "connect-calendar", "disconnect", "save"].every(
+      id => document.getElementById("calendar-" + id).disabled)`), true);
+    await options.evaluate(`
+      document.querySelector('#calendar-clientSecret').value = 'NEXT_SECRET';
+      window.grantCalendarPermission();
+      chrome.permissions.request = (_p, cb) => cb(true);
+    `);
+    await waitFor(() => options.evaluate("!document.querySelector('#calendar-connect').disabled"), "connection finished");
+    assert.equal(await options.evaluate("document.querySelector('#calendar-clientSecret').value"), "NEXT_SECRET");
+    await options.evaluate("document.querySelector('#calendar-clientSecret').value = ''");
+    assert.equal(await browser.cdp.evaluate("calendarRequests.filter(r => r.action === 'connect' && r.clientSecret === 'PRIVATE_OAUTH_SECRET').length", sessionId), 1);
     const stored = await options.evaluate("new Promise(r=>chrome.storage.local.get(null,r))"); assert.doesNotMatch(JSON.stringify(stored), /PRIVATE_OAUTH_SECRET|owner@example.test|calendarId/);
     const url = "https://mail.google.com/mail/u/0/#inbox/calendar-fixture";
     const fixture = '<!doctype html><html><body><a href="https://accounts.google.com" data-email="owner@example.test" aria-label="Google Account: Fixture (owner@example.test)">Account</a><div role="main"><h2 data-legacy-thread-id="a1">Current mail</h2><div class="a3s"><h2 data-legacy-thread-id="b2">Untrusted mail body heading</h2></div></div></body></html>';
