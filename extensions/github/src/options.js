@@ -296,7 +296,9 @@
     quickReplyControls().forEach((control) => {
       const action = control.dataset && control.dataset.quickReplyAction;
       const index = Number(control.dataset && control.dataset.quickReplyIndex);
-      control.disabled = fieldsDisabled ||
+      const allowCopy = unavailable && lastSavedSettings && control.dataset.quickReplyField;
+      if (control.dataset.quickReplyField) control.readOnly = Boolean(allowCopy);
+      control.disabled = (fieldsDisabled && !allowCopy) ||
         (action === "up" && index === 0) ||
         (action === "down" && index === quickRepliesDraft.length - 1);
     });
@@ -439,7 +441,7 @@
   function showSyncConflict() {
     setUnavailable(t(
       "status_settings_changed_elsewhere",
-      "Settings changed in another tab. Reload this page before editing again."
+      "Settings changed in another tab. Copy any edits you want to keep, then reload this page."
     ));
   }
 

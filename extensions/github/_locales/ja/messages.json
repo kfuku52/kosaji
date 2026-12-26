@@ -72,7 +72,7 @@
     "message": "定型コメントのデータが揃っていません。Chrome の同期が完了してから編集してください。"
   },
   "status_settings_changed_elsewhere": {
-    "message": "別のタブで設定が変更されました。編集を続ける前にこのページを再読み込みしてください。"
+    "message": "別のタブで設定が変更されました。残したい編集内容をコピーしてから、このページを再読み込みしてください。"
   },
   "status_settings_updated_elsewhere": {
     "message": "Chrome Syncから設定を更新しました。"

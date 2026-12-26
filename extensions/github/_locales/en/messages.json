@@ -72,7 +72,7 @@
     "message": "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
   },
   "status_settings_changed_elsewhere": {
-    "message": "Settings changed in another tab. Reload this page before editing again."
+    "message": "Settings changed in another tab. Copy any edits you want to keep, then reload this page."
   },
   "status_settings_updated_elsewhere": {
     "message": "Settings updated from Chrome Sync."

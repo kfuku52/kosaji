@@ -325,6 +325,26 @@ test("external reads preserve newer scalar and reply drafts and block stale save
   }
 });
 
+test("a Sync conflict leaves draft text selectable and blocks all edits and destructive controls", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+  const body = quickReplyInput(runtime, 0, "body");
+  body.value = "Keep this reply";
+  runtime.elements["options-form"].listeners.input({ target: body });
+  runtime.storageChangeListeners[0]({ [api.QUICK_REPLIES_INDEX_KEY]: { newValue: [] } }, "sync");
+  for (const field of [body, quickReplyInput(runtime, 0, "label")]) {
+    assert.equal(field.disabled, false);
+    assert.equal(field.readOnly, true);
+  }
+  assert.equal(body.value, "Keep this reply");
+  assert.equal(quickReplyAction(runtime, 0, 2).disabled, true);
+  assert.equal(runtime.elements["add-quick-reply"].disabled, true);
+  assert.equal(runtime.elements.reset.disabled, true);
+  assert.equal(runtime.elements.save.disabled, true);
+  assert.match(runtime.elements.status.textContent, /Copy/);
+});
+
 test("a late external read cannot replace a newer settings snapshot", () => {
   const runtime = runOptionsPage({ deferReads: true });
   finishLoad(runtime);
@@ -351,7 +371,7 @@ test("options page blocks stale local writes after an external settings change",
     [api.STORAGE_KEY]: { newValue: { ...api.DEFAULT_SETTINGS, timelineLoaderEnabled: false } }
   }, "sync");
 
-  assert.equal(runtime.elements.status.textContent, "Settings changed in another tab. Reload this page before editing again.");
+  assert.equal(runtime.elements.status.textContent, "Settings changed in another tab. Copy any edits you want to keep, then reload this page.");
   assert.equal(runtime.elements.status.classList.toggle instanceof Function, true);
   assert.equal(runtime.elements.save.disabled, true);
   assert.equal(runtime.pendingSets.length, 0);
