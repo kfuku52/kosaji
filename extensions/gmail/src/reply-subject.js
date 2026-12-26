@@ -11,6 +11,8 @@
 
   const EDITOR_SELECTOR = 'div[g_editable="true"][role="textbox"],.editable[contenteditable="true"],[contenteditable="true"][role="textbox"]';
   const SUBJECT_SELECTOR = 'input[name="subjectbox"]';
+  const COMPOSE_BOUNDARY = '[role="dialog"],[gh="cm"]';
+  const MESSAGE_CONTENT = '.a3s,.gmail_quote,[contenteditable="true"]';
   const CONTROL_SELECTOR = '.Un.J-JN-M-I,[role="button"][aria-haspopup],[role="button"][aria-label],[role="button"][data-tooltip]';
   const MENU_SELECTOR = '[role="menu"]';
   const ITEM_SELECTOR = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]';
@@ -48,12 +50,16 @@
     try { return root === element || Boolean(root && element && root.contains(element)); } catch (_error) { return false; }
   }
 
+  function closest(element, selector) {
+    try { return element && element.closest(selector); } catch (_error) { return null; }
+  }
+
   function visible(element) {
     if (!element || read(element, "isConnected") === false || attr(element, "aria-hidden") === "true") {
       return false;
     }
     try {
-      if (element.hasAttribute("hidden")) {
+      if (closest(element, '[hidden],[inert],[aria-hidden="true"]')) {
         return false;
       }
       const rect = element.getBoundingClientRect();
@@ -96,17 +102,22 @@
   }
 
   function findCompose(editor) {
+    if (closest(read(editor, "parentElement"), MESSAGE_CONTENT)) return null;
+    const boundary = closest(editor, COMPOSE_BOUNDARY);
+    const belongsToDraft = element => !contains(editor, element) && !closest(element, MESSAGE_CONTENT) &&
+      closest(element, COMPOSE_BOUNDARY) === boundary;
     let root = read(editor, "parentElement");
     for (let depth = 0; root && depth < MAX_ANCESTORS; depth += 1, root = read(root, "parentElement")) {
       // Never cross into a thread or page that contains more than one draft.
-      if (queryAll(root, EDITOR_SELECTOR, 2).length !== 1) {
+      if (matches(root, "body,html") || queryAll(root, EDITOR_SELECTOR, 2).length !== 1) {
         return null;
       }
-      const subject = queryAll(root, SUBJECT_SELECTOR, 2).find(element => !contains(editor, element) && visible(element));
-      const controls = queryAll(root, CONTROL_SELECTOR).filter(element => !contains(editor, element) && isResponseControl(element));
+      const subject = queryAll(root, SUBJECT_SELECTOR, 2).find(element => belongsToDraft(element) && visible(element));
+      const controls = queryAll(root, CONTROL_SELECTOR).filter(element => belongsToDraft(element) && isResponseControl(element));
       if (subject || controls.length === 1) {
         return { root, editor, subject, control: controls.length === 1 ? controls[0] : null };
       }
+      if (root === boundary) break;
     }
     return null;
   }

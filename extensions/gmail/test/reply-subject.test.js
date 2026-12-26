@@ -108,6 +108,37 @@ test("reply subject never treats a control inside quoted body content as Gmail U
   assert.equal(r.compose.control.clickCount, 0);
 });
 
+test("a single draft cannot borrow a reply control from outside its dialog or a received message", () => {
+  for (const place of ["outside", "page", "received", "quote"]) {
+    const r = runtime();
+    r.compose.editor.focus();
+    if (place === "page") {
+      r.compose.root.removeAttribute("role");
+      r.compose.root.removeAttribute("class");
+    }
+    if (place === "outside" || place === "page") {
+      r.doc.body.append(r.compose.control);
+    } else {
+      const message = r.doc.createElement("div", { class: place === "received" ? "a3s" : "gmail_quote" });
+      r.compose.root.append(message);
+      message.append(r.compose.control);
+    }
+    r.controller.scan();
+    assert.equal(r.compose.control.clickCount, 0, place);
+  }
+});
+
+test("reply subject skips inactive surfaces and nested editable content", () => {
+  for (const attrs of [{ inert: "" }, { "aria-hidden": "true" }, { contenteditable: "true" }, { class: "a3s" }]) {
+    const r = runtime();
+    const container = r.doc.createElement("div", attrs);
+    r.doc.body.append(container);
+    container.append(r.compose.root);
+    r.controller.scan();
+    assert.equal(r.compose.control.clickCount, 0);
+  }
+});
+
 test("reply subject ignores hidden, disconnected and disabled reply controls", () => {
   for (const change of [
     r => r.compose.root.setAttribute("hidden", ""),

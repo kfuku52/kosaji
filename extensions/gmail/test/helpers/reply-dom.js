@@ -77,6 +77,12 @@ class Element {
   removeAttribute(name) { delete this.attributes[name]; }
   hasAttribute(name) { return Object.hasOwn(this.attributes, name); }
   matches(selector) { return matchesSelector(this, selector); }
+  closest(selector) {
+    for (let node = this; node; node = node.parentElement) {
+      if (node.matches(selector)) return node;
+    }
+    return null;
+  }
   contains(element) {
     return this === element || this.children.some(child => child.contains(element));
   }
