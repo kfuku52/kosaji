@@ -20,7 +20,7 @@ Meeting Guard skips the missing-link warning for Google Meet links and other HTT
 
 For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (including their subdomains) with the standard HTTPS port. Kosaji accepts `/j/ID`, `/s/ID`, `/my/name`, `/wc/join/ID` and `/wc/ID/join` with an optional trailing slash and meeting parameters.
 
-While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Daily totals include finished events. Meeting Guard shows overlaps only for the remaining part of today. Use **Refresh** to check for schedule edits sooner.
+While the popup stays open, Today Deck follows background syncs, changes made in other windows, meeting ends and local date changes. Daily totals include finished events. Meeting Guard shows overlaps only for the remaining part of today. Use **Refresh** to check for schedule edits sooner.
 
 If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the last successful schedule until it expires. A failed check for simultaneous meetings blocks automatic opening. Choose **Refresh** to try again or check Google Calendar directly.
 

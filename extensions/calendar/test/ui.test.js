@@ -546,6 +546,55 @@ test("the Calendar popup coalesces synced setting changes during refresh and hon
   assert.equal(requests.length, 5);
 });
 
+test("an open popup follows background sync, skips and reconnects through cached reads", async () => {
+  let current = dashboard({ connected: false });
+  const { nodes, requests, storageChanged } = await pageHarness("popup", () => current);
+  const changed = async state => {
+    storageChanged({ kosajiCalendarState: { newValue: state } }, "local");
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const startMs = Date.now() + 600_000;
+  const event = { id: "meeting", title: "Review", startMs, autoOpenEligible: true, flags: [],
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 600_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789" };
+  current = dashboard();
+  current.deck.nextEvent = event;
+  await changed({ connected: true, lastSyncAt: current.lastSyncAt });
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(nodes.get("next-heading").textContent, "Review");
+  assert.equal(nodes.get("skip-next").hidden, false);
+  current.deck.nextEvent = { ...event, autoOpenSuppressed: true };
+  await changed({ connected: true, skippedKeys: [Core.meetingKey(event)] });
+  assert.equal(nodes.get("skip-next").hidden, true);
+  current = dashboard({ lastSyncError: "Offline" });
+  await changed({ connected: true, lastSyncError: "Offline" });
+  assert.equal(nodes.get("action-error").textContent, "Offline");
+  assert.equal(nodes.get("next-actions").hidden, true);
+  assert.equal(requests.length, 4);
+  assert.ok(requests.slice(1).every(request => request.type === "kosaji.getDashboard" && request.cachedOnly));
+});
+
+test("local writes coalesce during a popup request and disconnect takes priority until reconnect", async () => {
+  for (const reconnect of [true, false]) {
+    let finish;
+    const { nodes, requests, storageChanged } = await pageHarness("popup", request => request.cachedOnly
+      ? dashboard({ paused: true }) : new Promise(resolve => { finish = resolve; }));
+    const changed = state => storageChanged({ kosajiCalendarState: { newValue: state } }, "local");
+    changed({ connected: true });
+    changed({ connected: true });
+    changed({ authorizationDisabled: true });
+    if (reconnect) {
+      changed({ connected: true });
+      changed({ connected: true });
+    }
+    finish(dashboard());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests.length, reconnect ? 2 : 1);
+    assert.equal(nodes.get("dashboard").hidden, !reconnect);
+    if (reconnect) assert.equal(nodes.get("pause").textContent, "Resume");
+  }
+});
+
 test("popup shows cached sync failure instead of ready or disconnected", async () => {
   const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));
   assert.equal(nodes.get("dashboard").hidden, false);

@@ -38,6 +38,7 @@
   let dashboard = null;
   let accessVersion = 0;
   let pendingSettings = null;
+  let pendingLocalRead = false;
   let upcomingMeetings = new WeakMap();
   let busy = false;
   let countdownTimer = null;
@@ -50,7 +51,7 @@
 
   elements.connect.addEventListener("click", () => runAction("kosaji.authorize"));
   elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
-  elements.retryLoad.addEventListener("click", load);
+  elements.retryLoad.addEventListener("click", () => load());
   elements.pause.addEventListener("click", () => {
     runAction(dashboard && dashboard.paused ? "kosaji.resume" : "kosaji.pauseToday");
   });
@@ -78,16 +79,24 @@
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area === "sync" && changes[KosajiCalendarSettings.STORAGE_KEY]) {
       if (busy) pendingSettings = KosajiCalendarSettings.normalizeSettings(changes[KosajiCalendarSettings.STORAGE_KEY].newValue);
-      else if (dashboard) load();
+      else if (dashboard) load(true);
       return;
     }
     if (area !== "local" || !changes.kosajiCalendarState) return;
     const { oldValue, newValue: state } = changes.kosajiCalendarState;
+    // Another popup, a chooser or an alarm may have changed the displayed
+    // schedule. Read the retained deck from the worker without another sync.
+    if (state?.connected && !state.authorizationDisabled) {
+      if (busy) pendingLocalRead = true;
+      else load(true);
+      return;
+    }
     // A failed first sign-in has its own feedback. Invalidate pending reads
     // only for removal, explicit disconnect or loss of an existing grant.
     const lostGrant = !state?.connected && (state?.lastSyncAt || oldValue?.connected || dashboard?.connected);
     if (state && !state.authorizationDisabled && !lostGrant) return;
     accessVersion++;
+    pendingLocalRead = false;
     showDisconnected(state?.lastSyncAt && !state.authorizationDisabled
       ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
       : t("calendar_not_connected", "Google Calendar is not connected."));
@@ -144,26 +153,28 @@
     setButtonsDisabled(false);
     const latest = pendingSettings;
     pendingSettings = null;
-    if (version === accessVersion && dashboard && latest &&
-        Object.keys(latest).some(key => dashboard.settings?.[key] !== latest[key])) load();
+    const settingsChanged = version === accessVersion && dashboard && latest &&
+      Object.keys(latest).some(key => dashboard.settings?.[key] !== latest[key]);
+    if (pendingLocalRead || settingsChanged) load(true);
   }
 
   async function readDashboard(version, cachedOnly = false) {
+    pendingLocalRead = false;
     try {
       const response = await send("kosaji.getDashboard", cachedOnly ? { cachedOnly: true } : {});
-      if (version === accessVersion) render(response);
+      if (version === accessVersion && !pendingLocalRead) render(response);
     } catch (error) {
       if (version === accessVersion) showLoadFailure(error);
     }
   }
 
-  async function load() {
+  async function load(cachedOnly = false) {
     if (busy) return;
     const version = accessVersion;
     busy = true;
     setButtonsDisabled(true);
     try {
-      await readDashboard(version);
+      await readDashboard(version, cachedOnly);
     } finally {
       finishRequest(version);
     }
@@ -180,7 +191,7 @@
     hideError(elements.connectionError);
     try {
       const response = await send(type, payload);
-      if (version === accessVersion && response.deck) {
+      if (version === accessVersion && response.deck && !pendingLocalRead) {
         render(response);
       }
     } catch (error) {
@@ -192,7 +203,7 @@
       } else {
         // Pause, Resume and Skip persist before alarm cleanup. Check the
         // saved state without retrying the failed operation or network call.
-        if (type === "kosaji.pauseToday" || type === "kosaji.resume" || type === "kosaji.skipOnce") {
+        if (pendingLocalRead || type === "kosaji.pauseToday" || type === "kosaji.resume" || type === "kosaji.skipOnce") {
           pendingSettings = null;
           await readDashboard(version, true);
           if (version !== accessVersion || !dashboard) return;
