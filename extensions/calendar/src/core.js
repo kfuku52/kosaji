@@ -330,19 +330,20 @@
   }
 
   function buildTodayDeck(events, now = new Date(), settings = {}) {
-    const decorated = addScheduleFlags(Array.isArray(events) ? events : []);
     const day = localDayBounds(now);
     const current = now.getTime();
     const remaining = [];
     let eventCount = 0;
     let totalMs = 0;
-    for (const event of decorated) {
+    for (const event of Array.isArray(events) ? events : []) {
       if (event.responseStatus === "declined" || !(event.startMs < day.endMs && event.endMs > day.startMs)) continue;
       eventCount++;
       totalMs += Math.max(0, Math.min(day.endMs, event.endMs) - Math.max(day.startMs, event.startMs));
       if (event.endMs > current) remaining.push(event);
     }
-    const upcoming = inStartOrder(remaining);
+    // Daily totals include past events. Conflicts must still be actionable
+    // between now and the next local midnight.
+    const upcoming = addScheduleFlags(inStartOrder(remaining));
     const alerts = [];
     let alertCount = 0;
     for (const { id, title, start, flags } of upcoming) {

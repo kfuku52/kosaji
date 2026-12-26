@@ -622,8 +622,11 @@ test("an open popup updates at each meeting end and at local midnight without po
   assert.equal(nodes.get("next-heading").textContent, "Review");
   const today = nodes.get("today-date").textContent;
   assert.equal(nodes.get("upcoming-list").children.length, 2);
+  assert.equal(nodes.get("alert-count").textContent, "2");
   await advance(1);
   assert.equal(nodes.get("upcoming-list").children.length, 1);
+  assert.equal(nodes.get("guard-section").hidden, true);
+  assert.equal(nodes.get("guard-list").children.length, 0);
   await advance(2);
   assert.equal(nodes.get("next-actions").hidden, true);
   assert.equal(nodes.get("upcoming-list").children.length, 0);

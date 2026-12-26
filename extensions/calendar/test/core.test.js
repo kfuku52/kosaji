@@ -393,6 +393,28 @@ test("Today Deck counts schedule time, free blocks, and overlaps", () => {
   assert.equal(deck.freeBlocks[0].start, localDateTime(10, 30).toISOString());
 });
 
+test("Meeting Guard drops finished conflicts and waits until tomorrow for tomorrow's overlap", () => {
+  const event = (id, start, end) => Core.normalizeEvent(timedEvent({
+    id, location: "Room 1", start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() }
+  }));
+  const events = [
+    event("overnight", localDateTime(23, 30), localDateTime(25, 0)),
+    event("tomorrow", localDateTime(24, 15), localDateTime(24, 45)),
+    event("ongoing", localDateTime(9, 0), localDateTime(11, 0)),
+    event("short", localDateTime(9, 30), localDateTime(10, 0))
+  ];
+  const before = Core.buildTodayDeck(events, localDateTime(9, 45));
+  assert.deepEqual(before.alerts.map(alert => alert.eventId), ["ongoing", "short"]);
+  const after = Core.buildTodayDeck(events, localDateTime(10, 0));
+  assert.equal(after.eventCount, 3);
+  assert.equal(after.totalMinutes, 180);
+  assert.equal(after.alertCount, 0);
+  assert.deepEqual(after.nextEvent.flags, []);
+  const tomorrow = Core.buildTodayDeck(events, localDateTime(24, 0));
+  assert.deepEqual(tomorrow.alerts.map(alert => alert.eventId), ["overnight", "tomorrow"]);
+  assert.ok(events.every(event => !event.flags.includes("overlap")));
+});
+
 test("Meeting Launch builds a three-minute alarm and rejects stale meetings", () => {
   const event = Core.normalizeEvent(timedEvent({
     conferenceData: {
