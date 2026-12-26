@@ -115,6 +115,8 @@ function loadBackground({
 function githubSender() {
   return {
     id: "kosaji-extension-id",
+    frameId: 0,
+    tab: { id: 7 },
     url: "https://github.com/owner/repo/issues/1"
   };
 }
@@ -194,7 +196,7 @@ test("delayed session reads and writes preserve concurrent filename suggestions"
 test("background rejects non-GitHub senders and non-attachment URLs", () => {
   const runtime = loadBackground();
   const untrusted = send(runtime, attachmentMessage(), {
-    id: "kosaji-extension-id",
+    ...githubSender(),
     url: "https://example.com/"
   });
   const invalidUrl = send(runtime, {
@@ -208,6 +210,28 @@ test("background rejects non-GitHub senders and non-attachment URLs", () => {
   assert.equal(invalidUrl.keepAlive, false);
   assert.equal(invalidUrl.response.ok, false);
   assert.equal(runtime.downloads.length, 0);
+});
+
+test("only the top-level GitHub document can request downloads, hints or settings", () => {
+  const runtime = loadBackground();
+  const sender = githubSender();
+  const opened = [];
+  runtime.context.chrome.runtime.getURL = name => name;
+  runtime.context.chrome.tabs = { create(options, callback) { opened.push(options); callback({ id: 8 }); } };
+  for (const invalid of [
+    { frameId: 1 }, { frameId: undefined }, { tab: undefined }, { tab: { id: -1 } },
+    { url: undefined, tab: { id: 7, url: sender.url } }, { url: "about:blank" }
+  ]) {
+    for (const message of [attachmentMessage(), attachmentMessage("kosaji-remember-github-attachment-filename"),
+      { type: "kosaji-open-quick-reply-settings" }, { type: "kosaji-open-comment-ai-settings" }]) {
+      const result = send(runtime, message, { ...sender, ...invalid });
+      assert.equal(result.keepAlive, false);
+      assert.equal(result.response.ok, false);
+    }
+  }
+  assert.deepEqual(opened, []);
+  assert.deepEqual(runtime.downloads, []);
+  assert.deepEqual(Object.keys(runtime.sessionState[suggestionStorageKey]), []);
 });
 
 test("only a trusted sender can open the fixed Quick Replies settings URL", () => {
@@ -237,7 +261,7 @@ test("Comment AI settings open from top-level Issue and creation pages", () => {
   const opened = [];
   runtime.context.chrome.tabs = { create(options, callback) { opened.push(options.url); callback({ id: 1 }); } };
   runtime.context.chrome.runtime.getURL = (file) => "chrome-extension://kosaji-extension-id/" + file;
-  const sender = { id: "kosaji-extension-id", frameId: 0, url: "https://github.com/owner/repo/issues/4" };
+  const sender = { ...githubSender(), url: "https://github.com/owner/repo/issues/4" };
   const message = { type: "kosaji-open-comment-ai-settings" };
   assert.equal(runtime.listeners.message(message, sender, () => {}), true);
   for (const url of ["https://github.com/owner/repo/issues/new?template=bug.yml", "https://github.com/owner/repo/issues"]) {

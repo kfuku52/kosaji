@@ -25,12 +25,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   }
 
   function isTrustedSender(sender) {
-    const senderUrl = sender && (sender.url || (sender.tab && sender.tab.url));
-    return Boolean(
-      sender &&
-      sender.id === chrome.runtime.id &&
-      attachmentApi.isGithubPageUrl(senderUrl)
-    );
+    return sender?.id === chrome.runtime.id && sender.frameId === 0 &&
+      Number.isInteger(sender.tab?.id) && sender.tab.id >= 0 &&
+      attachmentApi.isGithubPageUrl(sender.url);
   }
 
   function isCommentAiPage(pathname) {
@@ -368,8 +365,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       return true;
     }
 
-    if (message?.type === "kosaji-open-comment-ai-settings" && sender.frameId === 0 &&
-        isCommentAiPage(new URL(sender.url || sender.tab.url).pathname)) {
+    if (message?.type === "kosaji-open-comment-ai-settings" && isCommentAiPage(new URL(sender.url).pathname)) {
       chrome.tabs.create({ url: chrome.runtime.getURL("src/options.html#comment-ai") }, tab => {
         sendResponse({ ok: !chrome.runtime.lastError && Boolean(tab) });
       });
