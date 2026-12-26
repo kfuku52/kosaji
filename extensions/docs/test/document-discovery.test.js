@@ -438,6 +438,43 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("final tab replies after suspension cannot confirm Create, Picker or Drive discovery", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { create, query, sendMessage } = chrome.tabs;
+    const selection = selected;
+    const opened = created.length;
+    const posts = () => calls.filter(call => call.init.method === "POST").length;
+    const writes = posts();
+    try {
+      fetchOverride = () => Response.json({ documentId: closed });
+      chrome.tabs.create = async value => { t.mock.timers.tick(20_000); return create(value); };
+      assert.equal((await message("kosaji.createDocument")).code, "DOCUMENT_OPEN_FAILED");
+      assert.equal(posts(), writes + 1);
+      fetchOverride = undefined;
+      selected = [closed];
+      assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+      assert.equal(created.length, opened + 2);
+      chrome.tabs.create = create;
+      selected = [first, second];
+      let probes = 0;
+      chrome.tabs.sendMessage = async (id, message) => {
+        if (id === 9 && ++probes === 2) t.mock.timers.tick(20_000);
+        return sendMessage(id, message);
+      };
+      assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+      chrome.tabs.sendMessage = sendMessage;
+      chrome.tabs.query = async filter => {
+        if (filter.active) t.mock.timers.tick(20_000);
+        return query(filter);
+      };
+      assert.equal((await request("extension.listDocuments")).error?.code, "REQUEST_EXPIRED");
+    } finally {
+      selected = selection;
+      fetchOverride = undefined;
+      Object.assign(chrome.tabs, { create, query, sendMessage });
+    }
+  });
+
   await t.test("passive setup checks share one deadline and ignore late identity results", async t => {
     t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
     const { getAuthToken } = chrome.identity;

@@ -653,6 +653,7 @@ async function listDocuments(params, options) {
   if (documents.length) {
     const contexts = await loadedDocumentContexts(options);
     const activeTab = await withinDeadline(queryActiveTab, options);
+    remainingTime(options.deadlineAt, options.signal);
     for (const entry of documents) {
       const matches = contexts.filter(context => context?.documentId === entry.documentId);
       entry.open = matches.length > 0;
@@ -680,6 +681,7 @@ async function resolveReadDocumentId(documentId, options) {
 function pinnedDocumentContext(expected, options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS }) {
   return withinDeadline(async () => {
     const current = await readTabDocumentContext(expected.chromeTabId);
+    remainingTime(options.deadlineAt, options.signal);
     if (current?.documentId !== expected.documentId) {
       throw codedError("DOCUMENT_MISMATCH", "The selected Google Docs tab changed or closed before the command.");
     }
@@ -775,6 +777,7 @@ async function openDocumentTab(documentId, placement, options) {
     url: `https://docs.google.com/document/d/${encodeURIComponent(documentId)}/edit`,
     ...placement,
   }), options);
+  remainingTime(options.deadlineAt, options.signal);
   // No tabs permission is required to check creation and activation. The
   // content script may not yet be available in a newly opened document.
   if (!confirmedTab(tab, placement.active ?? true)) throw new Error("Could not confirm the new document tab.");
