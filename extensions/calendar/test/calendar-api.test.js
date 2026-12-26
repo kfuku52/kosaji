@@ -456,6 +456,43 @@ test("response body stalls time out for success and error responses", async () =
   }
 });
 
+test("a deadline releases retries even if fetch or JSON ignores cancellation", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const stage of ["headers", "body"]) {
+    let release;
+    const stalled = new Promise(resolve => { release = resolve; });
+    let attempts = 0;
+    let expiredSignal;
+    let cancellations = 0;
+    let bodyReads = 0;
+    const response = {
+      ok: true, status: 200,
+      body: { async cancel() { cancellations++; } },
+      json() { bodyReads++; return stalled; }
+    };
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(), requestTimeoutMs: 50, maxTransientRetries: 1,
+      sleepFn: async () => {},
+      fetchFn: async (_url, { signal }) => {
+        if (++attempts > 1) return Response.json({ items: [{ id: "fresh" }] });
+        expiredSignal = signal;
+        return stage === "headers" ? stalled : response;
+      }
+    });
+    const turn = () => new Promise(resolve => setImmediate(resolve));
+    const events = client.listEvents();
+    await turn();
+    t.mock.timers.tick(50);
+    assert.equal(expiredSignal.aborted, true);
+    assert.deepEqual(await Promise.race([events, turn()]), [{ id: "fresh" }]);
+    release(stage === "headers" ? response : { nextPageToken: "expired" });
+    await turn();
+    assert.equal(attempts, 2);
+    assert.equal(cancellations, stage === "headers" ? 1 : 0);
+    assert.equal(bodyReads, stage === "headers" ? 0 : 1);
+  }
+});
+
 test("timeout covers a partial real HTTP body and permits a later request", async t => {
   const setGuard = setTimeout, clearGuard = clearTimeout;
   t.mock.timers.enable({ apis: ["setTimeout"] });

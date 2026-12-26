@@ -40,6 +40,10 @@
     return error;
   }
 
+  function timeoutError() {
+    return codedError("CALENDAR_REQUEST_TIMEOUT", "Google Calendar request timed out.");
+  }
+
   function createClient(options = {}) {
     const chromeApi = options.chromeApi || (
       typeof globalThis === "object" ? globalThis.chrome : undefined
@@ -75,9 +79,7 @@
       let timer;
       return new Promise((resolve, reject) => {
         if (!interactive) {
-          timer = setTimeout(() => reject(codedError(
-            "CALENDAR_REQUEST_TIMEOUT", "Google Calendar request timed out."
-          )), requestTimeoutMs);
+          timer = setTimeout(() => reject(timeoutError()), requestTimeoutMs);
         }
         try {
           start(result => resolve({ result, failed: hasRuntimeError() }));
@@ -106,42 +108,43 @@
         .catch(() => undefined);
     }
 
+    async function readResponse(url, fetchOptions, mayRetry) {
+      const response = await fetchFn(url, fetchOptions);
+      // Authentication and retries depend only on status and headers.
+      // Discard late responses without starting another body read.
+      const retry = mayRetry && RETRYABLE_STATUSES.has(response.status);
+      if (fetchOptions.signal?.aborted || response.status === 401 || retry) {
+        try { response.body?.cancel().catch(() => {}); } catch (_error) { /* Best effort. */ }
+        return { response, retry };
+      }
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        if (response.ok) throw error;
+      }
+      return { response, payload };
+    }
+
     async function fetchWithTimeout(url, fetchOptions, mayRetry) {
       const controller = typeof AbortController === "function" ? new AbortController() : null;
-      const timeout = controller
-        ? setTimeout(() => controller.abort(), requestTimeoutMs)
-        : null;
+      let timer;
+      const deadline = new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(timeoutError());
+          controller?.abort();
+        }, requestTimeoutMs);
+      });
       try {
-        const response = await fetchFn(url, {
-          ...fetchOptions,
-          ...(controller ? { signal: controller.signal } : {})
-        });
-        // Authentication and retries depend only on status and headers.
-        // Never let an unused body hold up recovery or mask a rejected token.
-        const retry = mayRetry && RETRYABLE_STATUSES.has(response.status);
-        if (response.status === 401 || retry) {
-          try { response.body?.cancel().catch(() => {}); } catch (_error) { /* Best effort. */ }
-          return { response, retry };
-        }
-        let payload = null;
-        try {
-          payload = await response.json();
-        } catch (error) {
-          if (response.ok || (controller && controller.signal.aborted)) throw error;
-        }
-        return { response, payload };
+        return await Promise.race([
+          readResponse(url, { ...fetchOptions, signal: controller?.signal }, mayRetry),
+          deadline
+        ]);
       } catch (error) {
-        const timedOut = error && error.name === "AbortError";
-        throw codedError(
-          timedOut ? "CALENDAR_REQUEST_TIMEOUT" : "CALENDAR_REQUEST_FAILED",
-          timedOut
-            ? "Google Calendar request timed out."
-            : "Google Calendar request failed."
-        );
+        if (error?.name === "AbortError" || error?.code === "CALENDAR_REQUEST_TIMEOUT") throw timeoutError();
+        throw codedError("CALENDAR_REQUEST_FAILED", "Google Calendar request failed.");
       } finally {
-        if (timeout) {
-          clearTimeout(timeout);
-        }
+        clearTimeout(timer);
       }
     }
 
