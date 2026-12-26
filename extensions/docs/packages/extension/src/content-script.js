@@ -61,7 +61,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         captureEditContextAnchor(editorDocument, target, anchor, message, sendResponse);
         return true;
       }
-      insertAtCursor(anchor, editorDocument, target);
+      insertAtCursor(anchor, editorDocument, target, message);
       registerPendingAnchor(anchor, editorDocument, message.deadlineAt, true);
       sendResponse({ ok: true, anchor });
     } catch (error) {
@@ -159,20 +159,47 @@ function editorFrame() {
   return frame;
 }
 
-function insertAtCursor(text, editorDocument, target) {
+function isCurrentEditor(documentId, editorDocument, target) {
+  return globalThis.location?.pathname?.match(DOCUMENT_PATH)?.[1] === documentId &&
+    safeEditorDocument() === editorDocument && target.isConnected && target.isContentEditable &&
+    editorDocument.activeElement === target;
+}
+
+function focusCursorTarget(editorDocument, target, message) {
+  target.focus();
+  if (message.deadlineAt <= Date.now()) {
+    throw Object.assign(new Error("The cursor capture deadline expired."), { code: "REQUEST_EXPIRED" });
+  }
+  if (!isCurrentEditor(message.documentId, editorDocument, target)) {
+    throw new Error("The Google Docs editing surface changed during focus.");
+  }
+}
+
+function insertAtCursor(text, editorDocument, target, message) {
   const selection = editorDocument.getSelection();
   if (!selection || selection.rangeCount !== 1) {
     throw new Error("The Google Docs cursor selection is unavailable.");
   }
   const range = selection.getRangeAt(0).cloneRange();
+  // A cloned DOM Range is still live. Keep the original boundaries so a
+  // focus handler cannot silently move both the range and the selection.
+  const { startContainer, startOffset, endContainer, endOffset } = range;
   if (!target.contains(range.startContainer) || !target.contains(range.endContainer)) {
     throw new Error("The Google Docs cursor is outside its editing surface.");
   }
-  target.focus();
+  focusCursorTarget(editorDocument, target, message);
+  if (target.editContext != null || !target.contains(range.startContainer) || !target.contains(range.endContainer)) {
+    throw new Error("The Google Docs cursor changed while focusing its editing surface.");
+  }
   // Focusing an unfocused textbox can reset the DOM selection. Keep the exact
   // existing cursor/selection rather than choosing a new insertion position.
   selection.removeAllRanges();
   selection.addRange(range);
+  const restored = selection.rangeCount === 1 && selection.getRangeAt(0);
+  if (!restored || restored.startContainer !== startContainer || restored.startOffset !== startOffset ||
+      restored.endContainer !== endContainer || restored.endOffset !== endOffset) {
+    throw new Error("The Google Docs cursor selection could not be restored.");
+  }
   if (!editorDocument.execCommand("insertText", false, text)) {
     throw new Error("Google Docs rejected the cursor anchor.");
   }
@@ -217,16 +244,12 @@ function captureEditContextAnchor(editorDocument, target, anchor, message, sendR
   if (paste.clipboardData?.getData("text/plain") !== anchor) {
     throw new Error("The Google Docs EditContext paste payload is unavailable.");
   }
-  target.focus();
+  focusCursorTarget(editorDocument, target, message);
   const after = editContextCursor(target.editContext ?? {});
   if (target.editContext !== context || after.text !== before.text
     || after.selectionStart !== before.selectionStart || after.selectionEnd !== before.selectionEnd) {
     throw new Error("The Google Docs cursor changed while focusing its editing surface.");
   }
-  if (message.deadlineAt <= Date.now()) {
-    throw Object.assign(new Error("The cursor capture deadline expired."), { code: "REQUEST_EXPIRED" });
-  }
-
   let state;
   let ackTimer;
   let settled = false;

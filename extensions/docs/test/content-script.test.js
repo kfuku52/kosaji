@@ -582,6 +582,45 @@ test("refuses absent or out-of-editor selections without moving the cursor or in
   }
 });
 
+test("focus cannot redirect a cursor insertion to a different document or editing surface", () => {
+  for (const create of [harness, editContextHarness]) {
+    for (const change of [
+      h => { h.editorTarget.isConnected = false; },
+      h => { h.context.location.pathname = "/document/d/1OtherDocumentXX/edit"; },
+      h => { h.context.document.querySelector = () => ({ contentDocument: {} }); },
+      h => { h.editorDocument.activeElement = { isContentEditable: true }; },
+      h => { h.editorTarget.isContentEditable = false; },
+    ]) {
+      const h = create();
+      h.editorTarget.focus = () => change(h);
+      assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "CURSOR_UNAVAILABLE");
+      assert.equal(h.commands.length, 0);
+      assert.equal(h.pastes?.length ?? 0, 0);
+      assert.equal(h.timers.size, 0);
+    }
+  }
+});
+
+test("legacy cursor capture rechecks the selection boundaries, editing mode and deadline after focus", () => {
+  for (const change of [
+    h => { h.editorTarget.contains = () => false; },
+    h => { h.editorTarget.editContext = {}; },
+    h => { h.selection.addRange = () => {}; },
+    h => {
+      const add = h.selection.addRange;
+      h.selection.addRange = range => add({ ...range, startOffset: 0 });
+    },
+    h => { h.advance(10); },
+  ]) {
+    const h = harness();
+    h.editorTarget.focus = () => change(h);
+    const response = h.send({ type: "kosaji.captureAnchor", deadlineAt: 10 });
+    assert.equal(response.code, h.context.Date.now() ? "REQUEST_EXPIRED" : "CURSOR_UNAVAILABLE");
+    assert.equal(h.commands.length, 0);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
 test("a rejected anchor command does not create pending state or undo a later edit", () => {
   const { commands, editorDocument, send } = harness();
   const original = editorDocument.execCommand;
