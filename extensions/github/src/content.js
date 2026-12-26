@@ -994,7 +994,7 @@
       });
       observer.observe(document, {
         attributeFilter: [
-          "aria-disabled", "disabled", "hidden", "inert", "aria-hidden", "class", "style",
+          "aria-disabled", "aria-busy", "disabled", "hidden", "inert", "aria-hidden", "class", "style",
           "data-testid", "data-direction", "data-remaining-count", "data-count", "aria-label", "title"
         ],
         attributes: true,

@@ -234,7 +234,7 @@
 
     try {
       if (!isLoadButton(button) || button.disabled || button.matches(":disabled") ||
-        button.closest?.('[aria-disabled="true" i]')) {
+        button.closest?.('[aria-disabled="true" i], [aria-busy="true" i]')) {
         return false;
       }
     } catch (_error) {

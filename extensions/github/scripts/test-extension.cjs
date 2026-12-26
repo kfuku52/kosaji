@@ -86,6 +86,10 @@ async function checkTimeline(browser, options) {
   await waitFor(() => page.evaluate("window.controlPanel.querySelector('button').disabled"), "conflicting directions");
   await page.evaluate("delete document.getElementById('real').dataset.direction");
   await waitFor(() => page.evaluate("!window.controlPanel.querySelector('button').disabled"), "top direction restored");
+  await page.evaluate("document.getElementById('pagination').ariaBusy = 'true'");
+  await waitFor(() => page.evaluate("!window.controlPanel.querySelector('button:enabled')"), "busy timeline region");
+  await page.evaluate("document.getElementById('pagination').ariaBusy = 'false'");
+  await waitFor(() => page.evaluate("!window.controlPanel.querySelector('button').disabled"), "ready timeline region");
   await waitFor(() => page.evaluate("document.querySelector('#kosaji-timeline-controls .kosaji-timeline-controls__summary')?.textContent.includes('35')"), "visible pagination count");
   await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "visible timeline expanded");

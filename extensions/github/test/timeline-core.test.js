@@ -120,6 +120,18 @@ test("load controls follow disabled fieldsets and ancestors without treating the
   assert.equal(api.hasLoadButtonIn([control]), true);
 });
 
+test("an aria-busy Load more region keeps its place without accepting repeated clicks", () => {
+  const api = loadApi();
+  const busy = button();
+  const ready = button();
+  busy.closest = selector => selector.includes("aria-busy") ? {} : null;
+  assert.equal(api.hasLoadButtonIn([busy]), true);
+  assert.equal(api.isLoadButtonAvailable(busy), false);
+  assert.equal(api.findNextLoadButtonFrom([busy, ready], new WeakMap()), ready);
+  busy.closest = () => null;
+  assert.equal(api.findNextLoadButtonFrom([busy, ready], new WeakMap()), busy);
+});
+
 test("remaining item counts are parsed from React and legacy timeline labels", () => {
   const api = loadApi();
 
