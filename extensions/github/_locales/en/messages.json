@@ -461,8 +461,11 @@
   "comment_ai_disconnected": {
     "message": "Comment AI is disconnected."
   },
+  "comment_ai_connection_failed": {
+    "message": "Could not confirm the CLI connection. Check your selection and try again."
+  },
   "comment_ai_disconnect_failed": {
-    "message": "Could not clear the saved CLI. Choose Disconnect again."
+    "message": "Could not confirm that the saved CLI was cleared. Choose Disconnect again."
   },
   "comment_ai_permission_remaining": {
     "message": "No CLI is connected. Chrome may still allow native messaging. Choose Disconnect to remove access."

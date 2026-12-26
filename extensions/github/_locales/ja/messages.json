@@ -461,8 +461,11 @@
   "comment_ai_disconnected": {
     "message": "コメント作成支援は未接続です。"
   },
+  "comment_ai_connection_failed": {
+    "message": "CLI の接続を確認できませんでした。選択した CLI を確認して、もう一度お試しください。"
+  },
   "comment_ai_disconnect_failed": {
-    "message": "保存済みの CLI 設定を消去できませんでした。もう一度「接続を解除」を選んでください。"
+    "message": "保存済みの CLI 設定を消去できたか確認できませんでした。もう一度「接続を解除」を選んでください。"
   },
   "comment_ai_permission_remaining": {
     "message": "CLI は未接続です。Chrome のネイティブ メッセージング権限が残っている可能性があります。権限を削除するには「接続を解除」を選んでください。"

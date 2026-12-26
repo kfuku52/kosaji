@@ -788,6 +788,38 @@ test("late permission checks cannot finish a CLI switch or trap the Disconnect b
   }
 });
 
+test("stalled CLI changes release the controls and revoke access only after confirmed removal", async () => {
+  for (const action of ["connect", "disconnect"]) {
+    for (const committed of [true, false]) {
+      const ui = await commentSettings();
+      await ui.load();
+      ui.select("claude");
+      let revocations = 0, writes = 0;
+      ui.chrome.permissions.remove = async () => { revocations++; return true; };
+      const local = ui.chrome.storage.local;
+      const method = action === "connect" ? "set" : "remove";
+      const write = local[method];
+      local[method] = async value => {
+        writes++;
+        if (committed) await write(value);
+        return new Promise(() => {});
+      };
+      const pending = ui.node(action).click();
+      await ui.expire();
+      await pending;
+      const connecting = action === "connect";
+      assert.equal(writes, 1);
+      assert.equal(ui.stored[api.KEY], committed ? (connecting ? "claude" : undefined) : "codex");
+      assert.equal(revocations, committed && !connecting ? 1 : 0);
+      const expected = connecting ? (committed ? "connected" : "connection_failed") :
+        (committed ? "permission_remaining" : "disconnect_failed");
+      assert.equal(ui.node("settings-status").textContent, "comment_ai_" + expected);
+      assert.equal(ui.node(action).disabled, false);
+      assert.equal(ui.timers.size, 0);
+    }
+  }
+});
+
 test("overdue Comment AI model reads cannot authorize a write or replace a draft", async () => {
   const ui = await commentSettings();
   await ui.load();

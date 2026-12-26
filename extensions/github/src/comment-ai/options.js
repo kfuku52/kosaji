@@ -161,13 +161,15 @@
       status.textContent = client.errorText("permission_denied");
       return;
     }
-    await chrome.storage.local.set({ [api.KEY]: selected });
+    await saveSetting(api.KEY, selected);
     connected = selected;
     showConnected();
-  }));
+  }, status, "connection_failed"));
 
   disconnect.addEventListener("click", () => update(async () => {
-    await chrome.storage.local.remove(api.KEY);
+    try { await bounded(() => chrome.storage.local.remove(api.KEY)); }
+    catch { /* Confirm the saved CLI was cleared before revoking access. */ }
+    if ((await readSettings(api.KEY))[api.KEY] !== undefined) throw new Error("unavailable");
     connected = "";
     try { await bounded(() => chrome.permissions.remove(api.PERMISSION)); }
     catch { /* Check the actual grant in case Chrome already removed it. */ }
