@@ -65,6 +65,8 @@ const SAFE_DOCS_REQUEST_FIELDS = new Set((
 const DOCUMENT_FIELDS = "revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)";
 let nativePort;
 let bridgeInfo;
+let bridgeHandshake;
+let reconnectTimer;
 let bridgeRequestActive;
 let pendingDocumentCreation;
 const integration = new GoogleDocsIntegration({
@@ -118,29 +120,53 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 connectBridge();
 
 function connectBridge() {
-  if (nativePort) return;
+  if (nativePort || reconnectTimer !== undefined) return;
+  let port;
   try {
-    const port = chrome.runtime.connectNative(NATIVE_HOST);
+    port = chrome.runtime.connectNative(NATIVE_HOST);
     nativePort = port;
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    const timer = setTimeout(() => disconnectBridge(port, true), 5000);
+    bridgeHandshake = { promise, resolve, timer };
     port.onMessage.addListener((message) => nativePort === port ? handleBridgeMessage(message) : undefined);
     port.onDisconnect.addListener(() => {
       // Chrome reports an unchecked error unless lastError is read in this callback.
       // The connection state and retry below handle the disconnect without logging it.
       void chrome.runtime.lastError;
-      if (nativePort !== port) return;
-      bridgeRequestActive?.controller.abort();
-      integration.end();
-      nativePort = undefined;
-      bridgeInfo = undefined;
-      setTimeout(connectBridge, 1500);
+      disconnectBridge(port, false);
     });
   } catch {
-    nativePort = undefined;
+    disconnectBridge(port, true);
   }
+}
+
+function finishHandshake() {
+  if (!bridgeHandshake) return;
+  clearTimeout(bridgeHandshake.timer);
+  bridgeHandshake.resolve();
+  bridgeHandshake = undefined;
+}
+
+function disconnectBridge(port, closePort) {
+  if (nativePort !== port) return;
+  nativePort = undefined;
+  bridgeInfo = undefined;
+  finishHandshake();
+  bridgeRequestActive?.controller.abort();
+  integration.end();
+  if (closePort) {
+    try { port?.disconnect(); } catch { /* The native port is already unavailable. */ }
+  }
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = undefined;
+    connectBridge();
+  }, 1500);
 }
 
 async function handleBridgeMessage(message) {
   if (message?.type === "kosaji.bridgeReady") {
+    finishHandshake();
     bridgeInfo = undefined;
     if (compatibleBridgePeer(message)) {
       bridgeInfo = {
@@ -984,9 +1010,11 @@ async function popupStatus() {
         ? error.code : "DOCUMENT_CHECK_FAILED";
     }
   }
+  // An open native port alone does not mean the companion is incompatible.
+  if (bridgeHandshake) await bridgeHandshake.promise;
   if (context) await confirmActiveDocument(context);
   return {
-    connected: Boolean(nativePort),
+    connected: Boolean(nativePort && !bridgeHandshake),
     bridgeVersionCompatible: compatibleBridgePeer(bridgeInfo),
     productVersion: PRODUCT_VERSION,
     locale: chrome.i18n?.getUILanguage?.() ?? "unknown",

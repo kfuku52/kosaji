@@ -12,6 +12,9 @@ message can be dispatched.
 Chrome Native Messaging uses a four-byte length prefix and the same 1 MiB
 limit for each UTF-8 JSON body. The native host stops on invalid input or a
 broken stream so the extension can reconnect without forwarding altered text.
+The extension waits up to five seconds for the companion handshake before
+reporting the connection status. A failed start, a silent port or a disconnect
+schedules one new connection attempt after 1.5 seconds.
 
 After the handshake, each reply carries the matching request ID and a boolean
 `ok`. Success carries a `result`, while failure carries an `error` with a string
