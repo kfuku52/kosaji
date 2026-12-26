@@ -5,7 +5,9 @@ const os = require("node:os");
 const test = require("node:test");
 
 const root = path.resolve(__dirname, "..");
-const { archiveName, collectReleaseFiles, packageExtension, RELEASE_ENTRIES } = require("../scripts/package-extension.js");
+const { registerReleasePackageTests } = require("../../../packages/shared/release-package-tests.cjs");
+const packager = require("../scripts/package-extension.js");
+const { archiveName, collectReleaseFiles, RELEASE_ENTRIES } = packager;
 
 test("release collection rejects linked directories and files before following their targets", () => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "kosaji-package-links-"));
@@ -59,9 +61,4 @@ test("release package contains runtime files and excludes development files", ()
   assert.equal(files.some((file) => path.basename(file) === ".DS_Store"), false);
 });
 
-test("release package is byte-for-byte reproducible for the same commit", (t) => {
-  const dist = fs.mkdtempSync(path.join(os.tmpdir(), "kosaji-zip-"));
-  t.after(() => fs.rmSync(dist, { recursive: true, force: true }));
-  const first = fs.readFileSync(packageExtension(dist));
-  assert.deepEqual(fs.readFileSync(packageExtension(dist)), first);
-});
+registerReleasePackageTests(root, packager);
