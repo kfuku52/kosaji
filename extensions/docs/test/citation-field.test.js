@@ -62,11 +62,27 @@ test("decoding reorders chunks and rejects duplicates, gaps and invalid indices"
     ["Z_D000", "Z_D000second"],
     ["Z_D000", "unrelated", "Z_D002last"],
     ["Z_D001only"],
+    ["Z_D"],
+    ["Z_D00"],
+    ["Z_D 00payload"],
+    ["Z_D+00payload"],
+    ["Z_D0e0payload"],
+    ["Z_D0.0payload"],
+    ["Z_D0x0payload"],
+    ["Z_D000\ud83e"],
     ["Z_Dxxxinvalid"],
     ["Z_D9e9invalid"]
   ]) {
     assert.throws(() => decodeNamedRanges("Z_D", invalid), { code: "INVALID_FIELD_DATA" });
   }
+});
+
+test("named ranges reject incomplete characters while reading legacy pairs across chunks", () => {
+  assert.throws(() => encodeNamedRanges("Z_D", "bad\ud83e"), { code: "INVALID_FIELD_DATA" });
+  assert.equal(decodeNamedRanges("Z_D", ["Z_D000\ud83e", "Z_D001\uddea"]), "🧪");
+  assert.throws(() => existingDocumentDataString({ namedRanges: {
+    'Z_D0e0{"dataVersion":4}': { namedRanges: [] },
+  } }), { code: "INVALID_FIELD_DATA" });
 });
 
 test("keeps formatted field metadata aligned with non-superscript rendering", () => {

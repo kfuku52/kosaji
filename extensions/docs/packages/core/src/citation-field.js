@@ -1,5 +1,5 @@
 import { invariant } from "./errors.js";
-import { validateDocsInsertText } from "./validate.js";
+import { isUnicodeText, validateDocsInsertText } from "./validate.js";
 
 const MAX_NAMED_RANGE_NAME = 255;
 const MAX_DOCUMENT_DATA = 1024 * 1024;
@@ -53,7 +53,7 @@ export function randomIdentifier(length, alphabet = FIELD_ID_ALPHABET) {
 }
 
 export function utf16Chunks(value, prefixLength, limit = MAX_NAMED_RANGE_NAME) {
-  invariant(typeof value === "string", "INVALID_FIELD_DATA", "Field data must be a string.");
+  invariant(isUnicodeText(value), "INVALID_FIELD_DATA", "Field data must be valid Unicode text.");
   const maximum = limit - prefixLength;
   invariant(maximum > 0, "INVALID_FIELD_DATA", "Named-range prefix is too long.");
   const chunks = [];
@@ -88,9 +88,11 @@ export function decodeNamedRanges(prefix, names) {
   const offset = prefix.length + 3;
   for (const name of names) {
     if (!name.startsWith(prefix)) continue;
-    const index = Number(name.slice(prefix.length, offset));
+    const digits = name.slice(prefix.length, offset);
+    invariant(/^[0-9]{3}$/.test(digits), "INVALID_FIELD_DATA", "Invalid named-range chunk index.");
+    const index = Number(digits);
     invariant(
-      Number.isInteger(index) && index >= 0 && index < names.length && chunks[index] === undefined,
+      index < names.length && chunks[index] === undefined,
       "INVALID_FIELD_DATA",
       "Named-range chunks are incomplete.",
     );
@@ -99,7 +101,9 @@ export function decodeNamedRanges(prefix, names) {
   }
   // Unique indices fill every slot from zero exactly when there are no gaps.
   invariant(chunks.length === count, "INVALID_FIELD_DATA", "Named-range chunks are incomplete.");
-  return chunks.join("");
+  const value = chunks.join("");
+  invariant(isUnicodeText(value), "INVALID_FIELD_DATA", "Named-range chunks contain an incomplete character.");
+  return value;
 }
 
 export function stableProcessorId(itemUri) {
