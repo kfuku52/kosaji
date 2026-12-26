@@ -146,8 +146,10 @@ while waiting for a response.
 
 Results contain up to 100 entries with exact `documentId`, `title` (at most 1024
 characters), `canEdit`, `open` and `active` booleans, plus `incompleteSearch` and
-an optional `nextPageToken`. Duplicate identities, unexpected properties and
-an active-but-unloaded document are refused at the bridge boundary. Field bounds
+an optional `nextPageToken`. A page can be empty, but its continuation token
+must differ from the one just submitted. Titles and tokens must be well-formed
+Unicode. The bridge rejects duplicate identities, unexpected properties,
+multiple active documents and an active document that is not open. Field bounds
 keep worst-case escaped metadata within the existing 1 MiB IPC limit. No names,
 IDs or page tokens are persisted in audit/idempotency/diagnostic records. Discovery
 does not authorize files or invoke Picker: Google's `drive.file` grants govern

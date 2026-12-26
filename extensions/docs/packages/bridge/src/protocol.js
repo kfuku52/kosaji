@@ -1,5 +1,5 @@
 // @ts-check
-import { exactObject } from "../../core/src/validate.js";
+import { exactObject, isUnicodeText } from "../../core/src/validate.js";
 import { invariant, KosajiError } from "../../core/src/errors.js";
 import { compatibleBridgePeer } from "../../core/src/version.js";
 import { timingSafeEqual } from "node:crypto";
@@ -61,16 +61,18 @@ export function sanitizeDocumentList(input) {
   const value = exactObject(input, ["documents", "nextPageToken", "incompleteSearch"], "extension document list");
   invariant(Array.isArray(value.documents) && value.documents.length <= 100
     && typeof value.incompleteSearch === "boolean"
-    && (value.nextPageToken === undefined || (typeof value.nextPageToken === "string"
+    && (value.nextPageToken === undefined || (isUnicodeText(value.nextPageToken)
       && value.nextPageToken.length > 0 && value.nextPageToken.length <= 4096)),
     "INVALID_EXTENSION_RESULT", "The extension returned an invalid document list.");
   const identities = new Set();
+  let hasActive = false;
   for (const raw of value.documents) {
     const entry = exactObject(raw, ["documentId", "title", "canEdit", "open", "active"], "document list entry");
     invariant(typeof entry.documentId === "string" && /^[A-Za-z0-9_-]{10,256}$/.test(entry.documentId)
-      && !identities.has(entry.documentId) && typeof entry.title === "string" && entry.title.length <= 1024
+      && !identities.has(entry.documentId) && isUnicodeText(entry.title) && entry.title.length <= 1024
       && typeof entry.canEdit === "boolean" && typeof entry.open === "boolean" && typeof entry.active === "boolean"
-      && (!entry.active || entry.open), "INVALID_EXTENSION_RESULT", "The extension returned invalid document metadata.");
+      && (!entry.active || (entry.open && !hasActive)), "INVALID_EXTENSION_RESULT", "The extension returned invalid document metadata.");
+    if (entry.active) hasActive = true;
     identities.add(entry.documentId);
   }
   return value;

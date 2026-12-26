@@ -42,6 +42,8 @@ test("document discovery accepts only bounded, exact metadata and rejects duplic
   for (const bad of [{ ...page, documents: [entry, entry] }, { ...page, documents: Array(101).fill(entry) },
     { ...page, documents: [{ ...entry, documentId: "../bad" }] },
     { ...page, documents: [{ ...entry, active: true, open: false }] },
+    { ...page, documents: [{ ...entry, active: true }, { ...entry, documentId: "SecondFixture", active: true }] },
+    { ...page, documents: [{ ...entry, title: "broken\ud800" }] }, { ...page, nextPageToken: "\udfff" },
     { ...page, documents: [{ ...entry, canEdit: "yes" }] }, { ...page, nextPageToken: "" },
     { ...page, documents: [{ ...entry, title: "\u0000".repeat(1025) }] },
     { ...page, nextPageToken: "x".repeat(4097) }, { ...page, incompleteSearch: "yes" }]) {

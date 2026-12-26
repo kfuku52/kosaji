@@ -38,10 +38,11 @@ test("document discovery forwards opaque pagination over the authenticated socke
   assert.deepEqual(b.messages[0].params, { pageToken: "previous+/=&token" });
   assert.deepEqual(audits, []);
   assert.equal(Object.keys(b.store).length, 0);
-  for (const params of [{ pageToken: "" }, { pageToken: 7 }, { pageToken: "x".repeat(4097) }, { documentId }]) {
+  for (const params of [{ pageToken: "" }, { pageToken: 7 }, { pageToken: "\ud800" }, { pageToken: "x".repeat(4097) }, { documentId }]) {
     await assert.rejects(b.request("listDocuments", params));
   }
   assert.equal(b.messages.length, 1);
+  await assert.rejects(b.request("listDocuments", { pageToken: page.nextPageToken }), { code: "INVALID_EXTENSION_RESULT" });
   b.receive((m, c) => c.send({ id: m.id, ok: true, result: { ...page, documents: [{ ...page.documents[0], manuscript: "private" }] } }));
   await assert.rejects(b.request("listDocuments"), { code: "UNEXPECTED_PROPERTY" });
 });

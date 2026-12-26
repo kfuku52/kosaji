@@ -17,6 +17,7 @@ import {
   buildCitationField,
   existingDocumentDataString,
   inspectDocumentMetadata,
+  isUnicodeText,
   buildRetargetDocumentDataRequests,
   buildPreserveDocumentDataRequests,
   listActiveFields,
@@ -623,11 +624,14 @@ async function listDocuments(params, options) {
     throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned an invalid document list.");
   }
   validatePageToken(page.nextPageToken);
+  if (page.nextPageToken !== undefined && page.nextPageToken === params.pageToken) {
+    throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned the same document list page token.");
+  }
   const contexts = await loadedDocumentContexts(options);
   const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
   const documents = page.files.map((file) => {
     if (typeof file?.id !== "string" || !DOCUMENT_ID.test(file.id)
-      || typeof file.name !== "string" || file.name.length > 1024
+      || !isUnicodeText(file.name) || file.name.length > 1024
       || typeof file.capabilities?.canEdit !== "boolean") {
       throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned invalid document metadata.");
     }
@@ -643,7 +647,7 @@ async function listDocuments(params, options) {
 }
 
 function validatePageToken(value) {
-  if (value !== undefined && (typeof value !== "string" || value.length < 1 || value.length > 4096)) {
+  if (value !== undefined && (!isUnicodeText(value) || value.length < 1 || value.length > 4096)) {
     throw codedError("INVALID_PAGE_TOKEN", "The document list page token is invalid.");
   }
 }

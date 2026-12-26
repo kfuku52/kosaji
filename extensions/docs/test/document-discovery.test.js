@@ -602,6 +602,9 @@ test("authorized document discovery and multi-selection preserve exact targets a
     const empty = await request("extension.listDocuments", { pageToken: original.nextPageToken });
     assert.deepEqual(empty.result, { documents: [], incompleteSearch: true, nextPageToken: "continue-after-empty" });
     assert.equal(calls.at(-1).url.searchParams.get("pageToken"), original.nextPageToken);
+    const repeated = await request("extension.listDocuments", { pageToken: page.nextPageToken });
+    assert.equal(repeated.error?.code, "INVALID_GOOGLE_RESPONSE");
+    assert.doesNotMatch(JSON.stringify(repeated), /continue-after-empty/);
     page = { files: [original.files[0]] }; // Revoked grants disappear; no local cache retains them.
     assert.equal((await request("extension.listDocuments")).result.documents.length, 1);
     page = original;
@@ -625,12 +628,13 @@ test("authorized document discovery and multi-selection preserve exact targets a
 
   await t.test("invalid page tokens and malformed provider results fail without exposing raw data", async () => {
     const count = calls.length;
-    for (const params of [{ pageToken: "" }, { pageToken: 5 }, { pageToken: "x".repeat(4097) }, { q: "private" }]) {
+    for (const params of [{ pageToken: "" }, { pageToken: 5 }, { pageToken: "\ud800" }, { pageToken: "x".repeat(4097) }, { q: "private" }]) {
       assert.equal((await request("extension.listDocuments", params)).ok, false);
     }
     assert.equal(calls.length, count);
     for (const bad of [null, [], "private-provider-data", {}, { files: [page.files[0], page.files[0]] }, { files: [{ ...page.files[0], id: "../bad" }] },
       { files: [{ ...page.files[0], capabilities: {} }] }, { files: [], nextPageToken: "" },
+      { files: [{ ...page.files[0], name: "broken\ud800" }] }, { files: [], nextPageToken: "\udfff" },
       { files: [{ ...page.files[0], name: "x".repeat(1025) }] },
       { files: [], incompleteSearch: "private" }]) {
       page = bad;

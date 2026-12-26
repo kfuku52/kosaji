@@ -51,6 +51,7 @@ import {
   exactObject,
   fetchExactItem,
   idempotencyKey,
+  isUnicodeText,
   normalizeDoi,
   publicError,
   runZoteroCitingCommand,
@@ -227,14 +228,17 @@ export function startBridge(options = {}) {
     }
     if (method === "listDocuments") {
       exactObject(params, ["pageToken"], "listDocuments params");
-      invariant(params.pageToken === undefined || (typeof params.pageToken === "string"
+      invariant(params.pageToken === undefined || (isUnicodeText(params.pageToken)
         && params.pageToken.length > 0 && params.pageToken.length <= 4096),
         "INVALID_REQUEST", "The document list page token is invalid.");
       requireExtension(context);
       invariant(extensionCapabilities.has(DOCUMENT_DISCOVERY_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
         "Update the Kosaji Cite extension to list authorized documents.");
       try {
-        return sanitizeDocumentList(await callExtension("extension.listDocuments", params, context));
+        const page = sanitizeDocumentList(await callExtension("extension.listDocuments", params, context));
+        invariant(page.nextPageToken === undefined || page.nextPageToken !== params.pageToken,
+          "INVALID_EXTENSION_RESULT", "The document list repeated its page token.");
+        return page;
       } catch (error) {
         if (error?.code === "UNKNOWN_METHOD") throw new KosajiError("EXTENSION_UPDATE_REQUIRED",
           "Reload the updated Kosaji Cite extension to list authorized documents.");
