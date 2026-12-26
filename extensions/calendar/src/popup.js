@@ -114,20 +114,21 @@
     }
     if (area !== "local" || !changes.kosajiCalendarState) return;
     const { oldValue, newValue: state } = changes.kosajiCalendarState;
+    const access = KosajiCalendarSettings.accountAccess(state);
     // Another popup, a chooser or an alarm may have changed the displayed
     // schedule. Read the retained deck from the worker without another sync.
-    if (state?.connected && !state.authorizationDisabled) {
+    if (access.connected) {
       if (busy) pendingLocalRead = true;
       else load(true);
       return;
     }
     // A failed first sign-in has its own feedback. Invalidate pending reads
     // only for removal, explicit disconnect or loss of an existing grant.
-    const lostGrant = !state?.connected && (state?.lastSyncAt || oldValue?.connected || dashboard?.connected);
-    if (state && !state.authorizationDisabled && !lostGrant) return;
+    const lostGrant = state?.lastSyncAt || oldValue?.connected || dashboard?.connected;
+    if (state && !access.authorizationDisabled && !lostGrant) return;
     accessVersion++;
     pendingLocalRead = false;
-    showDisconnected(state?.lastSyncAt && !state.authorizationDisabled
+    showDisconnected(state?.lastSyncAt && !access.authorizationDisabled
       ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
       : t("calendar_not_connected", "Google Calendar is not connected."));
   });

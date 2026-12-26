@@ -38,11 +38,12 @@
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.kosajiCalendarState) return;
     const state = changes.kosajiCalendarState.newValue;
-    if (!state?.connected || state.authorizationDisabled) {
+    const access = KosajiCalendarSettings.accountAccess(state);
+    if (!access.connected) {
       accessVersion += 1;
       pendingUpdate = null;
       refreshNeeded = false;
-      offerReload(state?.lastSyncAt && !state.authorizationDisabled
+      offerReload(state?.lastSyncAt && !access.authorizationDisabled
         ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
         : t("calendar_not_connected", "Google Calendar is not connected."));
     } else if (busy) {

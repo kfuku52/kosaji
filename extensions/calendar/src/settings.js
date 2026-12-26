@@ -39,6 +39,16 @@
     return typeof value === "boolean" ? value : fallback;
   }
 
+  // A pending disconnect or malformed stored flag must take precedence
+  // over a cached connection in both the worker and open Calendar pages.
+  function accountAccess(state) {
+    const disconnectPending = state?.disconnectPending !== undefined && state.disconnectPending !== false;
+    const authorizationDisabled = disconnectPending
+      || (state?.authorizationDisabled !== undefined && state.authorizationDisabled !== false)
+      || (state?.connected !== undefined && typeof state.connected !== "boolean");
+    return { connected: !authorizationDisabled && state?.connected === true, authorizationDisabled, disconnectPending };
+  }
+
   function boundedInteger(value, fallback, minimum, maximum) {
     if (value === null || value === undefined || value === "") {
       return fallback;
@@ -143,6 +153,7 @@
   return Object.freeze({
     DEFAULT_SETTINGS,
     STORAGE_KEY,
+    accountAccess,
     isLaunchTimingValid,
     isPaused,
     isWorkingDayValid,

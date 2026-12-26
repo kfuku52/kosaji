@@ -1167,6 +1167,31 @@ test("invalid zero-zero launch settings are rejected before persistence but can 
   assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false, leadTimeMinutes: 0, maximumLateMinutes: 0 } })).ok, true);
 });
 
+test("conflicting account flags never expose the cached deck or resume sync before explicit sign-in", async () => {
+  const nowMs = new Date(2026, 5, 15, 9).getTime();
+  const event = futureEvent({
+    start: { dateTime: new Date(nowMs + 600_000).toISOString() },
+    end: { dateTime: new Date(nowMs + 1_800_000).toISOString() }
+  });
+  const harness = await createHarness({ nowMs, listedEvents: [event] });
+  const state = await harness.getState();
+  const deck = () => harness.send({ type: "kosaji.getDashboard", cachedOnly: true });
+  assert.equal((await deck()).deck.events.length, 1);
+  for (const patch of [{ connected: "false" }, { authorizationDisabled: true }, { disconnectPending: true },
+    { authorizationDisabled: 0 }, { disconnectPending: null }]) {
+    harness.replaceStoredState({ ...state, ...patch });
+    const reads = harness.listRequestCount;
+    const cached = await deck();
+    assert.equal(cached.connected, false);
+    assert.equal(cached.deck.events.length, 0);
+    await harness.fireAlarm("kosaji.calendar.sync");
+    assert.equal(harness.listRequestCount, reads);
+    assert.equal((await harness.send({ type: "kosaji.authorize" })).connected, true);
+    assert.equal((await harness.getState()).disconnectPending, false);
+    assert.equal((await deck()).deck.events.length, 1);
+  }
+});
+
 test("a passive dashboard read enforces retention without triggering another Calendar request", async () => {
   const nowMs = new Date(2026, 5, 15, 9).getTime();
   const event = futureEvent({

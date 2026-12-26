@@ -206,17 +206,18 @@
   }
 
   function accountMode(state) {
-    if (state.disconnectPending) return "cleanup";
-    if (state.connected) return "connected";
-    return !state.authorizationDisabled && state.lastSyncAt ? "expired" : "disconnected";
+    const access = KosajiCalendarSettings.accountAccess(state);
+    if (access.disconnectPending) return "cleanup";
+    if (access.connected) return "connected";
+    return !access.authorizationDisabled && state.lastSyncAt ? "expired" : "disconnected";
   }
 
   function renderAccount(state) {
     displayedAccount = accountMode(state);
     const lostConnection = displayedAccount === "expired";
-    controls.connect.hidden = !controls.oauthSetup.hidden || Boolean(state.connected);
-    controls.disconnect.hidden = !state.connected && !state.disconnectPending && !lostConnection;
-    if (state.disconnectPending) {
+    controls.connect.hidden = !controls.oauthSetup.hidden || displayedAccount === "connected";
+    controls.disconnect.hidden = displayedAccount === "disconnected";
+    if (displayedAccount === "cleanup") {
       showAccountStatus(t(
         "calendar_disconnect_pending",
         "Calendar stopped syncing. Choose Disconnect again to finish removing Calendar data from Chrome."
@@ -231,7 +232,7 @@
       showAccountStatus(t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue."), true);
       return;
     }
-    showAccountStatus(state.connected
+    showAccountStatus(displayedAccount === "connected"
       ? t("account_connected", "Connected to the primary calendar.")
       : t("account_disconnected", "Google Calendar is not connected."));
   }

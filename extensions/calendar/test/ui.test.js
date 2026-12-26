@@ -575,6 +575,24 @@ test("an open chooser forgets its titles and actions at expiry even if the timer
   }
 });
 
+test("the Calendar pages agree when saved account flags conflict", async () => {
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Private", start: "2026-01-02T12:00:00Z" }] };
+  for (const patch of [{ connected: "false" }, { authorizationDisabled: true }, { disconnectPending: true }]) {
+    const popup = await pageHarness("popup", () => dashboard());
+    const options = await pageHarness("options", () => ({ ...dashboard(), state: { connected: true } }));
+    const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+    const newValue = { connected: true, pendingChoices: { group: pendingChoice }, ...patch };
+    for (const page of [popup, options, chooser]) {
+      page.storageChanged({ kosajiCalendarState: { newValue } }, "local");
+    }
+    assert.equal(popup.nodes.get("dashboard").hidden, true);
+    assert.equal(popup.requests.length, 1);
+    assert.equal(options.nodes.get("connect").hidden, false);
+    assert.equal(options.nodes.get("disconnect").hidden, !patch.disconnectPending);
+    assert.equal(chooser.nodes.get("choice-list").children.length, 0);
+  }
+});
+
 test("open chooser tabs discard private titles when access is lost or the group ends elsewhere", async () => {
   const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
   for (const newValue of [undefined, { connected: false }, { connected: true, authorizationDisabled: true },

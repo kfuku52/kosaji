@@ -196,10 +196,10 @@ function normalizeState(value) {
     return base;
   }
   const choices = normalizeChoices(value);
+  const access = Settings.accountAccess(value);
   return {
-    connected: !setupRequired && Boolean(value.connected),
-    authorizationDisabled: Boolean(value.authorizationDisabled),
-    disconnectPending: Boolean(value.authorizationDisabled && value.disconnectPending),
+    ...access,
+    connected: !setupRequired && access.connected,
     lastSyncAt: typeof value.lastSyncAt === "string" ? value.lastSyncAt : null,
     lastSyncAttemptAt: typeof value.lastSyncAttemptAt === "string"
       ? value.lastSyncAttemptAt
@@ -651,6 +651,7 @@ async function refreshSchedule(interactive) {
     }
     state.connected = true;
     state.authorizationDisabled = false;
+    state.disconnectPending = false;
     state.lastSyncAt = now.toISOString();
     state.lastSyncAttemptAt = startedAt.toISOString();
     state.lastSyncError = null;
