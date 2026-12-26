@@ -402,6 +402,57 @@ test("a service worker wake deletes expired filename suggestions", () => {
   assert.equal(Object.keys(sessionState[suggestionStorageKey]).length, 0);
 });
 
+test("a menu hint expires one minute after the gesture even during permission and storage work", () => {
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  for (const stage of ["authorization", "remember", "consume"]) {
+    const runtime = loadBackground();
+    let now = 1000;
+    runtime.context.Date = { now: () => now };
+    let done;
+    const replies = [];
+    if (stage === "authorization") {
+      runtime.context.chrome.permissions.contains = (_, callback) => { done = () => callback(true); };
+    }
+    const delayWrite = () => {
+      const session = runtime.context.chrome.storage.session;
+      const set = session.set;
+      session.set = (value, callback) => {
+        session.set = set;
+        done = () => set(value, callback);
+      };
+    };
+    if (stage === "remember") delayWrite();
+    runtime.listeners.message(message, githubSender(), result => replies.push(result.ok));
+    const names = [];
+    if (stage === "consume") {
+      now += 59999;
+      delayWrite();
+      runtime.listeners.determiningFilename({ url: message.url }, result => names.push(result?.filename));
+    }
+    now = 61000;
+    done();
+    assert.deepEqual(replies, [stage === "consume"], stage);
+    assert.deepEqual(names, stage === "consume" ? [undefined] : [], stage);
+    assert.deepEqual(Object.keys(runtime.sessionState[suggestionStorageKey]), [], stage);
+  }
+});
+
+test("only one unambiguous, short-lived menu hint can survive per canonical URL", () => {
+  const { url, filename } = attachmentMessage();
+  const hint = { filename, id: "one", kind: "context", expiresAt: Date.now() + 30000 };
+  for (const entry of [
+    { [url]: [hint, { ...hint, id: "two", filename: "2026_別名.txt" }] },
+    { [url]: [{ ...hint, expiresAt: Date.now() + 600000 }] },
+    { [url]: [{ ...hint, id: "" }] },
+    { [new URL(url).pathname]: [hint] }
+  ]) {
+    const sessionState = { [suggestionStorageKey]: entry };
+    const runtime = loadBackground({ sessionState });
+    assert.deepEqual(Object.keys(sessionState[suggestionStorageKey]), []);
+    assert.equal(determine(runtime).suggestion, undefined);
+  }
+});
+
 test("reversed direct filename events retain each download's name and menu hints", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename", "2026_メニュー.txt"));

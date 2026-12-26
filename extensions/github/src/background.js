@@ -84,48 +84,35 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
   }
 
+  function isLiveSuggestion(suggestion, now = Date.now()) {
+    return Number.isSafeInteger(suggestion?.expiresAt) &&
+      suggestion.expiresAt > now && suggestion.expiresAt <= now + SUGGESTION_TTL_MS;
+  }
+
   function normalizeStoredSuggestions(value, now = Date.now()) {
     const normalized = {};
-    if (!value || typeof value !== "object") {
-      return normalized;
-    }
-
+    if (!value || typeof value !== "object") return normalized;
     for (const [url, suggestions] of Object.entries(value)) {
-      const attachmentUrl = attachmentApi.parseAttachmentUrl(url);
-      if (!attachmentUrl || !Array.isArray(suggestions)) {
-        continue;
-      }
-      const active = [];
-      for (const suggestion of suggestions) {
-        if (
-          !suggestion ||
-          typeof suggestion.id !== "string" ||
-          !Number.isFinite(suggestion.expiresAt) ||
-          suggestion.expiresAt <= now ||
-          suggestion.kind !== "context"
-        ) {
-          continue;
-        }
-        const safe = attachmentApi.normalizeSuggestionMessage({
-          filename: suggestion.filename,
-          originalFilename: suggestion.originalFilename,
-          type: attachmentApi.ATTACHMENT_SUGGESTION_MESSAGE_TYPE,
-          url: attachmentUrl.href
-        });
-        if (!safe) {
-          continue;
-        }
-        active.push({
-          expiresAt: suggestion.expiresAt,
-          filename: safe.filename,
-          originalFilename: safe.originalFilename,
-          id: suggestion.id,
-          kind: suggestion.kind
-        });
-      }
-      if (active.length) {
-        normalized[attachmentUrl.href] = active;
-      }
+      // The menu writes exactly one hint per URL. Keep the session format
+      // across worker restarts without guessing between competing labels.
+      if (!Array.isArray(suggestions) || suggestions.length !== 1) continue;
+      const [suggestion] = suggestions;
+      if (!isLiveSuggestion(suggestion, now) || suggestion.kind !== "context" ||
+          typeof suggestion.id !== "string" || !suggestion.id) continue;
+      const safe = attachmentApi.normalizeSuggestionMessage({
+        filename: suggestion.filename,
+        originalFilename: suggestion.originalFilename,
+        type: attachmentApi.ATTACHMENT_SUGGESTION_MESSAGE_TYPE,
+        url
+      });
+      if (!safe || safe.url !== url) continue;
+      normalized[url] = [{
+        expiresAt: suggestion.expiresAt,
+        filename: safe.filename,
+        originalFilename: safe.originalFilename,
+        id: suggestion.id,
+        kind: suggestion.kind
+      }];
     }
     return normalized;
   }
@@ -223,16 +210,11 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
 
     const determiningRevision = permissionRevision;
     mutatePendingSuggestions((suggestions) => {
-      const pending = suggestions[attachmentUrl.href] || [];
-      const suggestion = pending.shift() || null;
-      if (pending.length) {
-        suggestions[attachmentUrl.href] = pending;
-      } else {
-        delete suggestions[attachmentUrl.href];
-      }
+      const suggestion = suggestions[attachmentUrl.href]?.[0];
+      delete suggestions[attachmentUrl.href];
       return suggestion;
     }, (succeeded, suggestion) => {
-      if (!succeeded || !suggestion || determiningRevision !== permissionRevision) {
+      if (!succeeded || !isLiveSuggestion(suggestion) || determiningRevision !== permissionRevision) {
         suggest();
         return;
       }
@@ -286,7 +268,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   function rememberSuggestion(request, sendResponse, requestRevision) {
     const contextSuggestion = nextSuggestion(request, "context");
     mutatePendingSuggestions((suggestions) => {
-      if (!ensureFilenameListener()) return false;
+      if (!isLiveSuggestion(contextSuggestion) || !ensureFilenameListener()) return false;
       suggestions[request.url] = [contextSuggestion];
       return true;
     }, (succeeded, stored, permissionRequired) => {
@@ -294,7 +276,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
         sendResponse({ ok: false, permissionRequired: true });
         return;
       }
-      if (stored && requestRevision !== permissionRevision) {
+      if (stored && (requestRevision !== permissionRevision || !isLiveSuggestion(contextSuggestion))) {
         removeSuggestion(request.url, contextSuggestion.id, () => {
           sendResponse({ ok: false });
         });
@@ -306,13 +288,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
 
   function removeSuggestion(url, suggestionId, callback = () => {}) {
     mutatePendingSuggestions((suggestions) => {
-      const remaining = (suggestions[url] || [])
-        .filter((suggestion) => suggestion.id !== suggestionId);
-      if (remaining.length) {
-        suggestions[url] = remaining;
-      } else {
-        delete suggestions[url];
-      }
+      if (suggestions[url]?.[0].id === suggestionId) delete suggestions[url];
       return null;
     }, () => callback());
   }

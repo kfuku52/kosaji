@@ -12,7 +12,7 @@ Kosaji uses this information only to provide its visible GitHub workflow feature
 - The order, button labels, and comment text of user-configured Quick Replies.
 - The selected Comment AI CLI and each CLI’s model preference, saved in Chrome local storage.
 - Whether optional Unicode attachment filename preservation is enabled. This setting is kept locally because it is tied to a browser permission.
-- For a matching user action, a GitHub attachment URL and its displayed filename are eligible for matching for one minute so a download or **Save Link As** action can retain the name across a service-worker restart. Expired entries are ignored and removed on the next service-worker read or wake; Chrome also clears this in-memory session storage when the browser session ends.
+- Opening the context menu on a matching attachment makes its URL and displayed filename available for **Save Link As** for one minute. The newest name for that URL can be used once, even if the service worker restarts. Direct clicks pass the name to Chrome with the download. Expired entries are ignored and removed on the next service-worker read or wake. Chrome also clears this in-memory session storage when the browser session ends.
 
 ## Data Handling
 
@@ -44,4 +44,4 @@ Remove Kosaji from `chrome://extensions` to stop it from running. Remove the ext
 
 For questions, use GitHub Issues. See the security policy in the repository for sensitive reports.
 
-Last updated: November 17, 2026.
+Last updated: December 26, 2026.
