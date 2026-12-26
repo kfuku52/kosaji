@@ -29,6 +29,14 @@ test("locates one anchor with Google Docs UTF-16 indices", () => {
   assert.deepEqual(result, { tabId: "t.0", startIndex: 3, endIndex: 3 + anchor.length });
 });
 
+test("anchor lookup never selects half of a UTF-16 pair", () => {
+  const document = documentWith("A🧪B\n");
+  for (const half of "🧪".split("")) {
+    assert.throws(() => locateUniqueText(document, half), { code: "INVALID_ANCHOR" });
+  }
+  assert.deepEqual(locateUniqueText(document, "🧪"), { tabId: "t.0", startIndex: 2, endIndex: 4 });
+});
+
 test("rejects missing and duplicate anchors", () => {
   assert.throws(() => locateUniqueText(documentWith("none\n"), "anchor"), { code: "ANCHOR_EXPIRED" });
   assert.throws(() => locateUniqueText(documentWith("anchor anchor\n"), "anchor"), { code: "ANCHOR_EXPIRED" });

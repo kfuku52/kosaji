@@ -24,7 +24,8 @@ test("accepts exact Zotero identity and citation options", () => {
 test("accepts exact single-paragraph replacement text and rejects unsafe markers", () => {
   const marker = "[Zotero: Fixture 2006, key HVG8QRU8]";
   assert.equal(anchorText(marker), marker);
-  for (const invalid of ["", "   ", "line\nbreak", "tab\tcharacter", "nul\u0000character", "x".repeat(1025), 42]) {
+  assert.equal(anchorText("引用🧪"), "引用🧪");
+  for (const invalid of ["", "   ", "line\nbreak", "tab\tcharacter", "nul\u0000character", "\ud83e", "\uddea", "x".repeat(1025), 42]) {
     assert.throws(() => anchorText(invalid), { code: "INVALID_ANCHOR_TEXT" });
   }
 });

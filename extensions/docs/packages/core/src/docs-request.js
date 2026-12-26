@@ -14,7 +14,7 @@
  * @typedef {{deleteContentRange: {range: DocsRange}} | {insertText: {location: {index: number, tabId?: string, segmentId?: string}, text: string}} | {updateTextStyle: {range: DocsRange, textStyle: DocsTextStyle, fields: string}} | {createNamedRange: {name: string, range: DocsRange}}} DocsWriteRequest
  */
 import { invariant } from "./errors.js";
-import { validateDocsInsertText } from "./validate.js";
+import { isUnicodeText, validateDocsInsertText } from "./validate.js";
 
 /** @type {Array<keyof DocsTextStyle>} */
 const PRESERVED_LINK_STYLE_FIELDS = [
@@ -62,7 +62,7 @@ export function locateUniqueText(document, needle, requestedTabId) {
 
 /** @param {DocsDocument} document @param {string} needle @param {string} [requestedTabId] */
 export function findTextRanges(document, needle, requestedTabId) {
-  invariant(typeof needle === "string" && needle.length > 0, "INVALID_ANCHOR", "A cursor anchor is required.");
+  invariant(isUnicodeText(needle) && needle.length > 0, "INVALID_ANCHOR", "A valid cursor anchor is required.");
   /** @type {DocsRange[]} */
   const matches = [];
   if (Array.isArray(document.tabs)) {

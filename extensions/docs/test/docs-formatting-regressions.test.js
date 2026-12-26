@@ -227,6 +227,18 @@ test("Docs-stripped text is refused before active-field or rich-text ranges are 
   }
 });
 
+test("Docs rejects lone surrogates and rich text that splits a character across styles", () => {
+  const field = fixtureField();
+  for (const text of ["A\ud83e", "\uddeaB"]) {
+    assert.throws(() => fixtureField(text), { code: "INVALID_RENDERING" });
+    assert.throws(() => buildActiveFieldBatch(field.range, { ...field, renderedText: text }), { code: "INVALID_RENDERING" });
+  }
+  for (const html of ["<b>\ud83e</b>\uddea", "<i>A&#xD800;B</i>", "&#55358;<u>&#56810;</u>"]) {
+    assert.throws(() => buildReplaceFieldTextRequests(field, html), { code: "INVALID_FIELD_TEXT" });
+    assert.throws(() => buildInsertRichTextRequests(field.range, html), { code: "INVALID_FIELD_TEXT" });
+  }
+});
+
 test("HTML carriage returns and uppercase hexadecimal entities retain correct UTF-16 styles", () => {
   const rich = parseSafeHtml("A\r\n<i>&#X1F9EA;\rB</i>");
   assert.equal(rich.text, "A\n🧪\nB");

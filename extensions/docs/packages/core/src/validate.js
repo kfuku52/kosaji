@@ -7,8 +7,15 @@ const TAB_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,256}$/;
 const STYLE_ID = /^https?:\/\/www\.zotero\.org\/styles\/([A-Za-z0-9._-]+)$/;
 
+/** @param {unknown} value @returns {value is string} */
+export function isUnicodeText(value) {
+  // Unicode mode treats valid UTF-16 pairs as one code point.
+  return typeof value === "string" && !/[\ud800-\udfff]/u.test(value);
+}
+
 /** @param {string} text @param {string} code */
 export function validateDocsInsertText(text, code) {
+  invariant(isUnicodeText(text), code, "Text contains an incomplete Unicode character.");
   invariant(!/[\u0000-\u0008\u000c-\u001f\ue000-\uf8ff]/.test(text), code,
     "Text contains characters that Google Docs would remove.");
   return text;
@@ -84,7 +91,7 @@ export function documentTabId(value) {
 
 export function anchorText(value) {
   invariant(
-    typeof value === "string"
+    isUnicodeText(value)
       && value.length > 0 && value.length <= 1024
       && value.trim().length > 0
       && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(value),

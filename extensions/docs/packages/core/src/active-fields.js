@@ -515,6 +515,8 @@ export function parseSafeHtml(value) {
   const appendText = (raw) => {
     const decoded = decodeEntities(raw).replace(/\r\n?/g, "\n");
     if (!decoded) return;
+    // Check each run before joining, so a style boundary cannot split a pair.
+    validateDocsInsertText(decoded, "INVALID_FIELD_TEXT");
     const style = mergedStyle(stack);
     const start = position;
     text.push(decoded);
@@ -562,7 +564,6 @@ export function parseSafeHtml(value) {
   const rawText = text.join("");
   // Clip styling to the actual UTF-16 output, retaining intentional <br> runs.
   const end = Math.max(rawText.replace(/\n+$/, "").length, lastExplicitBreak);
-  validateDocsInsertText(rawText.slice(0, end), "INVALID_FIELD_TEXT");
   return {
     text: rawText.slice(0, end),
     runs: mergeRuns(runs.map(run => ({ ...run, end: Math.min(run.end, end) }))
@@ -911,11 +912,6 @@ function decodeEntities(value) {
 }
 
 function safeCodePoint(value, fallback) {
-  try {
-    return Number.isInteger(value) && value >= 0 && value <= 0x10ffff
-      ? String.fromCodePoint(value)
-      : fallback;
-  } catch {
-    return fallback;
-  }
+  invariant(value < 0xd800 || value > 0xdfff, "INVALID_FIELD_TEXT", "Invalid Unicode character reference.");
+  return Number.isInteger(value) && value >= 0 && value <= 0x10ffff ? String.fromCodePoint(value) : fallback;
 }
