@@ -11,6 +11,11 @@ keeps document changes tied to a response that can report their outcome.
 The request ID identifies the response. For a document write, supply a
 separate `idempotencyKey` in the tool arguments for recovery.
 
+Send one UTF-8 JSON object per line, up to 1 MiB excluding the LF or CRLF
+terminator. The MCP server rejects malformed UTF-8 or JSON without forwarding
+that line. It accepts the next line after a parse error. An oversized line
+ends the input stream.
+
 Each local socket message is a UTF-8 JSON line of at most 1 MiB before
 the newline. A character may span packets. Invalid UTF-8, malformed JSON
 or an oversized line closes the connection before that message or any later

@@ -196,6 +196,42 @@ test("rejects an oversized unterminated JSON-RPC request with bounded memory", a
   assert.equal(response.error.message, "Request too large");
 });
 
+test("MCP rejects damaged UTF-8 before dispatch and recovers at the next line", async t => {
+  const adapter = syntheticBridge(t, "return { ok: true };");
+  const call = anchorText => JSON.stringify({
+    jsonrpc: "2.0", id: "入稿", method: "tools/call", params: {
+      name: "kosaji_docs_insert_bibliography", arguments: {
+        documentId: "FixtureDocumentId", idempotencyKey: "synthetic-input-test", anchorText,
+      },
+    },
+  });
+  const [start, end] = call("INSERT").split("INSERT");
+  const valid = call("文献 📚");
+  const result = await adapter.run(Buffer.concat([
+    Buffer.from(start), Buffer.from([0xc3]), Buffer.from(end + "\r\n"),
+    Buffer.from(start), Buffer.from([0xed, 0xa0, 0x80]), Buffer.from(end + "\n"),
+    Buffer.from(valid + "\n"), Buffer.from([0xf0, 0x9f]),
+  ]));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  const replies = result.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(replies.length, 4);
+  assert.equal(replies.filter(reply => reply.error?.code === -32700 && reply.id === null).length, 3);
+  assert.equal(replies.find(reply => reply.id === "入稿").result.structuredContent.ok, true);
+  assert.deepEqual(adapter.calls(), [{ method: "insertBibliography", params: JSON.parse(valid).params.arguments }]);
+});
+
+test("MCP input limits count original UTF-8 bytes across chunks and CRLF boundaries", async () => {
+  const ping = JSON.stringify({ jsonrpc: "2.0", id: "文献📚", method: "ping" });
+  const line = " ".repeat(1024 * 1024 - Buffer.byteLength(ping)) + ping;
+  const result = await runServer(line + "\r\n" + ping);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split("\n").map(JSON.parse).map(reply => reply.id), ["文献📚", "文献📚"]);
+  const oversized = await runServer(line + " \n");
+  assert.equal(oversized.status, 1);
+  assert.equal(JSON.parse(oversized.stdout).error.message, "Request too large");
+});
+
 test("invalid envelopes and JSON do not terminate the stream before a valid ping", async () => {
   const invalid = [
     null, [], 3, "request", {},

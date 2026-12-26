@@ -5,6 +5,7 @@ import { isUnicodeText } from "../../core/src/validate.js";
 import { PRODUCT_VERSION } from "../../core/src/version.js";
 
 const MAX_INPUT_BYTES = 1024 * 1024;
+const decoder = new TextDecoder("utf-8", { fatal: true });
 const SUPPORTED_VERSIONS = new Set(["2026-07-28", "2025-11-25"]);
 const TOOLS = {
   requestStatus: {
@@ -137,46 +138,46 @@ const methodsByName = new Map(Object.entries(TOOLS).map(([method, tool]) => [too
 await readRequests();
 
 async function readRequests() {
-  process.stdin.setEncoding("utf8");
-  let buffer = "";
+  // Frame bytes first. Node's UTF-8 stream mode would silently replace corrupt
+  // characters in an exact marker, item option or document identifier.
+  const buffer = Buffer.alloc(MAX_INPUT_BYTES + 1); // Optional CR before LF.
+  let length = 0;
   // MCP may pipeline a status request while a long Zotero call is pending.
   // Bound concurrent JSON-RPC work; the bridge still serializes mutations.
   const inFlight = new Set();
   for await (const chunk of process.stdin) {
-    buffer += chunk;
-    while (true) {
-      const newline = buffer.indexOf("\n");
-      if (newline === -1) break;
-      const line = buffer.slice(0, newline).replace(/\r$/, "");
-      buffer = buffer.slice(newline + 1);
-      if (Buffer.byteLength(line) > MAX_INPUT_BYTES) {
-        write(errorResponse(null, -32700, "Request too large"));
-        process.exitCode = 1;
-        return;
-      }
-      const pending = processLine(line);
+    let offset = 0;
+    while (offset < chunk.length) {
+      const newline = chunk.indexOf(0x0a, offset);
+      const end = newline < 0 ? chunk.length : newline;
+      if (length + end - offset > buffer.length) return tooLarge();
+      length += chunk.copy(buffer, length, offset, end);
+      if (length > MAX_INPUT_BYTES && buffer[length - 1] !== 0x0d) return tooLarge();
+      if (newline < 0) break;
+      if (buffer[length - 1] === 0x0d) length--;
+      const pending = processLine(buffer.subarray(0, length));
+      length = 0;
+      offset = newline + 1;
       inFlight.add(pending);
       void pending.finally(() => inFlight.delete(pending));
       if (inFlight.size >= 32) await Promise.race(inFlight);
     }
-    if (Buffer.byteLength(buffer) > MAX_INPUT_BYTES) {
-      write(errorResponse(null, -32700, "Request too large"));
-      process.exitCode = 1;
-      return;
-    }
   }
-  if (buffer.length > 0) {
-    const pending = processLine(buffer);
-    inFlight.add(pending);
-    void pending.finally(() => inFlight.delete(pending));
-  }
+  if (length > MAX_INPUT_BYTES) return tooLarge();
+  if (length) await processLine(buffer.subarray(0, length));
   await Promise.allSettled(inFlight);
+
+  function tooLarge() {
+    write(errorResponse(null, -32700, "Request too large"));
+    process.exitCode = 1;
+  }
 }
 
-async function processLine(line) {
-  if (!line.trim()) return;
+async function processLine(bytes) {
   let request;
   try {
+    const line = decoder.decode(bytes);
+    if (!line.trim()) return;
     request = JSON.parse(line);
   } catch {
     write(errorResponse(null, -32700, "Parse error"));
