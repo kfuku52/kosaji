@@ -221,6 +221,47 @@ test("large histories stop before reading later comments while the UTF-8 byte li
   }
 });
 
+test("Comment AI rejects invalid Unicode without damaging emoji or non-Latin text", async () => {
+  for (const body of ["broken \ud800", "\udfff low", "\ud800\ud800"]) {
+    assert.equal(api.validate({ ...request, body }), "too_large");
+    assert.equal(api.validOutput("draft", body), false);
+    assert.equal(api.validOutput("title", body), false);
+  }
+  assert.equal(api.validate({ ...request, body: "日本語と😀" }), "");
+  assert.equal(api.validOutput("title", "🐈 更新"), true);
+  const input = new PassThrough(), output = new PassThrough();
+  const config = { extensionIds: [extensionId], executables: { codex: "/nonexistent/cli" } };
+  host.serve(input, output, config, origin + "/");
+  const bytes = host.frame({ ...request, body: "broken bytes" });
+  bytes[bytes.indexOf("broken")] = 0xff;
+  const received = once(output, "data");
+  input.write(bytes);
+  const result = JSON.parse((await received)[0].subarray(4));
+  assert.deepEqual(result, { version: 1, ok: false, error: "invalid_request" });
+  input.end();
+});
+
+test("closed Comment AI streams stop accepting frames and tolerate a broken output pipe", async () => {
+  for (const [side, event] of [["input", "end"], ["input", "close"], ["input", "error"],
+    ["output", "error"], ["output", "close"], ["output", "finish"]]) {
+    const input = new PassThrough(), output = new PassThrough();
+    let lookups = 0;
+    const config = { extensionIds: [extensionId], get executables() { lookups++; return { codex: "/nonexistent/cli" }; } };
+    host.serve(input, output, config, origin + "/");
+    const bytes = host.frame(status);
+    input.emit("data", bytes.subarray(0, 6));
+    (side === "input" ? input : output).emit(event, new Error("closed"));
+    input.emit("data", bytes.subarray(6));
+    await new Promise(setImmediate);
+    assert.equal(lookups, 0, side + " " + event);
+    assert.equal(output.readableLength, 0);
+  }
+  const input = new PassThrough(), output = new PassThrough();
+  output.write = () => { throw new Error("closed pipe"); };
+  host.serve(input, output, { extensionIds: [extensionId] }, origin + "/");
+  assert.doesNotThrow(() => input.write(Buffer.alloc(4)));
+});
+
 test("native transport accepts a registered origin and an incremental frame", async () => {
   const input = new PassThrough();
   const output = new PassThrough();
@@ -250,13 +291,13 @@ function port(sender) {
   };
 }
 
-function worker({ provider = "codex", granted = true, model } = {}) {
-  const hooks = { onConnect: event(), onRemoved: event() };
+function worker({ provider = "codex", granted = true, model, now = Date.now } = {}) {
+  const hooks = { onConnect: event(), onRemoved: event(), onChanged: event() };
   const native = [];
   let removed;
   const chrome = {
     permissions: { onRemoved: hooks.onRemoved, contains: async () => granted },
-    storage: { local: { get: async () => ({ [api.KEY]: provider, [api.MODEL_KEYS[provider]]: model }), remove: async key => { removed = key; } } },
+    storage: { onChanged: hooks.onChanged, local: { get: async () => ({ [api.KEY]: provider, [api.MODEL_KEYS[provider]]: model }), remove: async key => { removed = key; } } },
     runtime: {
       id: extensionId, getURL: file => `${origin}/${file}`, onConnect: hooks.onConnect,
       connectNative(hostName) {
@@ -269,7 +310,7 @@ function worker({ provider = "codex", granted = true, model } = {}) {
   };
   const timers = new Set();
   const context = vm.createContext({
-    chrome, URL, TextEncoder,
+    chrome, URL, TextEncoder, Date: { now },
     setTimeout: callback => (timers.add(callback), callback), clearTimeout: callback => timers.delete(callback)
   });
   runSource("src/comment-ai/shared.js", context);
@@ -284,6 +325,54 @@ function worker({ provider = "codex", granted = true, model } = {}) {
   };
 }
 
+test("stalled Comment AI settings and permission reads time out and release the tab for retry", async () => {
+  for (const stage of ["settings", "permission", "status"]) {
+    const instance = worker();
+    const local = instance.chrome.storage.local;
+    const permissions = instance.chrome.permissions;
+    const read = local.get, contains = permissions.contains;
+    let complete;
+    const stall = () => new Promise(resolve => { complete = resolve; });
+    if (stage === "settings") local.get = stall;
+    else permissions.contains = stall;
+    const connection = instance.connect(stage === "status" ? options : issuer);
+    const pending = connection.onMessage.send(stage === "status" ? status : request);
+    await new Promise(setImmediate);
+    assert.equal(instance.timers.size, 1, stage);
+    [...instance.timers][0]();
+    assert.equal(connection.messages[0].error, "timeout");
+    assert.equal(connection.disconnected, true);
+    local.get = read;
+    permissions.contains = contains;
+    const retry = instance.connect();
+    await retry.onMessage.send(request);
+    assert.equal(instance.native.length, 1);
+    complete(stage === "settings" ? await read() : true);
+    await pending;
+    assert.equal(instance.native.length, 1);
+    assert.equal(connection.messages.length, 1);
+    retry.onDisconnect.send();
+    assert.equal(instance.timers.size, 0);
+  }
+});
+
+test("late Comment AI callbacks after sleep cannot start a job or publish an overdue proposal", async () => {
+  let now = 0;
+  const instance = worker({ now: () => now });
+  const connection = instance.connect();
+  const pending = connection.onMessage.send(request);
+  now += 60000;
+  await pending;
+  assert.equal(connection.messages[0].error, "timeout");
+  assert.equal(instance.native.length, 0);
+  const retry = instance.connect();
+  await retry.onMessage.send(request);
+  now += 200000;
+  instance.native[0].onMessage.send({ version: 1, ok: true, body: "Overdue" });
+  assert.equal(retry.messages[0].error, "timeout");
+  assert.equal(instance.timers.size, 0);
+});
+
 test("the worker restricts sends by frame, origin, operation, permission and selected provider", async () => {
   const instance = worker();
   for (const sender of [null, { ...issuer, frameId: 1 }, { ...issuer, url: "https://example.test/owner/repo/issues/12" },
@@ -295,7 +384,7 @@ test("the worker restricts sends by frame, origin, operation, permission and sel
     await connection.onMessage.send(value);
     assert.equal(connection.messages[0].error, "invalid_request");
   }
-  for (const instance of [worker({ provider: "claude" }), worker({ granted: false })]) {
+  for (const instance of [worker({ provider: "claude" }), worker({ granted: false }), worker({ granted: "false" })]) {
     const connection = instance.connect();
     await connection.onMessage.send(request);
     assert.equal(connection.messages[0].error, "connect_required");
@@ -381,6 +470,29 @@ test("the worker supplies the saved CLI model and flags an outdated helper", asy
   assert.equal(connection.messages[0].error, "helper_update_required");
 });
 
+test("Comment AI rejects conflicting helper results without forwarding diagnostics to Issue pages", async () => {
+  const instance = worker();
+  for (const result of [
+    { ok: true, body: "Output", error: "cli_failed" },
+    { ok: false, body: "private output", error: "timeout" },
+    { ok: false, error: "private CLI diagnostic" },
+    { ok: false, error: ["timeout"] },
+    { ok: "true", body: "Output" }
+  ]) {
+    const connection = instance.connect();
+    await connection.onMessage.send(request);
+    instance.native.at(-1).onMessage.send({ version: 1, ...result });
+    assert.deepEqual({ ...connection.messages[0] }, { ok: false, error: "invalid_output" });
+  }
+  for (const properties of [{ body: "unexpected" }, { error: "cli_missing" }]) {
+    const connection = instance.connect(options);
+    await connection.onMessage.send(status);
+    instance.native.at(-1).onMessage.send({ version: 1, ok: true, ...properties });
+    assert.deepEqual({ ...connection.messages[0] }, { ok: false, error: "invalid_output" });
+  }
+  assert.equal(instance.timers.size, 0);
+});
+
 test("native responses, timeout, disconnected ports and permission revocation settle the right job", async () => {
   const instance = worker();
   const connection = instance.connect();
@@ -428,11 +540,62 @@ test("native responses, timeout, disconnected ports and permission revocation se
   assert.equal(instance.removed(), api.KEY);
 });
 
+test("revoking native messaging cancels pending and running CLI checks without occupying draft slots", async () => {
+  const instance = worker();
+  const check = instance.connect(options);
+  await check.onMessage.send(status);
+  const pending = instance.connect(options);
+  const waiting = pending.onMessage.send(status);
+  const draftJob = instance.connect();
+  await draftJob.onMessage.send(request);
+  assert.equal(instance.native.length, 3);
+  instance.hooks.onRemoved.send({ permissions: ["nativeMessaging"] });
+  await waiting;
+  for (const connection of [check, pending, draftJob]) {
+    assert.equal(connection.messages[0].error, "connect_required");
+    assert.equal(connection.disconnected, true);
+  }
+  assert.ok(instance.native.every(connection => connection.disconnected));
+  instance.native[0].onMessage.send({ version: 1, ok: true });
+  assert.equal(check.messages.length, 1);
+  assert.equal(instance.timers.size, 0);
+
+  const late = instance.connect(options);
+  const read = late.onMessage.send(status);
+  instance.hooks.onRemoved.send({ permissions: ["nativeMessaging"] });
+  await read;
+  assert.equal(late.messages[0].error, "connect_required");
+  assert.equal(instance.native.length, 3);
+});
+
+test("removing or switching the local CLI cancels running jobs and pending reads even if permission remains", async () => {
+  const instance = worker();
+  const running = instance.connect();
+  await running.onMessage.send(request);
+  instance.hooks.onChanged.send({ [api.KEY]: {} }, "sync");
+  instance.hooks.onChanged.send({ [api.MODEL_KEYS.codex]: {} }, "local");
+  instance.hooks.onChanged.send({ [api.KEY]: { newValue: "codex" } }, "local");
+  assert.equal(running.messages.length, 0);
+  instance.hooks.onChanged.send({ [api.KEY]: { oldValue: "codex" } }, "local");
+  assert.equal(running.messages[0].error, "connect_required");
+  assert.equal(instance.native[0].disconnected, true);
+  assert.equal(instance.timers.size, 0);
+
+  const pending = instance.connect();
+  const read = pending.onMessage.send(request);
+  instance.hooks.onChanged.send({ [api.KEY]: { newValue: "claude" } }, "local");
+  await read;
+  assert.equal(pending.messages[0].error, "connect_required");
+  assert.equal(instance.native.length, 1);
+});
+
 test("a port disappearing while the result is posted releases its native job", async () => {
   const instance = worker();
   const connection = instance.connect();
   await connection.onMessage.send(request);
   connection.postMessage = () => { throw new Error("disconnected port"); };
+  connection.disconnect = () => { throw new Error("closed tab"); };
+  instance.native[0].disconnect = function () { this.disconnected = true; throw new Error("closed helper"); };
   instance.native[0].onMessage.send({ version: 1, ok: true, body: "Add `mode`, please." });
   assert.equal(instance.native[0].disconnected, true);
   assert.equal(instance.timers.size, 0);
@@ -441,6 +604,12 @@ test("a port disappearing while the result is posted releases its native job", a
   await retry.onMessage.send(request);
   assert.equal(instance.native.length, 2);
   retry.onDisconnect.send();
+
+  const abandoned = instance.connect();
+  abandoned.onDisconnect.send();
+  await abandoned.onMessage.send(request);
+  assert.equal(instance.native.length, 2);
+  assert.equal(instance.timers.size, 0);
 
   delete instance.chrome.runtime.connectNative;
   const setup = instance.connect(options);
@@ -495,19 +664,57 @@ test("Comment AI error guidance uses the CLI from the failed request", () => {
   assert.equal(client.errorText("not_authenticated"), "comment_ai_not_authenticated");
 });
 
-test("Comment AI options save only a connected provider and revoke the optional permission", async () => {
-  const nodes = Object.fromEntries(["provider", "connect", "disconnect", "settings-status", "install-command", "model-form", "model", "model-save", "model-status"].map(name =>
+function optionControls() {
+  return Object.fromEntries(["provider", "connect", "disconnect", "retry", "settings-status", "install-command", "model-form", "model", "model-save", "model-reload", "model-status"].map(name =>
     [`comment-ai-${name}`, { value: "codex", addEventListener(type, listener) { this[type] = listener; }, setAttribute(name, value) { this[name] = value; } }]));
+}
+
+test("Comment AI settings retry failed reads before enabling changes or using defaults", async () => {
+  const nodes = optionControls();
+  const stored = { [api.KEY]: "claude", [api.MODEL_KEYS.claude]: "sonnet" };
+  let reads = 0, writes = 0;
+  const chrome = {
+    runtime: { id: extensionId }, i18n: { getMessage: key => key },
+    permissions: { contains: async () => reads === 2 ? undefined : true },
+    storage: { local: {
+      get: async () => { if (++reads === 1) throw new Error("private detail"); return stored; },
+      set: async () => { writes++; }
+    } }
+  };
+  const context = clientContext(chrome);
+  context.document = { getElementById: id => nodes[id] };
+  runSource("src/comment-ai/options.js", context);
+  await new Promise(setImmediate);
+  const retry = nodes["comment-ai-retry"];
+  for (const attempt of [1, 2]) {
+    assert.equal(reads, attempt);
+    assert.equal(nodes["comment-ai-settings-status"].textContent, "comment_ai_settings_load_failed");
+    assert.equal(retry.hidden, false);
+    for (const id of ["provider", "model", "model-save", "connect", "disconnect"]) {
+      assert.equal(nodes["comment-ai-" + id].disabled, true);
+    }
+    await nodes["comment-ai-model-form"].submit({ preventDefault() {} });
+    assert.equal(writes, 0);
+    await retry.click();
+  }
+  assert.equal(retry.hidden, true);
+  assert.equal(nodes["comment-ai-model-save"].disabled, false);
+  assert.equal(nodes["comment-ai-provider"].value, "claude");
+  assert.equal(nodes["comment-ai-model"].value, "sonnet");
+  assert.equal(nodes["comment-ai-settings-status"].textContent, "comment_ai_connected");
+});
+
+test("Comment AI options save only a connected provider and revoke the optional permission", async () => {
+  const nodes = optionControls();
   const transport = port();
   const stored = {};
   let granted = false;
   let installs = false;
-  let revoked = false;
   let writeFails = false;
   transport.postMessage = () => transport.onMessage.send(installs ? { ok: true } : { ok: false, error: "host_not_found" });
   const chrome = {
     runtime: { id: extensionId, connect: () => transport }, i18n: { getMessage: key => key },
-    permissions: { contains: async () => granted, request: async () => granted, remove: async () => { revoked = true; } },
+    permissions: { contains: async () => granted, request: async () => granted, remove: async () => false },
     storage: { local: { get: async () => ({ ...stored }), set: async value => {
       if (writeFails) throw new Error("not written");
       Object.assign(stored, value);
@@ -522,6 +729,52 @@ test("Comment AI options save only a connected provider and revoke the optional 
   const saveModel = () => nodes["comment-ai-model-form"].submit({ preventDefault() {} });
   const select = value => { selected.value = value; selected.change(); };
   assert.equal(modelInput.value, "");
+  const reload = nodes["comment-ai-model-reload"];
+  const key = api.MODEL_KEYS.codex;
+  edit("draft-model");
+  stored[key] = "other-tab";
+  await saveModel();
+  assert.equal(stored[key], "other-tab");
+  assert.equal(modelInput.value, "draft-model");
+  assert.equal(modelStatus.textContent, "comment_ai_model_conflict");
+  assert.equal(reload.hidden, false);
+  select("claude");
+  assert.equal(reload.hidden, true);
+  edit("keep-this-draft");
+  select("codex");
+  assert.equal(modelInput.value, "draft-model");
+  assert.equal(modelStatus.textContent, "comment_ai_model_conflict");
+  stored[key] = "newer";
+  await saveModel();
+  assert.equal(stored[key], "newer");
+  await saveModel();
+  assert.equal(stored[key], "draft-model");
+  assert.equal(reload.hidden, true);
+  stored[key] = "";
+  edit("unsaved");
+  await saveModel();
+  assert.equal(reload.hidden, false);
+  stored[key] = "latest";
+  const read = chrome.storage.local.get;
+  chrome.storage.local.get = async () => null;
+  await reload.click();
+  assert.equal(modelStatus.textContent, "comment_ai_model_reload_failed");
+  assert.equal(modelInput.value, "unsaved");
+  assert.equal(reload.disabled, false);
+  chrome.storage.local.get = read;
+  await reload.click();
+  assert.equal(modelInput.value, "latest");
+  assert.equal(reload.hidden, true);
+  select("claude");
+  assert.equal(modelInput.value, "keep-this-draft");
+  edit("");
+  select("codex");
+  chrome.storage.local.get = async () => { throw new Error("storage unavailable"); };
+  edit("do-not-save");
+  await saveModel();
+  assert.equal(stored[key], "latest");
+  assert.equal(modelStatus.textContent, "comment_ai_model_save_failed");
+  chrome.storage.local.get = read;
   edit(" gpt-6.1-sol ");
   await saveModel();
   assert.equal(stored[api.MODEL_KEYS.codex], "gpt-6.1-sol");
@@ -558,6 +811,17 @@ test("Comment AI options save only a connected provider and revoke the optional 
   assert.equal(nodes["comment-ai-disconnect"].disabled, false);
 
   installs = true;
+  const probe = transport.postMessage;
+  transport.postMessage = () => {
+    granted = false;
+    transport.onMessage.send({ ok: true });
+  };
+  await nodes["comment-ai-connect"].click();
+  assert.equal(nodes["comment-ai-settings-status"].textContent, "comment_ai_permission_denied");
+  assert.equal(stored[api.KEY], undefined);
+  assert.equal(nodes["comment-ai-disconnect"].disabled, true);
+  granted = true;
+  transport.postMessage = probe;
   await nodes["comment-ai-connect"].click();
   assert.equal(stored[api.KEY], "codex");
   installs = false;
@@ -566,8 +830,33 @@ test("Comment AI options save only a connected provider and revoke the optional 
   assert.equal(nodes["comment-ai-provider"].value, "codex");
   assert.equal(stored[api.KEY], "codex");
   assert.match(nodes["comment-ai-install-command"].textContent, /^npm --prefix "\/path\/to\/kosaji\/extensions\/github" run comment-ai:install-host -- [a-p]{32}$/);
-  await nodes["comment-ai-disconnect"].click();
-  assert.equal(revoked, true);
+  const disconnect = nodes["comment-ai-disconnect"];
+  const status = nodes["comment-ai-settings-status"];
+  const remove = chrome.storage.local.remove;
+  chrome.storage.local.remove = async () => { throw new Error("unavailable"); };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_disconnect_failed");
+  assert.equal(stored[api.KEY], "codex");
+  assert.equal(disconnect.disabled, false);
+  chrome.storage.local.remove = remove;
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_permission_remaining");
+  assert.equal(disconnect.disabled, false);
   assert.equal(stored[api.KEY], undefined);
+  chrome.permissions.remove = async () => { throw new Error("cannot remove"); };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_permission_remaining");
+  assert.equal(disconnect.disabled, false);
+  const contains = chrome.permissions.contains;
+  chrome.permissions.contains = async () => { throw new Error("unknown"); };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_permission_remaining");
+  assert.equal(disconnect.disabled, false);
+  chrome.permissions.contains = contains;
+  chrome.permissions.remove = async () => { granted = false; return true; };
+  await disconnect.click();
+  assert.equal(status.textContent, "comment_ai_disconnected");
+  assert.equal(disconnect.disabled, true);
+  assert.equal(granted, false);
   assert.equal(stored[api.MODEL_KEYS.codex], "gpt-6.1-sol");
 });

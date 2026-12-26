@@ -40,6 +40,11 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+#comment-ai-model-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 select,
 #comment-ai-model,
 .number-control input,

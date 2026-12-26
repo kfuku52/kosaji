@@ -24,6 +24,7 @@ let choicePageOpening = null;
 let lastChoicePageOpenedAt = 0;
 let lastChoicePageId = null;
 const recentManualLaunches = new Map();
+const pendingLaunchStops = new Set();
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   runSerialized(() => {
@@ -49,12 +50,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "sync" && changes[Settings.STORAGE_KEY]) {
-    runSerialized(() => refreshSchedule(false)).catch(() => undefined);
+    const settings = changes[Settings.STORAGE_KEY].newValue;
+    runSerialized(() => refreshSchedule(false), launchStop({ type: "kosaji.updateSettings", settings }))
+      .catch(() => undefined);
   }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  runSerialized(() => routeMessage(message))
+  runSerialized(() => routeMessage(message), launchStop(message))
     .then((result) => sendResponse({ ok: true, ...result }))
     .catch((error) => sendResponse(failure(error)));
   return true;
@@ -72,15 +75,39 @@ chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) =
   }
   if (buttonIndex === 0) {
     runSerialized(() => openChoicePage(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
-  } else {
+  } else if (buttonIndex === 1) {
     runSerialized(() => skipPendingChoice(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
   }
 });
 
 runSerialized(initialize).catch(() => undefined);
 
-function runSerialized(task) {
-  const operation = operationQueue.then(task, task);
+function launchStop(request) {
+  if (request?.type === "kosaji.disconnect" || request?.type === "kosaji.pauseToday"
+    || request?.type === "kosaji.skipOnce") return request;
+  if (request?.type === "kosaji.updateSettings"
+    && (request.settings?.meetingLaunchEnabled === false || Settings.isPaused(request.settings))) return request;
+  return null;
+}
+
+function automaticLaunchStopped(record) {
+  for (const stop of pendingLaunchStops) {
+    if (stop.type !== "kosaji.skipOnce") return true;
+    if (stop.eventId === record.eventId && Number(stop.startMs) === record.startMs
+      && matchesDisplayedMeeting(record, stop)) return true;
+  }
+  return false;
+}
+
+function runSerialized(task, stop) {
+  // Let in-flight launches see queued stop requests immediately. State writes
+  // still run in order and a failed request cannot block a later launch.
+  if (stop) pendingLaunchStops.add(stop);
+  const run = () => {
+    if (stop) pendingLaunchStops.delete(stop);
+    return task();
+  };
+  const operation = operationQueue.then(run, run);
   operationQueue = operation.catch(() => undefined);
   return operation;
 }
@@ -95,6 +122,7 @@ function emptyState() {
   return {
     connected: false,
     authorizationDisabled: false,
+    disconnectPending: false,
     lastSyncAt: null,
     lastSyncAttemptAt: null,
     lastSyncError: null,
@@ -118,6 +146,7 @@ function normalizeState(value) {
   return {
     connected: Boolean(value.connected),
     authorizationDisabled: Boolean(value.authorizationDisabled),
+    disconnectPending: Boolean(value.authorizationDisabled && value.disconnectPending),
     lastSyncAt: typeof value.lastSyncAt === "string" ? value.lastSyncAt : null,
     lastSyncAttemptAt: typeof value.lastSyncAttemptAt === "string"
       ? value.lastSyncAttemptAt
@@ -156,7 +185,10 @@ function setChoices(state, choices) {
 }
 
 function findChoice(state, id) {
-  return id === undefined ? state.pendingChoice : state.pendingChoices[String(id)] || null;
+  if (!state.connected || state.authorizationDisabled) return null;
+  if (id === undefined) return state.pendingChoice;
+  if (typeof id !== "string" && !Number.isSafeInteger(id)) return null;
+  return Object.hasOwn(state.pendingChoices, id) ? state.pendingChoices[id] : null;
 }
 
 function removeChoice(state, id) {
@@ -188,12 +220,23 @@ function reconcilePendingChoices(state, events, now) {
 }
 
 function failure(error) {
+  const code = typeof error?.code === "string" ? error.code : "UNEXPECTED_ERROR";
+  let text = typeof error?.message === "string" ? error.message : "Kosaji could not complete the request.";
+  if (code === "AUTH_FAILED") {
+    text = message("calendar_connect_failed", "Could not connect to Google Calendar. Check your Google account and try again.");
+  } else if (code === "AUTH_REQUIRED") {
+    text = message("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.");
+  } else if (code === "CALENDAR_ACCESS_DENIED") {
+    text = message("calendar_access_denied", "Google Calendar denied access. Check your permissions and try again.");
+  } else if (code === "CALENDAR_REQUEST_TIMEOUT") {
+    text = message("calendar_request_timeout", "Google Calendar did not respond in time. Try again.");
+  } else if (["CALENDAR_REQUEST_FAILED", "CALENDAR_INVALID_RESPONSE", "CALENDAR_PAGINATION_FAILED"].includes(code)) {
+    text = message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
+  }
   return {
     ok: false,
-    code: error && typeof error.code === "string" ? error.code : "UNEXPECTED_ERROR",
-    message: error && typeof error.message === "string"
-      ? error.message
-      : "Kosaji could not complete the request."
+    code,
+    message: text
   };
 }
 
@@ -253,14 +296,22 @@ async function loadState() {
   const state = normalizeState(await localGet(STATE_KEY));
   const retention = pruneStateForRetention(state, Date.now());
   if (retention.changed) {
-    await localSet(retention.state);
+    await writeRetainedState(retention);
   }
   return retention.state;
 }
 
 async function saveState(state) {
   const normalized = normalizeState(state);
-  await localSet(pruneStateForRetention(normalized, Date.now()).state);
+  await writeRetainedState(pruneStateForRetention(normalized, Date.now()));
+}
+
+async function writeRetainedState({ state, expiredChoiceIds }) {
+  await localSet(state);
+  // Conflict notifications require interaction and can outlive the worker.
+  for (const id of expiredChoiceIds) {
+    await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${id}`);
+  }
 }
 
 async function loadSettings() {
@@ -322,7 +373,7 @@ async function ensureSyncAlarm() {
 
 async function clearMeetingAlarms() {
   const alarms = await getAllAlarms();
-  await Promise.all(
+  await finishCleanup(
     alarms
       .filter((alarm) => alarm.name.startsWith(MEETING_ALARM_PREFIX))
       .map((alarm) => clearAlarm(alarm.name))
@@ -362,14 +413,15 @@ function pendingChoiceIsExpired(choice, nowMs) {
   return (
     !createdAtMs
     || createdAtMs > nowMs + CACHE_FRESHNESS_MS
-    || nowMs - createdAtMs > CHOICE_RETENTION_MS
+    || nowMs - createdAtMs >= CHOICE_RETENTION_MS
     || !Number.isFinite(startMs)
-    || nowMs > startMs + CHOICE_RETENTION_MS
+    || nowMs >= startMs + CHOICE_RETENTION_MS
   );
 }
 
 function pruneStateForRetention(state, nowMs) {
   let changed = false;
+  const previousChoices = state.pendingChoices;
   const cacheExpired = eventCacheIsExpired(state, nowMs);
   if (cacheExpired && (
     state.events.length
@@ -435,13 +487,14 @@ function pruneStateForRetention(state, nowMs) {
     changed = true;
   }
 
-  return { cacheExpired, changed, state };
+  const expiredChoiceIds = Object.keys(previousChoices).filter(id => !state.pendingChoices[id]);
+  return { changed, state, expiredChoiceIds };
 }
 
 async function refreshSchedule(interactive) {
   const now = new Date();
   const settings = await loadSettings();
-  const state = await loadState();
+  let state = await loadState();
   const wasConnected = state.connected;
 
   if (state.authorizationDisabled && !interactive) {
@@ -453,6 +506,9 @@ async function refreshSchedule(interactive) {
     return state;
   }
 
+  // A reconnect is incomplete until alarm setup and the state write succeed.
+  // Keep the empty disconnected state for the failure path after a valid fetch.
+  const disconnectedState = state.authorizationDisabled ? { ...state } : null;
   try {
     const rawEvents = await calendar.listEvents({ interactive, now });
     const events = Core.normalizeEvents(rawEvents, settings);
@@ -519,16 +575,17 @@ async function refreshSchedule(interactive) {
     await updateBadge(state, settings);
     return state;
   } catch (error) {
-    state.connected = error && error.code !== "AUTH_REQUIRED" ? state.connected : false;
+    if (disconnectedState) state = disconnectedState;
     state.lastSyncAttemptAt = now.toISOString();
-    state.lastSyncError = error && error.code === "AUTH_REQUIRED"
-      ? wasConnected
-        ? message(
-          "calendar_reconnect_required",
-          "Google Calendar authorization expired. Reconnect to continue."
-        )
-        : message("calendar_not_connected", "Google Calendar is not connected.")
-      : "Could not refresh Google Calendar.";
+    if (error?.code === "AUTH_REQUIRED" && (wasConnected || state.lastSyncAt)) {
+      markAuthorizationExpired(state);
+    } else if (error?.code === "AUTH_REQUIRED") {
+      state.connected = false;
+      state.lastSyncError = message("calendar_not_connected", "Google Calendar is not connected.");
+    } else {
+      state.lastSyncError = error?.code === "CALENDAR_REQUEST_TIMEOUT" ? failure(error).message
+        : message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
+    }
     state.diagnostics = appendDiagnostic(
       state.diagnostics,
       diagnosticEntry("sync", "failed", null, error)
@@ -555,7 +612,7 @@ async function updateBadge(state, settings) {
   if (!state.connected) {
     text = "?";
     color = "#5f6368";
-  } else if (Settings.isPaused(settings, new Date())) {
+  } else if (settings.meetingLaunchEnabled && Settings.isPaused(settings, new Date())) {
     text = "II";
     color = "#7c5b18";
   } else if (settings.meetingGuardEnabled) {
@@ -606,6 +663,26 @@ async function recordDiagnostic(action, outcome, event, detail) {
   await saveState(state);
 }
 
+function markAuthorizationExpired(state) {
+  state.connected = false;
+  state.lastSyncError = message(
+    "calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue."
+  );
+}
+
+async function failAlarmRecheck(state, settings, record, error) {
+  const expired = error?.code === "AUTH_REQUIRED";
+  if (expired) markAuthorizationExpired(state);
+  await finishRecord(state, record, "recheck_failed", false, error);
+  if (expired) await updateBadge(state, settings);
+  await notify(
+    `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
+    message("notification_recheck_title", "Meeting could not be re-checked"),
+    expired ? state.lastSyncError
+      : message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
+  );
+}
+
 async function handleAlarm(alarm) {
   if (!alarm || alarm.name === SYNC_ALARM) {
     await refreshSchedule(false);
@@ -618,11 +695,12 @@ async function handleAlarm(alarm) {
   const state = await loadState();
   const settings = await loadSettings();
   const record = state.scheduled[alarm.name];
-  if (!record) {
+  if (!record || automaticLaunchStopped(record)) {
     return;
   }
 
-  if (!Settings.isLaunchTimingValid(settings) || !settings.meetingLaunchEnabled || state.authorizationDisabled) {
+  if (!Settings.isLaunchTimingValid(settings) || !settings.meetingLaunchEnabled
+    || !state.connected || state.authorizationDisabled) {
     await finishRecord(state, record, "disabled", false);
     return;
   }
@@ -653,15 +731,10 @@ async function handleAlarm(alarm) {
     const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
     currentEvent = Core.normalizeEvent(rawEvent, settings);
   } catch (error) {
-    await finishRecord(state, record, "recheck_failed", false, error);
-    await notify(
-      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
-      message("notification_recheck_title", "Meeting could not be re-checked"),
-      message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
-    );
-    return;
+    return failAlarmRecheck(state, settings, record, error);
   }
 
+  if (automaticLaunchStopped(record)) return;
   const recheckedAt = Date.now();
   if (recheckedAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -697,14 +770,9 @@ async function handleAlarm(alarm) {
     currentGroup = Core.normalizeEvents(rawEvents, settings)
       .filter(event => event.startMs === record.startMs);
   } catch (error) {
-    await finishRecord(state, record, "recheck_failed", false, error);
-    await notify(
-      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
-      message("notification_recheck_title", "Meeting could not be re-checked"),
-      message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
-    );
-    return;
+    return failAlarmRecheck(state, settings, record, error);
   }
+  if (automaticLaunchStopped(record)) return;
   const decisionAt = Date.now();
   if (decisionAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -773,6 +841,14 @@ async function finishRecord(state, record, outcome, opened, detail) {
   await saveState(state);
 }
 
+function checkLaunchConnection() {
+  if ([...pendingLaunchStops].some(stop => stop.type === "kosaji.disconnect")) {
+    throw CalendarApi.codedError("LAUNCH_CANCELLED", message(
+      "meeting_disconnecting", "Calendar is disconnecting. The meeting did not open."
+    ));
+  }
+}
+
 async function openMeetingRecord(state, record, source, { onCommitted = () => {}, deadlineMs = Infinity } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
@@ -780,6 +856,8 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     throw CalendarApi.codedError("UNSAFE_MEETING_URL", "The meeting URL is not an allowed Zoom link.");
   }
   const manual = source === "manual" || source === "manual_choice";
+  if (manual) checkLaunchConnection();
+  else if (automaticLaunchStopped(record)) return;
   for (const [key, launch] of recentManualLaunches) {
     if (Date.now() - launch.at >= CHOICE_PAGE_DEBOUNCE_MS) recentManualLaunches.delete(key);
   }
@@ -800,6 +878,11 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     delete state.launchClaims[record.key];
     throw error;
   }
+  if (!manual && automaticLaunchStopped(record)) {
+    delete state.launchClaims[record.key];
+    await saveState(state);
+    return;
+  }
   if (!manual && (Date.now() > deadlineMs || Date.now() >= record.endMs)) {
     await finishRecord(state, record, "stale_after_recheck", false, {
       timingDeltaSeconds: Math.round((Date.now() - record.startMs) / 1000)
@@ -807,12 +890,16 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     return;
   }
   try {
+    checkLaunchConnection();
+    if (manual && Date.now() >= record.endMs) throw meetingChangedError();
     const tab = await chrome.tabs.create({ url, active: true });
     onCommitted();
     if (manual) recentManualLaunches.set(record.key, { at: Date.now(), tabId: tab.id });
   } catch (error) {
     delete state.launchClaims[record.key];
-    await saveState(state);
+    // The manual caller restores the choice and sibling alarms together with
+    // the claim. Never persist a failed selection with its siblings skipped.
+    if (!manual) await saveState(state);
     throw error;
   }
   await finishRecord(state, record, source, true, {
@@ -896,9 +983,7 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.authorize") {
-    const state = await loadState();
-    state.authorizationDisabled = false;
-    await saveState(state);
+    // Only a successful interactive refresh may undo an explicit disconnect.
     await refreshSchedule(true);
     return getDashboard();
   }
@@ -911,11 +996,11 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.openNow") {
-    await openNow(request.eventId, request.startMs);
+    await openNow(request);
     return getDashboard();
   }
   if (type === "kosaji.skipOnce") {
-    await skipOnce(request.eventId, request.startMs);
+    await skipOnce(request);
     return getDashboard();
   }
   if (type === "kosaji.pauseToday") {
@@ -930,7 +1015,7 @@ async function routeMessage(request) {
     return { settings: await loadSettings(), state: await loadState() };
   }
   if (type === "kosaji.updateSettings") {
-    return { settings: await updateSettings(request.settings), state: await loadState() };
+    return { settings: await updateSettings(request.settings, request.expectedSettings), state: await loadState() };
   }
   if (type === "kosaji.testZoom") {
     await chrome.tabs.create({ url: "https://zoom.us/test", active: true });
@@ -944,11 +1029,11 @@ async function routeMessage(request) {
     return { pendingChoice: findChoice(state, request.choiceId) };
   }
   if (type === "kosaji.openChoice") {
-    await openChoice(request.key, request.choiceId);
+    await openChoice(request);
     return {};
   }
   if (type === "kosaji.skipPendingChoice") {
-    await skipPendingChoice(request.choiceId);
+    await skipPendingChoice(request.choiceId, request.expectedKeys, request.expectedRecords);
     return {};
   }
   throw CalendarApi.codedError("UNKNOWN_MESSAGE", "Unknown Kosaji request.");
@@ -981,12 +1066,20 @@ async function getDashboard() {
     lastSyncError: state.lastSyncError,
     paused: Settings.isPaused(settings, new Date()),
     settings,
-    deck: Core.buildTodayDeck(state.events, new Date(), settings)
+    deck: Core.buildTodayDeck(state.connected ? state.events : [], new Date(), settings)
   };
 }
 
-async function openNow(eventId, startMs) {
+function requireConnection(state) {
+  if (!state.connected || state.authorizationDisabled) {
+    throw CalendarApi.codedError("AUTH_REQUIRED", "Reconnect to Google Calendar before opening a meeting.");
+  }
+}
+
+async function openNow(request) {
+  const { eventId, startMs } = request;
   const state = await loadState();
+  requireConnection(state);
   const settings = await loadSettings();
   const event = state.events.find(
     (candidate) => candidate.id === eventId && candidate.startMs === Number(startMs)
@@ -998,17 +1091,27 @@ async function openNow(eventId, startMs) {
   if (!record) {
     throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
   }
-  const freshRecord = await recheckManualRecord(record, settings, false);
+  const freshRecord = await recheckManualRecord(state, record, settings, false, request);
   await openSelectedMeeting(state, freshRecord, "manual");
 }
 
-async function skipOnce(eventId, startMs) {
+function matchesDisplayedMeeting(event, { expectedTitle, expectedMeetingUrl }) {
+  return (expectedTitle === undefined || expectedTitle === event.title)
+    && (expectedMeetingUrl === undefined || expectedMeetingUrl === event.meetingUrl);
+}
+
+async function skipOnce(request) {
+  const { eventId, startMs } = request;
   const state = await loadState();
+  requireConnection(state);
   const event = state.events.find(
     (candidate) => candidate.id === eventId && candidate.startMs === Number(startMs)
   );
   if (!event) {
     throw CalendarApi.codedError("EVENT_NOT_FOUND", "The event was not found.");
+  }
+  if (!matchesDisplayedMeeting(event, request)) {
+    throw meetingChangedError();
   }
   const key = Core.meetingKey(event);
   state.skippedKeys = pruneKeys([...state.skippedKeys, key], Date.now());
@@ -1044,8 +1147,17 @@ async function resume() {
   await refreshSchedule(false);
 }
 
-async function updateSettings(patch) {
+async function updateSettings(patch, expectedSettings) {
   const current = await loadSettings();
+  // A previous save can have persisted even if its schedule refresh failed.
+  // Treat an identical retry as safe, but never overwrite a competing edit.
+  if (expectedSettings && Object.keys(patch).some(key =>
+    current[key] !== expectedSettings[key] && current[key] !== patch[key]
+  )) {
+    throw CalendarApi.codedError("SETTINGS_CHANGED", message(
+      "settings_changed", "Another tab or device changed these settings. Your edits are still here. Reload to review the saved values."
+    ));
+  }
   const updated = { ...current, ...patch };
   if (!Settings.isWorkingDayValid(updated.workingDayStart, updated.workingDayEnd)) {
     throw CalendarApi.codedError("INVALID_WORKING_HOURS", message(
@@ -1073,10 +1185,38 @@ async function updateSettings(patch) {
 async function disconnect() {
   const state = emptyState();
   state.authorizationDisabled = true;
+  // A worker restart between stopping sync and clearing Chrome data must
+  // leave the user a way to retry cleanup without signing back in.
+  state.disconnectPending = true;
   await saveState(state);
-  await updateBadge(state, await loadSettings());
-  await calendar.disconnect();
-  await clearMeetingAlarms();
+  recentManualLaunches.clear();
+  lastChoicePageId = null;
+  try {
+    await finishCleanup([
+      calendar.disconnect(),
+      clearMeetingAlarms(),
+      clearMeetingNotifications(),
+      updateBadge(state, Settings.DEFAULT_SETTINGS)
+    ]);
+    state.disconnectPending = false;
+    await saveState(state);
+  } catch (_error) {
+    throw CalendarApi.codedError("DISCONNECT_CLEANUP_PENDING", "Calendar stopped syncing. Choose Disconnect again to finish cleanup.");
+  }
+}
+
+// Finish every removal before allowing another queued sign-in.
+async function finishCleanup(tasks) {
+  const results = await Promise.allSettled(tasks);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
+}
+
+async function clearMeetingNotifications() {
+  const notifications = await chrome.notifications.getAll();
+  await finishCleanup(Object.keys(notifications)
+    .filter(id => id.startsWith(CONFLICT_NOTIFICATION_PREFIX) || id.startsWith(CHANGE_NOTIFICATION_PREFIX))
+    .map(id => clearNotification(id, true)));
 }
 
 async function exportDiagnostics() {
@@ -1128,8 +1268,10 @@ async function openChoicePage(choiceId) {
   }
 }
 
-async function openChoice(key, choiceId) {
+async function openChoice(request) {
+  const { key, choiceId } = request;
   const state = await loadState();
+  requireConnection(state);
   const settings = await loadSettings();
   const choice = choiceId === undefined
     ? Object.values(state.pendingChoices).find(entry => entry.records.some(record => record.key === key))
@@ -1140,7 +1282,7 @@ async function openChoice(key, choiceId) {
   if (!record) {
     throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
   }
-  const freshRecord = await recheckManualRecord(record, settings, true);
+  const freshRecord = await recheckManualRecord(state, record, settings, true, request);
   await openSelectedMeeting(state, freshRecord, "manual_choice");
 }
 
@@ -1189,12 +1331,30 @@ async function openSelectedMeeting(state, record, source) {
   await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
 }
 
-async function recheckManualRecord(record, settings, requireAutoOpenEligibility) {
+function meetingChangedError() {
+  return CalendarApi.codedError("MEETING_CHANGED", message(
+    "meeting_changed_retry", "The meeting changed. Refresh Kosaji and review the meeting before continuing."
+  ));
+}
+
+async function recheckManualRecord(state, record, settings, requireAutoOpenEligibility, request) {
+  checkLaunchConnection();
+  // A sync may have replaced the cached title or URL since the user saw the meeting.
+  // Only the rechecked Calendar record can supply the URL to open.
+  if (!matchesDisplayedMeeting(record, request)) {
+    throw meetingChangedError();
+  }
   let currentEvent;
   try {
     const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
     currentEvent = Core.normalizeEvent(rawEvent, settings);
-  } catch (_error) {
+  } catch (error) {
+    if (error?.code === "AUTH_REQUIRED") {
+      markAuthorizationExpired(state);
+      await saveState(state);
+      await updateBadge(state, settings);
+      throw error;
+    }
     throw CalendarApi.codedError(
       "MEETING_RECHECK_FAILED",
       "The meeting could not be re-checked. Open Calendar to confirm the latest details."
@@ -1204,23 +1364,43 @@ async function recheckManualRecord(record, settings, requireAutoOpenEligibility)
   const now = new Date();
   if (
     !Core.sameManualMeetingState(record, currentEvent, now)
+    || !matchesDisplayedMeeting(currentEvent, request)
     || (requireAutoOpenEligibility && !currentEvent.autoOpenEligible)
   ) {
-    throw CalendarApi.codedError(
-      "MEETING_CHANGED",
-      "The meeting changed. Refresh Kosaji before opening it."
-    );
+    throw meetingChangedError();
   }
   return Core.buildManualRecord(currentEvent, now);
 }
 
-async function skipPendingChoice(choiceId) {
+function matchesDisplayedChoices(records, expectedKeys, expectedRecords) {
+  if (expectedKeys !== undefined) {
+    if (!Array.isArray(expectedKeys) || expectedKeys.length !== records.length) return false;
+    const keys = new Set(expectedKeys);
+    if (keys.size !== records.length || records.some(record => !keys.has(record.key))) return false;
+  }
+  // Notification buttons and older chooser tabs have no detail snapshot.
+  if (expectedRecords === undefined) return true;
+  if (!Array.isArray(expectedRecords) || expectedRecords.length !== records.length) return false;
+  const displayed = new Map(expectedRecords.map(record => [record?.key, record]));
+  return displayed.size === records.length && records.every(record => {
+    const previous = displayed.get(record.key);
+    return previous && previous.title === record.title && previous.meetingUrl === record.meetingUrl;
+  });
+}
+
+async function skipPendingChoice(choiceId, expectedKeys, expectedRecords) {
   // A stale chooser must never apply its button to another pending group.
   if (choiceId === undefined) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "Choose a meeting group first.");
   const state = await loadState();
+  requireConnection(state);
   const choice = findChoice(state, choiceId);
-  if (!choice) return;
+  if (!choice) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
   const records = choice.records;
+  if (!matchesDisplayedChoices(records, expectedKeys, expectedRecords)) {
+    throw CalendarApi.codedError("CHOICE_CHANGED", message(
+      "choice_changed_retry", "The meeting list changed. Review the updated meetings before skipping them."
+    ));
+  }
   state.skippedKeys = pruneKeys(
     [...state.skippedKeys, ...records.map((record) => record.key)], Date.now()
   );
@@ -1231,10 +1411,14 @@ async function skipPendingChoice(choiceId) {
   await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
 }
 
-function clearNotification(id) {
-  return new Promise((resolve) => {
+function clearNotification(id, requireSuccess = false) {
+  return new Promise((resolve, reject) => {
     chrome.notifications.clear(id, (cleared) => {
-      void chrome.runtime.lastError;
+      const error = chrome.runtime.lastError;
+      if (error && requireSuccess) {
+        reject(new Error("Could not clear a Calendar notification."));
+        return;
+      }
       resolve(cleared);
     });
   });

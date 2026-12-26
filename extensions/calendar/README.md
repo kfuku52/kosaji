@@ -4,4 +4,20 @@ Connect a Google Calendar account using a Chrome extension OAuth client you cont
 
 Follow the [Google setup guide](../../docs/google-setup.md), then [load the build](INSTALL.md) from `dist/extension`. A default `npm run build` without OAuth credentials produces a test build that cannot sign in.
 
+Use **Disconnect** in settings to stop background access and clear local calendar data, meeting alarms and notifications. If Chrome cannot finish cleanup, settings keep a reminder to choose **Disconnect** again. You can retry without signing in. If reconnecting fails, background access stays off until you successfully connect again.
+
+If Calendar authorization expires, the popup and meeting chooser clear the displayed meeting details. Cached meetings cannot open until a successful sync. To clear the local calendar data without reconnecting, choose **Disconnect** in settings.
+
+Choosing **Disconnect** also stops pending meeting launches until you reconnect. Tabs that Chrome has already opened stay open.
+
+**Pause today** and turning off **Meeting Launch** stop automatic openings even during the final calendar check. **Skip once** applies only to the selected meeting. You can still join manually while automatic opening is paused.
+
+Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
+
+While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Use **Refresh** to check for schedule edits sooner.
+
+If a meeting title or link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining or skipping it. When you select **Skip all** in the chooser and the list has changed, Kosaji reloads the choices and waits for you to review them before skipping anything.
+
+Saving settings updates only the fields you edited. If another tab or device changed the same field, Kosaji keeps your edits on screen and stops the save. Copy any values you want to keep before choosing **Discard edits and reload**.
+
 [Privacy](PRIVACY.md)

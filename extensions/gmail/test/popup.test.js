@@ -6,6 +6,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 const guard = require("../src/guard-core.js");
+const senderStorage = require("../src/sender-rules-storage.js");
 
 const root = path.resolve(__dirname, "..");
 
@@ -39,6 +40,7 @@ function runPopup(options = {}) {
   let getCallCount = 0;
   const elements = {
     "open-options": createElement("open-options"),
+    "options-status": createElement("options-status"),
     enabled: createElement("enabled", { disabled: true }),
     status: createElement("status", { textContent: "Loading settings..." }),
     "reply-view-enabled": createElement("reply-view-enabled", { disabled: true }),
@@ -70,6 +72,7 @@ function runPopup(options = {}) {
       }
     },
     KosajiInboxGuard: options.api || guard,
+    KosajiSenderRulesStorage: options.senderStorage,
     open(url, target, features) {
       openedWindows.push({ url, target, features });
       return {};
@@ -205,31 +208,34 @@ test("popup exits quietly when required DOM elements are missing", () => {
   }
 });
 
-test("popup opens the options shortcut and closes the popup", () => {
+test("popup waits for the settings page to open before closing", async () => {
   const runtime = runPopup();
-
-  assert.doesNotThrow(() => {
-    runtime.elements["open-options"].listeners.click();
-  });
-
-  assert.equal(runtime.context.chrome.runtime.openedOptions, true);
+  const opened = Promise.withResolvers();
+  runtime.context.chrome.runtime.openOptionsPage = () => opened.promise;
+  const click = runtime.elements["open-options"].listeners.click();
+  assert.equal(runtime.elements["open-options"].disabled, true);
+  assert.equal(runtime.context.window.closed, false);
+  opened.resolve();
+  await click;
   assert.equal(runtime.context.window.closed, true);
 });
 
-
-
-test("popup contains options shortcut failures", () => {
+test("popup reports shortcut failures separately and preserves the Inbox Guard status", async () => {
   for (const options of [
     { throwOnOpenOptionsPage: true },
+    { rejectOpen: true },
+    { missingOpen: true },
     { throwOnWindowClose: true }
   ]) {
     const runtime = runPopup(options);
-
-    assert.doesNotThrow(() => {
-      runtime.elements["open-options"].listeners.click();
-    });
-
-    assert.equal(runtime.elements.status.textContent, "Could not open options");
+    runtime.pendingGets.shift().callback({ [guard.STORAGE_KEY]: { enabled: true } });
+    if (options.rejectOpen) runtime.context.chrome.runtime.openOptionsPage = async () => { throw new Error("Failed"); };
+    if (options.missingOpen) delete runtime.context.chrome.runtime.openOptionsPage;
+    await runtime.elements["open-options"].listeners.click();
+    assert.equal(runtime.elements["options-status"].textContent, "Could not open options");
+    assert.equal(runtime.elements.status.textContent, "On");
+    assert.equal(runtime.elements["open-options"].disabled, false);
+    assert.equal(runtime.context.window.closed, false);
   }
 });
 
@@ -299,6 +305,51 @@ test("popup quick toggle preserves existing detailed settings", () => {
   }));
   assert.equal(runtime.elements.enabled.disabled, false);
   assert.equal(runtime.elements.status.textContent, "Off");
+});
+
+test("partial sender sync does not disable independently stored Copy Rules", () => {
+  const runtime = runPopup({ senderStorage });
+  const { entries, index } = senderStorage.buildEntries({ enabled: true, protectedSenders: ["owner@example.test"] });
+  delete entries[index.fields.protectedSenders[0]];
+  runtime.pendingGets.shift().callback({ ...entries, copyRulesForGmailSettings: { enabled: true } });
+  assert.equal(runtime.elements.enabled.disabled, true);
+  assert.equal(runtime.elements.status.textContent, "Could not load settings");
+  assert.equal(runtime.elements["copy-rules-enabled"].disabled, false);
+  assert.equal(runtime.elements["copy-rules-enabled"].checked, true);
+});
+
+test("quick controls validate the latest generation but never publish sender chunks or an index", () => {
+  for (const sharded of [true, false]) {
+    const runtime = runPopup({ senderStorage });
+    const saved = { enabled: true, trustedSenders: ["owner@example.test"], protectedSenders: [] };
+    const stored = sharded ? senderStorage.buildEntries(saved).entries : { [guard.STORAGE_KEY]: saved };
+    runtime.pendingGets.shift().callback(stored);
+    stored[guard.STORAGE_KEY] = { ...stored[guard.STORAGE_KEY], autoExpandQuotedText: false, futureField: 12 };
+    runtime.elements.enabled.checked = false;
+    runtime.elements.enabled.listeners.change();
+    runtime.pendingGets.shift().callback(stored);
+    assert.equal(runtime.pendingGets.length, 0);
+    assert.equal(runtime.pendingSets.length, 1);
+    assert.deepEqual(plain(runtime.pendingSets[0]), {
+      [guard.STORAGE_KEY]: { ...stored[guard.STORAGE_KEY], enabled: false }
+    });
+    assert.equal(runtime.elements["reply-view-enabled"].checked, false);
+    const after = senderStorage.readStoredOptions({ ...stored, ...runtime.pendingSets[0] });
+    assert.deepEqual(after.trustedSenders, saved.trustedSenders);
+  }
+});
+
+test("quick controls roll back when a referenced sender chunk is missing during sync", () => {
+  const runtime = runPopup({ senderStorage });
+  const { entries, index } = senderStorage.buildEntries({ enabled: true, protectedSenders: ["owner@example.test"] });
+  runtime.pendingGets.shift().callback(entries);
+  runtime.elements.enabled.checked = false;
+  runtime.elements.enabled.listeners.change();
+  delete entries[index.fields.protectedSenders[0]];
+  runtime.pendingGets.shift().callback(entries);
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.elements.enabled.checked, true);
+  assert.equal(runtime.elements.status.textContent, "Could not load settings");
 });
 
 test("popup Reply View toggle preserves the other Kosaji settings", () => {

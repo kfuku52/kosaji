@@ -1,0 +1,73 @@
+const actionMessages = new Map([
+  ["PICKER_NOT_CONFIGURED", "picker_not_configured"],
+  ["PICKER_CANCELLED", "picker_cancelled"],
+  ["PICKER_OPEN_FAILED", "picker_failed"],
+  ["PICKER_FAILED", "picker_failed"],
+  ["PICKER_NO_RESPONSE", "picker_failed"],
+  ["INVALID_PICKER_RESPONSE", "picker_failed"],
+  ["INVALID_PICKER_ORIGIN", "picker_failed"],
+  ["PICKER_STATE_MISMATCH", "picker_failed"],
+  ["INVALID_DOCUMENT_ID", "picker_failed"],
+  ["PICKER_TABS_FAILED", "picker_tabs_failed"],
+  ["NO_ACTIVE_DOCUMENT", "status_document_missing"],
+  ["DOCUMENT_MISMATCH", "document_changed"],
+  ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
+  ["GOOGLE_AUTH_REQUIRED", "google_auth_required"],
+  ["GOOGLE_AUTH_FAILED", "document_check_failed"],
+  ["DOCS_API_TIMEOUT", "document_check_failed"],
+  ["DOCS_API_ERROR", "document_check_failed"],
+  ["DOCS_API_UNAVAILABLE", "document_check_failed"],
+  ["DOCS_RESPONSE_TOO_LARGE", "document_check_failed"],
+  ["REQUEST_EXPIRED", "document_check_failed"],
+  ["DOCS_API_NOT_ENABLED", "docs_api_disabled"],
+  ["DOCUMENT_CREATE_UNCONFIRMED", "document_create_unconfirmed"],
+  ["DOCUMENT_OPEN_FAILED", "document_open_failed"],
+]);
+
+export function accessCheckMessage(code) {
+  return actionMessages.get(code) ?? "document_check_failed";
+}
+
+export function sendSetupMessage(type, callback) {
+  try {
+    chrome.runtime.sendMessage({ type }, response => callback(chrome.runtime.lastError ? null : response));
+  } catch {
+    // Chrome may reject the dispatch before registering a callback.
+    callback(null);
+  }
+}
+
+// Consent and document creation can finish after the initial status request.
+// A slow earlier check must never replace a more recent result.
+export function createStatusLoader(render) {
+  let revision = 0;
+  return () => {
+    const request = ++revision;
+    sendSetupMessage("kosaji.popupStatus", response => {
+      if (request === revision) render(response?.errorCode ? null : response);
+    });
+  };
+}
+
+export function bindSetupActions(actions, feedback, onSuccess) {
+  const buttons = Object.entries(actions).map(([id, type]) => [document.querySelector(id), type]);
+  for (const [trigger, type] of buttons) {
+    trigger.addEventListener("click", () => {
+      for (const [button] of buttons) button.disabled = true;
+      feedback.textContent = chrome.i18n.getMessage("operation_working");
+      sendSetupMessage(type, response => {
+        for (const [button] of buttons) button.disabled = false;
+        if (!response?.ok) {
+          const key = !response && type === "kosaji.createDocument"
+            ? "document_create_unconfirmed" : actionMessages.get(response?.code);
+          feedback.textContent = key
+            ? chrome.i18n.getMessage(key)
+            : response?.message || chrome.i18n.getMessage("operation_failed");
+          return;
+        }
+        feedback.textContent = "";
+        onSuccess(type);
+      });
+    });
+  }
+}

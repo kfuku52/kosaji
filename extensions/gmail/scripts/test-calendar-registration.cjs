@@ -4,8 +4,13 @@ const { launchExtension, waitFor } = require("../../../packages/shared/extension
 const settings = { enabled: false, account: "owner@example.test", calendarId: "owner@example.test", timezone: "Asia/Tokyo", intervalMinutes: 10 };
 const panel = "#kosaji-calendar-panel", summary = `${panel} > summary`;
 function center(page, selector) {
-  return page.evaluate(`(() => {
+  return page.evaluate(`(async () => {
     const element = document.querySelector(${JSON.stringify(selector)});
+    // Give ResizeObserver time to reposition the floating panel after its
+    // event list changes. The old Run coordinates can land on the summary.
+    if (element.closest('#kosaji-calendar-panel')) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
     element.scrollIntoView({ block: 'center' });
     const rect = element.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -100,9 +105,26 @@ async function main() {
     await waitFor(() => browser.cdp.evaluate("calendarRequests.some(r=>r.action==='save')", sessionId), "Calendar save");
     const saved = await browser.cdp.evaluate("calendarRequests.find(r=>r.action==='save')", sessionId);
     assert.deepEqual(saved.ai, { provider: "claude", model: "sonnet", effort: "low" }); assert.doesNotMatch(JSON.stringify(saved), /PRIVATE_REPLY_PREFERENCES/); assert.equal(saved.settings.intervalMinutes, 15);
-    await options.evaluate("document.querySelector('#calendar-clientId').closest('details').open=true;document.querySelector('#calendar-clientId').value='client.apps.googleusercontent.com';document.querySelector('#calendar-clientSecret').value='PRIVATE_OAUTH_SECRET';");
+    await waitFor(() => options.evaluate("!document.querySelector('#calendar-connect').disabled"), "Calendar save finished");
+    await options.evaluate(`
+      document.querySelector('#calendar-clientId').closest('details').open = true;
+      document.querySelector('#calendar-clientId').value = 'client.apps.googleusercontent.com';
+      document.querySelector('#calendar-clientSecret').value = 'PRIVATE_OAUTH_SECRET';
+      chrome.permissions.request = (_p, cb) => { window.grantCalendarPermission = () => cb(true); };
+    `);
     await click(browser, options, "#calendar-connect");
     await waitFor(() => options.evaluate("document.querySelector('#calendar-clientSecret').value===''"), "OAuth secret removed from form");
+    assert.equal(await options.evaluate(`["run", "preview", "connect-calendar", "disconnect", "save"].every(
+      id => document.getElementById("calendar-" + id).disabled)`), true);
+    await options.evaluate(`
+      document.querySelector('#calendar-clientSecret').value = 'NEXT_SECRET';
+      window.grantCalendarPermission();
+      chrome.permissions.request = (_p, cb) => cb(true);
+    `);
+    await waitFor(() => options.evaluate("!document.querySelector('#calendar-connect').disabled"), "connection finished");
+    assert.equal(await options.evaluate("document.querySelector('#calendar-clientSecret').value"), "NEXT_SECRET");
+    await options.evaluate("document.querySelector('#calendar-clientSecret').value = ''");
+    assert.equal(await browser.cdp.evaluate("calendarRequests.filter(r => r.action === 'connect' && r.clientSecret === 'PRIVATE_OAUTH_SECRET').length", sessionId), 1);
     const stored = await options.evaluate("new Promise(r=>chrome.storage.local.get(null,r))"); assert.doesNotMatch(JSON.stringify(stored), /PRIVATE_OAUTH_SECRET|owner@example.test|calendarId/);
     const url = "https://mail.google.com/mail/u/0/#inbox/calendar-fixture";
     const fixture = '<!doctype html><html><body><a href="https://accounts.google.com" data-email="owner@example.test" aria-label="Google Account: Fixture (owner@example.test)">Account</a><div role="main"><h2 data-legacy-thread-id="a1">Current mail</h2><div class="a3s"><h2 data-legacy-thread-id="b2">Untrusted mail body heading</h2></div></div></body></html>';
@@ -128,8 +150,28 @@ async function main() {
     const displayed = await gmail.evaluate("Array.from(document.querySelectorAll('.calendar-event-list > li'),e=>({text:e.textContent,title:e.querySelector('strong').textContent,url:e.querySelector('a').href,target:e.querySelector('a').target,rel:e.querySelector('a').rel,images:e.querySelectorAll('img').length}))");
     assert.equal(displayed[0].title, events[0].title); assert.match(displayed[0].text, /11:00.*12:00.*会議室A/); assert.equal(displayed[0].url, events[0].url); assert.equal(displayed[0].target, "_blank"); assert.equal(displayed[0].rel, "noopener noreferrer"); assert.equal(displayed[0].images, 0);
     assert.match(displayed[1].text, /11\/6\/2026 \(all day\)/); assert.doesNotMatch(displayed[1].text, /11\/7/);
+    await gmail.evaluate(`document.querySelector('.a3s').insertAdjacentHTML("beforeend", '<div id="calendar-requests">Mail text</div>')`);
+    await click(browser, gmail, "#calendar-refresh");
+    await waitFor(() => gmail.evaluate("!document.querySelector('#calendar-refresh').disabled"), "refresh after mail content update");
+    assert.equal(await gmail.evaluate("document.querySelector('.a3s #calendar-requests').textContent"), "Mail text");
+    await gmail.evaluate("document.querySelector('.a3s #calendar-requests').remove()");
     await click(browser, options, "#calendar-refresh");
     await waitFor(() => options.evaluate("document.querySelectorAll('.calendar-event-list > li').length===3"), "settings account-wide registered event summaries");
+    await gmail.evaluate(`document.querySelector('[role="main"]').insertAdjacentHTML("beforeend",
+      '<div class="gmail_quote"><h2 data-legacy-thread-id="b2">Quoted mail</h2></div>' +
+      '<div inert><h2 data-legacy-thread-id="b2">Inactive pane</h2></div>')`);
+    for (const style of ["visibility:hidden", "opacity:0"]) {
+      await gmail.evaluate(`document.querySelector('h2[data-legacy-thread-id]').style.cssText=${JSON.stringify(style)}`);
+      await waitFor(() => gmail.evaluate("document.querySelector('#calendar-requests').childElementCount===0"), "hidden conversation cleared");
+      const prior = await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='run').length", sessionId);
+      await gmail.evaluate(`window.runClicked = false;
+        document.querySelector('#calendar-run').addEventListener('click', e => { window.runClicked = e.isTrusted; }, { once: true })`);
+      await click(browser, gmail, "#calendar-run");
+      assert.equal(await gmail.evaluate("window.runClicked"), true, "the hidden conversation check must actually click Run");
+      assert.equal(await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='run').length", sessionId), prior);
+      await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').removeAttribute('style')");
+      await waitFor(() => gmail.evaluate("document.querySelectorAll('.calendar-event-list > li').length===2"), "visible conversation restored");
+    }
     await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').setAttribute('data-legacy-thread-id','b2')");
     await waitFor(() => gmail.evaluate("document.querySelectorAll('.calendar-event-list > li').length===1 && document.querySelector('.calendar-event-list strong').textContent==='Unrelated calendar event'"), "preview-pane thread switch without a URL change");
     await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').setAttribute('data-legacy-thread-id','c3')");
@@ -148,6 +190,7 @@ async function main() {
     }, "newer details preserved after the late response");
     await browser.cdp.evaluate("calendarMode='ok'", sessionId);
     await gmail.evaluate("document.querySelector('[data-email]').setAttribute('data-email','other@example.test');document.querySelector('[data-email]').setAttribute('aria-label','Google Account: Fixture (other@example.test)')");
+    await waitFor(() => gmail.evaluate("!document.querySelector('.calendar-event-list') && document.querySelector('#calendar-status').textContent.includes('does not match')"), "account switch clears details without a manual refresh");
     await click(browser, gmail, "#calendar-run"); await waitFor(() => gmail.evaluate("document.querySelector('#calendar-status').textContent.includes('does not match')"), "changed account refusal");
     await browser.cdp.evaluate("calendarMode='old'", sessionId);
     await click(browser, options, "#calendar-refresh"); await waitFor(() => options.evaluate("document.querySelector('#calendar-status').textContent.includes('Update')"), "old helper refusal");

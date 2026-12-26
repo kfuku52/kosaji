@@ -87,34 +87,29 @@
       const openedContext = globalThis.open("", "_blank");
       if (openedContext) {
         openedContext.opener = null;
+        return { tab: openedContext, blank: openedContext.document };
       }
-      return openedContext;
+      return null;
     } catch (_error) {
       return null;
     }
   }
 
-  function closeReservedContext(reservedContext) {
-    if (!reservedContext) {
+  function finishDownload(success, url, reservedContext, sourceUrl) {
+    if (reservedContext) {
+      const { tab, blank } = reservedContext;
+      try {
+        // Chrome can finish after the user has closed or reused the new tab.
+        if (tab.closed || tab.document !== blank || tab.location.href !== "about:blank") return;
+        if (success) tab.close();
+        else tab.location.href = url;
+      } catch (_error) {
+        // A cross-origin navigation also relinquishes this tab.
+      }
       return;
     }
-    try {
-      reservedContext.close();
-    } catch (_error) {
-      // The browser may already have closed the reserved context.
-    }
-  }
 
-  function resumeNormalNavigation(url, reservedContext) {
-    if (reservedContext) {
-      try {
-        reservedContext.location.href = url;
-        return;
-      } catch (_error) {
-        closeReservedContext(reservedContext);
-      }
-    }
-
+    if (success || location.href !== sourceUrl) return;
     try {
       location.assign(url);
     } catch (_error) {
@@ -137,6 +132,7 @@
       return;
     }
     const openInNewContext = linkOpensInNewContext(event, link);
+    const sourceUrl = location.href;
     const reservedContext = reserveNewContext(openInNewContext);
 
     event.preventDefault();
@@ -145,14 +141,10 @@
     try {
       chrome.runtime.sendMessage(request, (response) => {
         const runtimeError = chrome.runtime.lastError;
-        if (runtimeError || !response || response.ok !== true) {
-          resumeNormalNavigation(request.url, reservedContext);
-          return;
-        }
-        closeReservedContext(reservedContext);
+        finishDownload(!runtimeError && response?.ok === true, request.url, reservedContext, sourceUrl);
       });
     } catch (_error) {
-      resumeNormalNavigation(request.url, reservedContext);
+      finishDownload(false, request.url, reservedContext, sourceUrl);
     }
   }
 

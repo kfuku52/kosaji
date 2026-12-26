@@ -92,6 +92,22 @@ async function main() {
     for (const privateValue of [recipient, "synced@example.test", "Synthetic draft"]) {
       assert.equal(diagnostics.includes(privateValue), false, "runtime diagnostics must exclude addresses and draft content");
     }
+    const popup = await browser.page(`${browser.extensionUrl}/src/popup.html`);
+    await waitFor(() => popup.evaluate("!document.querySelector('#reply-view-enabled').disabled"), "popup guard controls");
+    await popup.evaluate(`(() => {
+      const set = chrome.storage.sync.set.bind(chrome.storage.sync);
+      window.guardWrites = [];
+      chrome.storage.sync.set = (entries, done) => {
+        window.guardWrites.push(Object.keys(entries));
+        return set(entries, done);
+      };
+      document.querySelector('#reply-view-enabled').click();
+    })()`);
+    await waitFor(() => popup.evaluate("window.guardWrites.length && !document.querySelector('#reply-view-enabled').disabled"), "quick toggle save");
+    assert.deepEqual(await popup.evaluate("window.guardWrites"), [["kosajiInboxGuardOptions"]]);
+    await waitFor(() => otherOptions.evaluate("!document.getElementById('autoExpandQuotedText').checked"), "popup settings sync");
+    assert.equal(await otherOptions.evaluate("document.querySelector('#trustedSenders').value"), "synced@example.test");
+    assert.equal(await options.evaluate("document.querySelector('#trustedSenders').value"), "unsaved@example.test");
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("Loaded extension passed: settings persistence, cross-page sync/conflicts, reply/quote/BCC integration and independent opt-outs, PeopleKit chip/suggestion separation, bounded automatic retries, multiple compose windows, send protection, recipient UI replacement, and privacy-safe runtime diagnostics.\n");
   } finally { await browser.close(); }

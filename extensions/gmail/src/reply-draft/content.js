@@ -161,7 +161,7 @@
     if ((thread?.scope ?? null) !== op.scope || subjectIn(thread) !== op.subject) return false;
     const roots = historyRoots(op.scope || document.body), index = roots.indexOf(op.message);
     if (!op.scope && roots.length !== 1) return false;
-    if (index + 1 !== op.history.length || !op.history.every((item, i) => item.message === roots[i])) return false;
+    if (index + 1 !== op.historyStart + op.history.length || !op.history.every((item, i) => item.message === roots[op.historyStart + i])) return false;
     return unchangedHistory(op.history);
   }
   function unchangedHistory(history) {
@@ -180,27 +180,42 @@
     return [...message.querySelectorAll(".gD[email], [email]")].find(el => messageFor(el) === message && !el.closest(BODY) && !el.closest('[contenteditable="true"]'));
   }
   function senderLabel(sender) { return (sender?.getAttribute("email")?.trim() || sender?.textContent || "").slice(0, 500); }
-  async function loadHistory(op) {
-    const scope = threadContext(op.message)?.scope;
-    if (!scope) {
-      const roots = historyRoots(document.body);
-      if (roots.length !== 1 || roots[0] !== op.message) throw new Error("history_incomplete");
-      return;
+  function recentHistory(roots, selected) {
+    const history = [];
+    let remaining = api.MAX_HISTORY_CHARS;
+    for (let i = selected; i >= 0 && history.length < api.MAX_MESSAGES && remaining > 0; i--) {
+      const message = roots[i], body = message.matches(".adx") ? null : sourceBody(message);
+      const visibleText = body?.innerText.trim() || "";
+      const size = Math.min(visibleText.length, api.MAX_MESSAGE_CHARS);
+      if (size > remaining) break;
+      history.push({ message, body, visibleText });
+      remaining -= size;
     }
+    return history.reverse();
+  }
+  async function loadHistory(op) {
+    const scope = threadContext(op.message)?.scope ?? null;
     const deadline = Date.now() + 15000, clicked = new Set(); let expandedAll = false;
     while (validContext(op) && Date.now() < deadline) {
-      const roots = historyRoots(scope), selected = roots.indexOf(op.message);
-      if (selected < 0 || threadContext(op.message)?.scope !== scope) throw new Error("history_incomplete");
-      const earlier = roots.slice(0, selected + 1);
-      if (earlier.length > api.MAX_MESSAGES) throw new Error("too_large");
-      const missing = earlier.filter(el => el.matches(".adx") || !sourceBody(el));
-      if (!missing.length) return;
+      const thread = threadContext(op.message);
+      const roots = historyRoots(scope || document.body), selected = roots.indexOf(op.message);
+      if (selected < 0 || (thread?.scope ?? null) !== scope || !scope && roots.length !== 1) throw new Error("history_incomplete");
+      const history = recentHistory(roots, selected);
+      const missing = history.filter(item => !item.body);
+      if (!missing.length) {
+        op.scope = scope;
+        op.subject = subjectIn(thread);
+        op.historyStart = selected + 1 - history.length;
+        op.history = history;
+        return context(op);
+      }
+      if (!scope) throw new Error("history_incomplete");
       op.ui.status.textContent = t("reply_draft_loading_earlier_messages");
       // Native controls only: never follow a link or button inside email text.
       const expandAll = [...scope.querySelectorAll('[role="button"], button')].filter(el => visible(el) && !el.closest(BODY) && !el.closest('[contenteditable="true"]') && !el.closest('.kosaji-draft-tools') && EXPAND_ALL.test((el.getAttribute("aria-label") || el.getAttribute("data-tooltip") || "").replace(/\s+/g, " ").trim()));
       if (expandAll.length === 1 && !clicked.has(expandAll[0])) { clicked.add(expandAll[0]); expandedAll = true; expandAll[0].click(); }
       else if (!expandedAll) {
-        for (const message of missing) {
+        for (const { message } of missing) {
           if (message.matches(".adx")) throw new Error("history_incomplete");
           const headers = [...message.querySelectorAll(".aju")].filter(el => visible(el) && messageFor(el) === message && !el.closest(BODY));
           if (headers.length !== 1) throw new Error("history_incomplete");
@@ -284,27 +299,24 @@
     if (!node.childNodes) text = node.textContent;
     return /^(?:DIV|P|LI|TR|H[1-6])$/.test(node.tagName) && !text.endsWith("\n") ? `${text}\n` : text;
   }
-  function messageText(body) {
+  function messageText(body, visibleText = body.innerText.trim()) {
     const hidden = [...body.querySelectorAll('.gmail_quote, .gmail_extra, blockquote')].filter(quote => !visible(quote));
     const hiddenQuotes = hidden.filter(quote => !hidden.some(parent => parent !== quote && parent.contains(quote)));
     const history = hiddenQuotes.map(quote => quotedText(quote)).filter(text => text.trim());
-    return body.innerText.trim() + (history.length ? `\n\nQuoted history:\n${history.join("\n\n")}` : "");
+    return visibleText + (history.length ? `\n\nQuoted history:\n${history.join("\n\n")}` : "");
   }
   function context(op) {
-    const thread = threadContext(op.message), scope = thread?.scope ?? null;
-    const roots = scope ? historyRoots(scope) : [op.message], index = roots.indexOf(op.message);
-    if (index < 0) throw new Error("history_incomplete");
     const account = op.userEmail;
-    op.history = []; op.scope = scope;
-    op.subject = subjectIn(thread);
-    return roots.slice(0, index + 1).map(message => {
-      const body = sourceBody(message);
-      if (!body) throw new Error("history_incomplete");
+    return op.history.map(item => {
+      const { message, body, visibleText } = item;
       const sender = sourceSender(message), label = senderLabel(sender);
       const email = (sender?.getAttribute("email") || "").trim(), fromUser = !!account && !!sender?.matches('.gD[email]') && email.toLowerCase() === account;
-      const text = messageText(body);
-      op.history.push({ body, text, message, id: messageId(message), sender: label });
-      return { sender: label, body: text, fromUser, ...(fromUser ? { signatureClosing: closingExcerpt(body) } : {}) };
+      const text = messageText(body, visibleText);
+      // Keep the full snapshot for cancellation and deferred result matching.
+      item.id = messageId(message);
+      item.text = text;
+      item.sender = label;
+      return { sender: label, body: visibleText || text, text, fromUser, ...(fromUser ? { signatureClosing: closingExcerpt(body) } : {}) };
     });
   }
   function findReply(message) {
@@ -493,11 +505,11 @@
   function matchesReplyThread(message, entry) {
     const scope = threadContext(message)?.scope;
     const roots = historyRoots(scope || document.body);
-    if ((!scope && roots.length !== 1) || roots[entry.earlier.length] !== message) return false;
+    if ((!scope && roots.length !== 1) || roots[entry.historyStart + entry.earlier.length] !== message) return false;
     // Gmail can rebuild the conversation with earlier mail collapsed. Match
     // those messages by ID and recheck any history that is still readable.
     return entry.earlier.every(({ id, text, sender }, index) => {
-      const root = roots[index], body = sourceBody(root);
+      const root = roots[entry.historyStart + index], body = sourceBody(root);
       return messageId(root) === id && (body ? messageText(body) === text && senderLabel(sourceSender(root)) === sender : !!id);
     });
   }
@@ -582,13 +594,19 @@
   function preserveResult(op, body, { notice = "", reason = notice || t("reply_draft_the_reply_editor_changed_so_the") } = {}) {
     const selected = op.history.at(-1);
     const earlier = op.history.slice(0, -1).map(({ id, text, sender }) => ({ id, text, sender }));
+    if (body && op.historyNotice) {
+      reason = sentences(op.historyNotice, reason);
+      notice = sentences(op.historyNotice, notice);
+    }
     const reply = { url: op.url, account: op.userEmail, messageId: op.messageId, message: op.identity ? null : op.message,
+      historyStart: op.historyStart,
       sourceText: op.sourceText, subject: op.subject, sender: selected.sender, messageText: selected.text, earlier, reason, notice, body };
     const previous = op.identity ? deferredReplies.get(op.identity) : op.ui.shownReply?.entry;
     if (!body && previous?.body && previous.url === reply.url && previous.account === reply.account &&
         previous.messageId === reply.messageId && previous.sourceText === reply.sourceText && previous.messageText === reply.messageText &&
         previous.sender === reply.sender && previous.subject === reply.subject) {
       reply.body = previous.body;
+      reply.historyStart = previous.historyStart;
       reply.earlier = previous.earlier;
       reply.notice = previous.notice;
       reply.failure = reason;
@@ -732,7 +750,7 @@
     const editor = find();
     if (polishChange(entry, editor, polishPrefix)) { if (editor) polishEditorViews.delete(editor); syncPolishPreview(body, ui, editor, entry.account); return; }
     editor.focus();
-    if (!currentPolishSource(body, ui, entry, ownAccount()) || find() !== editor || polishChange(entry, editor, polishPrefix)) {
+    if (document.activeElement !== editor || !currentPolishSource(body, ui, entry, ownAccount()) || find() !== editor || polishChange(entry, editor, polishPrefix)) {
       polishEditorViews.delete(editor);
       syncPolishPreview(body, ui, find(), ownAccount());
       return;
@@ -955,19 +973,16 @@
     if (!op) return;
     ui.status.textContent = t("reply_draft_opening_the_reply_editor");
     try {
-      api.draftInstructions(config.instructions, op.replyInstructions);
-      await loadHistory(op);
+      const instructions = api.draftInstructions(config.instructions, op.replyInstructions);
+      const history = await loadHistory(op);
       if (!checkDraftContext(op)) return;
-      const messages = context(op);
-      // Validate before opening a compose window, without dropping older mail.
-      const request = { ...aiRequest(op), subject: op.subject, messages, ...(op.userEmail ? { userEmail: op.userEmail } : {}) };
-      if (api.zoomIntent(api.draftInstructions(config.instructions, op.replyInstructions))) {
+      const request = { ...aiRequest(op), subject: op.subject, ...(op.userEmail ? { userEmail: op.userEmail } : {}) };
+      if (api.zoomIntent(instructions)) {
         request.zoomContext = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${op.url}\n${op.sourceText}`)))].map(byte => byte.toString(16).padStart(2, "0")).join("");
         request.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
         op.zoomFlow = true;
       }
-      const native = api.nativeRequest(request);
-      if (native.attachmentSearch) {
+      if (api.attachmentIntent(instructions)) {
         if (!globalThis.KosajiReplyAttachments || !globalThis.KosajiReplyAttachmentUpload) throw new Error("helper_update_required");
         request.attachmentSearch = true; request.attachmentProtocol = 1; op.attachmentFlow = true;
         if (ui.attachmentChoices) {
@@ -981,6 +996,11 @@
           }
         }
       }
+      const messages = api.draftMessages(request, history, op.historyStart > 0);
+      const shortened = messages.some(message => message.earlierMessagesOmitted || message.bodyTruncated);
+      op.historyNotice = shortened ? t("reply_draft_history_shortened") : "";
+      request.messages = messages;
+      api.nativeRequest(request);
       if (!checkDraftContext(op)) return;
       op.editor = await getEditor(op);
       if (!checkDraftContext(op)) return;
@@ -994,7 +1014,7 @@
         op.editor.innerHTML === html && !hasAuthoredText(op.editor);
       op.waitingInBackground = !op.zoomFlow && !op.attachmentFlow;
       const progress = t("reply_draft_drafting_with_using_messages", api.PROVIDERS[request.provider], messages.length);
-      ui.status.textContent = op.zoomFlow ? t("reply_draft_checking_the_email_and_instructions_for") : op.attachmentFlow ? t("reply_draft_searching_for_attachments_and_comparing_matches") : progress + (op.identity ? t("reply_draft_you_can_open_another_email_while_2") : "");
+      ui.status.textContent = sentences(op.historyNotice, op.zoomFlow ? t("reply_draft_checking_the_email_and_instructions_for") : op.attachmentFlow ? t("reply_draft_searching_for_attachments_and_comparing_matches") : progress + (op.identity ? t("reply_draft_you_can_open_another_email_while_2") : ""));
       op.sent = true;
       const result = await send(request);
       if (!checkDraftContext(op)) return;
@@ -1043,12 +1063,16 @@
           uploaded: ui.uploadedAttachments,
           dispatch(action) { op.inserting = true; try { action(); } finally { op.inserting = false; } }
         });
+        if (!checkDraftContext(op)) return;
         if (!current()) { preserveResult(op, result.body); return; }
       }
       op.inserting = true;
       let count;
       try { count = insert(op.editor, result.body, () => { if (!current()) throw new Error("editor_not_open"); }); }
-      catch { preserveResult(op, result.body, { reason: t("reply_draft_insert_failed") }); return; }
+      catch {
+        if (checkDraftContext(op)) preserveResult(op, result.body, { reason: t("reply_draft_insert_failed") });
+        return;
+      }
       clearReply(ui);
       deferredReplies.delete(op.identity);
       clearAttachmentChoices(ui);
@@ -1059,7 +1083,7 @@
       }
       if (attached.length) notices.push(t("reply_draft_attached", formatList(attached)));
       notices.push(insertedNotice(count));
-      ui.status.textContent = sentences(...notices);
+      ui.status.textContent = sentences(op.historyNotice, ...notices);
     } catch (error) {
       if (op.cancelled) return;
       const failure = draftError(error.message) || t("reply_draft_could_not_draft_reply");

@@ -190,7 +190,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   };
   globalThis.fetch = async (url, init = {}) => {
     requests.push({ url: String(url), init });
-    if (scenario === "create") {
+    if (scenario === "create" || scenario === "picker" && String(url).endsWith("?fields=documentId")) {
       return new Response(JSON.stringify({ documentId }), {
         status: 200,
         headers: { "content-type": "application/json" },

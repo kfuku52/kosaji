@@ -86,6 +86,7 @@ async function setup(initial, options = {}) {
   class Reader extends Element {
     readAsText(file) {
       queueMicrotask(() => {
+        options.duringRead?.();
         this.result = file.text;
         void this.fire(options.readEvent || "load");
       });
@@ -217,6 +218,51 @@ test("import/export/reset and failed storage leave visible, recoverable UI state
   h.failWrites(false); await h.controls.reset.click(); await h.controls.reset.click();
   assert.equal(h.stored().rules.length, 0); assert.equal(h.controls.save.disabled, true);
   await h.timer(3000); assert.equal(h.controls.status.textContent, "");
+});
+
+test("import respects edits synced while the file is being read", async () => {
+  for (const dirty of [false, true]) {
+    const synced = settings("synced@example.test");
+    const h = await setup(settings(), { duringRead: () => h.external(synced) });
+    if (dirty) {
+      const recipient = field(h.row(), "recipient");
+      recipient.value = "draft@example.test";
+      await recipient.fire("input");
+    }
+    await h.import(JSON.stringify(settings("imported@example.test")));
+    assert.equal(h.writes.length, 0);
+    assert.deepEqual(h.stored(), synced);
+    assert.equal(field(h.row(), "recipient").value, dirty ? "draft@example.test" : "synced@example.test");
+    assert.match(h.controls.status.textContent, /changed while reading the file/i);
+    assert.equal(h.controls.import.disabled, false);
+  }
+  const h = await setup(settings(), { duringRead: () => h.external(settings()) });
+  await h.import(JSON.stringify(settings("imported@example.test")));
+  assert.equal(h.stored().rules[0].recipient, "imported@example.test");
+});
+
+test("invalid Copy Rules file structures cannot erase rules or broaden account scope", async () => {
+  const h = await setup(settings());
+  for (const file of [
+    { rules: null }, { rules: {} }, { rules: "a@example.test" },
+    { rules: [null] }, { rules: [true] }, { rules: [[]] }, { rules: ["a@example.test"] },
+    { rules: [{ recipient: ["other@example.test"] }] },
+    { rules: [{ recipient: "other@example.test", accountEmail: null }] },
+    { rules: [{ recipient: "other@example.test", enabled: "invalid" }] },
+    { guardBeforeSend: null }, { enabled: {} }, { showStatus: [] },
+    { unrelated: true }
+  ]) {
+    await h.import(JSON.stringify(file));
+    assert.match(h.controls.status.textContent, /Import failed/, JSON.stringify(file));
+    assert.equal(h.writes.length, 0);
+    assert.equal(field(h.row(), "recipient").value, "copy@example.test");
+    assert.equal(h.controls.import.disabled, false);
+  }
+  await h.import(JSON.stringify({ enabled: "false", rules: [{ enabled: 1, recipientType: "self" }] }));
+  assert.equal(h.stored().enabled, false);
+  assert.equal(h.stored().rules[0].recipientType, "self");
+  await h.import("{}");
+  assert.equal(h.stored().rules.length, 0);
 });
 
 test("a failed or cancelled file read never replaces existing copy rules", async () => {

@@ -78,6 +78,7 @@ for (const file of [
   "popup.html",
   "popup.css",
   "popup.js",
+  "setup-actions.js",
 ]) {
   cpSync(join(source, "src", file), join(output, file));
 }

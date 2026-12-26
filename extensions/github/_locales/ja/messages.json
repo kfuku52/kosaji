@@ -53,6 +53,9 @@
   "popup_open_settings": {
     "message": "Kosajiの設定を開く"
   },
+  "popup_retry_load": {
+    "message": "設定を再読み込み"
+  },
   "popup_could_not_open_options": {
     "message": "設定を開けませんでした。"
   },
@@ -64,6 +67,9 @@
   },
   "status_saved_cleanup_pending": {
     "message": "保存しましたが、古い同期データを削除できませんでした。次回の保存時に再試行します。"
+  },
+  "status_quick_reply_sync_incomplete": {
+    "message": "定型コメントのデータが揃っていません。Chrome の同期が完了してから編集してください。"
   },
   "status_settings_changed_elsewhere": {
     "message": "別のタブで設定が変更されました。編集を続ける前にこのページを再読み込みしてください。"
@@ -221,6 +227,9 @@
   "quick_reply_insert_aria_label": {
     "message": "定型コメントを挿入"
   },
+  "quick_reply_too_long": {
+    "message": "定型コメントを挿入すると入力欄の上限を超えます。下書きを短くしてからやり直してください。"
+  },
   "quick_replies_settings_button": {
     "message": "定型コメントの設定"
   },
@@ -284,6 +293,9 @@
   "timeline_control_status_hard_limit": {
     "message": "Kosajiの緊急安全上限で停止しました。"
   },
+  "timeline_control_status_paused": {
+    "message": "展開を一時停止しました。GitHubの「Load more」ボタンを確認してから、もう一度お試しください。"
+  },
   "delay_quarter_second": {
     "message": "0.25秒"
   },
@@ -344,6 +356,20 @@
   "comment_ai_model_save": {
     "message": "モデルを保存"
   },
+  "comment_ai_model_reload": {
+    "message": "保存済みのモデルを使う"
+  },
+  "comment_ai_model_reload_failed": {
+    "message": "保存済みのモデルを読み込めませんでした。入力内容は残っています。もう一度お試しください。"
+  },
+  "comment_ai_model_conflict": {
+    "message": "別のタブで「$model$」が保存されました。「保存済みのモデルを使う」で読み込むか、入力内容で上書きするにはもう一度「モデルを保存」を押してください。",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "comment_ai_model_saved": {
     "message": "モデルを保存しました（$model$）。",
     "placeholders": {
@@ -358,6 +384,9 @@
   "comment_ai_connect": {
     "message": "CLI に接続"
   },
+  "comment_ai_settings_load_failed": {
+    "message": "コメント作成支援の設定または Chrome の権限を確認できませんでした。設定の読み込みを再試行してください。"
+  },
   "comment_ai_disconnect": {
     "message": "接続を解除"
   },
@@ -366,6 +395,12 @@
   },
   "comment_ai_disconnected": {
     "message": "コメント作成支援は未接続です。"
+  },
+  "comment_ai_disconnect_failed": {
+    "message": "保存済みの CLI 設定を消去できませんでした。もう一度「接続を解除」を選んでください。"
+  },
+  "comment_ai_permission_remaining": {
+    "message": "CLI は未接続です。Chrome のネイティブ メッセージング権限が残っている可能性があります。権限を削除するには「接続を解除」を選んでください。"
   },
   "comment_ai_data": {
     "message": "ドラフト作成時は、表示されている Issue のタイトル・本文・コメント（投稿者名を含む）と方針を、選択した AI サービスに送ります。推敲時に送るのは、入力中のコメントまたは Issue 本文と方針のみです。タイトルの提案時は、選択した Issue 本文と方針のみを送ります。"
@@ -390,6 +425,9 @@
   },
   "comment_ai_title_ready": {
     "message": "タイトルを入力しました。Issue を作成する前に確認してください。"
+  },
+  "comment_ai_body_too_long": {
+    "message": "提案が入力欄の上限を超えています。コピーして編集するか、方針に「短く」と指定してください。"
   },
   "comment_ai_title_too_long": {
     "message": "タイトル案が入力欄の上限を超えています。方針に「短く」と指定してください。"

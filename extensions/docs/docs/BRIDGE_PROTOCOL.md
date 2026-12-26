@@ -4,6 +4,30 @@ Protocol 3 adds shared operation deadlines, a document-bound integration session
 and safe cursor-anchor recovery. All local connections still require the private
 capability, and extension connections must match an explicitly installed origin.
 
+Each local socket message is a UTF-8 JSON line of at most 1 MiB before
+the newline. A character may span packets. Invalid UTF-8, malformed JSON
+or an oversized line closes the connection before that message or any later
+message can be dispatched.
+
+Chrome Native Messaging uses a four-byte length prefix and the same 1 MiB
+limit for each UTF-8 JSON body. The native host stops on invalid input or a
+broken stream so the extension can reconnect without forwarding altered text.
+The extension waits up to five seconds for the companion handshake before
+reporting the connection status. A failed start, a silent port or a disconnect
+schedules one new connection attempt after 1.5 seconds.
+
+After the handshake, each reply carries the matching request ID and a boolean
+`ok`. Success carries a `result`, while failure carries an `error` with a string
+code and message. A malformed acknowledgement from the extension ends its
+connection. If a submitted document change has no trustworthy reply, the
+client reports `OPERATION_OUTCOME_UNKNOWN`. Check the original request key
+before considering another write.
+
+Each queued request stays with the extension connection that was active when
+the bridge received it. A replacement connection cannot inherit prepared items,
+Zotero commands or session cleanup. After a connection change, check request
+status with the original key before retrying a document change.
+
 | Peer | Accepted by protocol 3 |
 | --- | --- |
 | Product `0.1.0` or a later `0.1.x` patch, protocol `3`, all required capabilities including `zotero-long-deadline-v1` | Yes |
@@ -129,6 +153,11 @@ messages distinguish embedded CSL ID, bibliographic metadata and processor-ID
 disagreements without exposing any values. When the ID is absent, the exact-URI
 fallback is used.
 
+Each exact item lookup through the Zotero Local API has up to 10 seconds,
+including the response body, subject to the remaining operation deadline.
+The bridge rejects responses larger than 2 MiB. A stalled lookup returns
+`ZOTERO_TIMEOUT`, and caller cancellation returns `CANCELLED`.
+
 Each selection may specify `source: "document"` alongside exact `libraryUri`
 and `itemKey`. This resolves only that embedded identity, without any Local API
 lookup, even when automatic reuse is false or DOI is ambiguous. An absent item
@@ -172,6 +201,17 @@ operations default to 330 seconds, including queueing, Zotero's bounded
 requests default to five seconds and use a separate bounded queue. The MCP
 server can handle a status call while another call waits for Zotero. Requests that
 are disconnected or expired before their turn never start a write.
+
+Local setup and the connection handshake consume the same deadline. The
+client checks the clock before sending and on receipt, even if the socket
+becomes readable before a due timer runs. A late reply to a submitted
+mutation requires checking the original request key.
+
+For an explicit `documentId`, the bridge compares the returned document hash
+with the requested ID on citation lists, duplicate audits and insertions.
+The final citation list for a Zotero command must match the document opened
+at the start of the session. A mismatch after dispatch leaves the operation
+indeterminate. Inspect the document before retrying.
 
 Each Zotero session freezes `documentId` and Chrome tab ID. With an explicit
 document ID, the extension discovers loaded Docs tabs by messaging their declared
@@ -309,6 +349,13 @@ This read-only tool never starts or retries a mutation.
 | `running` | The bridge is still resolving a dispatched operation. A Zotero operation may also report `phase: zoteroProcessing` or `phase: awaitingUserConfirmation`; for the latter, answer the prompt in the selected Docs tab, which Kosaji brings forward. The phase contains no alert text and is not a persisted outcome. |
 | `completed` | Return the retained minimal result. Replaying the original request with the same key returns it without writing again. |
 | `indeterminate` | Execution may have changed the document. Inspect the intended document and list active citations before deciding what to do. Do not use a new key just to bypass the retry guard. |
+
+If the bridge cannot save the initial receipt, it returns `IDEMPOTENCY_WRITE_FAILED`
+before dispatching the document change. Check local storage and request status
+before retrying with the same key. A confirmed Zotero refusal can also return
+this error if the bridge cannot clear the pending record. If the bridge cannot
+save a completion, it returns `IDEMPOTENCY_INDETERMINATE` and retains the
+pending record. Check the intended document before taking any further action.
 
 If cleanup reports `ROLLBACK_INCOMPLETE`, inspect the intended document for a
 visible Kosaji cursor anchor and the intended active field. Do not use editor

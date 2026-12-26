@@ -109,6 +109,57 @@ test("listEvents rejects a repeated page token instead of looping", async () => 
   );
 });
 
+test("listEvents never returns a partial schedule after a malformed later page", async () => {
+  for (const page of [
+    null, "not an event page", [], { error: { code: 403 } },
+    { items: {} }, { items: null }, { items: [null] }, { items: [{ id: " " }] },
+    { items: [{ id: "second" }], nextPageToken: 42 }
+  ]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(["one", "two"]),
+      fetchFn: async url => ({
+        ok: true, status: 200,
+        json: async () => new URL(url).searchParams.has("pageToken")
+          ? page : { items: [{ id: "first" }], nextPageToken: "another" }
+      })
+    });
+    await assert.rejects(client.listEvents(), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
+});
+
+test("a single schedule cannot contain two versions of one Calendar event", async () => {
+  const first = { id: "event", summary: "Original" };
+  const changed = { id: first.id, summary: "Replacement" };
+  for (const pages of [
+    [{ items: [first, first] }],
+    [{ items: [first], nextPageToken: "next" }, { items: [changed] }]
+  ]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(["first", "second"]),
+      fetchFn: async () => Response.json(pages.shift())
+    });
+    await assert.rejects(client.listEvents(), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
+});
+
+test("a page with omitted empty items can still lead to a later page", async () => {
+  const pages = [{ nextPageToken: "next" }, { items: [{ id: "only" }], nextPageToken: "last" }, {}];
+  const client = CalendarApi.createClient({
+    chromeApi: chromeMock(["one", "two", "three"]),
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => pages.shift() })
+  });
+  assert.deepEqual(await client.listEvents(), [{ id: "only" }]);
+  assert.equal(pages.length, 0);
+});
+
+test("an event lookup must return the requested event identity", async () => {
+  const client = CalendarApi.createClient({
+    chromeApi: chromeMock(),
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ id: "other" }) })
+  });
+  await assert.rejects(client.getEvent("selected"), { code: "CALENDAR_INVALID_RESPONSE" });
+});
+
 test("a 401 removes the stale token and retries once", async () => {
   let calls = 0;
   let removed = 0;
@@ -151,6 +202,159 @@ test("current Chrome identity result objects are accepted", async () => {
 
   await client.listEvents();
   assert.equal(authorization, "Bearer object-token");
+});
+
+test("a stalled passive token read frees the queue without sending late credentials or timing out consent", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chromeApi = chromeMock();
+  let reply;
+  chromeApi.identity.getAuthToken = (_options, callback) => { reply = callback; };
+  const calls = [];
+  const client = CalendarApi.createClient({
+    chromeApi, requestTimeoutMs: 50,
+    fetchFn: async (_url, { headers }) => { calls.push(headers.Authorization); return Response.json({ items: [] }); }
+  });
+  const passive = client.listEvents().catch(error => error);
+  t.mock.timers.tick(50);
+  const timeout = await Promise.race([passive, new Promise(resolve => setImmediate(resolve))]);
+  assert.equal(timeout?.code, "CALENDAR_REQUEST_TIMEOUT");
+  reply("stale-token");
+  const consent = client.listEvents({ interactive: true });
+  t.mock.timers.tick(5_000);
+  reply("new-token");
+  assert.deepEqual(await consent, []);
+  assert.deepEqual(calls, ["Bearer new-token"]);
+});
+
+test("stalled token removal allows one refresh and stalled disconnect cleanup remains retryable", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chromeApi = chromeMock(["expired", "fresh"]);
+  const callbacks = [];
+  chromeApi.identity.removeCachedAuthToken = (_options, callback) => callbacks.push(callback);
+  chromeApi.identity.clearAllCachedAuthTokens = callback => callbacks.push(callback);
+  const client = CalendarApi.createClient({
+    chromeApi, requestTimeoutMs: 100,
+    fetchFn: async (_url, { headers }) => headers.Authorization === "Bearer expired"
+      ? Response.json({}, { status: 401 }) : Response.json({ items: [{ id: "fresh" }] })
+  });
+  const events = client.listEvents();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(callbacks.length, 1);
+  t.mock.timers.tick(100);
+  assert.deepEqual(await Promise.race([events, new Promise(resolve => setImmediate(resolve))]), [{ id: "fresh" }]);
+  const cleanup = client.disconnect().catch(error => error);
+  t.mock.timers.tick(100);
+  const failure = await Promise.race([cleanup, new Promise(resolve => setImmediate(resolve))]);
+  assert.equal(failure?.code, "DISCONNECT_FAILED");
+  let errorsRead = 0;
+  chromeApi.runtime = { get lastError() { errorsRead++; return { message: "private" }; } };
+  for (const callback of callbacks) callback();
+  assert.equal(errorsRead, 2);
+  chromeApi.runtime = {};
+  chromeApi.identity.clearAllCachedAuthTokens = callback => callback();
+  await client.disconnect();
+});
+
+test("invalid identity responses never reach Calendar as bearer tokens", async () => {
+  for (const token of [true, 7, [], {}, " ", "bad token", "token\r\n", "token\0", " token", "token\t"]) {
+    for (const interactive of [false, true]) {
+      const chromeApi = chromeMock([{ token }]);
+      let requests = 0;
+      const client = CalendarApi.createClient({
+        chromeApi, fetchFn: async () => {
+          requests++;
+          return { ok: true, json: async () => ({}) };
+        }
+      });
+      await assert.rejects(client.listEvents({ interactive }), { code: interactive ? "AUTH_FAILED" : "AUTH_REQUIRED" });
+      assert.equal(requests, 0);
+    }
+  }
+});
+
+test("identity errors reject even with a token and never echo Chrome diagnostics", async () => {
+  for (const mode of ["empty", "message", "throw"]) {
+    const chromeApi = chromeMock(["unused", "unused"]);
+    if (mode === "throw") {
+      const fail = () => { throw new Error("private identity details"); };
+      chromeApi.identity.getAuthToken = chromeApi.identity.clearAllCachedAuthTokens = fail;
+    } else {
+      chromeApi.runtime.lastError = mode === "message" ? { message: "private identity details" } : {};
+    }
+    const client = CalendarApi.createClient({ chromeApi, fetchFn: async () => assert.fail() });
+    await assert.rejects(client.getToken(true), error =>
+      error.code === "AUTH_FAILED" && !error.message.includes("private"));
+    await assert.rejects(client.disconnect(), error =>
+      error.code === "DISCONNECT_FAILED" && !error.message.includes("private"));
+  }
+});
+
+test("eviction failure after a 401 consumes Chrome's error and still tries a replacement token", async () => {
+  const chromeApi = chromeMock(["expired", "replacement"]);
+  let consumed = false;
+  chromeApi.identity.removeCachedAuthToken = (_details, callback) => {
+    chromeApi.runtime = { get lastError() { consumed = true; return { message: "eviction failed" }; } };
+    callback();
+    chromeApi.runtime = {};
+  };
+  const client = CalendarApi.createClient({
+    chromeApi, fetchFn: async (_url, { headers }) => headers.Authorization === "Bearer expired"
+      ? { ok: false, status: 401, json: async () => ({}) }
+      : { ok: true, status: 200, json: async () => ({ items: [] }) }
+  });
+  assert.deepEqual(await client.listEvents(), []);
+  assert.equal(consumed, true);
+});
+
+test("a second 401 invalidates the replacement token and asks for reconnection", async () => {
+  for (const interactive of [false, true]) {
+    const chromeApi = chromeMock(["old-token", "replacement-token", "unused"]);
+    const removed = [];
+    chromeApi.identity.removeCachedAuthToken = ({ token }, callback) => {
+      removed.push(token);
+      callback();
+    };
+    let calls = 0;
+    const client = CalendarApi.createClient({
+      chromeApi,
+      fetchFn: async () => {
+        calls++;
+        return { ok: false, status: 401, json: async () => ({ error: "private details" }) };
+      }
+    });
+    await assert.rejects(client.listEvents({ interactive }), { code: "AUTH_REQUIRED" });
+    assert.equal(calls, 2);
+    assert.deepEqual(removed, ["old-token", "replacement-token"]);
+  }
+});
+
+test("stalled 401 and transient error bodies cannot prevent token replacement or a scheduled retry", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chromeApi = chromeMock(["expired", "replacement"]);
+  const removed = [], attempts = [], delays = [], cancelled = [];
+  chromeApi.identity.removeCachedAuthToken = ({ token }, callback) => { removed.push(token); callback(); };
+  const client = CalendarApi.createClient({
+    chromeApi, sleepFn: async delay => delays.push(delay),
+    fetchFn: async (_url, { headers }) => {
+      attempts.push(headers.Authorization);
+      const status = [401, 429, 503][attempts.length - 1];
+      if (!status) return Response.json({ items: [{ id: "recovered" }] });
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new TextEncoder().encode('{"error":')); },
+        cancel() {
+          cancelled.push(status);
+          if (status === 429) throw new Error("private provider failure");
+          return new Promise(() => {});
+        }
+      }), { status, headers: { "Retry-After": "2" } });
+    }
+  });
+  const result = await Promise.race([client.listEvents(), new Promise(resolve => setImmediate(resolve))]);
+  assert.deepEqual(result, [{ id: "recovered" }]);
+  assert.deepEqual(removed, ["expired"]);
+  assert.deepEqual(attempts, ["Bearer expired", "Bearer replacement", "Bearer replacement", "Bearer replacement"]);
+  assert.deepEqual(delays, [2_000, 2_000]);
+  assert.deepEqual(cancelled, [401, 429, 503]);
 });
 
 test("transient Calendar failures retry with bounded delays", async () => {

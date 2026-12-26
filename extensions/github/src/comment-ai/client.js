@@ -7,8 +7,7 @@
     ["claude", "claude auth login"],
     ["copilot", "copilot login"]
   ]);
-  const errors = new Set(["invalid_request", "invalid_model", "helper_update_required", "invalid_output", "markdown_changed", "too_large", "cli_missing",
-    "cli_failed", "not_authenticated", "model_unavailable", "timeout", "cancelled", "busy", "host_not_found",
+  const errors = new Set([...api.NATIVE_ERRORS, "helper_update_required", "busy", "host_not_found",
     "native_api_unavailable", "host_forbidden", "host_start_failed", "host_unavailable", "connect_required",
     "history_unavailable", "editor_changed", "copy_failed", "permission_denied"]);
 

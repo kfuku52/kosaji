@@ -6,53 +6,115 @@
   const empty = document.getElementById("empty");
   const error = document.getElementById("error");
   const loading = document.getElementById("loading");
+  const retryLoad = document.getElementById("retry-load");
   const skipAll = document.getElementById("skip-all");
   let busy = false;
-  let choiceId = new URLSearchParams(window.location.search).get("choice") || undefined;
+  let accessVersion = 0;
+  let refreshNeeded = false;
+  let displayed = new WeakMap();
+  let records = [];
+  const ids = new URLSearchParams(window.location.search).getAll("choice");
+  let choiceId = ids[0];
+  // Only an unscoped chooser may request the first pending group.
+  if (ids.length > 1 || (choiceId !== undefined && !/^\d+$/u.test(choiceId))) {
+    render(null);
+    return;
+  }
 
   choiceList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-choice-key]");
-    if (button) {
-      choose(button.dataset.choiceKey);
-    }
+    const record = displayed.get(button);
+    if (record) choose(record);
   });
   skipAll.addEventListener("click", skip);
+  retryLoad.addEventListener("click", load);
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.kosajiCalendarState) return;
+    const state = changes.kosajiCalendarState.newValue;
+    if (!state?.connected || state.authorizationDisabled) {
+      accessVersion += 1;
+      refreshNeeded = false;
+      offerReload(state?.lastSyncAt && !state.authorizationDisabled
+        ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
+        : t("calendar_not_connected", "Google Calendar is not connected."));
+    } else if (!busy && records.length && !state.pendingChoices?.[choiceId]) {
+      // Another tab may have resolved this group. An in-progress launch
+      // temporarily removes its own group and can still roll it back.
+      if (records.some(record => Object.hasOwn(state.launchClaims ?? {}, record.key))) return;
+      render(null);
+      error.hidden = true;
+    }
+  });
   load();
 
   function t(key, fallback) {
     return globalThis.KosajiI18n ? KosajiI18n.t(key, undefined, fallback) : fallback;
   }
 
-  function send(type, payload = {}) {
-    return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type, choiceId, ...payload }, (response) => {
-        const runtimeError = chrome.runtime.lastError;
-        if (runtimeError) {
-          reject(new Error(runtimeError.message));
-          return;
-        }
-        if (!response || !response.ok) {
-          reject(new Error(response && response.message ? response.message : t("generic_error", "Request failed.")));
-          return;
-        }
-        resolve(response);
+  function requestError() {
+    return new Error(t("generic_error", "Request failed."));
+  }
+
+  async function send(type, payload = {}) {
+    const response = await new Promise(resolve => {
+      chrome.runtime.sendMessage({ type, choiceId, ...payload }, result => {
+        resolve(chrome.runtime.lastError ? null : result);
       });
-    });
+    }).catch(() => null);
+    if (response?.ok !== true) {
+      const failure = response?.message ? new Error(response.message) : requestError();
+      failure.code = response?.code;
+      throw failure;
+    }
+    return response;
   }
 
   async function load() {
+    if (busy) return;
+    setBusy(true);
     try {
-      const response = await send("kosaji.getPendingChoice");
-      render(response.pendingChoice);
-    } catch (caught) {
-      showError(caught.message);
+      await readChoice();
+    } finally {
+      setBusy(false);
     }
+  }
+
+  async function readChoice() {
+    const version = accessVersion;
+    retryLoad.hidden = true;
+    loading.hidden = false;
+    try {
+      if (refreshNeeded) {
+        await send("kosaji.refresh");
+        if (version !== accessVersion) return;
+        refreshNeeded = false;
+      }
+      const { pendingChoice } = await send("kosaji.getPendingChoice");
+      if (version !== accessVersion) return;
+      if (pendingChoice !== null && (!Array.isArray(pendingChoice?.records)
+        || (choiceId !== undefined && pendingChoice.id !== choiceId)
+        || pendingChoice.records.some(record => !record?.key || !Number.isFinite(Date.parse(record.start))))) {
+        throw requestError();
+      }
+      render(pendingChoice);
+    } catch (caught) {
+      if (version === accessVersion) offerReload(caught.message);
+    }
+  }
+
+  function offerReload(message) {
+    render(null);
+    empty.hidden = true;
+    showError(message);
+    retryLoad.textContent = refreshNeeded ? t("refresh_button", "Refresh") : t("retry_button", "Retry");
+    retryLoad.hidden = false;
   }
 
   function render(choice) {
     loading.hidden = true;
+    displayed = new WeakMap();
     if (choice) choiceId = choice.id;
-    const records = choice && Array.isArray(choice.records) ? choice.records : [];
+    records = choice && Array.isArray(choice.records) ? choice.records : [];
     empty.hidden = records.length > 0;
     choicePanel.hidden = records.length === 0;
     choiceList.replaceChildren();
@@ -73,43 +135,70 @@
       button.className = "primary";
       button.type = "button";
       button.dataset.choiceKey = record.key;
+      displayed.set(button, record);
       button.textContent = t("open_this_meeting_button", "Open this meeting");
+      button.ariaLabel = `${button.textContent} · ${title.textContent} · ${detail.textContent}`;
       row.append(copy, button);
       choiceList.append(row);
     });
   }
 
-  async function choose(key) {
+  async function choose(record) {
     if (busy) {
       return;
     }
     setBusy(true);
+    const version = accessVersion;
     try {
-      await send("kosaji.openChoice", { key });
+      await send("kosaji.openChoice", {
+        key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl
+      });
       window.close();
     } catch (caught) {
-      showError(caught.message);
       setBusy(false);
+      if (version !== accessVersion) return;
+      if (caught.code === "MEETING_CHANGED") {
+        refreshNeeded = true;
+        offerReload(caught.message);
+      } else {
+        showActionError(caught);
+      }
     }
   }
 
   async function skip() {
-    if (busy) {
+    if (busy || !records.length) {
       return;
     }
     setBusy(true);
+    const version = accessVersion;
     try {
-      await send("kosaji.skipPendingChoice");
-      render(null);
+      await send("kosaji.skipPendingChoice", {
+        expectedKeys: records.map(record => record.key),
+        expectedRecords: records.map(({ key, title, meetingUrl }) => ({ key, title, meetingUrl }))
+      });
+      if (version === accessVersion) render(null);
     } catch (caught) {
-      showError(caught.message);
+      if (version !== accessVersion) return;
+      showActionError(caught);
+      // Reload only this group. The new list needs a separate user decision.
+      if (caught.code === "CHOICE_CHANGED") await readChoice();
     } finally {
       setBusy(false);
     }
   }
 
+  function showActionError(caught) {
+    if (caught.code === "CHOICE_NOT_FOUND" || caught.code === "AUTH_REQUIRED") render(null);
+    showError(caught.message);
+  }
+
   function setBusy(value) {
     busy = value;
+    if (value) {
+      error.hidden = true;
+      error.textContent = "";
+    }
     document.querySelectorAll("button").forEach((button) => {
       button.disabled = value;
     });

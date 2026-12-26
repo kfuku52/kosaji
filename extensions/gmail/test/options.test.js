@@ -282,6 +282,23 @@ test("options page ignores stale sync reloads and preserves later conflicts", ()
   assertOptionsUnavailable(runtime, "Settings changed in another tab. Reload this page before editing again.");
 });
 
+test("guard save and reset stop when the final sync read sees newer settings before the change event", () => {
+  for (const action of ["save", "reset"]) {
+    const runtime = runOptionsPage({ senderStorage });
+    const original = { ...guard.DEFAULT_OPTIONS, trustedSenders: ["original@example.test"] };
+    runtime.pendingGets.shift().callback(senderStorage.buildEntries(original).entries);
+    runtime.elements.trustedSenders.value = "unsaved@example.test";
+    runtime.elements["options-form"].listeners.input({ target: runtime.elements.trustedSenders });
+    if (action === "save") runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+    else runtime.elements.reset.listeners.click();
+    const newer = { ...original, protectedSenders: ["new@example.test"] };
+    runtime.pendingGets.shift().callback(senderStorage.buildEntries(newer).entries);
+    assert.equal(runtime.pendingSets.length, 0, action);
+    assert.equal(runtime.elements.trustedSenders.value, "unsaved@example.test");
+    assertOptionsUnavailable(runtime, "Settings changed in another tab. Reload this page before editing again.");
+  }
+});
+
 test("options page notices settings changed elsewhere before a save finishes", () => {
   const runtime = runOptionsPage({ senderStorage, deferSetCallbacks: true });
   runtime.pendingGets.shift().callback({ [guard.STORAGE_KEY]: guard.DEFAULT_OPTIONS });

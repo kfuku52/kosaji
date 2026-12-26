@@ -29,16 +29,26 @@ Gmail account and does not need a recipient address. An optional `accountEmail`
 restricts the rule to that account; omission or blank applies everywhere. If the
 account cannot be recognized, Self and account-scoped rules cannot be applied.
 Addresses retain local-part spelling, but duplicate comparisons are
-case-insensitive. IDs are internal rule identities, not Gmail message IDs:
+case-insensitive. A `mailto:` link must resolve to one distinct address across
+its main address and any `to`, `cc` and `bcc` fields. Both `+` and `%2B` retain
+plus tags such as `archive+work@example.com`. Check previously saved rules if
+you pasted a tagged address from a link, as a missing tag cannot be recovered
+automatically.
+
+IDs are internal rule identities, not Gmail message IDs:
 missing, duplicate or invalid IDs are replaced. Valid IDs contain 1–80 ASCII
 letters, digits, underscores or hyphens.
 
 Missing top-level settings default to `enabled: true`, `guardBeforeSend: false`,
 `showStatus: true`, and an empty rule list. In particular, importing `{}` clears
-the rules. JSON `null` is not a blank field marker; use the explicit values above.
-Import immediately replaces and saves settings, rather than merging. Export a
-backup first. Concurrent changes can require selecting the file again or
-confirming the conflict; read the status message.
+the rules. A nonempty object must contain at least one recognized setting.
+Use strings for addresses, recipient types and modes. Use booleans for switches.
+The importer also accepts 0, 1 and their equivalent string forms. Invalid field
+types such as `"rules": null` stop the import and leave saved rules unchanged.
+
+Import replaces and saves settings immediately. Export a backup first. If
+settings change in another window while the file is being read, the import
+stops. Review the changes before selecting the file again.
 
 The selected file must be at most 65,536 bytes. Separately, the normalized Chrome
 sync entry (including its storage key) must fit the 7,600-byte application limit.

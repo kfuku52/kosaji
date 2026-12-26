@@ -10,7 +10,6 @@
   const legacyIssueBody = 'textarea#issue_body, textarea[name="issue[body]"]';
   const titleSelector = 'input:is(#issue-title, #issue-title-input, #issue_title, [name="issue[title]"], [name="title"], ' +
     '[data-testid="issue-title-input"], [data-testid="issue-title"], [aria-label="Add a title"], [placeholder="Title"], [placeholder="タイトル"])';
-  const unavailable = '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert]';
   let mounted;
   let provider = "";
   let localRevision = 0;
@@ -71,7 +70,7 @@
     const form = composer.closest("form") || composer.closest(issueForm);
     let title = null;
     for (const field of form?.querySelectorAll?.(titleSelector) ?? []) {
-      if (!composers.isEditableTitle(field) || field.closest(unavailable)) continue;
+      if (!composers.isEditableTitle(field)) continue;
       if (title) return null;
       title = field;
     }
@@ -82,7 +81,7 @@
     if (!selector) return null;
     let preferred = null;
     for (const editor of document.querySelectorAll(selector)) {
-      if (!composers.isEditableTextarea(editor) || editor.closest(unavailable)) continue;
+      if (!composers.isEditableTextarea(editor)) continue;
       if (editor === document.activeElement) return editor;
       if (!preferred || editor === mounted?.composer) preferred = editor;
     }
@@ -151,12 +150,8 @@
           title.value === snapshot.original && title === findIssueTitle(composer)));
     }
 
-    function titleTooLong(value) {
-      return title.maxLength >= 0 && value.length > title.maxLength;
-    }
-
     function replace(snapshot, proposal) {
-      const guard = () => unchanged(snapshot) && !(snapshot.isTitle && titleTooLong(proposal));
+      const guard = () => unchanged(snapshot);
       return snapshot.isTitle ? composers.replaceIssueTitle(title, proposal, guard)
         : composers.replaceCommentDraft(composer, proposal, guard);
     }
@@ -190,7 +185,7 @@
       preview = null;
     }
 
-    function showPreview(snapshot, proposal, canApply) {
+    function showPreview(snapshot, proposal) {
       const panel = node("div");
       panel.className = "kosaji-comment-ai__preview";
       if (snapshot.original) {
@@ -204,27 +199,38 @@
       panel.append(node("h4", snapshot.isTitle ? "proposed_title" : "proposal"), text);
       const actions = node("div");
       actions.className = "kosaji-comment-ai__actions";
+      function review() {
+        const tooLong = composers.exceedsFieldLimit(snapshot.isTitle ? title : composer, proposal);
+        apply.hidden = tooLong || !unchanged(snapshot);
+        status.textContent = tooLong ? t(snapshot.isTitle ? "title_too_long" : "body_too_long")
+          : apply.hidden ? errorText("editor_changed") : t("preview_ready");
+        render();
+      }
       const apply = button("apply", () => {
-        if (!unchanged(snapshot)) { render(); return; }
-        if (replace(snapshot, proposal)) {
+        if (unchanged(snapshot) && replace(snapshot, proposal)) {
           dismiss();
           status.textContent = t("applied");
           render();
-        }
+        } else review();
       });
-      apply.hidden = !canApply;
       const copy = button("copy", async () => {
-        if (!current()) return;
+        if (copy.disabled || preview?.root !== panel || !current()) return;
+        copy.disabled = true;
+        const previousStatus = status.textContent;
+        let copied = true;
         try { await navigator.clipboard.writeText(proposal); }
-        catch { status.textContent = errorText("copy_failed"); return; }
-        if (current()) status.textContent = t("copied");
+        catch { copied = false; }
+        copy.disabled = false;
+        if (preview?.root === panel && current() && status.textContent === previousStatus) {
+          status.textContent = copied ? t("copied") : errorText("copy_failed");
+        }
       });
       const close = button("close", () => { dismiss(); status.textContent = ""; render(); });
       actions.append(apply, copy, close);
       panel.append(actions);
       root.append(panel);
       preview = { root: panel, apply, snapshot };
-      render();
+      review();
     }
 
     async function start(type) {
@@ -254,17 +260,12 @@
       render();
       if (!response.ok) { status.textContent = errorText(response.error, context); return; }
       const body = response.body;
-      if (isTitle && titleTooLong(body)) {
-        status.textContent = t("title_too_long");
-        return;
-      }
-      if (type !== "polish" && !snapshot.original.trim() && unchanged(snapshot) && replace(snapshot, body)) {
+      if (type !== "polish" && !snapshot.original.trim() && unchanged(snapshot)
+        && !composers.exceedsFieldLimit(isTitle ? title : composer, body) && replace(snapshot, body)) {
         status.textContent = t(isTitle ? "title_ready" : "draft_ready");
         return;
       }
-      const canApply = unchanged(snapshot);
-      status.textContent = canApply ? t("preview_ready") : errorText("editor_changed");
-      showPreview(snapshot, body, canApply);
+      showPreview(snapshot, body);
     }
 
     function edited(event) {

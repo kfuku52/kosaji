@@ -10,8 +10,9 @@ verified completion, never merely read or expired. Held mail retains Calendar.
 
 ## Install and connect
 
-1. Use the prepared Node/npm runtime in [DEVELOPMENT](../../../CONTRIBUTING.md). Keep the
-   existing extension ID and run `npm run reply-draft:install-host`. This updates
+1. Run the npm commands in this guide from the repository root with the
+   [development runtime](../../../CONTRIBUTING.md). Keep the existing extension ID
+   and run `npm --prefix extensions/gmail run reply-draft:install-host`. This updates
    the existing reply/attachment/Zoom helper and installs the Calendar LaunchAgent.
    Alternatively, extract the separately distributed Mac helper ZIP and run
    `node install.cjs EXTENSION_ID`. The extension ZIP alone cannot update it.
@@ -30,6 +31,9 @@ verified completion, never merely read or expired. Held mail retains Calendar.
    Tokens and the client secret never enter Chrome storage or helper journals.
    Initial authorization allows ten minutes for account selection and consent;
    an expired attempt can be restarted without clearing the other saved grant.
+   Kosaji clears the secret field as soon as you start a connection. While
+   the permission prompt or a helper operation is pending, you can refresh
+   status and edit the form. Wait for completion before starting another operation.
    Existing attachment-search `gws` authentication remains separate and read-only.
 5. Press **両アカウント・所有者権限を確認**. Gmail profile, both OAuth subjects,
    Calendar's primary account and exact target owner role must match. No test
@@ -57,7 +61,7 @@ With Kosaji disabled and connected, reconcile its registration records through
 the Mac helper:
 
 ```sh
-npm run calendar:control -- migrate --legacy-repo /absolute/old/checkout --state /absolute/old/state.json
+npm --prefix extensions/gmail run calendar:control -- migrate --legacy-repo /absolute/old/checkout --state /absolute/old/state.json
 ```
 
 The importer uses the existing
@@ -112,7 +116,14 @@ A protected local SQLite journal records the full prepared set before creation.
 Each occurrence's event ID is fixed before its POST. A process-lifetime SQLite
 lock serializes workers and releases on crashes. A protected Unix-domain socket
 connects the native host to the independent LaunchAgent; no listening TCP service
-is retained. Chrome disconnection cannot cancel an already accepted operation.
+is retained. The extension allows 15 seconds for its background permission and
+settings checks before contacting the helper. This limit starts after any
+interactive Chrome permission prompt. The helper's reply deadline covers the
+socket connection and the full response, including partial reads.
+
+Closing Chrome or reaching a reply deadline cannot cancel an operation the
+LaunchAgent has already accepted. If the panel reports a timeout, refresh the
+status and check the conversation's registration records before retrying.
 
 Every created or adopted event is reread, then all events are reread again before
 labeling, with at most four independent final reads in flight. Every read group
@@ -153,11 +164,14 @@ requests include their details in the first response even while another
 registration is running; they do not wait for the next polling interval.
 The Gmail panel shows records only for the conversation currently open, including
 the reading pane. It uses Gmail's visible conversation-header ID, excludes quoted
-message content, and clears the previous results when you switch mail. Responses
-arriving for a previous conversation are ignored. A mail with no receipt shows
+message content, and clears the previous results when you switch mail, change
+accounts or close the panel. Responses arriving for a previous view are ignored,
+even if you switch back to the same conversation. A mail with no receipt shows
 that explicitly; an unidentified/closed conversation never shows account-wide
 history. The settings page retains the complete account-wide list. Thread
 filtering precedes receipt/detail limits so an older conversation is still found.
+The extension also checks the returned account and filters receipts and preview
+results by thread before sending them to the Gmail tab.
 **今すぐ処理・再試行** and **書込みなしで確認** in Gmail process only that
 conversation, including unfinished label recovery. They cannot register or resume
 another mail. **今すぐ処理・再試行** also makes the open conversation a registration
@@ -204,7 +218,7 @@ notification methods and minutes. It never rewrites the event or old receipt.
 Different notifications, changed content and adopted events keep strict checks.
 Google documents the relationship between defaults and overrides in its
 [reminder guide](https://developers.google.com/workspace/calendar/api/concepts/reminders).
-`npm run calendar:control -- status`, `check`, `preview` and `run`
+`npm --prefix extensions/gmail run calendar:control -- status`, `check`, `preview` and `run`
 are the corresponding local commands. Preview is read-only against Google and
 does not prepare registration receipts. It can run while scheduling is disabled.
 Large manual-run/preview replies explicitly show the total and the first 100
@@ -221,15 +235,16 @@ still apply; existing tool-disabled/nonpersistent CLI execution settings are use
 
 ## Validation and distribution
 
-`npm run test:calendar` covers registration, adoption, partial-set failure,
+`npm --prefix extensions/gmail run test:calendar` covers registration, adoption, partial-set failure,
 lost responses, restart/label recovery, concurrent workers, source/account changes,
 MIME links, hold policies, OAuth/PKCE, IPC and installer boundaries. Tests use
 synthetic mail, mocked Google responses and private temporary state. The loaded
-extension check is `npm run test:calendar:browser`; real Google connections and
-Gmail DOM compatibility remain distinct live checks. Both are included in
-`npm run validate`, alongside reply/attachment/Zoom regression checks.
+extension check is `npm --prefix extensions/gmail run test:calendar:browser`.
+`npm run validate -- gmail` includes both test suites alongside reply, attachment
+and Zoom regression checks. Live Google connections and Gmail compatibility
+require separate checks.
 
-`npm run package:mac-helper` validates and produces a code-only, versioned helper
+`npm --prefix extensions/gmail run package:mac-helper` validates and produces a code-only, versioned helper
 ZIP. Credentials, installed configuration, operational state and logs are excluded.
 Install both the extension and helper updates, keeping the extension ID. Use the
 existing release/version/privacy gates before distribution. Rolling back code must

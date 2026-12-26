@@ -12,7 +12,7 @@ Kosaji uses this information only to provide its visible GitHub workflow feature
 - The order, button labels, and comment text of user-configured Quick Replies.
 - The selected Comment AI CLI and each CLI’s model preference, saved in Chrome local storage.
 - Whether optional Unicode attachment filename preservation is enabled. This setting is kept locally because it is tied to a browser permission.
-- For a matching user action, a GitHub attachment URL and its displayed filename are eligible for matching for one minute so a download or **Save Link As** action can retain the name across a service-worker restart. Expired entries are ignored and removed on the next service-worker read or wake; Chrome also clears this in-memory session storage when the browser session ends.
+- Opening the context menu on a matching attachment makes its URL and displayed filename available for **Save Link As** for one minute. The newest name for that URL can be used once, even if the service worker restarts. Direct clicks pass the name to Chrome with the download. Expired entries are ignored and removed on the next service-worker read or wake. Chrome also clears this in-memory session storage when the browser session ends.
 
 ## Data Handling
 
@@ -30,7 +30,7 @@ Connecting the Mac helper from Comment AI settings requests Chrome’s optional 
 
 **Draft reply** sends the displayed Issue title, description, comment text and author names, and any guidance the user enters, to the selected AI service. **Polish comment** sends the current comment draft and any guidance. **Polish issue body** or **Suggest title** sends the text in the selected Issue body field and any guidance. The extension sends this data only when the user selects one of these actions. Attachments, GitHub credentials, and CLI credentials stay outside the request. Kosaji holds the submitted text and proposals in memory while the feature uses them. The CLI and service may process or retain the submitted text under their own terms.
 
-The extension applies generated Markdown or a suggested title to the local draft. The user submits the comment or Issue using GitHub’s own controls. Disconnecting removes the saved provider and the optional permission.
+The extension applies generated Markdown or a suggested title to the local draft. The user submits the comment or Issue using GitHub’s own controls. Disconnecting clears the saved provider and asks Chrome to revoke native messaging access. Settings show a warning if Chrome cannot confirm removal. The extension keeps the model preferences for each CLI.
 
 ## GitHub Access
 
@@ -44,4 +44,4 @@ Remove Kosaji from `chrome://extensions` to stop it from running. Remove the ext
 
 For questions, use GitHub Issues. See the security policy in the repository for sensitive reports.
 
-Last updated: November 17, 2026.
+Last updated: December 26, 2026.

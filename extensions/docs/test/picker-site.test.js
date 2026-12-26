@@ -137,6 +137,23 @@ test("Picker multi-selection returns every validated identity and preserves old 
   }
 });
 
+test("Picker rejects missing entries and checks the size before inspecting any selection", () => {
+  const valid = { id: "1Abcdefghijklmnop", mimeType: "application/vnd.google-apps.document" };
+  const hash = validHash() + "&multiselect=1";
+  const full = Array.from({ length: 32 }, (_, i) => ({ ...valid, id: `FixtureDocument${i}` }));
+  const accepted = executePicker({ hash, callbackData: { action: "picked", docs: full } });
+  assert.deepEqual(new URL(accepted.replacedUrl).searchParams.getAll("document_id"), full.map(doc => doc.id));
+  const oversized = Array(33).fill(valid);
+  Object.defineProperty(oversized, 0, { get() { assert.fail("oversized selection was read"); } });
+  for (const docs of [oversized, Array(1), [valid, , full[0]], [valid, null], [{ ...valid, mimeType: null }]]) {
+    const picker = executePicker({ hash });
+    picker.select({ action: "picked", docs });
+    const result = new URL(picker.replacedUrl);
+    assert.equal(result.searchParams.get("error"), "invalid_selection");
+    assert.equal(result.searchParams.has("document_id"), false);
+  }
+});
+
 test("hosted Picker offers recovery without timing out a user who is still choosing", () => {
   const slow = executePicker();
   assert.equal(slow.recoveryHidden, true);
@@ -148,6 +165,9 @@ test("hosted Picker offers recovery without timing out a user who is still choos
     action: "picked",
     docs: [{ id: "1Abcdefghijklmnop", mimeType: "application/vnd.google-apps.document" }],
   });
+  assert.match(slow.replacedUrl, /document_id=1Abcdefghijklmnop$/);
+  assert.equal(slow.recoveryHidden, true);
+  slow.useRecovery();
   assert.match(slow.replacedUrl, /document_id=1Abcdefghijklmnop$/);
 
   const stuck = executePicker();
@@ -164,6 +184,40 @@ test("hosted Picker offers recovery without timing out a user who is still choos
   assert.match(late.replacedUrl, /error=unavailable$/);
   late.completeApiLoad();
   assert.equal(late.visible, false);
+  assert.equal(late.loadCount, 0);
+  assert.equal(late.builder.oauthToken, undefined);
+});
+
+test("Picker instructions match the requested selection limit and language throughout the flow", () => {
+  const single = executePicker();
+  assert.match(single.instructions, /one Google Doc/);
+  const multi = executePicker({ hash: validHash() + "&multiselect=1" });
+  assert.match(multi.instructions, /32 Google Docs/);
+  assert.doesNotMatch(multi.instructions, /one Google Doc/);
+  assert.match(multi.status, /previously selected/);
+
+  const hash = validHash().replace("en-US", "ja-JP") + "&multiselect=1";
+  const picker = executePicker({ hash, deferApiLoad: true });
+  assert.equal(picker.lang, "ja");
+  assert.match(picker.title, /文書/);
+  assert.match(picker.instructions, /32 件/);
+  assert.match(picker.privacy, /トークン/);
+  assert.match(picker.status, /読み込/);
+  picker.completeApiLoad();
+  assert.equal(picker.builder.locale, "ja");
+  assert.match(picker.status, /以前/);
+  picker.advanceTimers();
+  assert.match(picker.recoveryLabel, /やり直/);
+  picker.useRecovery();
+  assert.match(picker.status, /選択できません/);
+  assert.match(picker.replacedUrl, /error=unavailable$/);
+  assert.match(executePicker({ hash, callbackData: { action: "cancel" } }).status, /選択されません/);
+  assert.match(executePicker({ hash: hash + "&multiselect=0" }).status, /無効/);
+
+  const fallback = executePicker({ hash: validHash().replace("en-US", "fr-FR") });
+  assert.equal(fallback.builder.locale, "fr");
+  assert.equal(fallback.lang, "en");
+  assert.equal(fallback.instructions, single.instructions);
 });
 
 test("hosted Picker production builds fail closed without a valid API key", () => {
@@ -262,6 +316,7 @@ function validHash() {
 
 function executePicker({ hash = validHash(), callbackData, deferApiLoad = false } = {}) {
   const status = { textContent: "" };
+  const instructions = {}, privacy = {};
   const recovery = { hidden: true, listeners: {}, addEventListener(type, listener) {
     this.listeners[type] = listener;
   } };
@@ -350,6 +405,7 @@ function executePicker({ hash = validHash(), callbackData, deferApiLoad = false 
       if (timers.has(id)) timers.get(id).cleared = true;
     },
     document: {
+      documentElement: {},
       createElement(tag) {
         assert.equal(tag, "script");
         const listeners = {};
@@ -370,8 +426,9 @@ function executePicker({ hash = validHash(), callbackData, deferApiLoad = false 
         },
       },
       querySelector(selector) {
-        assert.ok(["#status", "#picker-recovery"].includes(selector));
-        return selector === "#status" ? status : recovery;
+        const elements = { "#status": status, "#picker-recovery": recovery, "#instructions": instructions, ".privacy-note": privacy };
+        assert.ok(elements[selector], selector);
+        return elements[selector];
       },
     },
     kosajiPickerConfig: {
@@ -426,7 +483,12 @@ function executePicker({ hash = validHash(), callbackData, deferApiLoad = false 
     builder,
     events,
     historyValues,
-    loadCount,
+    get loadCount() { return loadCount; },
+    lang: context.document.documentElement.lang,
+    title: context.document.title,
+    instructions: instructions.textContent,
+    privacy: privacy.textContent,
+    recoveryLabel: recovery.textContent,
     get replacedUrl() {
       return replacedUrl;
     },

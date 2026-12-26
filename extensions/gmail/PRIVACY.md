@@ -43,10 +43,13 @@ Per-reply instructions are saved locally under a hash of the account and message
 identifiers so they can be restored after a Gmail redraw or reload. The saved
 text is not synced or included in settings exports. If Kosaji cannot identify
 the account or message, the instructions stay in the current field only.
-Collapsed earlier mail is opened with Gmail's native controls. If the full history
-cannot be read, drafting stops instead of silently omitting it. Attachment contents
-are excluded from AI prompts. Hidden quoted history within message bodies is included without clicking
-email content. The detected account marks the user's own messages and is included
+Kosaji uses Gmail's native controls to open collapsed mail. It prioritizes
+the selected message and the messages immediately before it. For long threads
+it may omit older messages, hidden quotes or the ends of long bodies from the
+AI input. The drafting status and the records sent to the AI indicate omissions.
+The original emails stay intact. If a required message cannot be loaded,
+drafting stops. Attachment contents are excluded from AI prompts. Kosaji reads
+hidden quotes without clicking email content. The detected account marks the user's own messages and is included
 as `userEmail` so the model can identify the user's explicitly attributed messages
 in quoted history. Own-message unquoted closing excerpts provide signature evidence.
 Existing Gmail signature content stays in the

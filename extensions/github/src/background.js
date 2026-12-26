@@ -4,6 +4,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
 
 (function initKosajiGithubBackground() {
   const SUGGESTION_TTL_MS = 60000;
+  const DOWNLOAD_CHECK_MS = 5000;
   const PENDING_SUGGESTIONS_STORAGE_KEY = "kosajiGithubPendingFilenameSuggestions";
   const attachmentApi = globalThis.KosajiGithubAttachments;
   const settingsApi = globalThis.KosajiGithubSettings;
@@ -25,12 +26,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   }
 
   function isTrustedSender(sender) {
-    const senderUrl = sender && (sender.url || (sender.tab && sender.tab.url));
-    return Boolean(
-      sender &&
-      sender.id === chrome.runtime.id &&
-      attachmentApi.isGithubPageUrl(senderUrl)
-    );
+    return sender?.id === chrome.runtime.id && sender.frameId === 0 &&
+      Number.isInteger(sender.tab?.id) && sender.tab.id >= 0 &&
+      attachmentApi.isGithubPageUrl(sender.url);
   }
 
   function isCommentAiPage(pathname) {
@@ -87,48 +85,35 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
   }
 
+  function isLiveSuggestion(suggestion, now = Date.now()) {
+    return Number.isSafeInteger(suggestion?.expiresAt) &&
+      suggestion.expiresAt > now && suggestion.expiresAt <= now + SUGGESTION_TTL_MS;
+  }
+
   function normalizeStoredSuggestions(value, now = Date.now()) {
     const normalized = {};
-    if (!value || typeof value !== "object") {
-      return normalized;
-    }
-
+    if (!value || typeof value !== "object") return normalized;
     for (const [url, suggestions] of Object.entries(value)) {
-      const attachmentUrl = attachmentApi.parseAttachmentUrl(url);
-      if (!attachmentUrl || !Array.isArray(suggestions)) {
-        continue;
-      }
-      const active = [];
-      for (const suggestion of suggestions) {
-        if (
-          !suggestion ||
-          typeof suggestion.id !== "string" ||
-          !Number.isFinite(suggestion.expiresAt) ||
-          suggestion.expiresAt <= now ||
-          suggestion.kind !== "context"
-        ) {
-          continue;
-        }
-        const safe = attachmentApi.normalizeSuggestionMessage({
-          filename: suggestion.filename,
-          originalFilename: suggestion.originalFilename,
-          type: attachmentApi.ATTACHMENT_SUGGESTION_MESSAGE_TYPE,
-          url: attachmentUrl.href
-        });
-        if (!safe) {
-          continue;
-        }
-        active.push({
-          expiresAt: suggestion.expiresAt,
-          filename: safe.filename,
-          originalFilename: safe.originalFilename,
-          id: suggestion.id,
-          kind: suggestion.kind
-        });
-      }
-      if (active.length) {
-        normalized[attachmentUrl.href] = active;
-      }
+      // The menu writes exactly one hint per URL. Keep the session format
+      // across worker restarts without guessing between competing labels.
+      if (!Array.isArray(suggestions) || suggestions.length !== 1) continue;
+      const [suggestion] = suggestions;
+      if (!isLiveSuggestion(suggestion, now) || suggestion.kind !== "context" ||
+          typeof suggestion.id !== "string" || !suggestion.id) continue;
+      const safe = attachmentApi.normalizeSuggestionMessage({
+        filename: suggestion.filename,
+        originalFilename: suggestion.originalFilename,
+        type: attachmentApi.ATTACHMENT_SUGGESTION_MESSAGE_TYPE,
+        url
+      });
+      if (!safe || safe.url !== url) continue;
+      normalized[url] = [{
+        expiresAt: suggestion.expiresAt,
+        filename: safe.filename,
+        originalFilename: safe.originalFilename,
+        id: suggestion.id,
+        kind: suggestion.kind
+      }];
     }
     return normalized;
   }
@@ -163,40 +148,63 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
   }
 
+  function discardHint(url) {
+    return { mutate(suggestions) { delete suggestions[url]; }, callback() {} };
+  }
+
   function drainMutationQueue() {
-    if (mutationInProgress || !mutationQueue.length) {
-      return;
-    }
+    if (mutationInProgress || !mutationQueue.length) return;
     mutationInProgress = true;
     const request = mutationQueue.shift();
-    readPendingSuggestions((readSucceeded, suggestions) => {
-      if (!readSucceeded) {
-        mutationInProgress = false;
-        request.callback(false, null);
-        drainMutationQueue();
-        return;
+    let done = false;
+    const current = () => !done && (request.revision === undefined || request.revision === permissionRevision);
+    request.finish = finish;
+    const timer = request.timer ?? setTimeout(() => finish(false), DOWNLOAD_CHECK_MS);
+    function finish(success, result = null, permissionRequired = false) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (!success && !permissionRequired && request.url) {
+        // The user may have finished a normal download while storage stalled.
+        // Drop the old hint before handling another menu for this URL.
+        mutationQueue.unshift(discardHint(request.url));
       }
+      mutationInProgress = false;
+      try { request.callback(success, success ? result : null, permissionRequired); }
+      finally { drainMutationQueue(); }
+    }
 
-      let result = null;
-      try {
-        result = request.mutate(suggestions);
-      } catch (_error) {
-        mutationInProgress = false;
-        request.callback(false, null);
-        drainMutationQueue();
-        return;
-      }
-
-      writePendingSuggestions(suggestions, (writeSucceeded) => {
-        mutationInProgress = false;
-        request.callback(writeSucceeded, writeSucceeded ? result : null);
-        drainMutationQueue();
+    function read() {
+      readPendingSuggestions((readSucceeded, suggestions) => {
+        if (!readSucceeded || !current()) return finish(false);
+        let result;
+        try { result = request.mutate(suggestions); }
+        catch (_error) { return finish(false); }
+        writePendingSuggestions(suggestions, succeeded => finish(succeeded, result));
       });
+    }
+
+    // Preserve gesture order even if Chrome resolves permission checks out of
+    // order. Cleanup must still run when the feature has been turned off.
+    if (request.revision === undefined) return read();
+    hasEnabledDownloadFeature(enabled => {
+      if (!enabled || !current()) return finish(false, null, true);
+      read();
     });
   }
 
-  function mutatePendingSuggestions(mutate, callback = () => {}) {
-    mutationQueue.push({ callback, mutate });
+  function mutatePendingSuggestions(mutate, callback = () => {}, revision, url) {
+    const request = { callback, mutate, revision, url };
+    if (url) {
+      // Chrome waits from the filename event, including time spent queued.
+      request.timer = setTimeout(() => {
+        if (request.finish) return request.finish(false);
+        const index = mutationQueue.indexOf(request);
+        mutationQueue[index] = discardHint(url);
+        callback(false, null);
+      }, DOWNLOAD_CHECK_MS);
+    }
+    mutationQueue.push(request);
     drainMutationQueue();
   }
 
@@ -221,42 +229,23 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       return false;
     }
     const attachmentUrl = attachmentApi.parseAttachmentUrl(downloadItem && downloadItem.url);
-    if (!attachmentUrl) {
+    if (!attachmentUrl || attachmentUrl.href !== downloadItem.url) {
       suggest();
       return false;
     }
 
     const determiningRevision = permissionRevision;
-    hasEnabledDownloadFeature((enabled) => {
-      if (!enabled || determiningRevision !== permissionRevision) {
+    mutatePendingSuggestions((suggestions) => {
+      const suggestion = suggestions[attachmentUrl.href]?.[0];
+      delete suggestions[attachmentUrl.href];
+      return suggestion;
+    }, (succeeded, suggestion) => {
+      if (!succeeded || !isLiveSuggestion(suggestion) || determiningRevision !== permissionRevision) {
         suggest();
         return;
       }
-
-      mutatePendingSuggestions((suggestions) => {
-        const pending = suggestions[attachmentUrl.href] || [];
-        const suggestion = pending.shift() || null;
-        if (pending.length) {
-          suggestions[attachmentUrl.href] = pending;
-        } else {
-          delete suggestions[attachmentUrl.href];
-        }
-        return suggestion;
-      }, (succeeded, suggestion) => {
-        if (
-          !succeeded ||
-          !suggestion ||
-          determiningRevision !== permissionRevision
-        ) {
-          suggest();
-          return;
-        }
-        suggest({
-          conflictAction: "uniquify",
-          filename: suggestion.filename
-        });
-      });
-    });
+      suggest({ conflictAction: "uniquify", filename: suggestion.filename });
+    }, determiningRevision, attachmentUrl.href);
     return true;
   }
 
@@ -303,34 +292,29 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   }
 
   function rememberSuggestion(request, sendResponse, requestRevision) {
-    if (!ensureFilenameListener()) {
-      sendResponse({ ok: false });
-      return;
-    }
     const contextSuggestion = nextSuggestion(request, "context");
     mutatePendingSuggestions((suggestions) => {
+      if (!isLiveSuggestion(contextSuggestion) || !ensureFilenameListener()) return false;
       suggestions[request.url] = [contextSuggestion];
-      return null;
-    }, (succeeded) => {
-      if (succeeded && requestRevision !== permissionRevision) {
+      return true;
+    }, (succeeded, stored, permissionRequired) => {
+      if (permissionRequired) {
+        sendResponse({ ok: false, permissionRequired: true });
+        return;
+      }
+      if (stored && (requestRevision !== permissionRevision || !isLiveSuggestion(contextSuggestion))) {
         removeSuggestion(request.url, contextSuggestion.id, () => {
           sendResponse({ ok: false });
         });
         return;
       }
-      sendResponse({ ok: succeeded });
-    });
+      sendResponse({ ok: succeeded && stored });
+    }, requestRevision, request.url);
   }
 
   function removeSuggestion(url, suggestionId, callback = () => {}) {
     mutatePendingSuggestions((suggestions) => {
-      const remaining = (suggestions[url] || [])
-        .filter((suggestion) => suggestion.id !== suggestionId);
-      if (remaining.length) {
-        suggestions[url] = remaining;
-      } else {
-        delete suggestions[url];
-      }
+      if (suggestions[url]?.[0].id === suggestionId) delete suggestions[url];
       return null;
     }, () => callback());
   }
@@ -368,8 +352,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       return true;
     }
 
-    if (message?.type === "kosaji-open-comment-ai-settings" && sender.frameId === 0 &&
-        isCommentAiPage(new URL(sender.url || sender.tab.url).pathname)) {
+    if (message?.type === "kosaji-open-comment-ai-settings" && isCommentAiPage(new URL(sender.url).pathname)) {
       chrome.tabs.create({ url: chrome.runtime.getURL("src/options.html#comment-ai") }, tab => {
         sendResponse({ ok: !chrome.runtime.lastError && Boolean(tab) });
       });
@@ -386,16 +369,26 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
 
     const requestRevision = permissionRevision;
+    if (suggestionRequest) {
+      rememberSuggestion(suggestionRequest, sendResponse, requestRevision);
+      return true;
+    }
+    // Only the checks can safely time out. Once Chrome has accepted a download
+    // request, falling back to navigation could download the file twice.
+    let checking = true;
+    const timer = setTimeout(() => {
+      checking = false;
+      sendResponse({ ok: false });
+    }, DOWNLOAD_CHECK_MS);
     hasEnabledDownloadFeature((enabled) => {
+      if (!checking) return;
+      checking = false;
+      clearTimeout(timer);
       if (!enabled || requestRevision !== permissionRevision) {
         sendResponse({ ok: false, permissionRequired: true });
         return;
       }
-      if (downloadRequest) {
-        startDownload(downloadRequest, sendResponse);
-      } else {
-        rememberSuggestion(suggestionRequest, sendResponse, requestRevision);
-      }
+      startDownload(downloadRequest, sendResponse);
     });
     return true;
   });
@@ -424,7 +417,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       }
       permissionRevision += 1;
       if (change.newValue === true) {
+        const enablingRevision = permissionRevision;
         hasDownloadPermission((granted) => {
+          if (enablingRevision !== permissionRevision) return;
           if (granted) {
             ensureFilenameListener();
             prunePendingSuggestions();

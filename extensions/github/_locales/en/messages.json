@@ -53,6 +53,9 @@
   "popup_open_settings": {
     "message": "Open Kosaji settings"
   },
+  "popup_retry_load": {
+    "message": "Retry loading settings"
+  },
   "popup_could_not_open_options": {
     "message": "Could not open settings."
   },
@@ -64,6 +67,9 @@
   },
   "status_saved_cleanup_pending": {
     "message": "Saved, but old synchronized reply data could not be removed. It will be retried on the next save."
+  },
+  "status_quick_reply_sync_incomplete": {
+    "message": "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
   },
   "status_settings_changed_elsewhere": {
     "message": "Settings changed in another tab. Reload this page before editing again."
@@ -221,6 +227,9 @@
   "quick_reply_insert_aria_label": {
     "message": "Insert quick reply"
   },
+  "quick_reply_too_long": {
+    "message": "This reply would exceed the field limit. Shorten your draft and try again."
+  },
   "quick_replies_settings_button": {
     "message": "Reply settings"
   },
@@ -284,6 +293,9 @@
   "timeline_control_status_hard_limit": {
     "message": "Stopped at Kosaji's emergency safety limit."
   },
+  "timeline_control_status_paused": {
+    "message": "Expansion paused. Check GitHub's Load more control and try again."
+  },
   "delay_quarter_second": {
     "message": "0.25 seconds"
   },
@@ -344,6 +356,20 @@
   "comment_ai_model_save": {
     "message": "Save model"
   },
+  "comment_ai_model_reload": {
+    "message": "Use saved model"
+  },
+  "comment_ai_model_reload_failed": {
+    "message": "Could not read the saved model. Your entry is still here. Try again."
+  },
+  "comment_ai_model_conflict": {
+    "message": "Another tab saved “$model$”. Choose Use saved model to load it or Save model again to replace it with your entry.",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "comment_ai_model_saved": {
     "message": "Model saved ($model$).",
     "placeholders": {
@@ -358,6 +384,9 @@
   "comment_ai_connect": {
     "message": "Connect CLI"
   },
+  "comment_ai_settings_load_failed": {
+    "message": "Could not read Comment AI settings or Chrome permissions. Retry loading settings to continue."
+  },
   "comment_ai_disconnect": {
     "message": "Disconnect"
   },
@@ -366,6 +395,12 @@
   },
   "comment_ai_disconnected": {
     "message": "Comment AI is disconnected."
+  },
+  "comment_ai_disconnect_failed": {
+    "message": "Could not clear the saved CLI. Choose Disconnect again."
+  },
+  "comment_ai_permission_remaining": {
+    "message": "No CLI is connected. Chrome may still allow native messaging. Choose Disconnect to remove access."
   },
   "comment_ai_data": {
     "message": "Drafting sends the visible Issue title, description, comments with author names, and your guidance to the selected AI service. Polishing sends only your draft comment or Issue body and your guidance. Suggest title sends only the selected Issue body and your guidance."
@@ -390,6 +425,9 @@
   },
   "comment_ai_title_ready": {
     "message": "Title filled in. Review it before creating the Issue."
+  },
+  "comment_ai_body_too_long": {
+    "message": "The proposal is too long for this field. Copy it to shorten it or ask for a shorter version in Guidance."
   },
   "comment_ai_title_too_long": {
     "message": "The suggested title is too long for this form. Ask for a shorter title in Guidance."

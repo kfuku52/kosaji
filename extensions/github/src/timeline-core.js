@@ -109,6 +109,16 @@
     return parseRemainingItemCount(element && element.textContent);
   }
 
+  function isTimelineElement(element) {
+    try {
+      return Boolean(element && element.isConnected !== false &&
+        !element.closest?.(RENDERED_MARKDOWN_SELECTOR) &&
+        !element.closest?.('[hidden], [inert], [aria-hidden="true" i]'));
+    } catch (_error) {
+      return false;
+    }
+  }
+
   function findPaginationElements(documentObject) {
     let elements = [];
 
@@ -127,12 +137,7 @@
     try {
       counts = Array.from(elements || []).map((element) => {
         try {
-          if (
-            typeof element.closest === "function" &&
-            element.closest(RENDERED_MARKDOWN_SELECTOR)
-          ) {
-            return null;
-          }
+          if (!isTimelineElement(element)) return null;
           return remainingItemCountForElement(element);
         } catch (_error) {
           return null;
@@ -163,7 +168,7 @@
     }
 
     try {
-      return button.matches(LOAD_BUTTON_SELECTOR);
+      return button.matches(LOAD_BUTTON_SELECTOR) && isTimelineElement(button);
     } catch (_error) {
       return false;
     }
@@ -195,8 +200,8 @@
     for (const selector of LATEST_COMMENT_SELECTORS) {
       try {
         const comments = Array.from(documentObject.querySelectorAll(selector));
-        if (comments.length) {
-          return comments[comments.length - 1];
+        for (let index = comments.length - 1; index >= 0; index -= 1) {
+          if (isTimelineElement(comments[index])) return comments[index];
         }
       } catch (_error) {
         // Try the next GitHub UI generation.
@@ -231,14 +236,15 @@
     }
 
     try {
-      if (!button.matches(LOAD_BUTTON_SELECTOR) || button.disabled) {
+      if (!isLoadButton(button) || button.disabled || button.matches(":disabled") ||
+        button.closest?.('[aria-disabled="true" i]')) {
         return false;
       }
     } catch (_error) {
       return false;
     }
 
-    return readAttribute(button, "aria-disabled") !== "true";
+    return String(readAttribute(button, "aria-disabled")).toLowerCase() !== "true";
   }
 
   function wasClickedRecently(clickHistory, button, nowMs, retryDelayMs) {
@@ -330,6 +336,7 @@
     hasLoadButton,
     hasLoadButtonIn,
     isConversationPath,
+    isTimelineElement,
     isLoadButtonAvailable,
     parseRemainingItemCount,
     remainingItemCountForElement,

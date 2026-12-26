@@ -6,43 +6,72 @@
   const provider = document.getElementById("comment-ai-provider");
   const connect = document.getElementById("comment-ai-connect");
   const disconnect = document.getElementById("comment-ai-disconnect");
+  const retry = document.getElementById("comment-ai-retry");
   const status = document.getElementById("comment-ai-settings-status");
   const command = document.getElementById("comment-ai-install-command");
   const modelForm = document.getElementById("comment-ai-model-form");
   const model = document.getElementById("comment-ai-model");
   const saveModel = document.getElementById("comment-ai-model-save");
+  const reloadModel = document.getElementById("comment-ai-model-reload");
   const modelStatus = document.getElementById("comment-ai-model-status");
-  if (!provider || !connect || !disconnect || !status || !command || !modelForm || !model || !saveModel || !modelStatus) return;
+  if (!provider || !connect || !disconnect || !retry || !status || !command || !modelForm || !model || !saveModel || !reloadModel || !modelStatus) return;
 
   command.textContent = `npm --prefix "/path/to/kosaji/extensions/github" run comment-ai:install-host -- ${chrome.runtime.id}`;
   let connected = "";
   let granted = false;
   let busy = false;
-  let saved = {};
+  let saved = null;
   const modelDrafts = new Map();
+  const conflicts = new Map();
+
+  async function readSettings(keys) {
+    const values = await chrome.storage.local.get(keys);
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("unavailable");
+    return values;
+  }
+
+  async function readModel(key) {
+    const values = await readSettings(key);
+    return api.validModel(values[key]) ? values[key] : "";
+  }
+
+  function showConflict(key) {
+    reloadModel.hidden = !conflicts.has(key);
+    modelStatus.textContent = reloadModel.hidden ? "" :
+      client.t("model_conflict", conflicts.get(key) || client.t("model_default"));
+  }
+
+  function acceptModel(key, value) {
+    saved[key] = value;
+    modelDrafts.delete(key);
+    conflicts.delete(key);
+    showModel();
+  }
 
   function showModel() {
     const key = api.MODEL_KEYS[provider.value];
     const storedModel = saved[key];
     model.value = modelDrafts.get(key) ?? (api.validModel(storedModel) ? storedModel : "");
     model.setAttribute("list", `comment-ai-models-${provider.value}`);
-    modelStatus.textContent = "";
+    showConflict(key);
   }
 
   function render() {
-    connect.disabled = busy;
-    disconnect.disabled = busy || !granted;
-    provider.disabled = busy;
-    model.disabled = saveModel.disabled = busy;
+    const disabled = busy || !saved;
+    retry.hidden = Boolean(saved) || busy;
+    connect.disabled = disabled;
+    disconnect.disabled = disabled || !granted;
+    provider.disabled = disabled;
+    model.disabled = saveModel.disabled = reloadModel.disabled = disabled;
   }
 
   function showConnected() {
-    status.textContent = client.t(connected ? "connected" : "disconnected");
+    status.textContent = client.t(connected ? "connected" : granted ? "permission_remaining" : "disconnected");
     render();
   }
 
   async function update(action, output = status, errorKey = "host_unavailable") {
-    if (busy) return;
+    if (busy || (!saved && action !== loadSettings)) return;
     busy = true;
     render();
     try { await action(); }
@@ -52,9 +81,14 @@
 
   provider.addEventListener("change", showModel);
   model.addEventListener("input", () => {
-    modelDrafts.set(api.MODEL_KEYS[provider.value], model.value);
-    modelStatus.textContent = "";
+    const key = api.MODEL_KEYS[provider.value];
+    modelDrafts.set(key, model.value);
+    showConflict(key);
   });
+  reloadModel.addEventListener("click", () => update(async () => {
+    const key = api.MODEL_KEYS[provider.value];
+    acceptModel(key, await readModel(key));
+  }, modelStatus, "model_reload_failed"));
   modelForm.addEventListener("submit", event => {
     event.preventDefault();
     return update(async () => {
@@ -64,17 +98,22 @@
         modelStatus.textContent = client.errorText("invalid_model");
         return;
       }
+      const latest = await readModel(key);
+      const reviewed = conflicts.get(key) ?? (api.validModel(saved[key]) ? saved[key] : "");
+      if (latest !== reviewed && latest !== next) {
+        conflicts.set(key, latest);
+        showConflict(key);
+        return;
+      }
       await chrome.storage.local.set({ [key]: next });
-      saved[key] = next;
-      modelDrafts.delete(key);
-      showModel();
+      acceptModel(key, next);
       modelStatus.textContent = client.t("model_saved", next || client.t("model_default"));
     }, modelStatus, "model_save_failed");
   });
 
   connect.addEventListener("click", () => update(async () => {
     const selected = provider.value;
-    granted = await chrome.permissions.request(api.PERMISSION);
+    granted = await chrome.permissions.request(api.PERMISSION) === true;
     if (!granted) {
       status.textContent = client.errorText("permission_denied");
       return;
@@ -88,6 +127,13 @@
       status.textContent = client.errorText(result.error, { provider: selected });
       return;
     }
+    // Another tab may have disconnected while the helper was starting.
+    granted = await chrome.permissions.contains(api.PERMISSION) === true;
+    if (!granted) {
+      connected = "";
+      status.textContent = client.errorText("permission_denied");
+      return;
+    }
     await chrome.storage.local.set({ [api.KEY]: selected });
     connected = selected;
     showConnected();
@@ -96,17 +142,25 @@
   disconnect.addEventListener("click", () => update(async () => {
     await chrome.storage.local.remove(api.KEY);
     connected = "";
-    await chrome.permissions.remove(api.PERMISSION);
-    granted = false;
+    try { await chrome.permissions.remove(api.PERMISSION); }
+    catch { /* Check the actual grant in case Chrome already removed it. */ }
+    try { granted = (await chrome.permissions.contains(api.PERMISSION)) !== false; }
+    catch { granted = true; }
     showConnected();
-  }));
+  }, status, "disconnect_failed"));
 
-  void update(async () => {
-    saved = await chrome.storage.local.get([api.KEY, ...Object.values(api.MODEL_KEYS)]);
+  async function loadSettings() {
+    const values = await readSettings([api.KEY, ...Object.values(api.MODEL_KEYS)]);
     granted = await chrome.permissions.contains(api.PERMISSION);
+    if (typeof granted !== "boolean") throw new Error("unavailable");
+    saved = values;
     connected = api.PROVIDERS.includes(saved[api.KEY]) && granted ? saved[api.KEY] : "";
     if (connected) provider.value = connected;
     showModel();
     showConnected();
-  });
+  }
+
+  const load = () => update(loadSettings, status, "settings_load_failed");
+  retry.addEventListener("click", load);
+  void load();
 })();

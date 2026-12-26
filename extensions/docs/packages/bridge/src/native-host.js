@@ -16,26 +16,41 @@ export function startNativeHost(options = {}) {
 
   const socket = options.socket ?? connect(runtimePaths().socket);
   const channel = new LineChannel(socket);
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const inputHeader = Buffer.alloc(4);
   let inputHeaderBytes = 0;
   let inputBody = null;
   let inputBodyBytes = 0;
+  let stopped = false;
+
+  function stop(code) {
+    if (stopped) return;
+    stopped = true;
+    if (!channel.closed) channel.destroy();
+    exit(code);
+  }
 
   socket.on("connect", () => {
-    channel.send({
-      type: "hello",
-      role: "extension",
-      token: options.capability ?? getCapability(),
-      protocolVersion: BRIDGE_PROTOCOL_VERSION,
-      productVersion: PRODUCT_VERSION,
-      capabilities: BRIDGE_CAPABILITIES,
-      origin,
-    });
+    if (channel.closed) return;
+    try {
+      channel.send({
+        type: "hello",
+        role: "extension",
+        token: options.capability ?? getCapability(),
+        protocolVersion: BRIDGE_PROTOCOL_VERSION,
+        productVersion: PRODUCT_VERSION,
+        capabilities: BRIDGE_CAPABILITIES,
+        origin,
+      });
+    } catch { stop(5); }
   });
 
   channel.on("message", (message) => {
     if (message.type === "ready") {
-      if (!compatibleBridgePeer(message)) { channel.destroy(); exit(6); return; }
+      if (!compatibleBridgePeer(message) || (message.role !== undefined && message.role !== "extension")) {
+        stop(6);
+        return;
+      }
       writeNativeMessage({
         type: "kosaji.bridgeReady",
         productVersion: message.productVersion,
@@ -52,12 +67,13 @@ export function startNativeHost(options = {}) {
     if (body.length > MAX_NATIVE_MESSAGE) return;
     const header = Buffer.alloc(4);
     header.writeUInt32LE(body.length, 0);
-    output.write(Buffer.concat([header, body]));
+    try { output.write(Buffer.concat([header, body])); }
+    catch { stop(5); }
   }
 
   input.on("data", (chunk) => {
     let offset = 0;
-    while (offset < chunk.length) {
+    while (!channel.closed && offset < chunk.length) {
       if (!inputBody) {
         const count = Math.min(4 - inputHeaderBytes, chunk.length - offset);
         chunk.copy(inputHeader, inputHeaderBytes, offset, offset + count);
@@ -65,7 +81,7 @@ export function startNativeHost(options = {}) {
         offset += count;
         if (inputHeaderBytes < 4) return;
         const length = inputHeader.readUInt32LE(0);
-        if (length > MAX_NATIVE_MESSAGE) return exit(3);
+        if (length > MAX_NATIVE_MESSAGE) return stop(3);
         inputBody = Buffer.allocUnsafe(length);
         inputBodyBytes = 0;
         inputHeaderBytes = 0;
@@ -78,16 +94,18 @@ export function startNativeHost(options = {}) {
       const body = inputBody;
       inputBody = null;
       try {
-        channel.send(JSON.parse(body.toString("utf8")));
+        channel.send(JSON.parse(decoder.decode(body)));
       } catch {
-        return exit(4);
+        return stop(4);
       }
     }
   });
 
-  input.on("end", () => channel.close());
-  socket.on("error", () => exit(5));
-  socket.on("close", () => exit(0));
+  input.on("end", () => { if (!channel.closed) channel.close(); });
+  input.on("error", () => stop(5));
+  output.on?.("error", () => stop(5));
+  socket.on("error", () => stop(5));
+  socket.on("close", () => stop(0));
   return channel;
 }
 

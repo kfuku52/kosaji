@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { bridgeRequest as sendBridgeRequest } from "../packages/bridge/src/client.js";
 import { PRODUCT_VERSION, BRIDGE_PROTOCOL_VERSION, BRIDGE_CAPABILITIES, DOCUMENT_ITEM_REUSE_CAPABILITY, DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY } from "../packages/core/src/version.js";
 import { install } from "../packages/bridge/src/install.js";
@@ -65,6 +65,43 @@ test("bridge reports premature close promptly", async (t) => {
   await assert.rejects(bridgeRequest("status", {}, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_DISCONNECTED" });
 });
 
+test("a response cannot confirm a request before a compatible client handshake", async (t) => {
+  for (const response of [
+    { id: "known", ok: true, result: { done: true } }, { ...ready, role: "extension" },
+    { type: "error", error: { code: "EXAMPLE", message: { toString: null } } }
+  ]) {
+    const socketPath = await serve(t, socket => socket.once("data", () => socket.end(JSON.stringify(response) + "\n")));
+    await assert.rejects(bridgeRequest("insertCitation", {}, { socketPath, randomUUIDImpl: () => "known", timeoutMs: 1000 }),
+      { code: "INVALID_BRIDGE_RESPONSE" });
+  }
+});
+
+test("malformed responses cannot confirm a submitted write or expose arbitrary error details", async (t) => {
+  for (const response of [
+    { ok: "false", result: { done: true } }, { ok: true }, { ok: true, result: null },
+    { id: "unrelated", ok: true, result: {} }, { ok: true, result: [] },
+    { ok: true, result: {}, error: { code: "CONTRADICTORY", message: "private" } },
+    { ok: false, error: { code: 123, message: "private" } },
+    { ok: false, error: { code: "PRIVATE", message: { toString: null } } },
+    { type: "error", error: { code: "UNRELATED", message: "private" } }
+  ]) {
+    const socketPath = await serve(t, socket => socket.once("data", () => {
+      socket.once("data", data => {
+        const { id } = JSON.parse(data);
+        socket.end(JSON.stringify({ id, ...response }) + "\n");
+      });
+      socket.write(JSON.stringify(ready) + "\n");
+    }));
+    for (const method of ["status", "refreshCitations"]) {
+      await assert.rejects(bridgeRequest(method, {}, { socketPath, timeoutMs: 1000 }), error => {
+        assert.equal(error.code, method === "status" ? "INVALID_BRIDGE_RESPONSE" : "OPERATION_OUTCOME_UNKNOWN");
+        assert.doesNotMatch(error.message, /private/i);
+        return true;
+      });
+    }
+  }
+});
+
 test("bibliography markers refuse an older companion before dispatch", async (t) => {
   let received = false;
   const socketPath = await serve(t, socket => socket.once("data", () => {
@@ -98,6 +135,51 @@ test("document metadata inspection refuses an older companion before a read is d
 test("submitted mutation timeout has unknown outcome, never ordinary failure", async (t) => {
   const socketPath = await serve(t, (socket) => socket.once("data", () => socket.write(`${JSON.stringify(ready)}\n`)));
   await assert.rejects(bridgeRequest("refreshCitations", { idempotencyKey: "test" }, { socketPath, timeoutMs: 100 }), { code: "OPERATION_OUTCOME_UNKNOWN" });
+});
+
+test("local setup consumes the original client deadline without leaving an expired socket open", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  let connections = 0, destroyed = 0;
+  function connectImpl() {
+    connections++;
+    return Object.assign(new EventEmitter(), { setEncoding() {}, destroy() { destroyed++; } });
+  }
+  const delayed = duration => bridgeRequest("status", {}, {
+    timeoutMs: 1000, socketPath: "fixture", connectImpl,
+    randomUUIDImpl() { t.mock.timers.tick(duration); return "synthetic"; },
+  });
+  const expired = delayed(1000);
+  t.mock.timers.tick(1000);
+  await assert.rejects(expired, { code: "REQUEST_EXPIRED" });
+  assert.equal(connections, 0);
+  const pending = delayed(750);
+  t.mock.timers.tick(249);
+  assert.equal(destroyed, 0);
+  t.mock.timers.tick(1);
+  assert.equal(destroyed, 1);
+  await assert.rejects(pending, { code: "BRIDGE_TIMEOUT" });
+});
+
+test("late socket events cannot beat the absolute client deadline even before timeout callbacks", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const phase of ["connect", "ready", "result"]) {
+    for (const method of ["status", "insertCitation"]) {
+      const writes = [];
+      const socket = Object.assign(new EventEmitter(), {
+        setEncoding() {}, write(data) { writes.push(JSON.parse(data)); }, destroy() {}, end() {}
+      });
+      const pending = bridgeRequest(method, {}, { socketPath: "fixture", connectImpl: () => socket, timeoutMs: 1000 });
+      if (phase === "connect") t.mock.timers.tick(1000);
+      socket.emit("connect");
+      if (phase === "ready") t.mock.timers.tick(1000);
+      socket.emit("data", JSON.stringify(ready) + "\n");
+      if (phase === "result") t.mock.timers.tick(1000);
+      socket.emit("data", JSON.stringify({ id: writes.at(-1)?.id, ok: true, result: { done: true } }) + "\n");
+      const submitted = phase === "result";
+      await assert.rejects(pending, { code: submitted && method === "insertCitation" ? "OPERATION_OUTCOME_UNKNOWN" : "BRIDGE_TIMEOUT" });
+      assert.equal(writes.length, phase === "connect" ? 0 : submitted ? 2 : 1);
+    }
+  }
 });
 
 test("bridge completes a response and sends a request only once", async (t) => {

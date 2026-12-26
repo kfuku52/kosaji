@@ -3,11 +3,20 @@
 
   const api = globalThis.KosajiGithubCommentAiProtocol;
   const jobs = new Map();
+  const connectionChecks = new Set();
 
   chrome.permissions?.onRemoved?.addListener(removed => {
     if (!removed.permissions?.includes("nativeMessaging")) return;
-    for (const cancel of jobs.values()) cancel();
+    for (const job of jobs.values()) job.cancel();
+    for (const cancel of connectionChecks) cancel();
     void chrome.storage.local.remove(api.KEY).catch(() => {});
+  });
+
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area !== "local" || !changes[api.KEY]) return;
+    for (const job of jobs.values()) {
+      if (job.provider !== changes[api.KEY].newValue) job.cancel();
+    }
   });
 
   function source(port) {
@@ -37,7 +46,7 @@
     let started = false;
     let live = true;
     let native;
-    let timer;
+    let timer, deadline;
     let owned = false;
 
     function close() {
@@ -45,7 +54,9 @@
       live = false;
       clearTimeout(timer);
       if (owned) jobs.delete(tab);
-      native?.disconnect();
+      connectionChecks.delete(cancel);
+      try { native?.disconnect(); }
+      catch { /* The native port may already be gone. */ }
     }
 
     function finish(result) {
@@ -53,13 +64,25 @@
       close();
       try { port.postMessage(result); }
       catch { /* The tab can disconnect before Chrome delivers onDisconnect. */ }
-      finally { port.disconnect(); }
+      try { port.disconnect(); }
+      catch { /* The originating tab has closed. */ }
     }
 
     const fail = error => finish({ ok: false, error });
+    const cancel = () => fail("connect_required");
+    function armTimeout(ms) {
+      clearTimeout(timer);
+      deadline = Date.now() + ms;
+      timer = setTimeout(() => fail("timeout"), ms);
+    }
+    function expired() {
+      // After sleep an overdue read or helper response can beat its timer.
+      if (live && Date.now() >= deadline) fail("timeout");
+      return !live;
+    }
     port.onDisconnect.addListener(close);
     port.onMessage.addListener(async request => {
-      if (started) return;
+      if (started || !live) return;
       started = true;
       try {
         const error = api.validateFields(request);
@@ -69,13 +92,16 @@
             (context !== "issue_form" && request.type === "title") ||
             Object.hasOwn(request, "model")) { fail("invalid_request"); return; }
         let nativeRequest = request;
-        if (context !== "options") {
+        armTimeout(request.type === "status" ? 8000 : 15000);
+        if (context === "options") {
+          connectionChecks.add(cancel);
+        } else {
           if (jobs.has(tab) || jobs.size >= 2) { fail("busy"); return; }
-          jobs.set(tab, () => fail("connect_required"));
+          jobs.set(tab, { provider: request.provider, cancel });
           owned = true;
           const modelKey = api.MODEL_KEYS[request.provider];
           const stored = await chrome.storage.local.get([api.KEY, modelKey]);
-          if (!live) return;
+          if (expired()) return;
           if (stored[api.KEY] !== request.provider) { fail("connect_required"); return; }
           const model = stored[modelKey] ?? "";
           if (!api.validModel(model)) { fail("invalid_model"); return; }
@@ -83,25 +109,28 @@
         }
         const frameError = api.validateFrame(nativeRequest);
         if (frameError) { fail(frameError); return; }
-        if (!(await chrome.permissions.contains(api.PERMISSION))) { fail("connect_required"); return; }
-        if (!live) return;
+        const granted = await chrome.permissions.contains(api.PERMISSION);
+        if (expired()) return;
+        if (granted !== true) { fail("connect_required"); return; }
         if (typeof chrome.runtime.connectNative !== "function") { fail("native_api_unavailable"); return; }
         native = chrome.runtime.connectNative(api.HOST);
         native.onDisconnect.addListener(() => fail(nativeError(chrome.runtime.lastError?.message)));
         native.onMessage.addListener(result => {
+          if (expired()) return;
           if (result?.version !== 1) { fail("invalid_output"); return; }
-          if (result.ok === false && typeof result.error === "string") {
+          if (result.ok === false && api.NATIVE_ERRORS.includes(result.error) && !Object.hasOwn(result, "body")) {
             // Older helpers reject title requests or the model field before running the CLI.
             const outdated = result.error === "invalid_request" && (request.type === "title" || nativeRequest.model);
             fail(outdated ? "helper_update_required" : result.error);
             return;
           }
-          if (result.ok !== true || request.type !== "status" && !api.validOutput(request.type, result.body)) {
+          if (result.ok !== true || Object.hasOwn(result, "error") ||
+              (request.type === "status" ? Object.hasOwn(result, "body") : !api.validOutput(request.type, result.body))) {
             fail("invalid_output"); return;
           }
           finish(request.type === "status" ? { ok: true } : { ok: true, body: result.body });
         });
-        timer = setTimeout(() => fail("timeout"), request.type === "status" ? 8000 : 190000);
+        armTimeout(request.type === "status" ? 8000 : 190000);
         native.postMessage(nativeRequest);
       } catch {
         fail("host_unavailable");

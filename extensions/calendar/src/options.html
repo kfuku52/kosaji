@@ -22,15 +22,16 @@
         <div class="section-copy">
           <span class="eyebrow" data-i18n="account_label">Account</span>
           <h2 id="account-heading" data-i18n="google_calendar_heading">Google Calendar</h2>
-          <p id="account-status" data-i18n="status_loading">Loading Calendar…</p>
+          <p id="account-status" role="status" data-i18n="status_loading">Loading Calendar…</p>
         </div>
         <div class="button-row">
-          <button id="connect" class="primary" type="button" data-i18n="connect_button">Connect Google Calendar</button>
-          <button id="disconnect" class="secondary danger" type="button" data-i18n="disconnect_button">Disconnect</button>
+          <button id="connect" class="primary" type="button" data-i18n="connect_button" hidden>Connect Google Calendar</button>
+          <button id="disconnect" class="secondary danger" type="button" data-i18n="disconnect_button" hidden>Disconnect</button>
+          <button id="retry-settings" class="secondary" type="button" data-i18n="retry_button" hidden>Retry</button>
         </div>
       </section>
 
-      <form id="settings-form">
+      <form id="settings-form" hidden>
         <section class="panel" aria-labelledby="modules-heading">
           <div class="section-copy">
             <span class="eyebrow" data-i18n="modules_label">Modules</span>
@@ -81,7 +82,7 @@
             <label class="field">
               <span data-i18n="lead_time_label">Open Zoom before start</span>
               <span class="input-with-unit">
-                <input id="lead-time" type="number" min="0" max="10" step="1" inputmode="numeric">
+                <input id="lead-time" type="number" min="0" max="10" step="1" inputmode="numeric" required>
                 <span data-i18n="minutes_unit">minutes</span>
               </span>
               <small data-i18n="lead_time_help">Default: 3 minutes. Range: 0–10 minutes.</small>
@@ -90,7 +91,7 @@
             <label class="field">
               <span data-i18n="late_limit_label">Drop a delayed launch after</span>
               <span class="input-with-unit">
-                <input id="late-limit" type="number" min="0" max="10" step="1" inputmode="numeric">
+                <input id="late-limit" type="number" min="0" max="10" step="1" inputmode="numeric" required>
                 <span data-i18n="minutes_unit">minutes</span>
               </span>
               <small data-i18n="late_limit_help">Prevents old meetings from opening after sleep or browser suspension.</small>
@@ -134,7 +135,7 @@
             <label class="field">
               <span data-i18n="free_block_minimum_label">Minimum free block</span>
               <span class="input-with-unit">
-                <input id="free-block-minimum" type="number" min="15" max="120" step="15" inputmode="numeric">
+                <input id="free-block-minimum" type="number" min="15" max="120" step="15" inputmode="numeric" required>
                 <span data-i18n="minutes_unit">minutes</span>
               </span>
             </label>
@@ -143,6 +144,7 @@
 
         <div class="save-bar">
           <p id="save-status" role="status"></p>
+          <button id="reload-settings" class="secondary" type="button" data-i18n="reload_settings" hidden>Discard edits and reload</button>
           <button id="save" class="primary" type="submit" data-i18n="save_button">Save settings</button>
         </div>
       </form>
@@ -159,6 +161,7 @@
           <li data-i18n="privacy_diagnostics_item">Diagnostics exclude titles, attendees, descriptions, and meeting URLs</li>
         </ul>
         <button id="export-diagnostics" class="secondary" type="button" data-i18n="export_diagnostics_button">Export diagnostics</button>
+        <p id="diagnostics-status" role="status" hidden></p>
       </section>
     </main>
 

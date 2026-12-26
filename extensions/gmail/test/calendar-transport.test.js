@@ -259,6 +259,58 @@ test("service serializes writes, rejects stale config and account switching, and
   await service.handle(req("disconnect")); assert.equal(store.load().config.enabled, false); assert.equal(Object.keys(store.load().requests).length, 2);
   assert.equal(protocol.response(status(store)).requests[0].reason, "past_only"); await service.tick();
 });
+test("the Calendar socket client never sends a changed or expired command after a delayed connect", async () => {
+  for (const mode of ["expired", "closed", "changed", "writeFailure", "readTimeout"]) {
+    const socket = new EventEmitter(), writes = [];
+    let now = 100;
+    socket.setEncoding = socket.setTimeout = () => {};
+    socket.destroy = () => { socket.closed = true; };
+    socket.write = data => {
+      if (mode === "writeFailure") throw new Error("private detail");
+      writes.push(JSON.parse(data));
+    };
+    const request = req("status");
+    const result = client(request, "/synthetic", { connect: () => socket, timeoutMs: 25, now: () => now });
+    request.action = "run";
+    if (mode === "expired") now += 26;
+    if (mode === "closed") socket.emit("close");
+    socket.emit("connect");
+    if (mode === "readTimeout") now += 26;
+    socket.emit("data", '{"ok":false,"error":"busy"}\n');
+    const expected = mode === "changed" ? "busy" : ["expired", "readTimeout"].includes(mode) ? "timeout" : "helper_unavailable";
+    await assert.rejects(result, { message: expected });
+    assert.deepEqual(writes.map(item => item.action), ["changed", "readTimeout"].includes(mode) ? ["status"] : []);
+    assert.equal(socket.closed, true);
+  }
+});
+test("the Calendar socket deadline covers connection setup and partial replies", async () => {
+  const connect = () => { throw new Error("private socket path"); };
+  await assert.rejects(client(req("status"), "/synthetic", { connect }), { message: "helper_unavailable" });
+  const socket = new EventEmitter();
+  socket.setEncoding = () => {};
+  socket.destroy = () => { socket.closed = true; };
+  const result = client(req("status"), "/synthetic", { connect: () => socket, timeoutMs: 10 });
+  socket.emit("data", '{"ok":');
+  await assert.rejects(result, { message: "timeout" });
+  assert.equal(socket.closed, true);
+});
+test("the Calendar socket client rejects ambiguous helper replies before forwarding them to Chrome", async t => {
+  const store = new Store(temporary(t)).open();
+  t.after(() => store.close());
+  const calendar = status(store);
+  for (const value of [
+    { ok: "true", calendar }, { ok: true, calendar, error: "timeout" },
+    { ok: false, error: ["timeout"] }, { ok: false, error: "private detail" }, null
+  ]) {
+    const socket = new EventEmitter();
+    socket.setEncoding = socket.setTimeout = () => {};
+    socket.destroy = () => { socket.closed = true; };
+    const result = client(req("status"), store.root, { connect: () => socket });
+    socket.emit("data", (value ? JSON.stringify(value) : "malformed") + "\n");
+    await assert.rejects(result, { message: "helper_update_required" });
+    assert.equal(socket.closed, true);
+  }
+});
 test("Unix IPC survives a client disconnect and refuses a second service owner", async t => {
   const store = new Store(temporary(t)).open(), runtime = start(store, {}, { google: () => ({ identity: async () => ({}) }) });
   await new Promise(resolve => runtime.server.once("listening", resolve)); t.after(() => runtime.close());

@@ -5,6 +5,7 @@
     accountStatus: document.getElementById("account-status"),
     connect: document.getElementById("connect"),
     disconnect: document.getElementById("disconnect"),
+    diagnosticsStatus: document.getElementById("diagnostics-status"),
     exportDiagnostics: document.getElementById("export-diagnostics"),
     freeBlockMinimum: document.getElementById("free-block-minimum"),
     includeTentative: document.getElementById("include-tentative"),
@@ -12,6 +13,8 @@
     leadTime: document.getElementById("lead-time"),
     meetingGuardEnabled: document.getElementById("meeting-guard-enabled"),
     meetingLaunchEnabled: document.getElementById("meeting-launch-enabled"),
+    reloadSettings: document.getElementById("reload-settings"),
+    retrySettings: document.getElementById("retry-settings"),
     saveStatus: document.getElementById("save-status"),
     settingsForm: document.getElementById("settings-form"),
     testZoom: document.getElementById("test-zoom"),
@@ -21,8 +24,11 @@
   });
 
   let busy = false;
+  let savedSettings = null;
 
   controls.settingsForm.addEventListener("submit", save);
+  controls.retrySettings.addEventListener("click", load);
+  controls.reloadSettings.addEventListener("click", load);
   controls.connect.addEventListener("click", () => accountAction("kosaji.authorize"));
   controls.disconnect.addEventListener("click", () => accountAction("kosaji.disconnect"));
   controls.testZoom.addEventListener("click", () => simpleAction("kosaji.testZoom"));
@@ -48,7 +54,9 @@
           return;
         }
         if (!response || !response.ok) {
-          reject(new Error(response && response.message ? response.message : t("generic_error", "Request failed.")));
+          const failure = new Error(response?.message || t("generic_error", "Request failed."));
+          failure.code = response?.code;
+          reject(failure);
           return;
         }
         resolve(response);
@@ -57,13 +65,19 @@
   }
 
   async function load() {
+    if (busy) return;
     setBusy(true);
     try {
       const response = await send("kosaji.getSettings");
       applySettings(response.settings);
       renderAccount(response.state);
+      showStatus("");
     } catch (error) {
-      showStatus(error.message, true);
+      if (savedSettings) showStatus(error.message, true);
+      else {
+        showAccountStatus(error.message, true);
+        controls.retrySettings.hidden = false;
+      }
     } finally {
       setBusy(false);
     }
@@ -80,6 +94,10 @@
     controls.workEnd.value = settings.workingDayEnd;
     controls.freeBlockMinimum.value = String(settings.minimumFreeBlockMinutes);
     validateSettings();
+    savedSettings = settings;
+    controls.settingsForm.hidden = false;
+    controls.retrySettings.hidden = true;
+    controls.reloadSettings.hidden = true;
   }
 
   function validateSettings() {
@@ -98,17 +116,34 @@
     ));
   }
 
+  function showAccountStatus(text, error = false) {
+    controls.accountStatus.textContent = text;
+    controls.accountStatus.classList.toggle("error", error);
+  }
+
   function renderAccount(state) {
-    controls.accountStatus.textContent = state.connected
-      ? t("account_connected", "Connected to the primary calendar.")
-      : t("account_disconnected", "Google Calendar is not connected.");
+    const lostConnection = !state.connected && !state.authorizationDisabled && Boolean(state.lastSyncAt);
     controls.connect.hidden = Boolean(state.connected);
-    controls.disconnect.hidden = !state.connected;
+    controls.disconnect.hidden = !state.connected && !state.disconnectPending && !lostConnection;
+    if (state.disconnectPending) {
+      showAccountStatus(t(
+        "calendar_disconnect_pending",
+        "Calendar stopped syncing. Choose Disconnect again to finish removing Calendar data from Chrome."
+      ), true);
+      return;
+    }
+    if (lostConnection) {
+      showAccountStatus(t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue."), true);
+      return;
+    }
+    showAccountStatus(state.connected
+      ? t("account_connected", "Connected to the primary calendar.")
+      : t("account_disconnected", "Google Calendar is not connected."));
   }
 
   async function save(event) {
     event.preventDefault();
-    if (busy) {
+    if (busy || !savedSettings) {
       return;
     }
     validateSettings();
@@ -116,22 +151,24 @@
     setBusy(true);
     showStatus(t("status_saving", "Saving…"));
     try {
-      const response = await send("kosaji.updateSettings", {
-        settings: {
-          todayDeckEnabled: controls.todayDeckEnabled.checked,
-          meetingGuardEnabled: controls.meetingGuardEnabled.checked,
-          meetingLaunchEnabled: controls.meetingLaunchEnabled.checked,
-          leadTimeMinutes: Number(controls.leadTime.value),
-          maximumLateMinutes: Number(controls.lateLimit.value),
-          includeTentative: controls.includeTentative.checked,
-          workingDayStart: controls.workStart.value,
-          workingDayEnd: controls.workEnd.value,
-          minimumFreeBlockMinutes: Number(controls.freeBlockMinimum.value)
-        }
-      });
+      const fields = {
+        todayDeckEnabled: controls.todayDeckEnabled.checked,
+        meetingGuardEnabled: controls.meetingGuardEnabled.checked,
+        meetingLaunchEnabled: controls.meetingLaunchEnabled.checked,
+        leadTimeMinutes: Number(controls.leadTime.value),
+        maximumLateMinutes: Number(controls.lateLimit.value),
+        includeTentative: controls.includeTentative.checked,
+        workingDayStart: controls.workStart.value,
+        workingDayEnd: controls.workEnd.value,
+        minimumFreeBlockMinutes: Number(controls.freeBlockMinimum.value)
+      };
+      const settings = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== savedSettings[key]));
+      const response = await send("kosaji.updateSettings", { settings, expectedSettings: savedSettings });
       applySettings(response.settings);
+      if (response.state) renderAccount(response.state);
       showStatus(t("status_saved", "Saved."));
     } catch (error) {
+      if (error.code === "SETTINGS_CHANGED") controls.reloadSettings.hidden = false;
       showStatus(error.message, true);
     } finally {
       setBusy(false);
@@ -143,18 +180,11 @@
       return;
     }
     setBusy(true);
-    showStatus("");
     try {
-      await send(type);
-      const response = await send("kosaji.getSettings");
-      renderAccount(response.state);
-      showStatus(
-        type === "kosaji.disconnect"
-          ? t("status_disconnected", "Disconnected.")
-          : t("status_connected", "Connected.")
-      );
+      renderAccount(await send(type));
     } catch (error) {
-      showStatus(error.message, true);
+      if (error.code === "DISCONNECT_CLEANUP_PENDING") renderAccount({ connected: false, disconnectPending: true });
+      else showAccountStatus(error.message, true);
     } finally {
       setBusy(false);
     }
@@ -179,6 +209,9 @@
       return;
     }
     setBusy(true);
+    const status = controls.diagnosticsStatus;
+    status.hidden = true;
+    status.classList.toggle("error", false);
     try {
       const response = await send("kosaji.exportDiagnostics");
       const blob = new Blob([`${JSON.stringify(response.report, null, 2)}\n`], {
@@ -190,10 +223,12 @@
       anchor.download = `kosaji-calendar-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showStatus(t("diagnostics_exported", "Diagnostics exported."));
+      status.textContent = t("diagnostics_exported", "Diagnostics exported.");
     } catch (error) {
-      showStatus(error.message, true);
+      status.textContent = error.message;
+      status.classList.toggle("error", true);
     } finally {
+      status.hidden = false;
       setBusy(false);
     }
   }

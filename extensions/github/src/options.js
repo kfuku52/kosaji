@@ -45,6 +45,7 @@
   let generatedStorageTokenCount = 0;
   let downloadPermissionGranted = false;
   let settingsLoadId = 0;
+  let syncRevision = 0;
 
   if (
     !settingsApi ||
@@ -327,13 +328,20 @@
             if (loadId !== settingsLoadId || unavailable) return;
             if (formRevision !== loadRevision || hasPendingLocalChanges()
               || lastSavedSettings !== savedSettingsAtLoad) {
-              setUnavailable(t(
-                "status_settings_changed_elsewhere",
-                "Settings changed in another tab. Reload this page before editing again."
-              ));
+              showSyncConflict();
               return;
             }
             try {
+              const snapshot = settingsApi.readQuickReplySnapshot(storageValues, uiLanguage());
+              if (!snapshot) {
+                lastSavedSettings = null;
+                syncControlStates();
+                setStatus(t(
+                  "status_quick_reply_sync_incomplete",
+                  "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
+                ), true);
+                return;
+              }
               downloadPermissionGranted = granted;
               lastSavedSettings = settingsApi.settingsFromStorage(
                 storageValues,
@@ -342,12 +350,15 @@
               if (!granted) {
                 lastSavedSettings.attachmentFilenamePreservationEnabled = false;
               }
-              lastSavedQuickReplyRefs = settingsApi.storedQuickReplyRefs(storageValues);
-              const replies = settingsApi.readStoredQuickReplies(storageValues, uiLanguage());
+              lastSavedQuickReplyRefs = snapshot.references;
+              const replies = snapshot.replies;
               lastSavedQuickReplies = replies.map((reply) => ({ ...reply }));
-              knownQuickReplyStorageKeys = Object.keys(storageValues).filter((key) => (
-                key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX)
-              ));
+              // Unreferenced bodies may belong to a newer index still in transit.
+              knownQuickReplyStorageKeys = [
+                ...settingsApi.storedQuickReplyStorageKeys(storageValues),
+                ...Object.keys(storageValues).filter(key =>
+                  key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX) && storageValues[key] === null)
+              ];
               savedFormRevision = formRevision;
               render(lastSavedSettings, replies);
               syncControlStates();
@@ -364,6 +375,13 @@
 
   function hasPendingLocalChanges() {
     return formRevision !== savedFormRevision || saveQueued || Boolean(autoSaveTimer) || writeInProgress;
+  }
+
+  function showSyncConflict() {
+    setUnavailable(t(
+      "status_settings_changed_elsewhere",
+      "Settings changed in another tab. Reload this page before editing again."
+    ));
   }
 
   function isSettingsStorageChange(changes, areaName) {
@@ -386,14 +404,12 @@
     guard.install({
       storage: chrome.storage,
       isRelevant: isSettingsStorageChange,
-      shouldIgnore() { return writeInProgress; },
-      hasLocalChanges: hasPendingLocalChanges,
-      onConflict() {
-        setUnavailable(t(
-          "status_settings_changed_elsewhere",
-          "Settings changed in another tab. Reload this page before editing again."
-        ));
+      shouldIgnore(_changes, areaName) {
+        if (areaName === "sync") syncRevision++;
+        return writeInProgress;
       },
+      hasLocalChanges: hasPendingLocalChanges,
+      onConflict: showSyncConflict,
       onExternalChange() {
         setStatus(t("status_settings_updated_elsewhere", "Settings updated from Chrome Sync."));
         loadSettings();
@@ -696,6 +712,48 @@
     if (hasNewerChanges) scheduleAutoSave(0);
   }
 
+  function matchesSavedSync(values) {
+    const settings = settingsApi.settingsFromStorage(values);
+    if (settingsApi.SYNC_SETTING_NAMES.some(name => settings[name] !== lastSavedSettings[name])) return false;
+    const snapshot = settingsApi.readQuickReplySnapshot(values, uiLanguage());
+    if (!snapshot || snapshot.references.length !== lastSavedQuickReplyRefs.length
+      || snapshot.replies.length !== lastSavedQuickReplies.length) return false;
+    if (snapshot.references.some(({ id, token }, index) =>
+      id !== lastSavedQuickReplyRefs[index].id || token !== lastSavedQuickReplyRefs[index].token)) return false;
+    if (snapshot.replies.some(({ id, label, body }, index) => {
+      const saved = lastSavedQuickReplies[index];
+      return id !== saved.id || label !== saved.label || body !== saved.body;
+    })) return false;
+    const active = new Set(settingsApi.storedQuickReplyStorageKeys(values));
+    return knownQuickReplyStorageKeys.every(key => active.has(key) || values[key] == null);
+  }
+
+  // Storage notifications may arrive after a user presses Save. Also detect a
+  // change while the read is pending, before the first write or stale cleanup.
+  function withCurrentSync(failureMessage, write) {
+    const beforeRead = syncRevision;
+    try {
+      chrome.storage.sync.get(null, values => {
+        if (chrome.runtime.lastError || !values) {
+          restoreAfterWriteFailure(failureMessage);
+          return;
+        }
+        try {
+          if (syncRevision !== beforeRead || !matchesSavedSync(values)) {
+            setWriteInProgress(false);
+            showSyncConflict();
+            return;
+          }
+          write();
+        } catch (_error) {
+          restoreAfterWriteFailure(failureMessage);
+        }
+      });
+    } catch (_error) {
+      restoreAfterWriteFailure(failureMessage);
+    }
+  }
+
   function writeSettings(
     settings,
     quickReplies,
@@ -705,7 +763,7 @@
     rerenderQuickReplies = false
   ) {
     const storageWrite = createQuickReplyStorageWrite(settings, quickReplies, rerenderQuickReplies);
-    chrome.storage.sync.set(storageWrite.payload, () => {
+    withCurrentSync(failureMessage, () => chrome.storage.sync.set(storageWrite.payload, () => {
       if (chrome.runtime.lastError) {
         restoreAfterWriteFailure(failureMessage);
         return;
@@ -725,7 +783,7 @@
           setUnavailable(failureMessage);
         }
       });
-    });
+    }));
   }
 
   function saveNow() {
@@ -766,6 +824,7 @@
     } catch (_error) {
       // Continue with an explicit save even if the event is incomplete.
     }
+    if (unavailable || !lastSavedSettings) return;
     clearAutoSaveTimer();
     saveQueued = true;
     saveNow();
@@ -848,14 +907,12 @@
       const defaults = settingsApi.normalizeSettings(settingsApi.DEFAULT_SETTINGS);
       const defaultReplies = settingsApi.defaultQuickReplies(uiLanguage());
       const savedRevision = formRevision;
+      const failure = t("status_could_not_reset_settings", "Could not reset settings.");
       setWriteInProgress(true, true);
       setStatus(t("status_saving", "Saving..."));
-      writeAttachmentSetting(false, (saved) => {
+      withCurrentSync(failure, () => writeAttachmentSetting(false, (saved) => {
         if (!saved) {
-          restoreAfterWriteFailure(t(
-            "status_could_not_reset_settings",
-            "Could not reset settings."
-          ));
+          restoreAfterWriteFailure(failure);
           return;
         }
         downloadPermissionApi.remove((removed) => {
@@ -872,16 +929,18 @@
             return;
           }
           downloadPermissionGranted = false;
+          lastSavedSettings = { ...lastSavedSettings, attachmentFilenamePreservationEnabled: false };
+          renderAttachmentSetting(lastSavedSettings);
           writeSettings(
             defaults,
             defaultReplies,
             savedRevision,
             t("status_reset", "Reset to defaults."),
-            t("status_could_not_reset_settings", "Could not reset settings."),
+            failure,
             true
           );
         });
-      });
+      }));
     } catch (_error) {
       restoreAfterWriteFailure(t("status_could_not_reset_settings", "Could not reset settings."));
     }

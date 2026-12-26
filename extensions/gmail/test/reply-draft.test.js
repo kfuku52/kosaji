@@ -24,6 +24,7 @@ async function optionsUI(initial = api.settings(), options = {}) {
   let local = initial ? { [api.KEY]: structuredClone(initial) } : {}, storageChanged, permission = true, failWrite = false, pendingModels;
   const calls = [], writes = [], queries = [], opened = [];
   const chrome = { runtime: { id: "a".repeat(32), sendMessage(...args) {
+    if (options.throwMessage) throw new Error("PRIVATE message failure");
     if (typeof args[0] !== "string") {
       if (args[0].channel === "kosaji-reply-draft-settings") {
         const [message, cb] = args;
@@ -42,13 +43,19 @@ async function optionsUI(initial = api.settings(), options = {}) {
       }
       if (args[0].request?.type === "gmail_status") { queries.push(args[0].request); args[1](options.gmailResult); return; }
       if (args[0].request?.type?.startsWith("zoom_")) { queries.push(args[0].request); args[1](options.zoomResult); return; }
+      if (options.holdStatus) { options.holdStatus(args[1]); return; }
       if (options.messageError) chrome.runtime.lastError = { message: "fixture internal path must not be displayed" };
       args[1](Object.hasOwn(options, "statusResult") ? options.statusResult : { ok: true, providers: { codex: true, claude: true, copilot: true } });
       delete chrome.runtime.lastError; return;
     }
     calls.push(args);
-  } }, tabs: { create(value) { opened.push(value.url); } }, permissions: { request(_value, callback) { callback(permission); } }, storage: { local: {
+  } }, tabs: { create(value) { opened.push(value.url); } }, permissions: { request(_value, callback) {
+    if (options.throwPermission) throw new Error("PRIVATE permission failure");
+    callback(permission);
+  } }, storage: { local: {
     get(_key, callback) {
+      if (options.throwRead) throw new Error("PRIVATE read failure");
+      if (options.emptyRead) { callback(undefined); return; }
       const snapshot = structuredClone(local);
       if (options.holdInitialRead) options.holdInitialRead(() => callback(snapshot));
       else queueMicrotask(() => callback(snapshot));
@@ -199,6 +206,84 @@ test("integrated settings keep saved models and handle permission and concurrent
   ui.fields.instructions.value = "Unsaved"; ui.fields.settings.fire("input"); ui.change(api.settings());
   assert.equal(ui.fields.instructions.value, "Unsaved"); assert.equal(ui.fields.save.disabled, true);
 });
+test("Reply Draft requires a readable baseline and keeps edits retryable after a failed save", async () => {
+  for (const options of [{ throwRead: true }, { emptyRead: true }, {}]) {
+    const ui = await optionsUI({ models: { codex: { toString: null } } }, options);
+    assert.equal(ui.fields.save.disabled, true);
+    assert.match(ui.fields.status.textContent, /読み込めません/);
+    ui.fields.settings.fire("submit");
+    assert.equal(ui.writes.length, 0);
+    ui.change(api.settings());
+    assert.equal(ui.fields.save.disabled, false);
+  }
+  const options = { throwMessage: true };
+  const { fields, writes } = await optionsUI(api.settings(), options);
+  fields.instructions.value = "Retry this edit";
+  fields.settings.fire("input");
+  fields.settings.fire("submit");
+  assert.equal(writes.length, 0);
+  assert.match(fields.status.textContent, /保存できません/);
+  assert.equal(fields.instructions.disabled, false);
+  assert.equal(fields.save.disabled, false);
+  options.throwMessage = false;
+  fields.settings.fire("submit");
+  await flush();
+  assert.equal(writes[0][api.KEY].instructions, "Retry this edit");
+});
+test("reply helper checks recover from thrown permission and messaging errors without exposing details", async () => {
+  for (const stage of ["throwPermission", "throwMessage"]) {
+    const options = { [stage]: true };
+    const { fields } = await optionsUI(api.settings(), options);
+    fields.instructions.value = "Keep this edit";
+    fields.settings.fire("input");
+    for (const [button, output] of [["check", "connection"], ["models-check", "models-status"], ["zoom-check", "zoom-status"], ["gmail-check", "gmail-status"]]) {
+      fields[button].fire("click");
+      assert.equal(fields[button].disabled, false);
+      assert.ok(fields[output].textContent);
+      assert.doesNotMatch(fields[output].textContent, /PRIVATE/);
+    }
+    assert.equal(fields["zoom-client"].disabled, false);
+    assert.equal(fields["zoom-disconnect"].disabled, false);
+    options[stage] = false;
+    fields.check.fire("click");
+    assert.match(fields.connection.textContent, /Codex/);
+    assert.equal(fields.instructions.value, "Keep this edit");
+  }
+});
+test("Mac helper status allows a single request and never reports malformed provider data as installed", async () => {
+  const pending = [];
+  const { fields } = await optionsUI(api.settings(), { holdStatus: callback => pending.push(callback) });
+  fields.check.fire("click");
+  fields.check.fire("click");
+  assert.equal(fields.check.disabled, true);
+  assert.equal(pending.length, 1);
+  pending.shift()({ ok: true, providers: { codex: "false" } });
+  assert.equal(fields.check.disabled, false);
+  assert.doesNotMatch(fields.connection.textContent, /Codex/);
+  fields.check.fire("click");
+  pending.shift()({ ok: false, error: "PRIVATE failure" });
+  assert.doesNotMatch(fields.connection.textContent, /PRIVATE/);
+  fields.check.fire("click");
+  pending.shift()({ ok: true, providers: { codex: false, claude: "false" } });
+  assert.doesNotMatch(fields.connection.textContent, /Codex/);
+  fields.check.fire("click");
+  pending.shift()({ ok: true, providers: { codex: true } });
+  assert.match(fields.connection.textContent, /Codex.*未確認/);
+  fields.check.fire("click");
+  pending.shift()({ ok: true, providers: { codex: true, claude: false, copilot: false } });
+  assert.match(fields.connection.textContent, /Codex/);
+});
+test("localized helper results distinguish missing and unchecked providers from detected ones", async () => {
+  for (const [locale, labels] of [
+    ["ko", ["감지됨", "설치되지 않음", "미확인"]],
+    ["es", ["Detectado", "No instalado", "Sin comprobar"]]
+  ]) {
+    const { fields } = await optionsUI(api.settings(), { locale, statusResult: { ok: true, providers: { codex: true, claude: false } } });
+    fields.check.fire("click");
+    const expected = Object.values(api.PROVIDERS).map((name, i) => `${name}: ${labels[i]}`).join(" ／ ");
+    assert.ok(fields.connection.textContent.startsWith(expected + " ("), fields.connection.textContent);
+  }
+});
 test("connection settings distinguish granted permission without a native API from missing registration", async () => {
   const pending = await optionsUI(api.settings(), { statusResult: { ok: false, error: "native_api_unavailable" } });
   pending.fields.check.fire("click"); assert.match(pending.fields.connection.textContent, /権限は許可.*再読み込み.*native_api_unavailable/);
@@ -283,6 +368,52 @@ test("integrated background enforces settings origin, optional permission and pr
   listener(catalog, sender, r => { response = r; }); callback({ id: "models", ok: true, models: [] }); assert.equal(response.error, "invalid_output");
   listener(catalog, sender, r => { response = r; }); callback({ id: "models", ok: false, error: "not_authenticated" }); assert.equal(response.error, "not_authenticated");
   listener(catalog, { ...sender, tab: { id: 22 } }, r => { response = r; }); removed(22); assert.equal(response.error, "cancelled");
+});
+test("failed, late and cancelled draft checks free their slot without starting the helper", () => {
+  let listener, removed, read, permit, reply, connections = 0;
+  const timers = new Set(), results = [], id = "a".repeat(32);
+  const chrome = {
+    runtime: { id, onMessage: { addListener(fn) { listener = fn; } }, connectNative() {
+      connections++;
+      return { onMessage: { addListener(fn) { reply = fn; } }, onDisconnect: { addListener() {} }, postMessage() {}, disconnect() {} };
+    } },
+    storage: { local: { get(_key, cb) { read = cb; } } },
+    permissions: { contains(_query, cb) { permit = cb; } },
+    tabs: { onRemoved: { addListener(fn) { removed = fn; } } }
+  };
+  runSource("src/reply-draft/background.js", vm.createContext({
+    chrome, KosajiReplyDraft: api, importScripts() {}, URL,
+    setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); }
+  }));
+  const sender = { id, url: "https://mail.google.com/mail/u/0/", frameId: 0, tab: { id: 8 } };
+  const request = { version: 1, type: "draft", id: "retry", provider: "codex", model: "", instructions: api.DEFAULTS.instructions,
+    subject: "Hello", messages: [{ sender: "fixture@example.test", body: "Hello" }] };
+  const start = () => listener({ channel: "kosaji-reply-draft", request }, sender, result => results.push(result.error || result.body));
+  const fail = () => { throw new Error("PRIVATE"); };
+  const get = chrome.storage.local.get, contains = chrome.permissions.contains;
+  chrome.storage.local.get = fail;
+  start();
+  chrome.storage.local.get = get;
+  start(); read(null);
+  start(); read({ [api.KEY]: { provider: { toString: null } } });
+  chrome.permissions.contains = fail;
+  start(); read({});
+  chrome.permissions.contains = contains;
+  start(); read({}); permit("false");
+  start(); [...timers][0](); read({});
+  start(); read({}); [...timers][0](); permit(true);
+  start(); read({}); removed(8); permit(true);
+  assert.deepEqual(results, ["settings_unavailable", "settings_unavailable", "settings_unavailable",
+    "permission_check_failed", "permission_check_failed", "timeout", "timeout", "cancelled"]);
+  assert.equal(timers.size, 0);
+  assert.equal(connections, 0);
+  start(); read({}); permit(true);
+  assert.equal(timers.size, 1);
+  reply({ id: request.id, ok: "false", body: "Unexpected" });
+  assert.equal(results.at(-1), "invalid_output");
+  start(); read({}); permit(true); reply({ id: request.id, ok: true, body: "Retried" });
+  assert.equal(results.at(-1), "Retried");
+  assert.equal(timers.size, 0);
 });
 test("Gmail settings navigation opens only the fixed private options page and rejects foreign or URL-bearing messages", () => {
   let listener, complete, response;
@@ -926,9 +1057,34 @@ test("polishing previews the original text, allows copying after edits and requi
   ui.doc.execCommand = (command, _ui, text) => {
     assert.equal(command, "insertHTML"); ui.editor.textContent = text; return true;
   };
+  const focus = ui.editor.focus;
+  ui.editor.focus = () => controls.querySelector("textarea").focus();
+  dispatch(apply());
+  assert.equal(ui.editor.textContent, "新しい追記");
+  assert.ok(preview());
+  ui.editor.focus = focus;
   dispatch(apply());
   assert.equal(ui.editor.textContent, "確認済み");
   assert.equal(preview(), null);
+});
+test("focus changes before insertion keep the reply in its original context", async () => {
+  for (const redirect of ["field", "thread"]) {
+    const ui = await contentUI(), field = ui.controls.querySelector("textarea");
+    ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });
+    await ui.settle();
+    const focus = ui.editor.focus.bind(ui.editor);
+    ui.editor.focus = () => {
+      focus();
+      if (redirect === "field") field.focus();
+      else ui.body.textContent = "A different message";
+    };
+    ui.reply({ ok: true, body: "Original reply" }); await ui.settle();
+    assert.equal(ui.editor.textContent, "");
+    assert.equal(field.textContent, "");
+    const result = ui.controls.querySelector('[aria-label="生成した返信文"]');
+    if (redirect === "field") assert.equal(result.value, "Original reply");
+    else assert.equal(result, null);
+  }
 });
 test("an unavailable Copilot model shows model-setting guidance and leaves the empty reply intact", async () => {
   const ui = await contentUI();
@@ -1406,10 +1562,56 @@ test("an ambiguous thread boundary stops drafting without borrowing a different 
   ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} }); await ui.settle();
   assert.equal(ui.records.length, 0); assert.match(ui.controls.querySelector('[role="status"]').textContent, /すべて展開/); assert.equal(ui.editor.textContent, "");
 });
+test("a failed storage call or a closed settings page cannot block later Reply Draft saves", async () => {
+  let listener, stored = api.settings(), failure, writes = 0;
+  const chrome = { runtime: { id: "a".repeat(32), onMessage: { addListener(fn) { listener = fn; } } },
+    tabs: { onRemoved: { addListener() {} } }, storage: { local: {
+      get() {
+        if (failure === "read") throw new Error("PRIVATE read");
+        if (failure === "empty") return Promise.resolve(null);
+        if (failure === "corrupt") return Promise.resolve({ [api.KEY]: { provider: { toString: false } } });
+        return Promise.resolve({ [api.KEY]: stored });
+      },
+      set(values) {
+        if (failure === "write") throw new Error("PRIVATE write");
+        stored = values[api.KEY]; writes++;
+        return Promise.resolve();
+      }
+    } } };
+  runSource("src/reply-draft/background.js", vm.createContext({ chrome, KosajiReplyDraft: api, importScripts() {}, URL, setTimeout, clearTimeout }));
+  const sender = { id: chrome.runtime.id, url: `chrome-extension://${chrome.runtime.id}/src/options.html` };
+  const message = { channel: "kosaji-reply-draft-settings", expected: stored, next: api.settings({ instructions: "First" }) };
+  const replies = [];
+  for (failure of ["read", "empty", "corrupt", "write"]) {
+    listener(message, sender, result => replies.push(result));
+    await flush();
+    assert.deepEqual(structuredClone(replies.shift()), { ok: false, error: "settings_unavailable" });
+  }
+  assert.equal(writes, 0);
+  failure = null;
+  listener(message, sender, () => { throw new Error("Page closed"); });
+  listener(message, sender, result => replies.push(result));
+  listener({ ...message, expected: message.next, next: api.settings({ instructions: "Second" }) }, sender, result => replies.push(result));
+  await flush();
+  assert.deepEqual(replies.map(result => result.error || result.ok), ["settings_conflict", true]);
+  assert.equal(stored.instructions, "Second");
+  assert.equal(writes, 2);
+});
 test("background serializes competing settings saves and rejects stale or foreign writes", async () => {
   let listener, pendingWrite, stored = api.settings(), failRead = false, failWrite = false;
   const chrome = { runtime: { id: "a".repeat(32), onMessage: { addListener(fn) { listener = fn; } } },
-    storage: { local: { get(_key, cb) { if (failRead) chrome.runtime.lastError = { message: "fixture private path" }; cb({ [api.KEY]: stored }); delete chrome.runtime.lastError; }, set(values, cb) { pendingWrite = () => { if (failWrite) chrome.runtime.lastError = { message: "fixture quota" }; else stored = values[api.KEY]; cb(); delete chrome.runtime.lastError; }; } } },
+    storage: { local: {
+      async get() { if (failRead) throw new Error("fixture private path"); return { [api.KEY]: stored }; },
+      set(values) {
+        return new Promise((resolve, reject) => {
+          pendingWrite = () => {
+            if (failWrite) { reject(new Error("fixture quota")); return; }
+            stored = values[api.KEY];
+            resolve();
+          };
+        });
+      }
+    } },
     tabs: { onRemoved: { addListener() {} } } };
   runSource("src/reply-draft/background.js", vm.createContext({ chrome, KosajiReplyDraft: api, importScripts() {}, URL, setTimeout, clearTimeout }));
   const sender = { id: chrome.runtime.id, url: `chrome-extension://${chrome.runtime.id}/src/options.html#reply-draft` };
@@ -1450,6 +1652,90 @@ test("collapsed earlier messages are loaded in order, include own closing eviden
   history[0].body.textContent = 'Changed agreement';
   ui.reply({ ok: true, body: 'Must not insert against changed history' }); await flush();
   assert.equal(ui.editor.textContent, ''); assert.match(ui.controls.querySelector('[role="status"]').textContent, /停止/);
+});
+async function draftThread(earlier, selected, quote = "") {
+  const ui = await contentUI({ footerReply: true, restoredDraft: true, newerMessage: true });
+  const item = ui.body.closest(".h7");
+  ui.body.textContent = selected;
+  if (quote) {
+    const block = ui.doc.createElement("blockquote", { class: "gmail_quote", hidden: "" });
+    block.textContent = quote;
+    ui.body.append(block);
+  }
+  const bodies = earlier.map(text => {
+    const message = ui.doc.createElement("div", { class: text === null ? "adx" : "adn" });
+    const body = ui.doc.createElement("div", { class: "a3s" });
+    body.textContent = text;
+    if (text !== null) message.append(body);
+    item.parentElement.insertBefore(message, item);
+    return body;
+  });
+  ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });
+  await ui.settle();
+  const status = () => ui.controls.querySelector('[role="status"]').textContent;
+  assert.equal(ui.records.length, 1, status());
+  const request = api.nativeRequest(ui.records[0].request);
+  return { ui, status, bodies, messages: request.messages };
+}
+test("drafting uses the latest 100 messages through the selection and checks the retained history before insertion", async () => {
+  const recent = Array.from({ length: 99 }, (_, i) => `Recent ${i}`);
+  const { ui, status, messages, bodies } = await draftThread([null, "Old", ...recent], "Selected");
+  assert.deepEqual(messages.map(m => m.body), [...recent, "Selected"]);
+  assert.equal(messages[0].earlierMessagesOmitted, true);
+  assert.match(status(), /省略.*100通/);
+  bodies[2].textContent = "Changed after dispatch";
+  ui.reply({ ok: true, body: "Stale" }); await flush();
+  assert.equal(ui.editor.textContent, "");
+  assert.match(status(), /停止/);
+});
+test("exactly 60,000 characters fit and older mail beyond that limit does not block insertion", async () => {
+  const earlier = ["あ".repeat(20000), "い".repeat(20000)], selected = "う".repeat(20000);
+  const exact = await draftThread(earlier, selected);
+  assert.deepEqual(exact.messages.map(m => m.body), [...earlier, selected]);
+  assert.doesNotMatch(exact.status(), /省略/);
+  const { ui, messages, status } = await draftThread([null, "a", ...earlier], selected);
+  assert.deepEqual(messages.map(m => m.body), [...earlier, selected]);
+  assert.equal(messages[0].earlierMessagesOmitted, true);
+  ui.reply({ ok: true, body: "Draft" }); await flush();
+  assert.match(ui.editor.textContent, /Draft/);
+  assert.match(status(), /省略.*返信欄/);
+});
+test("a deferred preview keeps the history offset and omission notice when inserted", async () => {
+  const { ui, status } = await draftThread([null, "a".repeat(20000), "b".repeat(20000)], "c".repeat(20000));
+  ui.doc.hidden = true;
+  ui.reply({ ok: true, body: "Recent reply" }); await ui.settle();
+  assert.match(status(), /省略.*コピー/);
+  ui.doc.hidden = false;
+  clickDraft(ui.controls.querySelector(".kosaji-draft-insert")); await ui.settle();
+  assert.match(ui.editor.textContent, /Recent reply/);
+  assert.match(status(), /省略.*返信欄/);
+});
+test("long visible bodies keep their opening without splitting an emoji or changing the original mail", async () => {
+  const opening = "新".repeat(19999), original = opening + "😀最後";
+  const { ui, messages, status } = await draftThread(["Earlier"], original);
+  assert.equal(messages.at(-1).body, opening);
+  assert.equal(messages.at(-1).bodyTruncated, true);
+  assert.equal(ui.body.innerText, original);
+  ui.doc.hidden = true;
+  ui.reply({ ok: true, body: "Review me" }); await flush();
+  assert.match(status(), /省略.*コピー/);
+  assert.equal(ui.controls.querySelector('[aria-label="生成した返信文"]').value, "Review me");
+});
+test("oversized hidden quotes yield to visible mail and never leak through another request field", async () => {
+  const { ui, messages, status } = await draftThread(["Earlier"], "Latest question", "Omitted quote".repeat(2000));
+  assert.deepEqual(messages.map(m => m.body), ["Earlier", "Latest question"]);
+  assert.equal(messages.at(-1).bodyTruncated, true);
+  assert.doesNotMatch(JSON.stringify(ui.records), /Omitted quote/);
+  assert.match(status(), /省略/);
+  ui.body.querySelector("blockquote").textContent = "Changed";
+  ui.reply({ ok: true, body: "Stale" }); await flush();
+  assert.equal(ui.editor.textContent, "");
+});
+test("native byte limits account for Chrome escapes and keep the newest whole messages", async () => {
+  const recent = "<".repeat(20000), selected = "A" + "\u2028".repeat(19998) + "B";
+  const { messages } = await draftThread(["<".repeat(20000), recent], selected);
+  assert.deepEqual(messages.map(m => m.body), [recent, selected]);
+  assert.equal(messages[0].earlierMessagesOmitted, true);
 });
 test("missing or grouped history stops generation rather than silently using only the latest mail", async () => {
   for (const kind of ['adn', 'adx']) {

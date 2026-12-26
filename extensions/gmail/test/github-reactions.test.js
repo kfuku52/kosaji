@@ -91,8 +91,33 @@ test("paginated reaction reads count everyone, remove only the signed-in user's 
   assert.deepEqual(absent.calls.at(-1), { url: route + "/reactions", method: "POST", content: "+1" });
 });
 
+test("overlapping pages or ambiguous reaction ownership cannot trigger a GitHub write", async () => {
+  const own = { id: 23, userId: account.id, content: "+1" };
+  const page = Array.from({ length: 100 }, (_, i) => ({ id: 100 + i, content: "eyes", userId: 200 + i }));
+  for (const items of [
+    [...page, page.at(-1)], [own, { ...own, id: 24 }], [own, { ...own, content: "eyes" }],
+    [{ ...own, userId: String(account.id) }], [{ ...own, userId: 0 }],
+    [{ ...own, userId: 11, id: null }], [{ ...own, content: ["+1"] }], [null]
+  ]) {
+    for (const action of ["list", "add", "remove"]) {
+      const gh = github(items);
+      await assert.rejects(gh.run({ action }), /unavailable/);
+      assert.ok(gh.calls.every(c => c.method === "GET"));
+    }
+  }
+});
+
+test("a GitHub addition needs a valid new reaction ID before reporting success", async () => {
+  for (const id of [null, "123", 0, 12, Number.MAX_SAFE_INTEGER + 1]) {
+    const gh = github([{ id: 12, content: "eyes", userId: 50 }], { added: { id } });
+    await assert.rejects(gh.run(), /unavailable/);
+    assert.equal(gh.calls.filter(c => c.method === "POST").length, 1);
+  }
+});
+
 test("wrong account before or during lookup, mismatched targets and malformed replies fail closed", async () => {
   for (const options of [{ switchAt: 1 }, { switchAt: 2 }, { comment: { id: 9 } },
+    { comment: { id: [comment.id] } }, { comment: { id: String(comment.id) } },
     { comment: { html_url: "https://github.com/org/repo/issues/9" } }, { comment: { issue_url: comment.issue_url + "0" } }]) {
     const gh = github([], options);
     await assert.rejects(gh.run(), options.switchAt ? /mismatch/ : /target/);

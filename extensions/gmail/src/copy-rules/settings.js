@@ -219,9 +219,9 @@
       return direct;
     }
 
-    const mailto = raw.replace(/^mailto:/i, "").split(/[?#]/)[0].trim();
-    if (mailto !== raw) {
-      const decodedMailto = decodeMailtoAddress(mailto);
+    if (/^mailto:/i.test(raw)) {
+      const mailto = raw.slice("mailto:".length).split("#", 1)[0];
+      const decodedMailto = decodeMailtoAddress(mailto.split("?", 1)[0].trim());
       if (decodedMailto === null) {
         return raw;
       }
@@ -234,7 +234,7 @@
         mailtoCandidates.push(...uniqueEmailCandidates(decodedMailtoValue));
       }
 
-      const queryCandidates = extractMailtoQueryCandidates(raw);
+      const queryCandidates = extractMailtoQueryCandidates(mailto);
       if (queryCandidates === null) {
         return raw;
       }
@@ -249,6 +249,7 @@
       return raw;
     }
 
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) return raw;
     const candidates = uniqueEmailCandidates(raw);
     if (candidates.length === 1) {
       return candidates[0];
@@ -273,7 +274,7 @@
       return [];
     }
 
-    const query = raw.slice(queryIndex + 1).split("#")[0];
+    const query = raw.slice(queryIndex + 1);
     const candidates = [];
 
     for (const part of query.split("&")) {
@@ -292,8 +293,8 @@
         continue;
       }
 
-      const queryValue = part.slice(equalsIndex + 1).replace(/\+/g, "%20");
-      const decodedValue = decodeMailtoAddress(queryValue);
+      // A literal plus belongs to the mailbox, just like a percent-encoded plus.
+      const decodedValue = decodeMailtoAddress(part.slice(equalsIndex + 1));
       if (decodedValue === null) {
         return null;
       }
@@ -472,6 +473,7 @@
     hasActiveAccountDependentRules,
     hasActiveAccountScopedRules,
     jsonByteLength,
+    normalizeBoolean,
     normalizeEmail,
     normalizeEmailInput,
     normalizeSettings,

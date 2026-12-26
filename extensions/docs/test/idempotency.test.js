@@ -45,6 +45,22 @@ test("rejects idempotency conflicts and corrupt stores", () => {
   );
 });
 
+test("store validation rejects coerced fields and impossible dates before pruning or replay", () => {
+  const valid = completedIdempotency(requestHash, { activeFieldId: "Ab3xY9" });
+  const legacy = { at: valid.at, requestHash, result: valid.result };
+  const legacyStore = validateIdempotencyStore({ [keyHash]: legacy });
+  assert.deepEqual(replayIdempotency(legacyStore, keyHash, requestHash), valid.result);
+  for (const patch of [
+    { state: null }, { requestHash: [requestHash] }, { at: [valid.at] },
+    { at: "2026-02-29T12:34:56.000Z" }, { at: "2026-01-01T24:00:00.000Z" },
+    { at: "2026-13-01T12:34:56.000Z" },
+  ]) {
+    const store = { [keyHash]: { ...valid, ...patch } };
+    assert.throws(() => pruneIdempotencyStore(store), { code: "IDEMPOTENCY_STORE_CORRUPT" });
+    assert.ok(store[keyHash]);
+  }
+});
+
 test("hashes semantically identical requests independently of object key order", () => {
   const left = {
     selections: [{ libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8" }],
@@ -131,4 +147,31 @@ test("periodically persists retention pruning while the daemon remains idle", ()
   assert.equal(writes.length, 1);
   stop();
   assert.equal(cleared, timer);
+});
+
+test("a failed idle prune preserves receipts, warns without diagnostics and retries on the next tick", (t) => {
+  const pendingKey = "c".repeat(64);
+  const store = {
+    [keyHash]: { ...completedIdempotency(requestHash, {}), at: "2001-01-01T00:00:00.000Z" },
+    [pendingKey]: pendingIdempotency(requestHash),
+  };
+  let tick;
+  const warnings = [];
+  t.mock.method(process, "emitWarning", warning => warnings.push(String(warning)));
+  const writes = [];
+  startIdempotencyPruning(store, value => {
+    writes.push(structuredClone(value));
+    if (writes.length === 1) throw new Error("private disk path");
+  }, { setIntervalFn: callback => { tick = callback; } });
+  tick();
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(warnings[0], /private/);
+  assert.deepEqual(replayIdempotency(store, keyHash, requestHash), {});
+  assert.equal(store[pendingKey].state, "pending");
+  tick();
+  assert.equal(store[keyHash], undefined);
+  assert.equal(store[pendingKey].state, "pending");
+  assert.deepEqual(writes, [store, store]);
+  tick();
+  assert.equal(writes.length, 2);
 });

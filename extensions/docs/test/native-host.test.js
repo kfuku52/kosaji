@@ -12,9 +12,10 @@ function native() {
   Object.assign(socket, { setEncoding() {}, write: (data) => writes.push(JSON.parse(data)), end() {}, destroy() {} });
   const input = new EventEmitter();
   const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
-  const options = { socket, input, origin, config: { allowedOrigins: [origin] }, capability: "synthetic",
-    output: { write: (data) => frames.push(data) }, exit: (code) => exits.push(code) };
-  return { socket, writes, frames, exits, input, options };
+  const output = Object.assign(new EventEmitter(), { write: (data) => frames.push(data) });
+  const options = { socket, input, output, origin, config: { allowedOrigins: [origin] }, capability: "synthetic",
+    exit: (code) => exits.push(code) };
+  return { socket, writes, frames, exits, input, output, options };
 }
 function frame(value) {
   const body = Buffer.from(JSON.stringify(value));
@@ -57,6 +58,11 @@ test("oversized, malformed, and incompatible native traffic fails closed", () =>
   const incompatible = native(); startNativeHost(incompatible.options);
   incompatible.socket.emit("data", JSON.stringify({ type: "ready", productVersion: "0.2.5", protocolVersion: 2 }) + "\n");
   assert.deepEqual(incompatible.exits, [6]);
+  const wrongRole = native(); startNativeHost(wrongRole.options);
+  wrongRole.socket.emit("data", JSON.stringify({ type: "ready", role: "client", productVersion: PRODUCT_VERSION,
+    protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES }) + "\n");
+  assert.deepEqual(wrongRole.exits, [6]);
+  assert.deepEqual(wrongRole.frames, []);
   const disconnected = native(); startNativeHost(disconnected.options);
   disconnected.socket.emit("error", new Error("synthetic disconnect"));
   assert.deepEqual(disconnected.exits, [5]);
@@ -67,6 +73,53 @@ test("daemon socket closure exits the native host so Chrome can reconnect", () =
   startNativeHost(h.options);
   h.socket.emit("close");
   assert.deepEqual(h.exits, [0]);
+});
+
+test("invalid UTF-8 in a native frame cannot be forwarded as changed JSON text", () => {
+  const h = native();
+  const channel = startNativeHost(h.options);
+  const valid = { value: "literal �" };
+  const corrupt = frame({ value: "x" });
+  corrupt[corrupt.indexOf("x")] = 0xff;
+  h.input.emit("data", Buffer.concat([frame(valid), corrupt, frame({ value: "later" })]));
+  h.input.emit("data", frame({ value: "ignored" }));
+  h.socket.emit("close");
+  assert.deepEqual(h.writes, [valid]);
+  assert.deepEqual(h.exits, [4]);
+  assert.equal(channel.closed, true);
+});
+
+test("Chrome closing before connection skips the native handshake and any late writes", () => {
+  const h = native();
+  startNativeHost(h.options);
+  h.input.emit("end");
+  h.socket.emit("connect");
+  h.socket.emit("data", '{"id":"late"}\n');
+  h.socket.emit("close");
+  assert.deepEqual(h.exits, [0]);
+  assert.deepEqual(h.writes, []);
+  assert.deepEqual(h.frames, []);
+});
+
+test("native stream and handshake failures shut the channel down once without leaking diagnostics", () => {
+  for (const failure of ["input", "output", "send", "reply"]) {
+    const h = native();
+    const channel = startNativeHost(h.options);
+    const fail = () => { throw new Error("synthetic private detail"); };
+    if (failure === "send") {
+      h.socket.write = fail;
+      h.socket.emit("connect");
+    } else if (failure === "reply") {
+      h.output.write = fail;
+      h.socket.emit("data", '{"id":"synthetic"}\n');
+    } else h[failure].emit("error", new Error("synthetic private detail"));
+    h.socket.emit("error", new Error("late failure"));
+    h.socket.emit("close");
+    assert.equal(channel.closed, true);
+    assert.deepEqual(h.exits, [5]);
+    assert.deepEqual(h.writes, []);
+    assert.deepEqual(h.frames, []);
+  }
 });
 
 test("native framing accepts fragmented headers, UTF-8 bodies, and consecutive frames", () => {

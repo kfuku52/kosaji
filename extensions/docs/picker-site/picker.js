@@ -7,21 +7,61 @@
   const MAX_DOCUMENTS = 32;
   const PICKER_TIMEOUT_MS = 15_000;
   const RECOVERY_HINT_MS = 30_000;
+  const messages = {
+    en: {
+      title: "Kosaji Cite — Select documents",
+      single: "Choose one Google Doc to grant per-file access.",
+      multiple: `Choose up to ${MAX_DOCUMENTS} Google Docs to grant per-file access.`,
+      loading: "Loading Google Drive Picker…",
+      ready: "Kosaji keeps access to previously selected documents.",
+      opening: "Opening the selected Google Doc…",
+      openingMany: "Opening the selected Google Docs…",
+      cancelled: "No document was selected.",
+      failed: "Google Drive Picker could not complete the selection.",
+      invalid: "This Picker request is invalid. Close this window and try again.",
+      retry: "Picker not responding? Close and try again",
+      privacy: "The short-lived Google token stays in this browser window and is sent only to Google. Kosaji returns only the selected document IDs to the extension.",
+    },
+    ja: {
+      title: "Kosaji Cite — 文書の選択",
+      single: "アクセスを許可する Google ドキュメントを 1 件選択してください。",
+      multiple: `アクセスを許可する Google ドキュメントを最大 ${MAX_DOCUMENTS} 件選択してください。`,
+      loading: "Google Drive のファイル選択画面を読み込んでいます…",
+      ready: "以前に選択した文書へのアクセス権は維持されます。",
+      opening: "選択した文書を開いています…",
+      openingMany: "選択した複数の文書を開いています…",
+      cancelled: "文書は選択されませんでした。",
+      failed: "文書を選択できませんでした。",
+      invalid: "文書の選択リクエストが無効です。この画面を閉じてやり直してください。",
+      retry: "応答がない場合は画面を閉じてやり直す",
+      privacy: "Google の一時トークンはこの画面でのみ扱い、Google にだけ送信します。拡張機能に返すのは、選択した文書の ID のみです。",
+    },
+  };
   const status = document.querySelector("#status");
   const recovery = document.querySelector("#picker-recovery");
   let request;
+  let copy = messages.en;
   let completed = false;
   let recoveryTimeout;
 
   recovery.addEventListener("click", () => finish({ error: "unavailable" }));
 
   try {
-    request = readRequest();
+    const parameters = new URLSearchParams(location.hash.slice(1));
     history.replaceState(null, "", `${location.pathname}${location.search}`);
+    const locale = pickerLocale(parameters.get("hl"));
+    const language = locale === "ja" ? "ja" : "en";
+    copy = messages[language];
+    document.documentElement.lang = language;
+    document.title = copy.title;
+    recovery.textContent = copy.retry;
+    document.querySelector(".privacy-note").textContent = copy.privacy;
+    request = readRequest(parameters, locale);
     validateConfiguration(globalThis.kosajiPickerConfig);
+    document.querySelector("#instructions").textContent = request.multiselect ? copy.multiple : copy.single;
+    status.textContent = copy.loading;
   } catch {
-    history.replaceState(null, "", `${location.pathname}${location.search}`);
-    showError("This Picker request is invalid. Close this window and try again.");
+    showError(copy.invalid);
     return;
   }
 
@@ -37,6 +77,7 @@
     script.async = true;
     script.referrerPolicy = "strict-origin";
     script.addEventListener("load", () => {
+      if (completed) return;
       if (!globalThis.gapi?.load) {
         pickerUnavailable();
         return;
@@ -75,9 +116,7 @@
       if (request.multiselect) builder.enableFeature(pickerApi.Feature.MULTISELECT_ENABLED).setMaxItems(MAX_DOCUMENTS);
       const picker = builder.build();
       clearTimeout(timeout);
-      status.textContent = request.multiselect
-        ? "Choose up to 32 Google Docs. Kosaji keeps access to previously selected documents."
-        : "Choose one Google Doc. Kosaji will receive access only to that file.";
+      status.textContent = copy.ready;
       picker.setVisible(true);
       if (!completed) {
         recoveryTimeout = setTimeout(() => {
@@ -102,17 +141,21 @@
     }
     if (data?.action !== pickerApi.Action.PICKED) return;
     const documents = Array.isArray(data.docs) ? data.docs : [];
-    const documentIds = documents.map((selected) => selected?.id);
-    if (
-      documents.length < 1 || documents.length > (request.multiselect ? MAX_DOCUMENTS : 1)
-      || new Set(documentIds).size !== documents.length
-      || documents.some((selected) => typeof selected?.id !== "string" || !DOCUMENT_ID.test(selected.id)
-        || (selected.mimeType ?? selected[pickerApi.Document.MIME_TYPE]) !== MIME_TYPE)
-    ) {
+    if (documents.length < 1 || documents.length > (request.multiselect ? MAX_DOCUMENTS : 1)) {
       finish({ error: "invalid_selection" });
       return;
     }
-    finish({ documentIds });
+    const ids = new Set();
+    for (const selected of documents) {
+      const id = selected?.id;
+      if (typeof id !== "string" || !DOCUMENT_ID.test(id) || ids.has(id)
+        || (selected.mimeType ?? selected[pickerApi.Document.MIME_TYPE]) !== MIME_TYPE) {
+        finish({ error: "invalid_selection" });
+        return;
+      }
+      ids.add(id);
+    }
+    finish({ documentIds: [...ids] });
   }
 
   function pickerUnavailable() {
@@ -124,23 +167,27 @@
     completed = true;
     clearTimeout(timeout);
     clearTimeout(recoveryTimeout);
+    recovery.hidden = true;
     const callback = new URL(request.redirectUri);
     callback.searchParams.set("state", request.state);
+    request = undefined;
     if (result.documentIds) {
       for (const documentId of result.documentIds) callback.searchParams.append("document_id", documentId);
-      status.textContent = result.documentIds.length === 1
-        ? "Opening the selected Google Doc…" : "Opening the selected Google Docs…";
+      status.textContent = result.documentIds.length === 1 ? copy.opening : copy.openingMany;
     } else {
       callback.searchParams.set("error", result.error ?? "unavailable");
-      status.textContent = result.error === "cancelled"
-        ? "No document was selected."
-        : "Google Drive Picker could not complete the selection.";
+      status.textContent = result.error === "cancelled" ? copy.cancelled : copy.failed;
     }
     location.replace(callback.toString());
   }
 
-  function readRequest() {
-    const parameters = new URLSearchParams(location.hash.slice(1));
+  function pickerLocale(value) {
+    return typeof value === "string" && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(value)
+      ? value.split("-")[0].toLowerCase()
+      : "en";
+  }
+
+  function readRequest(parameters, locale) {
     const allowed = new Set(["access_token", "redirect_uri", "state", "hl", "multiselect"]);
     if ([...parameters.keys()].some((key) => !allowed.has(key))) throw new Error("unexpected");
     for (const key of ["access_token", "redirect_uri", "state", "hl"]) {
@@ -149,7 +196,6 @@
     const oauthToken = parameters.get("access_token");
     const redirectUri = parameters.get("redirect_uri");
     const state = parameters.get("state");
-    const localeValue = parameters.get("hl");
     const multiValues = parameters.getAll("multiselect");
     if (multiValues.length > 1 || (multiValues.length === 1 && multiValues[0] !== "1")) throw new Error("multiselect");
     if (typeof oauthToken !== "string" || oauthToken.length < 16 || oauthToken.length > 4096) {
@@ -159,10 +205,6 @@
       throw new Error("redirect");
     }
     if (typeof state !== "string" || !STATE.test(state)) throw new Error("state");
-    const locale = typeof localeValue === "string"
-      && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(localeValue)
-      ? localeValue.split("-")[0].toLowerCase()
-      : "en";
     return { oauthToken, redirectUri, state, locale, multiselect: multiValues.length === 1 };
   }
 

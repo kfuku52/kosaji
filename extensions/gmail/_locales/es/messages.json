@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "El archivo de configuración debe contener JSON válido."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Comprueba el formato del archivo de reglas de CC/CCO y los tipos de los campos."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "La configuración guardada cambió durante la lectura del archivo. Revísala y vuelve a importar el archivo."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "El archivo de configuración debe contener un objeto JSON."
   },
@@ -1323,7 +1329,10 @@
     "message": "La generación se acabó. Prueba otra vez."
   },
   "reply_draft_error_too_large": {
-    "message": "Esta conversación supera 100 mensajes o 60.000 caracteres. La redacción se detuvo para evitar omitir la historia."
+    "message": "La entrada es demasiado grande para que la IA redacte una respuesta."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Por la extensión de la conversación, se omitió parte del contenido enviado a la IA."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Puedes pulir hasta 20.000 caracteres."
@@ -1727,13 +1736,13 @@
     "message": "Los ajustes cambiaron en otra página. Copia tu entrada antes de reabrir esta página."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "No podía salvar. Prueba otra vez."
+    "message": "No se pudo guardar. Vuelve a intentarlo."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "Salvado. Los botones Gmail se actualizarán."
+    "message": "Configuración guardada. Los botones de Gmail se actualizarán."
   },
   "reply_draft_access_unknown": {
-    "message": "Descontrolado"
+    "message": "Sin comprobar"
   },
   "reply_draft_available": {
     "message": "Disponible"
@@ -1840,7 +1849,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "No podía cargar la configuración. Abre esta página."
+    "message": "No se pudo cargar la configuración. Vuelve a abrir esta página."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "Los ajustes se guardan en Chrome en este Mac."
@@ -1855,7 +1864,7 @@
     "message": "No se concedió la autorización para conectarse al ayudante de Mac. BCC y otras características de Gmail están disponibles."
   },
   "reply_draft_checking": {
-    "message": "Comprobando..."
+    "message": "Comprobando…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "Se ha concedido el permiso. Vuelve a cargar Kosaji en chrome://extensions, abre de nuevo la configuración y vuelve a conectar."
@@ -1879,19 +1888,19 @@
     "message": "La comunicación con el ayudante de Mac se detuvo. Actualizarlo usando las instrucciones siguientes."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "No podía empezar el control de conexión de Kosaji. Ajustes de reabrir."
+    "message": "No se pudo iniciar la comprobación de conexión de Kosaji. Vuelve a abrir la configuración."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "No podía conectarse al ayudante de Mac. Comprueba el error de conexión."
   },
   "reply_draft_found": {
-    "message": "Found"
+    "message": "Detectado"
   },
   "reply_draft_not_installed": {
     "message": "No instalado"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(Comprobar el registro por separado en cada CLI)"
+    "message": "(Comprueba el inicio de sesión en cada CLI por separado)."
   },
   "reply_draft_effort_low": {
     "message": "Bajo (bajo)"
@@ -1936,7 +1945,7 @@
     "message": "Registro de eventos"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "«Redactar respuesta» envía los textos, remitentes y asuntos hasta el mensaje seleccionado, junto con tus instrucciones, al servicio de IA seleccionado a través de la CLI de tu Mac. Kosaji también carga los mensajes anteriores contraídos. Si buscas archivos adjuntos en otros correos, también envía los asuntos, remitentes, fechas y nombres de archivo de los resultados. El contenido de los archivos queda fuera de la solicitud a la IA. Kosaji inserta el texto y los archivos elegidos en el borrador para que lo revises y lo envíes."
+    "message": "«Redactar respuesta» envía los textos, remitentes y asuntos hasta el mensaje seleccionado, junto con tus instrucciones, al servicio de IA seleccionado a través de la CLI de tu Mac. Kosaji también carga los mensajes anteriores contraídos. En conversaciones largas, Kosaji da prioridad a los mensajes recientes y puede omitir mensajes antiguos, citas o el final de mensajes largos. Si buscas archivos adjuntos en otros correos, también envía los asuntos, remitentes, fechas y nombres de archivo de los resultados. El contenido de los archivos queda fuera de la solicitud a la IA. Kosaji inserta el texto y los archivos elegidos en el borrador para que lo revises y lo envíes."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Mostrar botones de respuesta"
@@ -1988,9 +1997,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "Para un correo electrónico específico, escriba instrucciones en “Reply instructions (opcional)” arriba de “Draft reply” en Gmail."
-  },
-  "reply_draft_save": {
-    "message": "Guardar"
   },
   "reply_draft_status": {
     "message": "Cargando ajustes..."
@@ -2211,6 +2217,15 @@
   },
   "github_counts": {
     "message": "Mostrar el número de reacciones"
+  },
+  "github_retry_load": {
+    "message": "Volver a cargar la configuración"
+  },
+  "github_discard_reload": {
+    "message": "Descartar cambios y volver a cargar"
+  },
+  "github_settings_conflict": {
+    "message": "La configuración de reacciones de GitHub cambió en otra ventana. No se guardaron tus cambios."
   },
   "github_verified": {
     "message": "Cuenta de GitHub verificada."

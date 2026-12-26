@@ -6,6 +6,8 @@
       <fieldset><textarea id="new_comment_field" name="comment[body]" style="width:300px;height:100px">Hello </textarea></fieldset>
     </form>
     <button data-testid="issue-timeline-load-more-newer">Load 12 remaining items</button>
+    <a id="attachment" href="https://github.com/user-attachments/files/1/_.pdf"><span hidden>非表示</span>報告書.pdf</a>
+    <script src="../../src/attachment-core.js"></script>
     <script src="../../src/timeline-core.js"></script>
     <script src="../../src/quick-replies-core.js"></script>
     <script>
@@ -16,9 +18,19 @@
         composer.selectionStart = composer.value.length;
         composer.selectionEnd = composer.value.length;
         const inserted = core.insertQuickReply(composer, "world");
+        composer.setSelectionRange(6, 6);
+        let insertedData;
+        composer.addEventListener("input", event => { insertedData = event.data; });
+        const multiline = core.insertQuickReply(composer, "a\r\nb\r");
         const remaining = timeline.readRemainingItemCount(document);
+        const attachment = document.getElementById("attachment");
+        const files = globalThis.KosajiGithubAttachments;
+        const download = files.downloadRequestForLink(attachment);
+        attachment.hidden = true;
         if (composer === document.getElementById("new_comment_field") && inserted &&
-            composer.value === "Hello world" && remaining === 12) {
+            multiline && insertedData === "a\nb\n" && composer.value === "Hello a\nb\nworld" &&
+            composer.selectionStart === 10 && composer.selectionEnd === 10 && remaining === 12 &&
+            download?.filename === "報告書.pdf" && files.filenameSuggestionForLink(attachment) === null) {
           document.documentElement.dataset.kosajiSmoke = "passed";
         }
       } catch (error) {

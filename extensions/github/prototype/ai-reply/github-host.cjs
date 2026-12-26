@@ -4,10 +4,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { executable, runText } = require("./native/text-cli.cjs");
 const api = require("./github-protocol.cjs");
-const nativeErrors = new Set([
-  "invalid_request", "invalid_output", "markdown_changed", "too_large", "cli_missing",
-  "cli_failed", "model_unavailable", "not_authenticated", "cancelled", "timeout"
-]);
 
 // Only an explicit request in Guidance can opt into appending a second version.
 function requestsAppendedTranslation(instructions) {
@@ -63,7 +59,7 @@ async function reply(request, config, signal, generate = runText) {
     if (body.length > api.MAX_TEXT) throw new Error("invalid_output");
     return { version: 1, ok: true, body };
   } catch (error) {
-    return { version: 1, ok: false, error: nativeErrors.has(error.message) ? error.message : "cli_failed" };
+    return { version: 1, ok: false, error: api.NATIVE_ERRORS.includes(error?.message) ? error.message : "cli_failed" };
   }
 }
 
@@ -74,6 +70,13 @@ function frame(value) {
   return Buffer.concat([header, json]);
 }
 
+function decodeFrame(bytes) {
+  if (bytes.length < 5 || bytes.length > api.MAX_BYTES + 4 || bytes.readUInt32LE() !== bytes.length - 4) {
+    throw new Error("invalid_request");
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(4)));
+}
+
 function serve(input, output, config, origin) {
   if (!config.extensionIds.some(id => /^[a-p]{32}$/.test(id) && origin === `chrome-extension://${id}/`)) {
     throw new Error("invalid_origin");
@@ -81,8 +84,15 @@ function serve(input, output, config, origin) {
   const controller = new AbortController();
   let buffer = Buffer.alloc(0);
   let received = false;
+  function stop() {
+    received = true;
+    buffer = null;
+    controller.abort();
+  }
   function send(result) {
-    if (!controller.signal.aborted) output.write(frame(result));
+    if (controller.signal.aborted) return;
+    try { output.write(frame(result)); }
+    catch { stop(); }
   }
   input.on("data", chunk => {
     if (received) return;
@@ -91,23 +101,27 @@ function serve(input, output, config, origin) {
     const length = buffer.readUInt32LE();
     if (!length || length > api.MAX_BYTES || buffer.length > length + 4) {
       received = true;
+      buffer = null;
       send({ version: 1, ok: false, error: "invalid_request" });
       return;
     }
     if (buffer.length < length + 4) return;
     received = true;
     let request;
-    try { request = JSON.parse(buffer.subarray(4).toString("utf8")); }
+    try { request = decodeFrame(buffer); }
     catch { request = null; }
     buffer = null;
     void reply(request, config, controller.signal).then(send);
   });
-  input.on("end", () => controller.abort());
-  input.on("error", () => controller.abort());
-  output.on("error", () => controller.abort());
+  input.on("end", stop);
+  input.on("close", stop);
+  input.on("error", stop);
+  output.on("finish", stop);
+  output.on("close", stop);
+  output.on("error", stop);
 }
 
-module.exports = { reply, frame, serve };
+module.exports = { reply, frame, decodeFrame, serve };
 if (require.main === module) {
   try {
     const config = JSON.parse(fs.readFileSync(path.join(__dirname, "config.json"), "utf8"));

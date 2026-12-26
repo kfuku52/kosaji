@@ -3,6 +3,7 @@ import {
   BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY,
   DOCUMENT_ITEM_REUSE_CAPABILITY,
   DOCUMENT_METADATA_CAPABILITY,
+  KosajiError,
   exactObject,
   BRIDGE_PROTOCOL_VERSION,
   BRIDGE_CAPABILITIES,
@@ -65,7 +66,11 @@ const SAFE_DOCS_REQUEST_FIELDS = new Set((
 const DOCUMENT_FIELDS = "revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)";
 let nativePort;
 let bridgeInfo;
+let bridgeHandshake;
+let reconnectTimer;
 let bridgeRequestActive;
+let pendingDocumentCreation;
+let pendingPicker;
 const integration = new GoogleDocsIntegration({
   chromeApi: chrome,
   getContext: (expected) => expected ? pinnedDocumentContext(expected) : activeDocumentContext(),
@@ -80,31 +85,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "kosaji.popupStatus") {
     popupStatus()
       .then(sendResponse)
-      .catch((error) => sendResponse({ connected: false, errorCode: error?.code ?? "STATUS_FAILED" }));
+      .catch(error => sendResponse({ connected: false, errorCode: error instanceof KosajiError ? error.code : "STATUS_FAILED" }));
     return true;
   }
   if (message?.type === "kosaji.authorizeGoogle") {
     authorizeGoogle()
       .then(() => sendResponse({ ok: true }))
-      .catch((error) => sendResponse({
-        ok: false,
-        code: typeof error?.code === "string" ? error.code : "GOOGLE_AUTH_FAILED",
-        message: typeof error?.message === "string" ? error.message : "Google authorization failed.",
-      }));
+      .catch(error => sendResponse(safeFailure(error, "GOOGLE_AUTH_FAILED", "Google authorization failed.")));
     return true;
   }
   if (message?.type === "kosaji.createDocument") {
-    createKosajiDocument()
+    // The popup and setup page can both be open while Google prompts for consent.
+    pendingDocumentCreation ??= createKosajiDocument().finally(() => { pendingDocumentCreation = undefined; });
+    pendingDocumentCreation
       .then(() => sendResponse({ ok: true }))
-      .catch((error) => sendResponse({
-        ok: false,
-        code: typeof error?.code === "string" ? error.code : "DOCUMENT_CREATE_FAILED",
-        message: typeof error?.message === "string" ? error.message : "Could not create the Google document.",
-      }));
+      .catch((error) => sendResponse(safeFailure(error, "DOCUMENT_CREATE_FAILED", "Could not create the Google document.")));
     return true;
   }
   if (message?.type === "kosaji.openPicker") {
-    openPicker()
+    // Another setup surface can request the Picker while consent is still open.
+    // Share the token refresh, selection and tab changes until the flow settles.
+    pendingPicker ??= openPicker().finally(() => { pendingPicker = undefined; });
+    pendingPicker
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse(safeFailure(error, "PICKER_OPEN_FAILED", "Could not open Google Drive Picker.")));
     return true;
@@ -112,36 +114,60 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "kosaji.diagnostics") {
     collectDiagnostics()
       .then((report) => sendResponse({ ok: true, report }))
-      .catch((error) => sendResponse(safeFailure(error, "DIAGNOSTICS_FAILED", "Could not create diagnostics.")));
+      .catch(() => sendResponse({ ok: false, code: "DIAGNOSTICS_FAILED", message: "Could not create diagnostics." }));
     return true;
   }
 });
 connectBridge();
 
 function connectBridge() {
-  if (nativePort) return;
+  if (nativePort || reconnectTimer !== undefined) return;
+  let port;
   try {
-    const port = chrome.runtime.connectNative(NATIVE_HOST);
+    port = chrome.runtime.connectNative(NATIVE_HOST);
     nativePort = port;
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    const timer = setTimeout(() => disconnectBridge(port, true), 5000);
+    bridgeHandshake = { promise, resolve, timer };
     port.onMessage.addListener((message) => nativePort === port ? handleBridgeMessage(message) : undefined);
     port.onDisconnect.addListener(() => {
       // Chrome reports an unchecked error unless lastError is read in this callback.
       // The connection state and retry below handle the disconnect without logging it.
       void chrome.runtime.lastError;
-      if (nativePort !== port) return;
-      bridgeRequestActive?.controller.abort();
-      integration.end();
-      nativePort = undefined;
-      bridgeInfo = undefined;
-      setTimeout(connectBridge, 1500);
+      disconnectBridge(port, false);
     });
   } catch {
-    nativePort = undefined;
+    disconnectBridge(port, true);
   }
+}
+
+function finishHandshake() {
+  if (!bridgeHandshake) return;
+  clearTimeout(bridgeHandshake.timer);
+  bridgeHandshake.resolve();
+  bridgeHandshake = undefined;
+}
+
+function disconnectBridge(port, closePort) {
+  if (nativePort !== port) return;
+  nativePort = undefined;
+  bridgeInfo = undefined;
+  finishHandshake();
+  bridgeRequestActive?.controller.abort();
+  integration.end();
+  if (closePort) {
+    try { port?.disconnect(); } catch { /* The native port is already unavailable. */ }
+  }
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = undefined;
+    connectBridge();
+  }, 1500);
 }
 
 async function handleBridgeMessage(message) {
   if (message?.type === "kosaji.bridgeReady") {
+    finishHandshake();
     bridgeInfo = undefined;
     if (compatibleBridgePeer(message)) {
       bridgeInfo = {
@@ -681,29 +707,57 @@ async function readTabDocumentContext(tabId) {
   return null;
 }
 
+async function confirmActiveDocument(expected, options) {
+  const current = await activeDocumentContext(options);
+  if (current.chromeTabId !== expected.chromeTabId || current.documentId !== expected.documentId) {
+    throw codedError("DOCUMENT_MISMATCH", "The active Google Doc changed. Check access again in the intended tab.");
+  }
+}
+
 async function authorizeGoogle() {
-  const token = await googleToken(true);
   const context = await activeDocumentContext();
+  const token = await googleToken(true);
+  await confirmActiveDocument(context);
   await verifyDocumentAccess(context.documentId, token);
+  await confirmActiveDocument(context);
 }
 
 async function createKosajiDocument() {
   const token = await googleToken(true);
-  const document = await docsRequest(
-    "https://docs.googleapis.com/v1/documents",
-    token,
-    { method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
-  );
-  if (typeof document.documentId !== "string" || !DOCUMENT_ID.test(document.documentId)) {
-    throw codedError("DOCUMENT_CREATE_FAILED", "Google did not return a valid document ID.");
+  // Start the budget after consent. Never resume tab creation from a late POST.
+  const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
+  let document;
+  try {
+    document = await withinDeadline(() => docsRequest(
+      "https://docs.googleapis.com/v1/documents",
+      token,
+      { ...options, method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
+    ), options);
+  } catch (error) {
+    if (["GOOGLE_AUTH_REQUIRED", "DOCS_API_NOT_ENABLED", "DOCUMENT_ACCESS_DENIED"].includes(error?.code)) throw error;
+    // Losing the response does not imply that Google rejected the write.
   }
-  await chrome.tabs.create({ url: `https://docs.google.com/document/d/${document.documentId}/edit` });
+  if (typeof document?.documentId !== "string" || !DOCUMENT_ID.test(document.documentId)) {
+    throw codedError("DOCUMENT_CREATE_UNCONFIRMED", "Check Google Drive for a new Kosaji Cite document before trying again.");
+  }
+  try {
+    await withinDeadline(() => chrome.tabs.create({
+      url: `https://docs.google.com/document/d/${document.documentId}/edit`,
+    }), options);
+  } catch {
+    throw codedError("DOCUMENT_OPEN_FAILED", "The document was created. Check open tabs or open it from Google Drive.");
+  }
 }
 
 async function googleToken(interactive) {
-  const result = await chrome.identity.getAuthToken({ interactive });
+  let result;
+  try {
+    result = await chrome.identity.getAuthToken({ interactive });
+  } catch {
+    // Identity errors can contain account details. Report a missing grant below.
+  }
   const token = typeof result === "string" ? result : result?.token;
-  if (!token) {
+  if (typeof token !== "string" || !token.trim()) {
     throw codedError(
       "GOOGLE_AUTH_REQUIRED",
       interactive
@@ -714,9 +768,17 @@ async function googleToken(interactive) {
   return token;
 }
 
+async function removeGoogleToken(token) {
+  return chrome.identity.removeCachedAuthToken({ token });
+}
+
 async function freshGoogleToken() {
   const cachedToken = await googleToken(true);
-  await chrome.identity.removeCachedAuthToken({ token: cachedToken });
+  try {
+    await withinDeadline(() => removeGoogleToken(cachedToken), { deadlineAt: Date.now() + DOCS_TIMEOUT_MS });
+  } catch {
+    throw codedError("GOOGLE_AUTH_REQUIRED", "Google authorization could not be refreshed.");
+  }
   return googleToken(true);
 }
 
@@ -729,19 +791,23 @@ function getDocument(documentId, token, options) {
   );
 }
 
-function verifyDocumentAccess(documentId, token, options) {
-  return docsRequest(
+async function verifyDocumentAccess(documentId, token, options) {
+  const document = await docsRequest(
     `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}?fields=documentId`,
     token,
     options,
   );
+  if (document?.documentId !== documentId) {
+    throw codedError("DOCUMENT_MISMATCH", "Google Docs did not confirm the requested document.");
+  }
 }
 
 async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = DOCS_RESPONSE_LIMIT) {
   const { deadlineAt, signal, ...requestInit } = init;
   const timeout = requestTimeout(deadlineAt === undefined ? DOCS_TIMEOUT_MS : Math.min(DOCS_TIMEOUT_MS, remainingTime(deadlineAt, signal)));
+  let response;
   try {
-    const response = await fetch(url, {
+    response = await fetch(url, {
       ...requestInit,
       signal: signal ? AbortSignal.any([timeout.signal, signal]) : timeout.signal,
       headers: {
@@ -751,14 +817,17 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
       },
     });
     if (!response.ok) {
-      if (response.status === 401) await chrome.identity.removeCachedAuthToken({ token });
+      if (response.status === 401) {
+        // Google already rejected this credential. Local cache cleanup must
+        // not delay that result or leave the response body open.
+        void removeGoogleToken(token).catch(() => {});
+      }
       const detail = api === "Docs" && response.status === 400
         ? await safeDocsBadRequestDetail(response, url.endsWith(":batchUpdate") && requestInit.method === "POST"
           ? requestInit.body : undefined)
         : undefined;
       throw codedError(
-        api === "Drive" ? await safeDriveErrorCode(response)
-          : detail?.code ?? (response.status === 403 ? "DOCUMENT_ACCESS_DENIED" : "DOCS_API_ERROR"),
+        detail?.code ?? await safeGoogleErrorCode(response, api),
         `Google ${api} API returned HTTP ${response.status}${detail ? ` (${detail.message})` : ""}.`,
       );
     }
@@ -767,17 +836,24 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
     return value;
   } catch (error) {
     if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);
-    if (typeof error?.code === "string") throw error;
+    if (error instanceof KosajiError) throw error;
     if (timeout.signal.aborted) {
       throw codedError("DOCS_API_TIMEOUT", `Google ${api} API did not respond in time.`);
     }
     throw codedError("DOCS_API_UNAVAILABLE", `Google ${api} API is unavailable.`);
   } finally {
     timeout.cancel();
+    // Rejected status codes and oversized Content-Length can leave a body unread.
+    if (response?.body && !response.bodyUsed) discardBody(response.body);
   }
 }
 
-async function safeDriveErrorCode(response) {
+function discardBody(stream) {
+  // A slow or failed cancellation must not replace the original API error.
+  try { stream.cancel().catch(() => {}); } catch { /* best effort */ }
+}
+
+async function safeGoogleErrorCode(response, api) {
   if (response.status === 401) return "GOOGLE_AUTH_REQUIRED";
   if (response.status === 403) {
     try {
@@ -786,11 +862,14 @@ async function safeDriveErrorCode(response) {
         ...(Array.isArray(payload?.error?.errors) ? payload.error.errors : []),
         ...(Array.isArray(payload?.error?.details) ? payload.error.details : []),
       ].map(entry => entry?.reason);
-      if (reasons.some(reason => ["SERVICE_DISABLED", "accessNotConfigured"].includes(reason))) return "DRIVE_API_NOT_ENABLED";
+      if (reasons.some(reason => ["SERVICE_DISABLED", "accessNotConfigured"].includes(reason))) {
+        return api === "Drive" ? "DRIVE_API_NOT_ENABLED" : "DOCS_API_NOT_ENABLED";
+      }
       if (reasons.some(reason => ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"].includes(reason))) return "GOOGLE_AUTH_REQUIRED";
     } catch { /* Provider error bodies may contain private values; never forward them. */ }
   }
-  return "DRIVE_API_ERROR";
+  if (api === "Drive") return "DRIVE_API_ERROR";
+  return response.status === 403 ? "DOCUMENT_ACCESS_DENIED" : "DOCS_API_ERROR";
 }
 
 async function safeDocsBadRequestDetail(response, batchBody) {
@@ -880,20 +959,28 @@ async function readBoundedJson(response, limit = DOCS_RESPONSE_LIMIT) {
   }
   const reader = response.body?.getReader();
   if (!reader) return response.json();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let text = "";
   let bytes = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    bytes += value.byteLength;
-    if (bytes > limit) {
-      await reader.cancel();
-      throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (!done) bytes += value.byteLength;
+      if (bytes > limit) {
+        discardBody(reader);
+        throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
+      }
+      try {
+        text += decoder.decode(value, { stream: !done });
+      } catch {
+        discardBody(reader);
+        throw codedError("DOCS_API_ERROR", "Google returned invalid UTF-8.");
+      }
+      if (done) break;
     }
-    text += decoder.decode(value, { stream: true });
+  } finally {
+    reader.releaseLock();
   }
-  text += decoder.decode();
   try {
     return JSON.parse(text);
   } catch {
@@ -902,9 +989,7 @@ async function readBoundedJson(response, limit = DOCS_RESPONSE_LIMIT) {
 }
 
 function codedError(code, message) {
-  const error = new Error(message);
-  error.code = code;
-  return error;
+  return new KosajiError(code, message);
 }
 
 async function sha256(value) {
@@ -914,36 +999,43 @@ async function sha256(value) {
 }
 
 async function popupStatus() {
-  let activeDocument = false;
+  const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
+  const context = await activeDocumentContext(options).catch(error => {
+    if (error?.code === "NO_ACTIVE_DOCUMENT") return null;
+    throw error;
+  });
   let documentAuthorized = false;
   let googleAuthorized = false;
+  let accessCheckError;
   try {
-    const context = await activeDocumentContext();
-    activeDocument = true;
-    try {
-      const token = await googleToken(false);
-      googleAuthorized = true;
-      await verifyDocumentAccess(context.documentId, token);
+    const token = await withinDeadline(() => googleToken(false), options);
+    googleAuthorized = true;
+    if (context) {
+      await withinDeadline(() => verifyDocumentAccess(context.documentId, token, options), options);
       documentAuthorized = true;
-    } catch {
-      // Status collection must not trigger consent or expose document identity.
     }
-  } catch {
-    try {
-      await googleToken(false);
-      googleAuthorized = true;
-    } catch {
-      // No cached Google authorization is a normal onboarding state.
+  } catch (error) {
+    if (error.code === "REQUEST_EXPIRED") throw error;
+    // An issued token alone does not confirm access. Never prompt during a status check.
+    if (error.code === "GOOGLE_AUTH_REQUIRED") googleAuthorized = false;
+    if (context && error.code !== "DOCUMENT_ACCESS_DENIED") {
+      accessCheckError = ["GOOGLE_AUTH_REQUIRED", "DOCS_API_NOT_ENABLED", "DOCUMENT_MISMATCH"].includes(error.code)
+        ? error.code : "DOCUMENT_CHECK_FAILED";
     }
   }
+  // An open native port alone does not mean the companion is incompatible.
+  const ready = bridgeHandshake?.promise;
+  if (ready) await withinDeadline(() => ready, options);
+  if (context) await confirmActiveDocument(context, options);
   return {
-    connected: Boolean(nativePort),
+    connected: Boolean(nativePort && !bridgeHandshake),
     bridgeVersionCompatible: compatibleBridgePeer(bridgeInfo),
     productVersion: PRODUCT_VERSION,
     locale: chrome.i18n?.getUILanguage?.() ?? "unknown",
     googleAuthorized,
-    activeDocument,
+    activeDocument: Boolean(context),
     documentAuthorized,
+    accessCheckError,
     pickerConfigured: pickerIsConfigured(),
   };
 }
@@ -989,6 +1081,16 @@ async function openPicker() {
   }
   // Verify the entire selection before opening tabs. Later selections add grants;
   // they do not replace grants for documents selected in earlier Picker sessions.
+  try {
+    await openPickerTabs(documentIds, options);
+  } catch (error) {
+    if (error?.code === "DOCUMENT_MISMATCH") throw error;
+    // Chrome errors can include tab IDs or URLs. Some tabs may already be open.
+    throw codedError("PICKER_TABS_FAILED", "Access verified. Check open tabs and open missing documents from Google Drive.");
+  }
+}
+
+async function openPickerTabs(documentIds, options) {
   const contexts = (await loadedDocumentContexts(options)).filter(Boolean)
     .sort((left, right) => left.chromeTabId - right.chromeTabId);
   const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
@@ -996,9 +1098,17 @@ async function openPicker() {
     const matches = contexts.filter(context => context.documentId === documentId);
     const existing = matches.find(context => context.chromeTabId === activeTab?.id) ?? matches[0];
     if (existing) {
+      // Discovery is a snapshot. Even a background tab can close or navigate
+      // while another document in this selection is opening.
+      await pinnedDocumentContext(existing, options);
       if (index === 0 && existing.chromeTabId !== activeTab?.id) {
-        await pinnedDocumentContext(existing, options);
-        await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
+        const tab = await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
+        // Activating a tab only selects it within its own window.
+        if (tab.windowId !== activeTab?.windowId) {
+          const window = await withinDeadline(() => chrome.windows.update(tab.windowId, { focused: true }), options);
+          if (!window?.focused) throw new Error("Could not focus the document window.");
+        }
+        await confirmActiveDocument(existing, options);
       }
       continue;
     }
@@ -1085,7 +1195,8 @@ async function collectDiagnostics() {
     `Bridge version: ${status.bridgeVersionCompatible ? "compatible" : status.connected ? "unknown or incompatible" : "unavailable"}`,
     `Google authorization: ${status.googleAuthorized ? "available" : "not granted"}`,
     `Active Google Doc: ${status.activeDocument ? "yes" : "no"}`,
-    `Active document access: ${status.documentAuthorized ? "authorized" : "not authorized"}`,
+    `Active document access: ${!status.activeDocument || status.accessCheckError
+      ? "unverified" : status.documentAuthorized ? "authorized" : "not authorized"}`,
     `Google Picker page URL: ${status.pickerConfigured ? "configured (live service not checked)" : "not configured"}`,
     "Zotero status: checked by the local MCP status tool",
     "",
@@ -1095,9 +1206,7 @@ async function collectDiagnostics() {
 }
 
 function safeFailure(error, code, message) {
-  return {
-    ok: false,
-    code: typeof error?.code === "string" ? error.code : code,
-    message: typeof error?.message === "string" ? error.message : message,
-  };
+  // Browser and network errors can carry arbitrary account, tab and URL data.
+  if (error instanceof KosajiError) return { ok: false, code: error.code, message: error.message };
+  return { ok: false, code, message };
 }

@@ -6,4 +6,12 @@ Create and maintain active Zotero citations in Google Docs. Start with a disposa
 2. Run `npm run package:companion:manual:build` from this directory on a clean checkout. Extract the ZIP under `artifacts/`. The manual companion contains source and relies on your installed Node.js runtime.
 3. Follow [manual installation and removal](docs/MANUAL_INSTALL.md). Match the extension and companion versions. Check readiness before attempting any document operation.
 
+Open **Setup and diagnostics** to check the companion, Google authorization and active document. The Picker row confirms only that a URL is configured. If you request diagnostics and clipboard access fails, you can copy the current report from the text box. A failed report request clears the previous output.
+
+Setup checks have a 20-second time limit. If Chrome cannot finish a check, reopen setup to try again. A failed check alone does not mean that Google access was revoked.
+
+If Google rejects the current authorization, grant access again. If the setup page reports that the Docs API is disabled, enable it in the project that issued your OAuth client ID. An **unverified** document in diagnostics means Kosaji could not confirm access. Open the intended document and check access again.
+
+If you lose the connection after choosing **Create a Kosaji document**, check Google Drive for a new document named **Kosaji Cite** before trying again. If creation was confirmed but the tab did not appear, open the document from Drive. Overlapping creation requests from the popup and setup page share a single operation. Kosaji never retries creation automatically.
+
 [Privacy](PRIVACY.md) · [Architecture](docs/ARCHITECTURE.md) · [Protocol](docs/BRIDGE_PROTOCOL.md) · [Provenance](docs/PROVENANCE.md)

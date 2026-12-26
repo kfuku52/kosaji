@@ -299,6 +299,14 @@ test("an idle scan queries load buttons once and ignores unrelated mutations", (
   assert.equal(subtreeQueries, 2);
   assert.ok(childQueries > 0);
   assert.equal(timers.length, timerCount + 1);
+  timers.shift().callback();
+  // A large GitHub render can add the pagination control after many unrelated changes.
+  const pagination = { matches() { return true; } };
+  observerCallback([...Array(200).fill(record), { target: pagination }]);
+  assert.equal(timers.length, 1);
+  timers.shift().callback();
+  observerCallback([{ target: unrelated, removedNodes: [...Array(200).fill(child), pagination] }]);
+  assert.equal(timers.length, 1);
 });
 
 test("content loader pauses after the configured number of timeline items", () => {
@@ -417,11 +425,11 @@ test("content loader pauses after the configured number of timeline items", () =
   assert.equal(attributes.get("data-kosaji-timeline-item-count"), "100");
 });
 
-test("disabled automatic loading keeps manual controls working across Load more replacements", () => {
+function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
   let now = 1000;
   let nextTimerId = 1;
   let loadClicks = 0;
-  let remainingItems = 100;
+  let remainingItems = count;
   let insertedPanel = null;
   let observerCallback = null;
   let activeLoadButton = null;
@@ -429,6 +437,7 @@ test("disabled automatic loading keeps manual controls working across Load more 
   const createdElements = [];
   const statusHistory = [];
   const timers = [];
+  const navigation = {};
 
   function queueTimer(callback, delay) {
     const timer = {
@@ -488,6 +497,7 @@ test("disabled automatic loading keeps manual controls working across Load more 
       parentElement: loadButtonParent,
       click() {
         loadClicks += 1;
+        if (onLoad) return onLoad(this);
         remainingItems = Math.max(0, remainingItems - 50);
         this.isConnected = false;
         activeLoadButton = null;
@@ -519,14 +529,14 @@ test("disabled automatic loading keeps manual controls working across Load more 
 
       observe() {}
     },
-    addEventListener() {},
+    addEventListener(name, fn) { navigation[name] = fn; },
     chrome: {
       runtime: { lastError: null },
       storage: {
         onChanged: { addListener() {} },
         sync: {
           get(_key, callback) {
-            callback({});
+            callback({ kosajiGithubSettings: settings });
           }
         }
       }
@@ -556,13 +566,8 @@ test("disabled automatic loading keeps manual controls working across Load more 
         return null;
       },
       querySelectorAll(selector) {
-        if (selector.includes('[role="heading"]')) {
-          return remainingItems > 0 ? [remainingLabel] : [];
-        }
-        if (activeLoadButton && activeLoadButton.matches(selector)) {
-          return [activeLoadButton];
-        }
-        return [];
+        if (!selector.includes("issue-timeline-load-more")) return [];
+        return [remainingItems > 0 && remainingLabel, activeLoadButton].filter(Boolean);
       }
     },
     location: {
@@ -594,29 +599,193 @@ test("disabled automatic loading keeps manual controls working across Load more 
   runSource("src/content.js", context);
 
   assert.equal(runNextTimer(), true);
-  assert.equal(loadClicks, 0);
-  assert.ok(insertedPanel);
+  return {
+    attributes, statusHistory, runNextTimer, navigation, location: context.location,
+    get loadClicks() { return loadClicks; },
+    get remainingItems() { return remainingItems; },
+    set remainingItems(value) { remainingItems = value; },
+    notify() { observerCallback([{ target: activeLoadButton }]); },
+    get elapsed() { return now - 1000; },
+    get loadButton() { return activeLoadButton; },
+    get panel() { return insertedPanel; },
+    get all() { return createdElements.findLast(element => element.textContent === "Expand all remaining"); },
+    get status() { return createdElements.findLast(element => element.role === "status")?.textContent; },
+    drain(limit = 16) {
+      for (let i = 0; i < limit; i += 1) if (!runNextTimer()) return;
+      assert.fail("Timeline did not stop within the expected number of callbacks");
+    }
+  };
+}
+
+test("disabled automatic loading keeps manual controls working across Load more replacements", () => {
+  const ui = timelineFixture();
+  const { attributes, statusHistory, all: expandAllButton } = ui;
+  assert.equal(ui.loadClicks, 0);
+  assert.ok(ui.panel);
   assert.equal(attributes.get("data-kosaji-timeline-loader"), "disabled");
 
-  const expandAllButton = createdElements.find(
-    (element) => element.textContent === "Expand all remaining"
-  );
   assert.ok(expandAllButton);
   assert.equal(expandAllButton.disabled, false);
-
-  expandAllButton.listeners.click();
-  for (let index = 0; index < 16 && runNextTimer(); index += 1) {
-    // Run the manual expansion until GitHub has no remaining Load more control.
-  }
-
-  assert.equal(loadClicks, 2);
-  assert.equal(remainingItems, 0);
+  expandAllButton.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.remainingItems, 0);
   assert.equal(statusHistory.includes("waiting"), true);
   assert.equal(expandAllButton.disabled, true);
   assert.equal(attributes.get("data-kosaji-timeline-loader"), "disabled");
 });
 
-function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}) {
+test("manual timeline expansion accepts only user activation on the current panel", () => {
+  const ui = timelineFixture();
+  ui.all.listeners.click({ isTrusted: false });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0);
+  const old = ui.all;
+  ui.panel.remove();
+  old.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0);
+  ui.location.href = "https://github.com/owner/repo/issues/12";
+  ui.location.pathname = "/owner/repo/issues/12";
+  ui.navigation["turbo:load"]();
+  ui.drain();
+  assert.notEqual(ui.all, old);
+  old.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+});
+
+test("the emergency timeline limit leaves no enabled expansion actions", () => {
+  const ui = timelineFixture({ count: 10100 });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(1000);
+  assert.equal(ui.loadClicks, 200);
+  assert.equal(ui.remainingItems, 100);
+  assert.match(ui.status, /safety limit/);
+  assert.equal(ui.all.disabled, true);
+});
+
+test("following a comment link preserves the expansion limit until the conversation changes", () => {
+  const ui = timelineFixture({ count: 300, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 100 } });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  const panel = ui.panel;
+  ui.location.hash = "#issuecomment-123";
+  ui.location.href += ui.location.hash;
+  ui.navigation.popstate();
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.panel, panel);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "100");
+  ui.location.hash = "";
+  ui.location.href = "https://github.com/owner/repo/issues/11";
+  ui.navigation.hashchange();
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  ui.location.href = "https://github.com/owner/repo/issues/12";
+  ui.location.pathname = "/owner/repo/issues/12";
+  ui.navigation["turbo:load"]();
+  ui.drain();
+  assert.equal(ui.loadClicks, 4);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-load-count"), "2");
+});
+
+test("a hash change keeps an in-flight manual expansion and its pending replacement", () => {
+  const ui = timelineFixture();
+  ui.all.listeners.click({ isTrusted: true });
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  ui.location.hash = "#discussion";
+  ui.location.href += ui.location.hash;
+  ui.navigation.popstate();
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.remainingItems, 0);
+  assert.match(ui.status, /All remaining items are visible/);
+});
+
+test("a thrown GitHub click releases the manual panel and preserves a working retry", () => {
+  const ui = timelineFixture();
+  const click = ui.loadButton.click;
+  ui.loadButton.click = () => { throw new Error("private details"); };
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.all.disabled, false);
+  assert.match(ui.status, /try again/i);
+  assert.doesNotMatch(ui.status, /private/);
+  ui.loadButton.click = click;
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.remainingItems, 0);
+});
+
+test("an unchanged remaining count pauses automatic loading without repeated clicks", () => {
+  const ui = timelineFixture({ settings: { timelineLoaderEnabled: true }, onLoad() {} });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.elapsed, 5000);
+  assert.equal(ui.all.disabled, false);
+  assert.match(ui.status, /try again/i);
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 2);
+});
+
+test("manual expansion waits for a slow update instead of clicking a second time", () => {
+  const ui = timelineFixture({ onLoad() {} });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.runNextTimer();
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.all.disabled, true);
+  ui.remainingItems = 50;
+  ui.notify();
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 2);
+  ui.drain(32);
+  assert.equal(ui.all.disabled, false);
+});
+
+test("stuck disabled controls stop polling and become usable after GitHub enables them", () => {
+  const ui = timelineFixture();
+  ui.all.listeners.click({ isTrusted: true });
+  ui.loadButton.disabled = true;
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 0);
+  assert.equal(ui.all.disabled, true);
+  assert.match(ui.status, /try again/i);
+  ui.loadButton.disabled = false;
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.all.disabled, false);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+});
+
+test("a missing replacement with a positive count does not announce that everything is visible", () => {
+  const ui = timelineFixture({ onLoad(button) { button.isConnected = false; } });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.elapsed, 5000);
+  assert.equal(ui.remainingItems, 100);
+  assert.match(ui.status, /paused/);
+  assert.equal(ui.all.disabled, true);
+  ui.loadButton.isConnected = true;
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.all.disabled, false);
+  assert.equal(ui.loadClicks, 1);
+});
+
+function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false, afterFirstScan } = {}) {
   let nextTimerId = 1;
   let elapsedMs = 0;
   let loadClicks = 0;
@@ -625,6 +794,7 @@ function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}
   const attributes = new Map();
   const scrollCalls = [];
   const scrollTimes = [];
+  const listeners = {};
   const timers = [];
   const firstComment = { scrollIntoView() {} };
   const latestComment = {
@@ -662,7 +832,7 @@ function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}
     MutationObserver: class {
       observe() {}
     },
-    addEventListener() {},
+    addEventListener(name, callback) { listeners[name] = callback; },
     chrome: {
       runtime: { lastError: null },
       storage: {
@@ -727,6 +897,7 @@ function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}
     const timer = timers.shift();
     elapsedMs += timer.delay;
     timer.callback();
+    if (index === 0) afterFirstScan?.(listeners, context.location);
   }
 
   return { anchorScrollCalls, attributes, loadClicks, scrollCalls, scrollTimes };
@@ -752,5 +923,47 @@ test("issue comment permalinks skip latest-comment scrolling and keep the linked
     assert.equal(options.behavior, "instant");
     assert.equal(options.block, "center");
   });
+  assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "skipped-anchor");
+});
+
+test("scrolling while a timeline loads lets the reader keep their position", () => {
+  for (const [name, control] of [["wheel", { deltaY: 10 }], ["touchmove", {}], ["keydown", { key: "PageDown" }]]) {
+    for (const hash of ["", "#issuecomment-100"]) {
+      const result = runAutoScrollScenario(hash, {
+        timelineLoaderEnabled: true,
+        afterFirstScan(listeners) { listeners[name]?.({ type: name, ...control, isTrusted: true }); }
+      });
+      assert.equal(result.loadClicks, 1);
+      assert.equal(result.scrollCalls.length, 0, name);
+      assert.equal(result.anchorScrollCalls.length, hash ? 1 : 0, name);
+      assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "interrupted");
+    }
+  }
+});
+
+test("scripted wheel events, zoom and editing keys leave pending timeline scrolling intact", () => {
+  const result = runAutoScrollScenario("", {
+    timelineLoaderEnabled: true,
+    afterFirstScan(listeners) {
+      listeners.wheel?.({ type: "wheel", isTrusted: false, deltaY: 10 });
+      listeners.wheel?.({ type: "wheel", isTrusted: true, deltaY: 10, ctrlKey: true });
+      listeners.keydown?.({ type: "keydown", isTrusted: true, key: "PageUp", target: { closest: () => ({}) } });
+      listeners.keydown?.({ type: "keydown", isTrusted: true, key: "Enter" });
+    }
+  });
+  assert.equal(result.scrollCalls.length, 1);
+});
+
+test("a newly followed comment link still aligns after the reader manually scrolled", () => {
+  const result = runAutoScrollScenario("#issuecomment-100", {
+    timelineLoaderEnabled: true,
+    afterFirstScan(listeners, location) {
+      listeners.wheel?.({ type: "wheel", isTrusted: true, deltaY: 20 });
+      location.href = location.href.replace("issues/2", "issues/3");
+      location.pathname = "/owner/repo/issues/3";
+      listeners["turbo:load"]();
+    }
+  });
+  assert.equal(result.anchorScrollCalls.length, 2);
   assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "skipped-anchor");
 });

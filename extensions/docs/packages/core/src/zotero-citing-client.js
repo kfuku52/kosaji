@@ -1,5 +1,6 @@
 import { KosajiError, invariant } from "./errors.js";
 import { ZOTERO_CITING_TIMEOUT_MS } from "./request-deadline.js";
+import { readZoteroJson, withZoteroSignal } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/connector/document";
 const COMMANDS = new Set(["addEditBibliography", "refresh", "setDocPrefs"]);
@@ -25,7 +26,6 @@ const PROCESSOR_COMMANDS = new Set([
   "Field.setCode",
   "Field.setText",
 ]);
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 // Up to 1,000 fields may each require read/text/code commands, plus setup.
 // The shared deadline and per-response byte limit still bound every run.
 const MAX_STEPS = 4096;
@@ -84,7 +84,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           // the failed adapter or requesting focus after cancellation.
           result = parsed.command === "Document.activate" ? null : cleanupError(adapterFailure);
         } else {
-          result = await withCitingSignal(() => adapter(parsed.command, parsed.arguments), signal);
+          result = await withZoteroSignal(() => adapter(parsed.command, parsed.arguments), signal);
           if (parsed.command === "Field.setText") regenerated = true;
         }
         if (parsed.command === "Document.displayAlert" && alertArgs.length === 3
@@ -153,7 +153,7 @@ async function releaseFailedTransaction(request, baseUrl, adapter, failure, pend
       if (!pending) break; // Transport/JSON uncertainty does not prove ownership.
       if (pending.command === "Document.complete") {
         if (!cleanupDocumentArguments(pending.arguments, documentId)) break;
-        try { await withCitingSignal(() => adapter(pending.command, pending.arguments), signal); }
+        try { await withZoteroSignal(() => adapter(pending.command, pending.arguments), signal); }
         catch {
           // The native transaction is released even if the expired browser
           // session cannot acknowledge local resource cleanup.
@@ -215,22 +215,6 @@ function cleanupAlertChoice(argumentsValue, documentId) {
   return args[2] === 0 ? 1 : 0;
 }
 
-async function withCitingSignal(action, signal) {
-  const timeout = () => new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
-  if (signal.aborted) throw timeout();
-  let abort;
-  const cancelled = new Promise((_, reject) => {
-    abort = () => reject(timeout());
-    signal.addEventListener("abort", abort, { once: true });
-  });
-  try {
-    return await Promise.race([Promise.resolve().then(() => {
-      if (signal.aborted) throw timeout();
-      return action();
-    }), cancelled]);
-  } finally { signal.removeEventListener("abort", abort); }
-}
-
 function parseProcessorCommand(value) {
   let parsed = value;
   if (typeof value === "string") {
@@ -256,7 +240,7 @@ function parseProcessorCommand(value) {
 async function postJson(request, url, body, signal, accepted, dispatched) {
   let response;
   try {
-    response = await withCitingSignal(() => {
+    response = await withZoteroSignal(() => {
       dispatched?.();
       return request(url, {
         method: "POST",
@@ -274,63 +258,15 @@ async function postJson(request, url, body, signal, accepted, dispatched) {
   }
   if (response.ok) accepted?.();
   invariant(response.ok, "ZOTERO_PROTOCOL_ERROR", `Zotero citing integration returned HTTP ${response.status}.`);
-  try { return await readBoundedJson(response, signal); }
-  catch (error) {
+  try {
+    return await readZoteroJson(response, signal, {
+      code: "INVALID_ZOTERO_PROTOCOL",
+      oversized: "Zotero returned an oversized citing response.",
+      invalidJson: "Zotero returned invalid citing JSON.",
+    });
+  } catch (error) {
     if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
     if (error instanceof KosajiError) throw error;
     throw new KosajiError("ZOTERO_PROTOCOL_ERROR", "Zotero citing response could not be read.");
-  }
-}
-
-async function readBoundedJson(response, signal) {
-  const declaredLength = Number(response.headers.get("content-length"));
-  invariant(
-    !Number.isFinite(declaredLength) || declaredLength <= MAX_RESPONSE_BYTES,
-    "INVALID_ZOTERO_PROTOCOL",
-    "Zotero returned an oversized citing response.",
-  );
-  const reader = response.body?.getReader();
-  let text = "";
-  if (reader) {
-    const decoder = new TextDecoder();
-    let bytes = 0;
-    while (true) {
-      let next;
-      try { next = await withCitingSignal(() => reader.read(), signal); }
-      catch (error) {
-        if (signal.aborted) {
-          try { Promise.resolve(reader.cancel()).catch(() => {}); } catch { /* Preserve timeout. */ }
-        }
-        throw error;
-      }
-      const { done, value } = next;
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) {
-        try {
-          await withCitingSignal(() => reader.cancel(), signal);
-        } catch {
-          // Preserve the bounded protocol error even if a hostile stream rejects cancellation.
-        }
-        throw new KosajiError(
-          "INVALID_ZOTERO_PROTOCOL",
-          "Zotero returned an oversized citing response.",
-        );
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-  } else {
-    text = await withCitingSignal(() => response.text(), signal);
-    invariant(
-      new TextEncoder().encode(text).byteLength <= MAX_RESPONSE_BYTES,
-      "INVALID_ZOTERO_PROTOCOL",
-      "Zotero returned an oversized citing response.",
-    );
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new KosajiError("INVALID_ZOTERO_PROTOCOL", "Zotero returned invalid citing JSON.");
   }
 }

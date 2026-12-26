@@ -47,7 +47,7 @@
         try {
           chrome.permissions.contains(DOWNLOAD_PERMISSION, (stillGranted) => {
             const containsError = chrome.runtime.lastError;
-            callback(!containsError && stillGranted !== true);
+            callback(!containsError && stillGranted === false);
           });
         } catch (_error) {
           callback(false);

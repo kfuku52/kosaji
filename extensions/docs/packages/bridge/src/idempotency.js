@@ -19,12 +19,13 @@ export function validateIdempotencyStore(value) {
         && entry !== null
         && typeof entry === "object"
         && !Array.isArray(entry)
-        && HASH.test(entry.requestHash)
-        && ISO_DATE.test(entry.at),
+        && typeof entry.requestHash === "string" && HASH.test(entry.requestHash)
+        && typeof entry.at === "string" && ISO_DATE.test(entry.at)
+        && new Date(entry.at).toJSON() === entry.at,
       "IDEMPOTENCY_STORE_CORRUPT",
       "The idempotency store is corrupt; insertion is disabled to prevent duplicates.",
     );
-    const state = entry.state ?? "completed";
+    const state = entry.state === undefined ? "completed" : entry.state;
     const allowed = state === "pending"
       ? ["at", "state", "requestHash"]
       : entry.state === undefined
@@ -58,10 +59,11 @@ export function replayIdempotency(store, keyHash, requestHash) {
   return entry.result;
 }
 
-export function pruneIdempotencyStore(store, now = Date.now()) {
+export function pruneIdempotencyStore(store, now = Date.now(), { write, reserveCompletion = false } = {}) {
   validateIdempotencyStore(store);
   invariant(Number.isFinite(now), "INVALID_TIME", "A valid pruning time is required.");
   const cutoff = now - IDEMPOTENCY_COMPLETED_RETENTION_MS;
+  const limit = IDEMPOTENCY_MAX_COMPLETED_ENTRIES - (reserveCompletion ? 1 : 0);
   const completed = Object.entries(store)
     .filter(([, entry]) => (entry.state ?? "completed") === "completed")
     .sort(([leftKey, left], [rightKey, right]) => (
@@ -69,9 +71,18 @@ export function pruneIdempotencyStore(store, now = Date.now()) {
     ));
   const remove = new Set(
     completed
-      .filter(([, entry], index) => Date.parse(entry.at) < cutoff || index >= IDEMPOTENCY_MAX_COMPLETED_ENTRIES)
+      .filter(([, entry], index) => Date.parse(entry.at) < cutoff || index >= limit)
       .map(([key]) => key),
   );
+  if (remove.size && write) {
+    const snapshot = { ...store };
+    for (const key of remove) delete snapshot[key];
+    try { write(snapshot); }
+    catch {
+      throw new KosajiError("IDEMPOTENCY_WRITE_FAILED",
+        "Could not save receipt cleanup. Check local storage before retrying.");
+    }
+  }
   for (const key of remove) delete store[key];
   return remove.size;
 }
@@ -92,7 +103,11 @@ export function startIdempotencyPruning(store, write, options = {}) {
   const setIntervalFn = options.setIntervalFn ?? setInterval;
   const clearIntervalFn = options.clearIntervalFn ?? clearInterval;
   const timer = setIntervalFn(() => {
-    if (pruneIdempotencyStore(store) > 0) write(store);
+    try { pruneIdempotencyStore(store, Date.now(), { write }); }
+    catch {
+      // Keep the last confirmed receipts available during a storage outage.
+      process.emitWarning("Kosaji Cite could not prune local receipts. Cleanup will be retried.");
+    }
   }, intervalMs);
   timer?.unref?.();
   return () => clearIntervalFn(timer);

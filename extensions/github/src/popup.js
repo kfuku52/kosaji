@@ -10,6 +10,7 @@
   const attachmentFilenameCheckbox = document.getElementById("attachment-filename-enabled");
   const attachmentFilenameStatus = document.getElementById("attachment-filename-status");
   const popupStatus = document.getElementById("popup-status");
+  const retryLoad = document.getElementById("retry-load");
   const openOptionsButton = document.getElementById("open-options");
   let currentSettings = null;
   let downloadPermissionGranted = false;
@@ -24,6 +25,8 @@
     !autoScrollStatus ||
     !attachmentFilenameCheckbox ||
     !attachmentFilenameStatus ||
+    !popupStatus ||
+    !retryLoad ||
     !openOptionsButton
   ) {
     return;
@@ -41,6 +44,12 @@
     return enabled ? t("popup_on", "On") : t("popup_off", "Off");
   }
 
+  function setDisabled(value) {
+    enabledCheckbox.disabled = value;
+    autoScrollCheckbox.disabled = value;
+    attachmentFilenameCheckbox.disabled = value;
+  }
+
   function render() {
     enabledCheckbox.checked = currentSettings.timelineLoaderEnabled;
     autoScrollCheckbox.checked = currentSettings.autoScrollToLatestEnabled;
@@ -48,9 +57,7 @@
       currentSettings.attachmentFilenamePreservationEnabled &&
       downloadPermissionGranted
     );
-    enabledCheckbox.disabled = writeInProgress;
-    autoScrollCheckbox.disabled = writeInProgress;
-    attachmentFilenameCheckbox.disabled = writeInProgress;
+    setDisabled(writeInProgress);
     timelineStatus.textContent = stateText(currentSettings.timelineLoaderEnabled);
     autoScrollStatus.textContent = stateText(currentSettings.autoScrollToLatestEnabled);
     attachmentFilenameStatus.textContent = stateText(attachmentFilenameCheckbox.checked);
@@ -66,6 +73,12 @@
     let localResult = null;
     let permissionResult = null;
     let failed = false;
+    retryLoad.hidden = true;
+    setDisabled(true);
+    popupStatus.textContent = "";
+    popupStatus.classList.remove("is-error");
+    const statuses = [timelineStatus, autoScrollStatus, attachmentFilenameStatus];
+    for (const status of statuses) status.textContent = t("status_loading_settings", "Loading settings...");
 
     function finishLoadPart() {
       if (failed || syncResult === null || localResult === null || permissionResult === null) {
@@ -76,10 +89,12 @@
       render();
     }
 
-    function failLoad() {
+    function failLoad(message = t("status_could_not_load_settings", "Could not load settings.")) {
       if (!failed) {
         failed = true;
-        showError(t("status_could_not_load_settings", "Could not load settings."));
+        for (const status of statuses) status.textContent = "";
+        retryLoad.hidden = false;
+        showError(message);
       }
     }
 
@@ -105,7 +120,7 @@
         finishLoadPart();
       });
     } catch (_error) {
-      showError(t("status_settings_unavailable", "Settings are unavailable."));
+      failLoad(t("status_settings_unavailable", "Settings are unavailable."));
     }
   }
 
@@ -129,9 +144,7 @@
       [settingName]: checkbox.checked
     });
     writeInProgress = true;
-    enabledCheckbox.disabled = true;
-    autoScrollCheckbox.disabled = true;
-    attachmentFilenameCheckbox.disabled = true;
+    setDisabled(true);
     statusElement.textContent = t("status_saving", "Saving...");
 
     const isLocalSetting = settingName === "attachmentFilenamePreservationEnabled";
@@ -180,6 +193,22 @@
     saveBooleanSetting("autoScrollToLatestEnabled", autoScrollCheckbox, autoScrollStatus);
   });
 
+  function removeDownloadPermission() {
+    writeInProgress = true;
+    render();
+    downloadPermissionApi.remove((removed) => {
+      writeInProgress = false;
+      if (removed) downloadPermissionGranted = false;
+      render();
+      if (!removed) {
+        showError(t(
+          "status_download_permission_remove_failed",
+          "The feature is off, but Chrome could not remove the download permission."
+        ));
+      }
+    });
+  }
+
   attachmentFilenameCheckbox.addEventListener("change", () => {
     if (!currentSettings || writeInProgress) {
       if (currentSettings) {
@@ -190,9 +219,7 @@
 
     if (attachmentFilenameCheckbox.checked) {
       writeInProgress = true;
-      enabledCheckbox.disabled = true;
-      autoScrollCheckbox.disabled = true;
-      attachmentFilenameCheckbox.disabled = true;
+      setDisabled(true);
       attachmentFilenameStatus.textContent = t(
         "status_download_permission_requesting",
         "Waiting for download permission..."
@@ -214,21 +241,7 @@
           attachmentFilenameCheckbox,
           attachmentFilenameStatus,
           null,
-          () => {
-            writeInProgress = true;
-            render();
-            downloadPermissionApi.remove((removed) => {
-              writeInProgress = false;
-              downloadPermissionGranted = removed ? false : downloadPermissionGranted;
-              render();
-              if (!removed) {
-                showError(t(
-                  "status_download_permission_remove_failed",
-                  "The feature is off, but Chrome could not remove the download permission."
-                ));
-              }
-            });
-          }
+          removeDownloadPermission
         );
       });
       return;
@@ -238,24 +251,20 @@
       "attachmentFilenamePreservationEnabled",
       attachmentFilenameCheckbox,
       attachmentFilenameStatus,
-      () => downloadPermissionApi.remove((removed) => {
-        downloadPermissionGranted = removed ? false : downloadPermissionGranted;
-        render();
-        if (!removed) {
-          showError(t(
-            "status_download_permission_remove_failed",
-            "The feature is off, but Chrome could not remove the download permission."
-          ));
-        }
-      })
+      removeDownloadPermission
     );
   });
 
-  openOptionsButton.addEventListener("click", () => {
+  retryLoad.addEventListener("click", loadSettings);
+
+  openOptionsButton.addEventListener("click", async () => {
+    openOptionsButton.disabled = true;
     try {
-      chrome.runtime.openOptionsPage();
+      await chrome.runtime.openOptionsPage();
     } catch (_error) {
       showError(t("popup_could_not_open_options", "Could not open settings."));
+    } finally {
+      openOptionsButton.disabled = false;
     }
   });
 

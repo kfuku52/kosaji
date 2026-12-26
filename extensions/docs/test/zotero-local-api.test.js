@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { fetchExactItem } from "../packages/core/src/index.js";
 
 const selection = {
@@ -64,4 +65,114 @@ test("bounds an unresponsive Local API request", async () => {
       init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
     }),
   }), { code: "ZOTERO_TIMEOUT" });
+});
+
+test("the Local API timeout covers a partial HTTP body and releases the connection", { timeout: 5000 }, async t => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "x-zotero-version": "9.0.6" });
+    response.write('{"key":');
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let signal;
+  await assert.rejects(fetchExactItem(selection, {
+    baseUrl: `http://127.0.0.1:${server.address().port}/api`,
+    timeoutMs: 200,
+    fetch: async (url, init) => {
+      signal = init.signal;
+      const response = await fetch(url, init);
+      setImmediate(() => {
+        t.mock.timers.tick(200);
+        if (!signal.aborted) server.closeAllConnections();
+      });
+      return response;
+    },
+  }), { code: "ZOTERO_TIMEOUT" });
+  assert.equal(signal.aborted, true);
+});
+
+test("stalled item requests and readers are bounded even if they ignore abort", { timeout: 2000 }, async () => {
+  const stall = () => new Promise(() => {});
+  for (const mode of ["request", "text", "stream"]) {
+    let cancelled = 0;
+    await assert.rejects(fetchExactItem(selection, {
+      timeoutMs: 10,
+      fetch: async () => {
+        if (mode === "request") return stall();
+        const headers = new Headers({ "x-zotero-version": "9.0.6" });
+        if (mode === "text") return { ok: true, headers, text: stall };
+        return new Response(new ReadableStream({
+          pull: stall,
+          cancel() { cancelled++; return Promise.reject(new Error("cancel failed")); },
+        }), { headers });
+      },
+    }), { code: "ZOTERO_TIMEOUT" });
+    assert.equal(cancelled, mode === "stream" ? 1 : 0);
+  }
+});
+
+test("Local API failures retain their specific public errors", async () => {
+  for (const [status, code] of [[404, "ITEM_NOT_FOUND"], [500, "ZOTERO_API_ERROR"]]) {
+    await assert.rejects(fetchExactItem(selection, { fetch: async () => new Response("", { status }) }), { code });
+  }
+  await assert.rejects(fetchExactItem(selection, {
+    fetch: async () => new Response(new ReadableStream({
+      start(controller) { controller.error(new Error("internal transport details")); },
+    }), { headers: { "x-zotero-version": "9.0.6" } }),
+  }), { code: "ZOTERO_UNAVAILABLE" });
+  const controller = new AbortController();
+  controller.abort();
+  let calls = 0;
+  await assert.rejects(fetchExactItem(selection, {
+    signal: controller.signal, fetch: async () => { calls++; },
+  }), { code: "CANCELLED" });
+  assert.equal(calls, 0);
+});
+
+test("an oversized streamed item releases its reader even if cancellation stalls", { timeout: 2000 }, async () => {
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(2 * 1024 * 1024 + 1)); },
+    cancel() { cancelled = true; return new Promise(() => {}); },
+  });
+  await assert.rejects(fetchExactItem(selection, {
+    fetch: async () => new Response(body, { headers: { "x-zotero-version": "9.0.6" } }),
+  }), { code: "INVALID_ITEM_DATA" });
+  assert.equal(cancelled, true);
+  assert.equal(body.locked, false);
+});
+
+test("corrupt UTF-8 in a citation title cannot silently change the item text", async () => {
+  const bytes = new TextEncoder().encode(JSON.stringify({
+    key: selection.itemKey, library: { id: 123456 }, csljson: [{ id: "item", title: "文献" }],
+  }));
+  bytes[bytes.findIndex(byte => byte > 127)] = 0xff;
+  await assert.rejects(fetchExactItem(selection, {
+    fetch: async () => new Response(bytes, { headers: { "x-zotero-version": "9.0.6" } }),
+  }), { code: "INVALID_ITEM_DATA" });
+});
+
+test("group lookups decode UTF-8 split across response chunks", async () => {
+  const library = { uri: "http://zotero.org/groups/42", type: "groups", id: "42" };
+  const data = { key: selection.itemKey, library: { id: 42 }, csljson: [{ id: "item", title: "文献" }] };
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  const split = bytes.findIndex(byte => byte > 127) + 1;
+  const item = await fetchExactItem({ ...selection, library }, {
+    fetch: async url => {
+      assert.equal(url.pathname, "/api/groups/42/items/HVG8QRU8");
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, split));
+          controller.enqueue(bytes.slice(split));
+          controller.close();
+        },
+      }), { headers: { "x-zotero-version": "9.0.6" } });
+    },
+  });
+  assert.equal(item.itemData.title, "文献");
+  assert.equal(item.itemUri, "http://zotero.org/groups/42/items/HVG8QRU8");
 });

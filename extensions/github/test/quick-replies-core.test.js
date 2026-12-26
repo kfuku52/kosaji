@@ -172,6 +172,36 @@ test("insertion replaces the selection, preserves surrounding draft text, and em
   assert.equal(events[0].type, "input");
   assert.equal(events[0].bubbles, true);
   assert.equal(events[0].inputType, "insertText");
+
+  field.selectionStart = 7;
+  assert.equal(api.insertQuickReply(field, "a\r\nb\rc"), true);
+  assert.equal(field.value, "before a\nb\nc after");
+  assert.equal(field.selectionStart, 12);
+  assert.equal(field.selectionEnd, 12);
+  assert.equal(events[1].data, "a\nb\nc");
+  assert.equal(api.replaceCommentDraft(field, "a\r\nb"), true);
+  assert.equal(field.value, "a\nb");
+  assert.equal(events[2].data, field.value);
+});
+
+test("field limits apply after focus, selection replacement and native newline conversion", () => {
+  const api = loadApi();
+  const field = Object.assign(textarea(), {
+    value: "abXY", selectionStart: 2, selectionEnd: 4,
+    maxLength: 20, focus() { this.maxLength = 5; }
+  });
+  assert.equal(api.insertQuickReply(field, "abc🙂"), false);
+  assert.equal(field.value, "abXY");
+  assert.equal(field.selectionStart, 2);
+  assert.equal(field.selectionEnd, 4);
+  assert.equal(api.insertQuickReply(field, "🙂\r\n"), true);
+  assert.equal(field.value, "ab🙂\n");
+  assert.equal(api.replaceCommentDraft(field, "123456"), false);
+  assert.equal(field.value, "ab🙂\n");
+  assert.equal(api.replaceCommentDraft(field, "12345"), true);
+  const title = { tagName: "INPUT", type: "text", value: "old", maxLength: 0 };
+  assert.equal(api.replaceIssueTitle(title, "A"), false);
+  assert.equal(title.value, "old");
 });
 
 test("title writes use the native text input setter and recheck the draft after focus", () => {
@@ -189,6 +219,10 @@ test("title writes use the native text input setter and recheck the draft after 
   assert.equal(api.replaceIssueTitle(input, "A title", () => true), true);
   assert.equal(input.written, "A title");
   assert.equal(input.selectionStart, 7);
+  assert.equal(api.replaceIssueTitle(input, "An\r\nissue"), true);
+  assert.equal(input.written, "Anissue");
+  assert.equal(input.selectionStart, 7);
+  assert.equal(api.replaceIssueTitle(input, "\r\n"), false);
   assert.equal(api.insertQuickReply(input, "Comment"), false);
   for (const type of ["password", "hidden", "submit"]) {
     input.type = type;

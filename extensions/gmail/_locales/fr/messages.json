@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Le fichier de paramètres doit contenir un JSON valide."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Vérifiez le format du fichier de règles CC/CCI et le type des champs."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "Les paramètres enregistrés ont changé pendant la lecture du fichier. Vérifiez-les et relancez l’importation."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Le fichier de paramètres doit contenir un objet JSON."
   },
@@ -1323,7 +1329,10 @@
     "message": "La génération s'est évanouie. Essaie encore."
   },
   "reply_draft_error_too_large": {
-    "message": "Cette conversation dépasse 100 messages ou 60 000 caractères. La rédaction s'est arrêtée pour éviter d'oublier l'histoire."
+    "message": "Le contenu est trop volumineux pour que l’IA puisse rédiger une réponse."
+  },
+  "reply_draft_history_shortened": {
+    "message": "La conversation étant longue, seule une partie a été transmise à l’IA."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Vous pouvez polir jusqu'à 20 000 caractères."
@@ -1727,10 +1736,10 @@
     "message": "Les paramètres ont changé sur une autre page. Copiez votre entrée avant de rouvrir cette page."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "Je n'ai pas pu sauver. Essaie encore."
+    "message": "Échec de l’enregistrement. Réessayez."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "Sauvé. Les boutons Gmail seront mis à jour."
+    "message": "Paramètres enregistrés. Les boutons de Gmail seront mis à jour."
   },
   "reply_draft_access_unknown": {
     "message": "Non vérifié"
@@ -1840,7 +1849,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "Impossible de charger les paramètres. Réouvre cette page."
+    "message": "Impossible de charger les paramètres. Rouvrez cette page."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "Les paramètres sont enregistrés dans Chrome sur ce Mac."
@@ -1855,7 +1864,7 @@
     "message": "La permission de se connecter à l'aide Mac n'a pas été accordée. BCC et d'autres fonctionnalités Gmail sont disponibles."
   },
   "reply_draft_checking": {
-    "message": "Vérification..."
+    "message": "Vérification…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "L’autorisation a été accordée. Rechargez Kosaji dans chrome://extensions, rouvrez ses paramètres et reconnectez-vous."
@@ -1879,19 +1888,19 @@
     "message": "La communication avec l'assistant Mac s'est arrêtée. Mettre à jour en utilisant les instructions ci-dessous."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Impossible de démarrer la vérification de connexion de Kosaji. Réouvrez les paramètres."
+    "message": "Impossible de lancer la vérification de la connexion de Kosaji. Rouvrez les paramètres."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Impossible de se connecter à l'aide Mac. Vérifiez l'erreur de connexion."
   },
   "reply_draft_found": {
-    "message": "Trouvé"
+    "message": "Détecté"
   },
   "reply_draft_not_installed": {
     "message": "Non installé"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(Vérifier l'inscription séparément dans chaque CLI)"
+    "message": "(Vérifiez séparément votre connexion à chaque CLI.)"
   },
   "reply_draft_effort_low": {
     "message": "Faible (bas)"
@@ -1936,7 +1945,7 @@
     "message": "Enregistrement d’événements"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "« Rédiger une réponse » envoie le contenu, les expéditeurs et les objets des messages jusqu’au message sélectionné, ainsi que vos consignes, au service d’IA choisi via l’outil en ligne de commande sur votre Mac. Kosaji charge aussi les messages précédents repliés. Lors d’une recherche de pièces jointes dans d’autres e-mails, les objets, expéditeurs, dates et noms de fichiers des résultats sont également transmis. Le contenu des fichiers reste hors de la requête à l’IA. Kosaji insère le texte généré et les fichiers choisis dans le brouillon pour que vous puissiez le vérifier et l’envoyer."
+    "message": "« Rédiger une réponse » envoie le contenu, les expéditeurs et les objets des messages jusqu’au message sélectionné, ainsi que vos consignes, au service d’IA choisi via l’outil en ligne de commande sur votre Mac. Kosaji charge aussi les messages précédents repliés. Dans les longues conversations, Kosaji privilégie les messages récents et peut omettre des messages plus anciens, des citations ou la fin des longs messages. Lors d’une recherche de pièces jointes dans d’autres e-mails, les objets, expéditeurs, dates et noms de fichiers des résultats sont également transmis. Le contenu des fichiers reste hors de la requête à l’IA. Kosaji insère le texte généré et les fichiers choisis dans le brouillon pour que vous puissiez le vérifier et l’envoyer."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Afficher les boutons de réponse"
@@ -1988,9 +1997,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "Pour un email spécifique, entrez les instructions dans --Reply instructions (facultatif)--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------"
-  },
-  "reply_draft_save": {
-    "message": "Enregistrer"
   },
   "reply_draft_status": {
     "message": "Chargement des paramètres..."
@@ -2211,6 +2217,15 @@
   },
   "github_counts": {
     "message": "Afficher le nombre de réactions"
+  },
+  "github_retry_load": {
+    "message": "Réessayer de charger les paramètres"
+  },
+  "github_discard_reload": {
+    "message": "Annuler les modifications et recharger"
+  },
+  "github_settings_conflict": {
+    "message": "Les paramètres des réactions GitHub ont changé dans une autre fenêtre. Vos modifications n’ont pas été enregistrées."
   },
   "github_verified": {
     "message": "Compte GitHub vérifié."

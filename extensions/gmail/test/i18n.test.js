@@ -170,6 +170,14 @@ test("all localization keys used by extension surfaces exist in the default cata
   assert.deepEqual(missing, []);
 });
 
+test("all four settings sections use the same localized Save action", () => {
+  const buttons = readText("src/options.html").match(/<button\b[^>]*>/g);
+  for (const id of ["save", "copy-rules-save", "reply-draft-save", "github-save"]) {
+    const button = buttons.find(tag => tag.includes(`id="${id}"`));
+    assert.match(button, /data-i18n="button_save"/, id);
+  }
+});
+
 test("translations preserve Gmail label names, commands and keyboard shortcuts", () => {
   const terms = {
     calendar_heading: ["Calendar"],

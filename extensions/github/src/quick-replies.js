@@ -11,7 +11,7 @@
     readGlobalProperty(INSTALL_KEY) ||
     !settingsApi ||
     !quickRepliesApi ||
-    typeof settingsApi.readStoredQuickReplies !== "function" ||
+    typeof settingsApi.readQuickReplySnapshot !== "function" ||
     typeof quickRepliesApi.findCommentComposer !== "function" ||
     typeof quickRepliesApi.insertQuickReply !== "function"
   ) return;
@@ -23,10 +23,11 @@
   }
 
   let settingsRead = 0;
-  let activeReplies = settingsApi.defaultQuickReplies(uiLanguage());
+  let activeReplies = [];
   let currentUrl = "";
   let mountedComposer = null;
   let toolbar = null;
+  let lengthWarning = null;
   let scanTimer = null;
 
   function readGlobalProperty(propertyName) {
@@ -86,7 +87,15 @@
     }
   }
 
+  function clearLengthWarning() {
+    if (!lengthWarning) return;
+    lengthWarning.textContent = "";
+    lengthWarning = null;
+    mountedComposer.removeEventListener("input", clearLengthWarning);
+  }
+
   function removeToolbar() {
+    clearLengthWarning();
     if (toolbar) {
       try {
         toolbar.remove();
@@ -122,6 +131,12 @@
     brand.textContent = "Kosaji";
     root.appendChild(brand);
 
+    const path = location.pathname;
+    const feedback = document.createElement("span");
+    feedback.setAttribute("role", "status");
+    const isCurrent = () => toolbar === root && root.isConnected && location.pathname === path &&
+      quickRepliesApi.findCommentComposer(document) === composer;
+
     activeReplies.forEach((reply) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -132,18 +147,20 @@
         "aria-label",
         `${t("quick_reply_insert_aria_label", "Insert quick reply")}: ${reply.label}`
       );
-      button.addEventListener("click", () => {
-        const target = mountedComposer && mountedComposer.isConnected !== false
-          ? mountedComposer
-          : quickRepliesApi.findCommentComposer(document);
-        if (!target) return;
-        if (quickRepliesApi.insertQuickReply(target, reply.body)) {
-          mountedComposer = target;
-        }
+      button.addEventListener("click", (event) => {
+        if (!event.isTrusted || !isCurrent()) return;
+        // Focusing an editor can synchronously replace or disable it.
+        clearLengthWarning();
+        quickRepliesApi.insertQuickReply(composer, reply.body, isCurrent, () => {
+          lengthWarning = feedback;
+          composer.addEventListener("input", clearLengthWarning);
+          feedback.textContent = t("quick_reply_too_long", "This reply would exceed the field limit. Shorten your draft and try again.");
+        });
       });
       root.appendChild(button);
     });
 
+    root.appendChild(feedback);
     const settingsButton = document.createElement("button");
     settingsButton.type = "button";
     settingsButton.className = "kosaji-quick-replies__button";
@@ -200,7 +217,9 @@
       chrome.storage.sync.get(null, (result) => {
         if (chrome.runtime?.lastError || read !== settingsRead) return;
         try {
-          const nextReplies = settingsApi.readStoredQuickReplies(result || {}, uiLanguage());
+          const snapshot = settingsApi.readQuickReplySnapshot(result || {}, uiLanguage());
+          if (!snapshot) return;
+          const nextReplies = snapshot.replies;
           if (
             toolbar?.isConnected && mountedComposer?.isConnected &&
             nextReplies.length === activeReplies.length &&

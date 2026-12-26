@@ -54,6 +54,7 @@ section {
 dl {
   display: grid;
   grid-template-columns: minmax(180px, 1fr) 2fr;
+  column-gap: 16px;
   margin: 16px 0;
 }
 
@@ -74,7 +75,19 @@ dd {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+#setup-action-status {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+#setup-progress:empty,
+#setup-action-status:empty,
+dl:empty {
+  margin: 0;
 }
 
 button {
@@ -106,4 +119,21 @@ textarea {
   margin-top: 12px;
   resize: vertical;
   width: 100%;
+}
+
+@media (max-width: 520px) {
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  dt {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  dd {
+    padding-top: 0;
+  }
+  #diagnostics-status {
+    display: block;
+    margin-left: 0;
+  }
 }

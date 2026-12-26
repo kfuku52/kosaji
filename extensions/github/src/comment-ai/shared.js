@@ -11,6 +11,10 @@
   const CHANNEL = "kosaji-github-comment-ai";
   const KEY = "kosajiGithubCommentAiProvider";
   const PERMISSION = { permissions: ["nativeMessaging"] };
+  const NATIVE_ERRORS = Object.freeze([
+    "invalid_request", "invalid_model", "invalid_output", "markdown_changed", "too_large", "cli_missing",
+    "cli_failed", "model_unavailable", "not_authenticated", "cancelled", "timeout"
+  ]);
   const PROVIDER_NAMES = Object.freeze({ codex: "Codex", claude: "Claude Code", copilot: "GitHub Copilot" });
   const PROVIDERS = Object.keys(PROVIDER_NAMES);
   const MODEL_KEYS = Object.freeze(Object.fromEntries(PROVIDERS.map(provider => [provider, `${KEY}:model:${provider}`])));
@@ -30,8 +34,9 @@
   }
 
   function text(value, maximum, required = false) {
+    // In Unicode mode valid surrogate pairs count as a single code point.
     return typeof value === "string" && value.length <= maximum &&
-      !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value) && (!required || Boolean(value.trim()));
+      !/[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u.test(value) && (!required || Boolean(value.trim()));
   }
 
   function validOutput(type, value) {
@@ -162,7 +167,7 @@
     return sourceSpans.length === spans.length && sourceSpans.every((span, index) => span === spans[index]) ? restored : null;
   }
 
-  return Object.freeze({ HOST, CHANNEL, KEY, PERMISSION, PROVIDERS: Object.freeze(PROVIDERS), PROVIDER_NAMES, MODEL_KEYS,
+  return Object.freeze({ HOST, CHANNEL, KEY, PERMISSION, NATIVE_ERRORS, PROVIDERS: Object.freeze(PROVIDERS), PROVIDER_NAMES, MODEL_KEYS,
     MAX_MODEL, MAX_BYTES, MAX_TEXT, MAX_TITLE, MAX_INSTRUCTIONS, MAX_COMMENTS, issuePath, issueCreationPath, text, validModel, validOutput,
     validateFields, validateFrame, validate, restoreProtectedMarkdown });
 });

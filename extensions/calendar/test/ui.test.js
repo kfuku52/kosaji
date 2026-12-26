@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const Settings = require("../src/settings.js");
+const Core = require("../src/core.js");
 
 const root = path.resolve(__dirname, "..");
 
@@ -22,10 +23,10 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   function element(tag = "div") {
     const listeners = {};
     return {
-      tag, hidden: false, disabled: false, textContent: "", value: "", checked: false, children: [],
+      tag, hidden: false, disabled: false, textContent: "", value: "", checked: false, children: [], dataset: {},
       classList: { toggle() {} },
       addEventListener(type, listener) { listeners[type] = listener; },
-      async trigger(type) { await listeners[type]({ preventDefault() {} }); },
+      async trigger(type, target) { await listeners[type]({ preventDefault() {}, target }); },
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
       setCustomValidity(value) { this.validationMessage = value; }
@@ -37,8 +38,10 @@ async function pageHarness(page, responder, i18n, clock = {}) {
     nodes.set(match[2], node);
   }
   const requests = [];
+  let storageChanged;
   const context = vm.createContext({
-    Date, Intl, setTimeout: () => 1, clearTimeout() {}, ...clock,
+    Date, Intl, URLSearchParams, window: { location: { search: "" }, close() {} },
+    setTimeout: () => 1, clearTimeout() {}, ...clock,
     KosajiCalendarSettings: Settings,
     document: {
       documentElement: {},
@@ -48,7 +51,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
         ? []
         : [...nodes.values()].filter(node => node.tag === "button" || node.tag === "input")
     },
-    chrome: { i18n, runtime: {
+    chrome: { i18n, storage: { onChanged: { addListener(listener) { storageChanged = listener; } } }, runtime: {
       lastError: null,
       sendMessage(request, callback) { requests.push(request); callback(responder(request)); },
       openOptionsPage() {}
@@ -60,7 +63,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   if (i18n) vm.runInContext(read("src/i18n.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { nodes, requests };
+  return { nodes, requests, storageChanged };
 }
 
 function dashboard(overrides = {}) {
@@ -71,6 +74,312 @@ function dashboard(overrides = {}) {
     ...overrides
   };
 }
+
+test("Join and chooser actions identify their displayed meetings without putting URLs in the DOM", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = {
+    id: "test", title: "Planning", flags: [], startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789"
+  };
+  const value = dashboard();
+  value.deck.events = [event];
+  value.deck.nextEvent = event;
+  const popup = await pageHarness("popup", () => value);
+  await popup.nodes.get("join-next").trigger("click");
+  assert.equal(popup.requests.at(-1).expectedTitle, event.title);
+  assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+  const list = popup.nodes.get("upcoming-list");
+  const join = list.children[0].children.at(-1);
+  assert.doesNotMatch(JSON.stringify(join.dataset), /zoom\.us/);
+  await list.trigger("click", { closest: () => join });
+  assert.equal(popup.requests.length, 3);
+  assert.equal(popup.requests.at(-1).type, "kosaji.openNow");
+  assert.equal(popup.requests.at(-1).expectedTitle, event.title);
+  assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+  await popup.nodes.get("skip-next").trigger("click");
+  assert.equal(popup.requests.at(-1).type, "kosaji.skipOnce");
+  assert.equal(popup.requests.at(-1).expectedTitle, event.title);
+  assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+
+  const pendingChoice = { id: String(startMs), records: [{ ...event, key: "a" }, { ...event, key: "b" }] };
+  const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const choices = chooser.nodes.get("choice-list");
+  const button = choices.children[1].children.at(-1);
+  assert.deepEqual(button.dataset, { choiceKey: "b" });
+  await choices.trigger("click", { closest: () => button });
+  assert.equal(chooser.requests.at(-1).expectedTitle, event.title);
+  assert.equal(chooser.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+  assert.equal(chooser.requests.at(-1).key, "b");
+  const skip = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  await skip.nodes.get("skip-all").trigger("click");
+  assert.equal(skip.requests.at(-1).choiceId, pendingChoice.id);
+  assert.deepEqual(Array.from(skip.requests.at(-1).expectedKeys), ["a", "b"]);
+  assert.deepEqual(Array.from(skip.requests.at(-1).expectedRecords, record => ({ ...record })),
+    ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
+});
+
+test("a detached Upcoming button cannot join a replacement meeting after refresh", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = {
+    id: "same-id", title: "Planning", startMs, start: new Date(startMs).toISOString(), flags: [],
+    meetingUrl: "https://zoom.us/j/123456789"
+  };
+  const { nodes, requests } = await pageHarness("popup", request => {
+    const value = dashboard();
+    value.deck.events = [request.type === "kosaji.refresh"
+      ? { ...event, meetingUrl: "https://zoom.us/j/987654321" } : event];
+    return value;
+  });
+  const list = nodes.get("upcoming-list");
+  const old = list.children[0].children.at(-1);
+  await nodes.get("refresh").trigger("click");
+  await list.trigger("click", { closest: () => old });
+  assert.equal(requests.length, 2);
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  assert.equal(requests.at(-1).expectedMeetingUrl, "https://zoom.us/j/987654321");
+});
+
+test("repeated meeting actions identify the event and its time for assistive technology", async () => {
+  const startMs = Date.now() + 60_000;
+  const events = ["Planning", "Review"].map((title, index) => ({
+    id: String(index), key: String(index), title, startMs, start: new Date(startMs).toISOString(),
+    end: new Date(startMs + 60_000).toISOString(), flags: [], meetingUrl: "https://zoom.us/j/123456789"
+  }));
+  const value = dashboard();
+  value.deck.events = events;
+  const popup = await pageHarness("popup", () => value);
+  const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice: { id: "group", records: events } }));
+  for (const list of [popup.nodes.get("upcoming-list"), chooser.nodes.get("choice-list")]) {
+    assert.equal(list.children.length, 2);
+    list.children.forEach((row, index) => {
+      const button = row.children.at(-1);
+      const time = row.children[0].tag === "time" ? row.children[0] : row.children[0].children[1];
+      assert.ok(button.ariaLabel.startsWith(button.textContent));
+      assert.ok(button.ariaLabel.includes(events[index].title));
+      assert.ok(button.ariaLabel.includes(time.textContent));
+      assert.doesNotMatch(button.ariaLabel, /zoom\.us/);
+    });
+  }
+});
+
+test("invalid chooser links never fall back to the first pending group", async () => {
+  for (const search of ["?choice=", "?choice=123&choice=456", "?choice=constructor", "?choice=%20"]) {
+    const { nodes, requests } = await pageHarness("chooser", () => ({ ok: true, pendingChoice: null }),
+      undefined, { window: { location: { search } } });
+    assert.equal(requests.length, 0, search);
+    assert.equal(nodes.get("empty").hidden, false);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+  }
+  const { nodes, requests } = await pageHarness("chooser", () => ({
+    ok: true, pendingChoice: {
+      id: "456", records: [{ key: "a", title: "Other group", start: "2026-01-02T12:00:00Z" }]
+    }
+  }), undefined, { window: { location: { search: "?choice=123" } } });
+  assert.equal(requests[0].choiceId, "123");
+  assert.equal(nodes.get("choice-panel").hidden, true);
+  assert.equal(nodes.get("choice-list").children.length, 0);
+  await nodes.get("retry-load").trigger("click");
+  assert.equal(requests[1].choiceId, "123");
+});
+
+test("chooser load failures leave a retry instead of an empty group or raw browser error", async () => {
+  let attempts = 0;
+  const { nodes } = await pageHarness("chooser", () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("private extension details");
+    if (attempts === 2) return { ok: true };
+    if (attempts === 3) return { ok: true, pendingChoice: { id: "group", records: [{ start: "invalid" }] } };
+    return { ok: true, pendingChoice: null };
+  });
+  const retry = nodes.get("retry-load");
+  for (let failure = 1; failure <= 3; failure += 1) {
+    assert.equal(nodes.get("loading").hidden, true);
+    assert.equal(nodes.get("empty").hidden, true);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    assert.equal(nodes.get("error").textContent, "Request failed.");
+    assert.equal(retry.hidden, false);
+    assert.equal(retry.disabled, false);
+    await retry.trigger("click");
+  }
+  assert.equal(nodes.get("empty").hidden, false);
+  assert.equal(nodes.get("error").hidden, true);
+  assert.equal(retry.hidden, true);
+});
+
+test("a failed chooser reload clears previous actions and retries only the same group", async () => {
+  let reads = 0;
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.skipPendingChoice") return { ok: false, code: "CHOICE_CHANGED" };
+    if (++reads === 2) return { ok: false, message: "Unavailable" };
+    const records = [{ key: "a", title: String(reads), start: "2026-01-02T12:00:00Z" }];
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const list = nodes.get("choice-list");
+  const oldButton = list.children[0].children.at(-1);
+  await nodes.get("skip-all").trigger("click");
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("error").textContent, "Unavailable");
+  await nodes.get("skip-all").trigger("click");
+  await nodes.get("retry-load").trigger("click");
+  assert.equal(list.children.length, 1);
+  await list.trigger("click", { closest: () => oldButton });
+  assert.equal(requests.length, 4);
+  assert.equal(requests.at(-1).choiceId, "group");
+  assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
+});
+
+test("a changed meeting offers a calendar refresh without repeating the open action", async () => {
+  const records = [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }];
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.openChoice") return { ok: false, code: "MEETING_CHANGED", message: "Refresh" };
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const list = nodes.get("choice-list");
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length, 0);
+  assert.equal(requests.length, 2);
+  const retry = nodes.get("retry-load");
+  assert.equal(retry.textContent, "Refresh");
+  assert.equal(retry.hidden, false);
+  await retry.trigger("click");
+  assert.deepEqual(requests.slice(2).map(request => request.type), ["kosaji.refresh", "kosaji.getPendingChoice"]);
+  assert.equal(requests.at(-1).choiceId, "group");
+  assert.equal(list.children.length, 1);
+  assert.equal(retry.hidden, true);
+});
+
+test("a changed meeting list is reloaded for review without retrying Skip all", async () => {
+  let skips = 0;
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.skipPendingChoice") {
+      return ++skips === 1 ? { ok: false, code: "CHOICE_CHANGED", message: "Review the list" } : { ok: true };
+    }
+    const records = (skips ? ["b", "c"] : ["a", "b"]).map(key => ({
+      key, title: key, start: "2026-01-02T12:00:00Z"
+    }));
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const skip = nodes.get("skip-all");
+  await skip.trigger("click");
+  assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
+  assert.equal(requests.at(-1).choiceId, "group");
+  assert.equal(skips, 1);
+  assert.equal(nodes.get("error").textContent, "Review the list");
+  const displayed = nodes.get("choice-list").children.map(row => row.children.at(-1).dataset.choiceKey);
+  assert.deepEqual(displayed, ["b", "c"]);
+  assert.equal(skip.disabled, false);
+  await skip.trigger("click");
+  assert.deepEqual(Array.from(requests.at(-1).expectedKeys), ["b", "c"]);
+  assert.equal(nodes.get("error").hidden, true);
+  assert.equal(nodes.get("choice-panel").hidden, true);
+  assert.equal(nodes.get("empty").hidden, false);
+});
+
+test("open chooser tabs discard private titles when access is lost or the group ends elsewhere", async () => {
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
+  for (const newValue of [undefined, { connected: false }, { connected: true, authorizationDisabled: true },
+    { connected: true, pendingChoices: {} }]) {
+    const { nodes, requests, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+    const list = nodes.get("choice-list");
+    const button = list.children[0].children.at(-1);
+    const change = { kosajiCalendarState: { newValue } };
+    storageChanged(change, "sync");
+    storageChanged({ otherKey: { newValue: false } }, "local");
+    storageChanged({ kosajiCalendarState: { newValue: { connected: true, pendingChoices: { group: pendingChoice } } } }, "local");
+    assert.equal(list.children.length, 1);
+    storageChanged(change, "local");
+    assert.equal(list.children.length, 0);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    await list.trigger("click", { closest: () => button });
+    await nodes.get("skip-all").trigger("click");
+    assert.equal(requests.length, 1);
+  }
+});
+
+test("a second chooser keeps its choices if another tab fails to finish a launch", async () => {
+  const records = ["a", "b"].map(key => ({ key, title: key, start: "2026-01-02T12:00:00Z" }));
+  const pendingChoice = { id: "group", records };
+  const { nodes, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const update = (pendingChoices, launchClaims) => storageChanged({
+    kosajiCalendarState: { newValue: { connected: true, pendingChoices, launchClaims } }
+  }, "local");
+  const list = nodes.get("choice-list");
+  update({}, { a: 123 });
+  update({ group: pendingChoice }, {});
+  assert.equal(list.children.length, 2);
+  update({}, { b: 456 });
+  update({}, { unrelated: 789 });
+  assert.equal(list.children.length, 0);
+});
+
+test("a chooser read that finishes after disconnect cannot restore private titles", async () => {
+  let finish;
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
+  const { nodes, storageChanged } = await pageHarness("chooser", () => new Promise(resolve => { finish = resolve; }));
+  storageChanged({ kosajiCalendarState: { newValue: { connected: false, lastSyncAt: "2026-01-02" } } }, "local");
+  finish({ ok: true, pendingChoice });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("choice-list").children.length, 0);
+  assert.match(nodes.get("error").textContent, /Reconnect/);
+  assert.equal(nodes.get("retry-load").hidden, false);
+});
+
+test("an expired choice or authorization leaves no stale meeting buttons", async () => {
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }] };
+  for (const code of ["CHOICE_NOT_FOUND", "AUTH_REQUIRED"]) {
+    const { nodes } = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
+      ? { ok: true, pendingChoice }
+      : { ok: false, code, message: "Expired" });
+    const list = nodes.get("choice-list");
+    await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(list.children.length, 0);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    assert.equal(nodes.get("empty").hidden, false);
+    assert.equal(nodes.get("error").textContent, "Expired");
+  }
+});
+
+test("the popup honors Today Deck and Meeting Guard separately on every refresh", async () => {
+  const startMs = Date.now() + 60_000;
+  const meeting = {
+    id: "review", title: "Review", flags: ["overlap"], startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    provider: "zoom", meetingUrl: "https://zoom.us/j/123456789", autoOpenEligible: true
+  };
+  const missing = { ...meeting, id: "sync", title: "Sync", provider: null, meetingUrl: null, flags: ["missing_link"] };
+  const value = dashboard({ settings: { ...Settings.DEFAULT_SETTINGS, meetingGuardEnabled: false } });
+  value.deck = { ...value.deck, events: [meeting, missing], nextEvent: meeting, alerts: [meeting, missing] };
+  const { nodes } = await pageHarness("popup", () => value);
+  const detail = () => nodes.get("upcoming-list").children[1].children[1].children[1].textContent;
+  assert.equal(nodes.get("guard-section").hidden, true);
+  assert.deepEqual(nodes.get("next-flags").children.map(chip => chip.textContent), ["Zoom meeting"]);
+  assert.equal(detail(), "Calendar event");
+  assert.equal(nodes.get("next-actions").hidden, false);
+
+  value.settings.meetingGuardEnabled = true;
+  value.settings.todayDeckEnabled = false;
+  await nodes.get("refresh").trigger("click");
+  for (const id of ["today-deck", "next-section", "upcoming-section"]) assert.equal(nodes.get(id).hidden, true);
+  assert.equal(nodes.get("upcoming-list").children.length, 0);
+  assert.equal(nodes.get("next-actions").hidden, true);
+  assert.equal(nodes.get("guard-section").hidden, false);
+  assert.equal(nodes.get("guard-list").children.length, 2);
+
+  value.settings.todayDeckEnabled = true;
+  value.settings.meetingLaunchEnabled = false;
+  value.paused = true;
+  await nodes.get("refresh").trigger("click");
+  assert.equal(nodes.get("sync-status").textContent, "Calendar ready");
+  assert.equal(nodes.get("next-section").hidden, false);
+  assert.equal(nodes.get("next-actions").hidden, false);
+  assert.equal(nodes.get("skip-next").hidden, true);
+  assert.equal(nodes.get("pause").hidden, true);
+  assert.equal(detail(), "Meeting link missing");
+  assert.equal(nodes.get("next-flags").children.length, 2);
+});
 
 test("popup shows cached sync failure instead of ready or disconnected", async () => {
   const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));
@@ -135,6 +444,63 @@ test("countdown skips unchanged minutes, switches to seconds, and stops on refre
   assert.equal(pending.size, 0);
 });
 
+test("an open popup updates at each meeting end and at local midnight without polling", async () => {
+  let now = new Date(2026, 9, 23, 23, 55).getTime();
+  const pending = new Map();
+  const clock = {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
+    clearTimeout(callback) { pending.delete(callback); }
+  };
+  const event = (id, from, until) => Core.normalizeEvent({
+    id, summary: id,
+    start: { dateTime: new Date(now + from * 60_000).toISOString() },
+    end: { dateTime: new Date(now + until * 60_000).toISOString() },
+    description: "https://zoom.us/j/123456789"
+  });
+  const events = [event("Review", -15, 3), event("Check-in", -1, 1), event("Tomorrow", 5, 30)];
+  let deferred;
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.pauseToday") return { ok: false, code: "AUTH_REQUIRED", message: "Reconnect" };
+    if (request.type === "kosaji.refresh") {
+      // Simulate a boundary firing while the manual refresh is still in progress.
+      const [callback] = pending.keys();
+      pending.delete(callback);
+      callback();
+      deferred = [...pending.values()];
+    }
+    return dashboard({ deck: Core.buildTodayDeck(events, new Date(now)) });
+  }, undefined, clock);
+  async function advance(minutes) {
+    assert.equal(pending.size, 1);
+    const [[callback, delay]] = pending;
+    assert.equal(delay, minutes * 60_000);
+    pending.delete(callback);
+    now += delay;
+    await callback();
+  }
+  assert.equal(nodes.get("next-heading").textContent, "Review");
+  const today = nodes.get("today-date").textContent;
+  assert.equal(nodes.get("upcoming-list").children.length, 2);
+  await advance(1);
+  assert.equal(nodes.get("upcoming-list").children.length, 1);
+  await advance(2);
+  assert.equal(nodes.get("next-actions").hidden, true);
+  assert.equal(nodes.get("upcoming-list").children.length, 0);
+  await advance(2);
+  assert.equal(nodes.get("next-heading").textContent, "Tomorrow");
+  assert.notEqual(nodes.get("today-date").textContent, today);
+  assert.equal(nodes.get("next-actions").hidden, false);
+  assert.deepEqual(requests.map(request => request.type), Array(4).fill("kosaji.getDashboard"));
+  await nodes.get("refresh").trigger("click");
+  assert.deepEqual(deferred, [1000]);
+  assert.deepEqual([...pending.values()], [25 * 60_000]);
+  await nodes.get("pause").trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("disconnected").hidden, false);
+  assert.equal(pending.size, 0);
+});
+
 test("popup refreshes flag translations and retains fallback and unknown labels", async () => {
   let language = "en";
   let fallback = false;
@@ -181,6 +547,52 @@ test("popup refreshes flag translations and retains fallback and unknown labels"
   assertLabels(["Overlapping meeting", "Unconfirmed meeting", "unknown_flag"]);
 });
 
+test("disconnect clears the open popup and late refresh results cannot restore meeting details", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = {
+    id: "meeting", title: "Private title", flags: ["overlap"], startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789"
+  };
+  const value = dashboard();
+  Object.assign(value.deck, { events: [event], nextEvent: event, alerts: [event] });
+  let finish;
+  const { nodes, requests, storageChanged } = await pageHarness("popup", request =>
+    request.type === "kosaji.refresh" ? new Promise(resolve => { finish = resolve; }) : value);
+  const list = nodes.get("upcoming-list");
+  const join = list.children[0].children.at(-1);
+  const refresh = nodes.get("refresh").trigger("click");
+  const change = { kosajiCalendarState: { newValue: { connected: false, authorizationDisabled: true } } };
+  storageChanged(change, "sync");
+  assert.equal(nodes.get("next-heading").textContent, "Private title");
+  storageChanged(change, "local");
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.equal(nodes.get("disconnected").hidden, false);
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("guard-list").children.length, 0);
+  assert.equal(nodes.get("meeting-time").textContent, "");
+  assert.doesNotMatch(nodes.get("next-heading").textContent, /Private/);
+  finish(value);
+  await refresh;
+  await list.trigger("click", { closest: () => join });
+  await nodes.get("join-next").trigger("click");
+  assert.equal(requests.length, 2);
+  assert.equal(nodes.get("dashboard").hidden, true);
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("dashboard").hidden, false);
+});
+
+test("an expired Calendar grant overrides a delayed popup load", async () => {
+  let finish;
+  const { nodes, storageChanged } = await pageHarness("popup", () => new Promise(resolve => { finish = resolve; }));
+  storageChanged({ kosajiCalendarState: { newValue: { connected: false, lastSyncAt: "2026-01-02" } } }, "local");
+  finish(dashboard());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.match(nodes.get("connection-error").textContent, /Reconnect/);
+  assert.equal(nodes.get("connect").disabled, false);
+});
+
 test("popup distinguishes unknown load errors from authorization and supports retry", async () => {
   let response = { ok: false, code: "UNEXPECTED_ERROR", message: "Storage unavailable" };
   const { nodes, requests } = await pageHarness("popup", () => response);
@@ -197,6 +609,142 @@ test("popup distinguishes unknown load errors from authorization and supports re
   const auth = await pageHarness("popup", () => dashboard({ connected: false, lastSyncError: "Reconnect" }));
   assert.equal(auth.nodes.get("disconnected").hidden, false);
   assert.equal(auth.nodes.get("connection-error").textContent, "Reconnect");
+});
+
+test("popup keeps Connect available through repeated authorization failures", async () => {
+  const failures = ["AUTH_FAILED", "CALENDAR_ACCESS_DENIED"];
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.getDashboard") return dashboard({ connected: false });
+    const code = failures.shift();
+    return code ? { ok: false, code, message: code } : dashboard();
+  });
+  for (const code of [...failures]) {
+    await nodes.get("connect").trigger("click");
+    assert.equal(nodes.get("disconnected").hidden, false);
+    assert.equal(nodes.get("connect").disabled, false);
+    assert.equal(nodes.get("connection-error").textContent, code);
+    assert.equal(nodes.get("retry-load").hidden, true);
+  }
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(nodes.get("connection-error").hidden, true);
+  assert.equal(requests.filter(request => request.type === "kosaji.authorize").length, 3);
+});
+
+test("account actions update the Calendar account panel and preserve pending settings edits and conflicts", async () => {
+  let allow = false;
+  const { nodes, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.getSettings") return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false } };
+    if (request.type === "kosaji.updateSettings") return { ok: false, code: "SETTINGS_CHANGED", message: "Review your edits" };
+    if (!allow) return { ok: false, code: "AUTH_FAILED", message: "Could not connect" };
+    return request.type === "kosaji.authorize" ? dashboard() : dashboard({ connected: false, lastSyncAt: null });
+  });
+  nodes.get("work-end").value = "19:30";
+  await nodes.get("settings-form").trigger("submit");
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("account-status").textContent, "Could not connect");
+  assert.equal(nodes.get("connect").hidden, false);
+  allow = true;
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("connect").hidden, true);
+  assert.equal(nodes.get("disconnect").hidden, false);
+  assert.match(nodes.get("account-status").textContent, /Connected/);
+  await nodes.get("disconnect").trigger("click");
+  assert.equal(nodes.get("disconnect").hidden, true);
+  assert.equal(nodes.get("connect").hidden, false);
+  assert.equal(nodes.get("save-status").textContent, "Review your edits");
+  assert.equal(nodes.get("reload-settings").hidden, false);
+  assert.equal(nodes.get("work-end").value, "19:30");
+  assert.equal(requests.filter(request => request.type === "kosaji.getSettings").length, 1);
+});
+
+test("Calendar settings keep incomplete disconnect cleanup visible and retryable after reload", async () => {
+  let pending = false;
+  const respond = request => {
+    if (request.type === "kosaji.getSettings") {
+      return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: !pending, disconnectPending: pending } };
+    }
+    if (!pending) {
+      pending = true;
+      return { ok: false, code: "DISCONNECT_CLEANUP_PENDING", message: "Partial cleanup" };
+    }
+    return dashboard({ connected: false, lastSyncAt: null });
+  };
+  const initial = await pageHarness("options", respond);
+  await initial.nodes.get("disconnect").trigger("click");
+  const reloaded = await pageHarness("options", respond);
+  for (const { nodes } of [initial, reloaded]) {
+    assert.match(nodes.get("account-status").textContent, /Disconnect again/);
+    assert.equal(nodes.get("disconnect").hidden, false);
+    assert.equal(nodes.get("disconnect").disabled, false);
+  }
+  await reloaded.nodes.get("disconnect").trigger("click");
+  assert.equal(reloaded.nodes.get("disconnect").hidden, true);
+  assert.equal(reloaded.nodes.get("connect").hidden, false);
+  assert.doesNotMatch(reloaded.nodes.get("account-status").textContent, /Disconnect again/);
+});
+
+test("settings offer Disconnect to clear a previously synced Calendar after authorization expires", async () => {
+  const { nodes } = await pageHarness("options", request => request.type === "kosaji.getSettings"
+    ? { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false, lastSyncAt: new Date().toISOString() } }
+    : dashboard({ connected: false, lastSyncAt: null }));
+  assert.equal(nodes.get("connect").hidden, false);
+  assert.equal(nodes.get("disconnect").hidden, false);
+  assert.match(nodes.get("account-status").textContent, /Reconnect/);
+  await nodes.get("disconnect").trigger("click");
+  assert.equal(nodes.get("disconnect").hidden, true);
+});
+
+test("Calendar settings submit only edits, preserve conflicts and reload only on request", async () => {
+  let saved = { ...Settings.DEFAULT_SETTINGS };
+  const { nodes, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.getSettings") return { ok: true, settings: saved, state: { connected: true } };
+    if (request.expectedSettings?.leadTimeMinutes !== saved.leadTimeMinutes) {
+      return { ok: false, code: "SETTINGS_CHANGED", message: "Updated elsewhere" };
+    }
+    saved = { ...saved, ...request.settings };
+    return { ok: true, settings: saved };
+  });
+  saved = { ...saved, meetingLaunchEnabled: false };
+  nodes.get("work-end").value = "18:30";
+  const form = nodes.get("settings-form");
+  await form.trigger("submit");
+  assert.deepEqual({ ...requests.at(-1).settings }, { workingDayEnd: "18:30" });
+  assert.equal(nodes.get("meeting-launch-enabled").checked, false);
+  assert.equal(nodes.get("reload-settings").hidden, true);
+  saved = { ...saved, leadTimeMinutes: 6 };
+  nodes.get("lead-time").value = "7";
+  await form.trigger("submit");
+  assert.equal(requests.at(-1).expectedSettings.workingDayEnd, "18:30");
+  assert.equal(nodes.get("lead-time").value, "7");
+  assert.equal(nodes.get("save-status").textContent, "Updated elsewhere");
+  assert.equal(nodes.get("reload-settings").hidden, false);
+  await nodes.get("reload-settings").trigger("click");
+  assert.equal(nodes.get("lead-time").value, "6");
+  assert.equal(nodes.get("save-status").textContent, "");
+  assert.equal(nodes.get("reload-settings").hidden, true);
+});
+
+test("an initial Calendar settings read failure blocks writes and offers an in-page retry", async () => {
+  let reads = 0;
+  const { nodes, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.exportDiagnostics") return { ok: false, message: "Export failed" };
+    if (++reads === 1) return { ok: false, message: "Storage unavailable" };
+    return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false } };
+  });
+  assert.equal(nodes.get("account-status").textContent, "Storage unavailable");
+  assert.equal(nodes.get("retry-settings").hidden, false);
+  assert.equal(nodes.get("settings-form").hidden, true);
+  await nodes.get("settings-form").trigger("submit");
+  assert.equal(requests.length, 1);
+  await nodes.get("export-diagnostics").trigger("click");
+  assert.equal(nodes.get("diagnostics-status").hidden, false);
+  assert.equal(nodes.get("diagnostics-status").textContent, "Export failed");
+  assert.equal(nodes.get("account-status").textContent, "Storage unavailable");
+  await nodes.get("retry-settings").trigger("click");
+  assert.equal(nodes.get("retry-settings").hidden, true);
+  assert.equal(nodes.get("settings-form").hidden, false);
+  assert.equal(nodes.get("lead-time").value, "3");
 });
 
 test("legacy zero-zero timing is visible in popup and cannot be saved until repaired or disabled", async () => {

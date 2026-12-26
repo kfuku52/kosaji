@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "設定檔必須包含有效的 JSON。"
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "請檢查副本/密件副本規則的檔案格式和欄位類型。"
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "讀取檔案時，已儲存的設定發生變更。請檢查設定後重新匯入。"
+  },
   "copy_rules_settings_file_not_object": {
     "message": "設定檔必須包含 JSON 物件。"
   },
@@ -1323,7 +1329,10 @@
     "message": "世代超時. 再試一次。"
   },
   "reply_draft_error_too_large": {
-    "message": "這次談話超過100條資訊或6萬個字元. 起草工作停止,以避免忽略歷史。"
+    "message": "輸入內容過多，AI 無法撰寫回覆。"
+  },
+  "reply_draft_history_shortened": {
+    "message": "由於對話較長，傳送給 AI 的內容已省略一部分。"
   },
   "reply_draft_error_polish_too_large": {
     "message": "最多可以打磨2萬個字元."
@@ -1727,10 +1736,10 @@
     "message": "在另一頁面上設定已更改。 在開啟此頁面前複製您的輸入。"
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "無法儲存。 再試一次。"
+    "message": "無法儲存，請再試一次。"
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "救過. Gmail 按鈕將更新。"
+    "message": "已儲存。Gmail 按鈕將更新。"
   },
   "reply_draft_access_unknown": {
     "message": "未檢查"
@@ -1840,7 +1849,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "無法裝入設定。 重新開啟此頁面。"
+    "message": "無法載入設定。請重新開啟此頁面。"
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "設定在此 Mac 上以 Chrome 儲存。"
@@ -1855,7 +1864,7 @@
     "message": "與 Mac 助手連線的許可未獲準。 BCC和其他Gmail功能可供使用."
   },
   "reply_draft_checking": {
-    "message": "檢查中..."
+    "message": "正在檢查…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "已授予權限。請在 chrome://extensions 重新載入 Kosaji，再次開啟設定並重新連線。"
@@ -1879,19 +1888,19 @@
     "message": "和Mac幫手的通訊停止了. 使用以下說明更新。"
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "無法啟動 Kosaji 的連線檢查。 重新開啟設定。"
+    "message": "無法啟動 Kosaji 連線檢查。請重新開啟設定。"
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "無法連線到 Mac 幫助。 檢查連線錯誤。"
   },
   "reply_draft_found": {
-    "message": "找到了。。"
+    "message": "已偵測到"
   },
   "reply_draft_not_installed": {
     "message": "未安裝"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(在每個CLI中分別檢查登入)."
+    "message": "（請分別在各個 CLI 中確認登入狀態）"
   },
   "reply_draft_effort_low": {
     "message": "低(低)"
@@ -1936,7 +1945,7 @@
     "message": "行程登錄"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "按下「撰寫回覆」後，Kosaji 會透過 Mac 上的 CLI 將截至所選郵件的內文、寄件者和主旨以及你的指示傳送給所選的 AI 服務。Kosaji 也會載入先前收合的郵件。搜尋其他郵件的附件時，也會傳送候選郵件的主旨、寄件者、日期和檔名。檔案內容不會傳送給 AI。Kosaji 會將產生的文字與所選檔案加入回覆草稿，供你檢查後傳送。"
+    "message": "按下「撰寫回覆」後，Kosaji 會透過 Mac 上的 CLI 將截至所選郵件的內文、寄件者和主旨以及你的指示傳送給所選的 AI 服務。Kosaji 也會載入先前收合的郵件。對話較長時，Kosaji 會優先保留最近的郵件，並可能省略較早的郵件、引文或長郵件的末尾部分。搜尋其他郵件的附件時，也會傳送候選郵件的主旨、寄件者、日期和檔名。檔案內容不會傳送給 AI。Kosaji 會將產生的文字與所選檔案加入回覆草稿，供你檢查後傳送。"
   },
   "reply_draft_show_reply_buttons": {
     "message": "顯示回覆按鈕"
@@ -1988,9 +1997,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "對於特定的電子郵件,請在Gmail“答覆草案”上“回覆指示(可選)”中輸入指示。"
-  },
-  "reply_draft_save": {
-    "message": "儲存"
   },
   "reply_draft_status": {
     "message": "正在裝入設定..."
@@ -2211,6 +2217,15 @@
   },
   "github_counts": {
     "message": "顯示回應數量"
+  },
+  "github_retry_load": {
+    "message": "重試載入設定"
+  },
+  "github_discard_reload": {
+    "message": "捨棄變更並重新載入"
+  },
+  "github_settings_conflict": {
+    "message": "其他視窗已變更 GitHub 表情回應設定。這個視窗中的變更尚未儲存。"
   },
   "github_verified": {
     "message": "已驗證 GitHub 帳戶。"

@@ -51,7 +51,8 @@ test("authorized document discovery and multi-selection preserve exact targets a
     calls.push({ url: new URL(url), init });
     if (fetchOverride) return fetchOverride(url, init);
     const isDrive = new URL(url).hostname === "www.googleapis.com";
-    return new Response(JSON.stringify(isDrive ? page : { documentId: first }), {
+    const requestedId = new URL(url).pathname.split("/").at(-1);
+    return new Response(JSON.stringify(isDrive ? page : { documentId: requestedId }), {
       status: String(url).includes(`/documents/${denied}?`) ? 403 : 200,
       headers: { "content-type": "application/json" },
     });
@@ -65,7 +66,8 @@ test("authorized document discovery and multi-selection preserve exact targets a
     await bridgeListener({ id, method, params, deadlineAt: Date.now() + 20_000 });
     return replies.find(r => r.id === id);
   };
-  const picker = () => new Promise(resolve => runtimeListener({ type: "kosaji.openPicker" }, {}, resolve));
+  const message = type => new Promise(resolve => runtimeListener({ type }, {}, resolve));
+  const picker = () => message("kosaji.openPicker");
 
   await t.test("multi-selection verifies grants, reuses loaded tabs and opens only missing documents", async () => {
     assert.equal((await picker()).ok, true);
@@ -88,6 +90,297 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.deepEqual(created.slice(-2), selected.map((id, index) => ({ url: `https://docs.google.com/document/d/${id}/edit`, active: index === 0 })));
     activeId = 7;
     denied = undefined;
+  });
+
+  await t.test("simultaneous popup and setup requests share one Picker flow and can retry after cancellation", async () => {
+    const flowCount = flows.length, tabCount = created.length, tokenCount = tokenCalls.length;
+    selected = [];
+    callbackOverride = url => {
+      url.searchParams.set("error", "cancelled");
+      return url.toString();
+    };
+    const cancelled = await Promise.all([picker(), picker()]);
+    callbackOverride = undefined;
+    assert.deepEqual(cancelled.map(result => result.code), ["PICKER_CANCELLED", "PICKER_CANCELLED"]);
+    assert.equal(flows.length, flowCount + 1);
+    assert.equal(tokenCalls.length, tokenCount + 2);
+    assert.equal(created.length, tabCount);
+    selected = [closed];
+    assert.deepEqual(await Promise.all([picker(), picker()]), [{ ok: true }, { ok: true }]);
+    assert.equal(flows.length, flowCount + 2);
+    assert.equal(created.length, tabCount + 1);
+  });
+
+  await t.test("access checks verify every returned identity before opening or focusing any document", async () => {
+    const counts = [created.length, focused.length];
+    selected = [closed, second];
+    for (const unexpected of [{}, null, { documentId: first }, { documentId: ["private"] }]) {
+      fetchOverride = url => Response.json(String(url).includes(closed) ? { documentId: closed } : unexpected);
+      const response = await picker();
+      assert.equal(response.code, "DOCUMENT_MISMATCH");
+      assert.equal(response.ok, false);
+      assert.doesNotMatch(response.message, /private|1Abcdefghijklmnop|2OtherDocumentId/);
+      assert.deepEqual([created.length, focused.length], counts);
+    }
+    fetchOverride = () => Response.json({ documentId: second });
+    assert.equal((await message("kosaji.popupStatus")).documentAuthorized, false);
+    assert.equal((await message("kosaji.authorizeGoogle")).code, "DOCUMENT_MISMATCH");
+    fetchOverride = undefined;
+  });
+
+  await t.test("Picker rechecks loaded documents even when their tabs need no activation", async () => {
+    const counts = [created.length, focused.length];
+    const query = chrome.tabs.query;
+    try {
+      for (const tab of [7, 9]) {
+        selected = [first, second, closed];
+        chrome.tabs.query = async filter => {
+          // A tab navigates or closes between discovery and reuse.
+          if (filter.active) contexts.set(tab, tab === 7 ? second : undefined);
+          return query(filter);
+        };
+        const result = await picker();
+        contexts.set(tab, tab === 7 ? first : second);
+        assert.equal(result.code, "DOCUMENT_MISMATCH");
+        assert.deepEqual([created.length, focused.length], counts);
+      }
+    } finally {
+      chrome.tabs.query = query;
+    }
+  });
+
+  await t.test("Picker brings the first selected document forward across windows and checks the result", async () => {
+    const { query, update } = chrome.tabs;
+    const windows = [];
+    const tabCount = created.length;
+    let allowFocus = true;
+    try {
+      chrome.tabs.query = async filter => filter.active
+        ? [{ id: activeId, windowId: activeId === 7 ? 1 : 2 }] : tabs;
+      chrome.tabs.update = async (id, options) => {
+        assert.equal(id, 9);
+        assert.deepEqual(options, { active: true });
+        return { id, windowId: 2 };
+      };
+      chrome.windows = { async update(id, options) {
+        windows.push({ id, options });
+        if (allowFocus) activeId = 9;
+        return { focused: allowFocus };
+      } };
+      selected = [second, first];
+      assert.equal((await picker()).ok, true);
+      assert.deepEqual(windows, [{ id: 2, options: { focused: true } }]);
+      assert.equal(activeId, 9);
+      activeId = 7;
+      allowFocus = false;
+      selected = [second, closed];
+      assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+      // Chrome can grant focus while the user is already switching tabs.
+      chrome.windows.update = async () => ({ focused: true });
+      assert.equal((await picker()).code, "DOCUMENT_MISMATCH");
+      assert.equal(created.length, tabCount);
+    } finally {
+      activeId = 7;
+      Object.assign(chrome.tabs, { query, update });
+      delete chrome.windows;
+    }
+  });
+
+  await t.test("a browser error after Picker verification gives recovery advice without tab or URL details", async () => {
+    for (const operation of ["query", "create", "update"]) {
+      const original = chrome.tabs[operation];
+      try {
+        selected = [operation === "update" ? second : closed];
+        chrome.tabs[operation] = async () => { throw new Error("private tab and URL"); };
+        const failure = await picker();
+        assert.equal(failure.code, "PICKER_TABS_FAILED");
+        assert.doesNotMatch(JSON.stringify(failure), /private/);
+      } finally {
+        chrome.tabs[operation] = original;
+      }
+    }
+  });
+
+  await t.test("active document checks stay with the tab and document selected before consent", async () => {
+    const authorize = () => message("kosaji.authorizeGoogle");
+    const before = calls.length;
+    const tokenCount = tokenCalls.length;
+    activeId = 99;
+    assert.equal((await authorize()).code, "NO_ACTIVE_DOCUMENT");
+    assert.equal(tokenCalls.length, tokenCount);
+    activeId = 7;
+    const getToken = chrome.identity.getAuthToken;
+    chrome.identity.getAuthToken = options => { activeId = 9; return getToken(options); };
+    assert.equal((await authorize()).code, "DOCUMENT_MISMATCH");
+    assert.equal(calls.length, before);
+    chrome.identity.getAuthToken = getToken;
+    activeId = 7;
+    fetchOverride = () => {
+      contexts.set(7, second);
+      return Response.json({ documentId: first });
+    };
+    assert.equal((await authorize()).code, "DOCUMENT_MISMATCH");
+    contexts.set(7, first);
+    assert.equal((await message("kosaji.popupStatus")).errorCode, "DOCUMENT_MISMATCH");
+    contexts.set(7, first);
+    fetchOverride = undefined;
+    assert.equal((await authorize()).ok, true);
+    assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
+  });
+
+  await t.test("passive setup checks share one deadline and ignore late identity results", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const { getAuthToken } = chrome.identity;
+    const { query } = chrome.tabs;
+    const before = calls.length;
+    const pending = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    chrome.tabs.query = filter => {
+      t.mock.timers.tick(8_000);
+      return query(filter);
+    };
+    chrome.identity.getAuthToken = () => { started.resolve(); return pending.promise; };
+    const status = message("kosaji.popupStatus");
+    try {
+      await started.promise;
+      t.mock.timers.tick(12_000);
+      const failure = await Promise.race([status, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(failure?.errorCode, "REQUEST_EXPIRED");
+    } finally {
+      chrome.tabs.query = query;
+      chrome.identity.getAuthToken = getAuthToken;
+      pending.resolve({ token: "synthetic-late" });
+      await status;
+    }
+    assert.equal(calls.length, before);
+    assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
+  });
+
+  await t.test("failed tab discovery cannot produce a misleading setup or diagnostics report", async () => {
+    const { query } = chrome.tabs;
+    chrome.tabs.query = async () => { throw new Error("private tab details"); };
+    try {
+      const status = await message("kosaji.popupStatus");
+      assert.equal(status.errorCode, "STATUS_FAILED");
+      const diagnostics = await message("kosaji.diagnostics");
+      assert.equal(diagnostics.ok, false);
+      assert.equal(diagnostics.report, undefined);
+      assert.doesNotMatch(JSON.stringify(diagnostics), /private/);
+    } finally {
+      chrome.tabs.query = query;
+    }
+  });
+
+  await t.test("only Kosaji errors may carry codes and messages back to setup", async () => {
+    const { query } = chrome.tabs;
+    const rejected = async () => { throw Object.assign(new Error("private browser details"), { code: "PRIVATE_CODE" }); };
+    chrome.tabs.query = rejected;
+    try {
+      const status = await message("kosaji.popupStatus");
+      const authorization = await message("kosaji.authorizeGoogle");
+      assert.doesNotMatch(JSON.stringify([status, authorization]), /private/i);
+      assert.equal(authorization.code, "GOOGLE_AUTH_FAILED");
+      chrome.tabs.query = query;
+      fetchOverride = rejected;
+      selected = [first];
+      for (const result of [await picker(), await message("kosaji.authorizeGoogle")]) {
+        assert.equal(result.code, "DOCS_API_UNAVAILABLE");
+        assert.doesNotMatch(JSON.stringify(result), /private/i);
+      }
+    } finally {
+      chrome.tabs.query = query;
+      fetchOverride = undefined;
+    }
+  });
+
+  await t.test("setup distinguishes revoked grants, disabled Docs API and temporary access failures", async () => {
+    const original = chrome.identity.removeCachedAuthToken;
+    const removed = [];
+    chrome.identity.removeCachedAuthToken = async ({ token }) => {
+      removed.push(token);
+      throw new Error("private cache details");
+    };
+    try {
+      for (const [status, reason, code, googleAuthorized] of [
+        [401, "private", "GOOGLE_AUTH_REQUIRED", false],
+        [403, "insufficientPermissions", "GOOGLE_AUTH_REQUIRED", false],
+        [403, "SERVICE_DISABLED", "DOCS_API_NOT_ENABLED", true],
+        [403, "private", undefined, true],
+        [503, "private", "DOCUMENT_CHECK_FAILED", true],
+      ]) {
+        fetchOverride = () => Response.json({ error: { message: "private data", details: [{ reason }] } }, { status });
+        const result = await message("kosaji.popupStatus");
+        assert.equal(result.googleAuthorized, googleAuthorized);
+        assert.equal(result.documentAuthorized, false);
+        assert.equal(result.accessCheckError, code);
+        assert.equal(tokenCalls.at(-1).interactive, false);
+        const action = await message("kosaji.authorizeGoogle");
+        assert.equal(action.code, status === 503 ? "DOCS_API_ERROR" : code ?? "DOCUMENT_ACCESS_DENIED");
+        assert.doesNotMatch(JSON.stringify([result, action]), /private|synthetic-token/);
+      }
+      assert.deepEqual(removed, ["synthetic-token-value", "synthetic-token-value"]);
+      const refresh = await picker();
+      assert.equal(refresh.code, "GOOGLE_AUTH_REQUIRED");
+      assert.doesNotMatch(JSON.stringify(refresh), /private|synthetic-token/);
+      fetchOverride = () => { throw new Error("private network details"); };
+      const diagnostics = await message("kosaji.diagnostics");
+      assert.match(diagnostics.report, /Active document access: unverified/);
+      assert.doesNotMatch(diagnostics.report, /private|synthetic-token/);
+    } finally {
+      chrome.identity.removeCachedAuthToken = original;
+      fetchOverride = undefined;
+    }
+  });
+
+  await t.test("a stalled token eviction cannot hide a 401 or block later Picker requests", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const remove = chrome.identity.removeCachedAuthToken;
+    const pending = Promise.withResolvers();
+    const before = flows.length;
+    chrome.identity.removeCachedAuthToken = () => pending.promise;
+    fetchOverride = () => new Response(null, { status: 401 });
+    try {
+      const denied = message("kosaji.authorizeGoogle");
+      const result = await Promise.race([denied, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(result?.code, "GOOGLE_AUTH_REQUIRED");
+      const refresh = picker();
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(20_000);
+      const failure = await Promise.race([refresh, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(failure?.code, "GOOGLE_AUTH_REQUIRED");
+    } finally {
+      chrome.identity.removeCachedAuthToken = remove;
+      fetchOverride = undefined;
+      pending.resolve();
+    }
+    selected = [first];
+    assert.equal((await picker()).ok, true);
+    assert.equal(flows.length, before + 1);
+  });
+
+  await t.test("identity errors and malformed tokens do not expose account details or reach Google APIs", async () => {
+    const original = chrome.identity.getAuthToken;
+    const before = calls.length;
+    try {
+      for (const getToken of [
+        async () => { throw new Error("private account details"); },
+        async () => ({ token: ["private"] }),
+        async () => "   ",
+      ]) {
+        chrome.identity.getAuthToken = getToken;
+        for (const type of ["kosaji.authorizeGoogle", "kosaji.createDocument", "kosaji.openPicker"]) {
+          const result = await message(type);
+          assert.equal(result.code, "GOOGLE_AUTH_REQUIRED");
+          assert.doesNotMatch(JSON.stringify(result), /private/);
+        }
+        const status = await message("kosaji.popupStatus");
+        assert.equal(status.googleAuthorized, false);
+        assert.equal(status.accessCheckError, "GOOGLE_AUTH_REQUIRED");
+      }
+      assert.equal(calls.length, before);
+    } finally {
+      chrome.identity.getAuthToken = original;
+    }
   });
 
   await t.test("malformed callback identities, origins, states and mixed errors never open tabs", async () => {
@@ -170,6 +463,29 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("Drive titles preserve split UTF-8 characters and reject corrupted byte sequences", async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      files: [{ id: first, name: "文献", capabilities: { canEdit: true } }],
+    }));
+    const split = bytes.findIndex(byte => byte > 127) + 1;
+    fetchOverride = () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, split));
+        controller.enqueue(bytes.slice(split));
+        controller.close();
+      },
+    }));
+    try {
+      assert.equal((await request("extension.listDocuments")).result.documents[0].title, "文献");
+      bytes[split] = 0xff;
+      const result = await request("extension.listDocuments");
+      assert.equal(result.error?.code, "DOCS_API_ERROR");
+      assert.doesNotMatch(JSON.stringify(result), /文献|�|1Abcdefghijklmnop/);
+    } finally {
+      fetchOverride = undefined;
+    }
+  });
+
   await t.test("oversized metadata and cancellation during a hung request do not block subsequent reads", async () => {
     page = { files: [] };
     fetchOverride = () => new Response("{}", { headers: { "content-length": String(1024 * 1024 + 1) } });
@@ -188,6 +504,55 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal((await request("extension.listDocuments")).ok, true);
   });
 
+  await t.test("oversized and unread Google responses release their streams without masking the original failure", async () => {
+    const limit = 1024 * 1024;
+    try {
+      for (const [status, declared, code] of [
+        [200, false, "DOCS_RESPONSE_TOO_LARGE"],
+        [200, true, "DOCS_RESPONSE_TOO_LARGE"],
+        [503, false, "DRIVE_API_ERROR"],
+      ]) {
+        let cancelled = 0;
+        const body = new ReadableStream({
+          start(controller) {
+            if (!declared && status === 200) {
+              controller.enqueue(new Uint8Array(limit));
+              controller.enqueue(new Uint8Array(1));
+            }
+          },
+          cancel() { cancelled++; throw new Error("private cancellation failure"); },
+        });
+        fetchOverride = () => new Response(body, { status, headers: declared ? { "content-length": String(limit + 1) } : {} });
+        const result = await request("extension.listDocuments");
+        assert.equal(result.error.code, code);
+        assert.doesNotMatch(JSON.stringify(result), /private/);
+        assert.equal(cancelled, 1);
+        assert.equal(body.locked, false);
+      }
+      const valid = Response.json({ files: [] });
+      fetchOverride = () => valid;
+      assert.equal((await request("extension.listDocuments")).ok, true);
+      assert.equal(valid.body.locked, false);
+      const cleanup = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      fetchOverride = () => new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array(limit + 1)); },
+        cancel() { started.resolve(); return cleanup.promise; },
+      }));
+      const result = request("extension.listDocuments");
+      try {
+        await started.promise;
+        const early = await Promise.race([result, new Promise(resolve => setImmediate(resolve))]);
+        assert.equal(early?.error.code, "DOCS_RESPONSE_TOO_LARGE");
+      } finally {
+        cleanup.resolve();
+        await result;
+      }
+    } finally {
+      fetchOverride = undefined;
+    }
+  });
+
   await t.test("Drive setup and authorization failures return actionable codes without private provider details", async () => {
     for (const [status, reason, code] of [[401, "private", "GOOGLE_AUTH_REQUIRED"],
       [403, "SERVICE_DISABLED", "DRIVE_API_NOT_ENABLED"], [403, "accessNotConfigured", "DRIVE_API_NOT_ENABLED"],
@@ -203,5 +568,85 @@ test("authorized document discovery and multi-selection preserve exact targets a
     fetchOverride = () => new Response("private invalid provider body", { status: 403 });
     assert.equal((await request("extension.listDocuments")).error.code, "DRIVE_API_ERROR");
     fetchOverride = undefined;
+  });
+
+  await t.test("Create distinguishes a stalled Google write from a stalled Chrome tab and never retries either", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const { create } = chrome.tabs;
+    const start = calls.length, opened = created.length;
+    for (const phase of ["write", "tab"]) {
+      const pending = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      fetchOverride = async () => {
+        t.mock.timers.tick(8_000);
+        if (phase === "write") {
+          started.resolve();
+          await pending.promise;
+        }
+        return Response.json({ documentId: first });
+      };
+      chrome.tabs.create = async tab => {
+        await create(tab);
+        started.resolve();
+        await pending.promise;
+      };
+      const result = message("kosaji.createDocument");
+      try {
+        await started.promise;
+        t.mock.timers.tick(12_000);
+        const failure = await Promise.race([result, new Promise(resolve => setImmediate(resolve))]);
+        assert.equal(failure?.code, phase === "write" ? "DOCUMENT_CREATE_UNCONFIRMED" : "DOCUMENT_OPEN_FAILED");
+      } finally {
+        pending.resolve();
+        await result;
+        chrome.tabs.create = create;
+        fetchOverride = undefined;
+      }
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(created.length, opened + (phase === "write" ? 0 : 1));
+    }
+    assert.equal(calls.length, start + 2);
+  });
+
+  await t.test("overlapping Create actions share one document and recover after an uncertain result", async () => {
+    const create = () => message("kosaji.createDocument");
+    const start = calls.length;
+    const opened = created.length;
+    const pending = Promise.withResolvers();
+    fetchOverride = async () => { await pending.promise; return Response.json({ documentId: closed }); };
+    const actions = [create(), create()];
+    pending.resolve();
+    assert.deepEqual(await Promise.all(actions), [{ ok: true }, { ok: true }]);
+    assert.equal(calls.length, start + 1);
+    assert.equal(calls.at(-1).init.method, "POST");
+    assert.equal(created.length, opened + 1);
+    assert.deepEqual(created.at(-1), { url: `https://docs.google.com/document/d/${closed}/edit` });
+
+    for (const response of [
+      () => Response.json(null),
+      () => Response.json({ documentId: "private/bad" }),
+      () => { throw new Error("private network failure"); },
+    ]) {
+      fetchOverride = response;
+      const result = await create();
+      assert.equal(result.code, "DOCUMENT_CREATE_UNCONFIRMED");
+      assert.doesNotMatch(JSON.stringify(result), /private/);
+    }
+    assert.equal(calls.length, start + 4);
+    assert.equal(created.length, opened + 1);
+    fetchOverride = () => new Response(null, { status: 401 });
+    assert.equal((await create()).code, "GOOGLE_AUTH_REQUIRED");
+    fetchOverride = () => Response.json({ documentId: first });
+    const open = chrome.tabs.create;
+    chrome.tabs.create = async () => { throw new Error("private tab details"); };
+    try {
+      const result = await create();
+      assert.equal(result.code, "DOCUMENT_OPEN_FAILED");
+      assert.doesNotMatch(JSON.stringify(result), /private|1Abcdefghijklmnop/);
+      assert.equal(calls.length, start + 6);
+    } finally {
+      chrome.tabs.create = open;
+      fetchOverride = undefined;
+    }
   });
 });

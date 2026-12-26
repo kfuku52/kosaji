@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "Het instellingenbestand moet geldige JSON bevatten."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "Controleer de bestandsindeling en de veldtypen van de CC/BCC-regels."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "De opgeslagen instellingen zijn gewijzigd tijdens het lezen van het bestand. Controleer ze en importeer het bestand opnieuw."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "Het instellingenbestand moet een object JSON bevatten."
   },
@@ -1323,7 +1329,10 @@
     "message": "Generatie uitgeschakeld. Probeer het nog eens."
   },
   "reply_draft_error_too_large": {
-    "message": "Dit gesprek gaat verder dan 100 berichten of 60.000 karakters. Het schrijven stopte om geschiedenis te vermijden."
+    "message": "De invoer is te groot om met AI een antwoord op te stellen."
+  },
+  "reply_draft_history_shortened": {
+    "message": "Vanwege de lengte van dit gesprek is slechts een deel aan de AI doorgegeven."
   },
   "reply_draft_error_polish_too_large": {
     "message": "Je kunt tot 20.000 personages poetsen."
@@ -1727,13 +1736,13 @@
     "message": "Instellingen veranderd op een andere pagina. Kopieer uw invoer voordat u deze pagina heropent."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "Kon niet opslaan. Probeer het nog eens."
+    "message": "Opslaan is mislukt. Probeer het opnieuw."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "Gered. De Gmail-knoppen zullen worden bijgewerkt."
+    "message": "Opgeslagen. De Gmail-knoppen worden bijgewerkt."
   },
   "reply_draft_access_unknown": {
-    "message": "Niet aangevinkt"
+    "message": "Niet gecontroleerd"
   },
   "reply_draft_available": {
     "message": "Beschikbaar"
@@ -1840,7 +1849,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "Kon instellingen niet laden. Heropen deze pagina."
+    "message": "Kan de instellingen niet laden. Open deze pagina opnieuw."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "Instellingen worden opgeslagen in Chrome op deze Mac."
@@ -1855,7 +1864,7 @@
     "message": "Toestemming om verbinding te maken met de Mac-helper werd niet verleend. BCC en andere Gmail functies zijn beschikbaar."
   },
   "reply_draft_checking": {
-    "message": "Controleren..."
+    "message": "Bezig met controleren…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "Toestemming verleend. Herlaad Kosaji op chrome://extensions, open de instellingen opnieuw en maak opnieuw verbinding."
@@ -1879,7 +1888,7 @@
     "message": "De communicatie met de Mac-helper is gestopt. Update het met behulp van de onderstaande instructies."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Kon de verbindingscontrole Kosaji niet starten. Heropen instellingen."
+    "message": "Kan de verbindingscontrole van Kosaji niet starten. Open de instellingen opnieuw."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Kon geen verbinding maken met de Mac-helper. Controleer de verbindingsfout."
@@ -1891,7 +1900,7 @@
     "message": "Niet geïnstalleerd"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(Controleer de aanmelding in elke CLI afzonderlijk)"
+    "message": "(Controleer de aanmelding in elke CLI afzonderlijk.)"
   },
   "reply_draft_effort_low": {
     "message": "Lage (laag)"
@@ -1936,7 +1945,7 @@
     "message": "Agenda-afspraken registreren"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "‘Antwoord opstellen’ stuurt via de CLI op je Mac de berichtteksten, afzenders en onderwerpen tot en met het geselecteerde bericht en je instructies naar de gekozen AI-dienst. Kosaji laadt ook eerdere ingeklapte berichten. Bij het zoeken naar bijlagen in andere e-mails worden ook de onderwerpen, afzenders, datums en bestandsnamen van de resultaten verzonden. Bestandsinhoud blijft buiten het AI-verzoek. Kosaji voegt de gegenereerde tekst en gekozen bestanden toe aan het concept, zodat je het kunt nakijken en versturen."
+    "message": "‘Antwoord opstellen’ stuurt via de CLI op je Mac de berichtteksten, afzenders en onderwerpen tot en met het geselecteerde bericht en je instructies naar de gekozen AI-dienst. Kosaji laadt ook eerdere ingeklapte berichten. Bij lange gesprekken geeft Kosaji voorrang aan recente berichten en kan het oudere berichten, citaten of het einde van lange berichten weglaten. Bij het zoeken naar bijlagen in andere e-mails worden ook de onderwerpen, afzenders, datums en bestandsnamen van de resultaten verzonden. Bestandsinhoud blijft buiten het AI-verzoek. Kosaji voegt de gegenereerde tekst en gekozen bestanden toe aan het concept, zodat je het kunt nakijken en versturen."
   },
   "reply_draft_show_reply_buttons": {
     "message": "Antwoordknoppen tonen"
@@ -1988,9 +1997,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "Voor een specifieke e-mail, voer instructies in in de instructies van de reactie (optioneel)"
-  },
-  "reply_draft_save": {
-    "message": "Opslaan"
   },
   "reply_draft_status": {
     "message": "Instellingen worden geladen..."
@@ -2211,6 +2217,15 @@
   },
   "github_counts": {
     "message": "Aantal reacties tonen"
+  },
+  "github_retry_load": {
+    "message": "Instellingen opnieuw laden"
+  },
+  "github_discard_reload": {
+    "message": "Wijzigingen verwerpen en opnieuw laden"
+  },
+  "github_settings_conflict": {
+    "message": "De instellingen voor GitHub-reacties zijn in een ander venster gewijzigd. Je wijzigingen zijn niet opgeslagen."
   },
   "github_verified": {
     "message": "GitHub-account geverifieerd."

@@ -7,6 +7,8 @@
 5. On a new Issue form, use **Polish issue body** in the Markdown editor’s Write mode. In a template with several text areas, focus the field you want to polish. Review the proposal and choose **Apply** to update that field.
 6. Choose **Suggest title** to summarize the selected body field in a single line. If the title is empty, the suggestion fills it in. If a title already exists, review the suggestion and choose **Apply** to replace it. Editing either field while the request runs keeps your changes and leaves the suggestion available to copy. GitHub’s **Create** button stays under your control.
 
+If a proposal exceeds the field’s character limit, Kosaji leaves the field unchanged. Choose **Copy** to edit the proposal elsewhere or ask for a shorter version in **Guidance**.
+
 To keep the original draft and add a translation, enter `英語版もつけて。`, `Add an English version`, or `Add a Japanese version` on its own in **Guidance**. Choose **Polish comment** or **Polish issue body**. The helper appends the translation below a divider in the preview. Plain link text can be translated. Link destinations, code, mentions, Issue references and confirmation markers must be preserved in order.
 
 The command uses `npm --prefix` to locate the checkout’s `package.json`. For example, after replacing the folder path and extension ID:
@@ -17,10 +19,14 @@ npm --prefix "/path/to/kosaji/extensions/github" run comment-ai:install-host -- 
 
 If npm reports `ENOENT` for a `package.json` in your home directory, use the full command above with your checkout’s path. If it reports a missing `package.json` under the specified path, check that the path points to the folder containing Kosaji Repo’s `package.json`.
 
-If the helper cannot find a CLI, append an override such as `claude=/absolute/path/to/claude` to the install command. Run the same command after an update to the helper. If Chrome grants access but the native messaging API is still unavailable, reload Kosaji from `chrome://extensions` and connect again. **Disconnect** clears the selected CLI and revokes the Chrome permission.
+If the helper cannot find a CLI, append an override such as `claude=/absolute/path/to/claude` to the install command. Run the same command after an update to the helper. If Chrome grants access but the native messaging API is still unavailable, reload Kosaji from `chrome://extensions` and connect again.
+
+**Disconnect** clears the selected CLI and asks Chrome to revoke native messaging access. If Chrome cannot confirm removal, choose **Disconnect** again. Disconnecting or switching CLIs cancels pending requests in the extension. It cannot recall content already sent to an AI service. Saved model preferences are kept.
 
 Drafting uses the visible Issue title, description, comments, and author names. It skips unloaded and collapsed comments and works while GitHub is loading the rest of the timeline. Polishing uses the current draft and guidance. Title suggestions send only the selected body and guidance. The current title stays in the editor. Content goes through the Mac helper and selected CLI to its AI service when you click an action. The [privacy policy](../PRIVACY.md) covers which data is handled and stored.
 
 The helper is installed separately from the extension with its own native messaging registration. Gmail and GitHub share the CLI runner and can use the same signed-in CLI accounts. Each product has its own connection and settings.
 
 In Comment AI settings, select a CLI, enter a model ID or alias, and choose **Save model**. The setting applies to reply drafting, comment polishing, new Issue body polishing, and title suggestions for that CLI. The CLI chooses its default model when you save the field blank. If you installed the helper before model selection was added, run the displayed install command again to use a specified model.
+
+If another tab changed the same CLI’s model, Kosaji keeps your entry and shows the saved model. Choose **Use saved model** to load the latest value or **Save model** again to replace it. Each CLI keeps its own unsaved entry while the settings page is open.

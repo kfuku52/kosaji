@@ -71,6 +71,8 @@ function createElement(initial = {}) {
 
 function runOptionsPage(options = {}) {
   const pendingGets = [];
+  const syncValues = {};
+  let loaded = false;
   const pendingSets = [];
   const pendingSetCallbacks = [];
   const pendingRemoves = [];
@@ -156,13 +158,22 @@ function runOptionsPage(options = {}) {
         },
         sync: {
           get(key, callback) {
-            pendingGets.push({ key, callback });
+            if (loaded && !options.deferReads) {
+              callback({ ...syncValues });
+              return;
+            }
+            pendingGets.push({ key, callback(value) {
+              loaded = true;
+              Object.assign(syncValues, value);
+              callback(value);
+            } });
           },
           set(value, callback) {
             if (options.throwOnSet) {
               throw new Error("write failed");
             }
             pendingSets.push(value);
+            Object.assign(syncValues, value);
             if (options.deferSetCallbacks) {
               pendingSetCallbacks.push(callback);
             } else {
@@ -174,6 +185,7 @@ function runOptionsPage(options = {}) {
               throw new Error("remove failed");
             }
             pendingRemoves.push(keys);
+            for (const key of keys) delete syncValues[key];
             callback();
           }
         }
@@ -217,6 +229,7 @@ function runOptionsPage(options = {}) {
     elements,
     localSets,
     pendingGets,
+    syncValues,
     pendingSetCallbacks,
     pendingRemoves,
     pendingSets,
@@ -283,7 +296,7 @@ test("an attachment toggle during a save preserves edits made after that save st
 
 test("external reads preserve newer scalar and reply drafts and block stale saves", () => {
   for (const fieldName of ["auto-expand-item-limit", "reply"]) {
-    const runtime = runOptionsPage();
+    const runtime = runOptionsPage({ deferReads: true });
     finishLoad(runtime);
     const api = runtime.context.KosajiGithubSettings;
     runtime.storageChangeListeners[0]({
@@ -302,7 +315,7 @@ test("external reads preserve newer scalar and reply drafts and block stale save
 });
 
 test("a late external read cannot replace a newer settings snapshot", () => {
-  const runtime = runOptionsPage();
+  const runtime = runOptionsPage({ deferReads: true });
   finishLoad(runtime);
   const api = runtime.context.KosajiGithubSettings;
   for (const value of [75, 90]) {
@@ -331,6 +344,36 @@ test("options page blocks stale local writes after an external settings change",
   assert.equal(runtime.elements.status.classList.toggle instanceof Function, true);
   assert.equal(runtime.elements.save.disabled, true);
   assert.equal(runtime.pendingSets.length, 0);
+});
+
+test("incomplete Chrome Sync reply data remains read-only until all referenced items arrive", () => {
+  const runtime = runOptionsPage({ deferReads: true });
+  const api = runtime.context.KosajiGithubSettings;
+  const entries = api.quickReplyStorageEntries([{ id: "one", label: "Review", body: "Will review." }]);
+  finishLoad(runtime, api.DEFAULT_SETTINGS, { [api.QUICK_REPLIES_INDEX_KEY]: ["one"] });
+  assert.match(runtime.elements.status.textContent, /Quick Replies.*incomplete/);
+  assert.equal(runtime.elements.save.disabled, true);
+  assert.equal(runtime.elements.reset.disabled, true);
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  runtime.elements.reset.listeners.click();
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.localSets.length, 0);
+  const key = api.quickReplyStorageKey("one");
+  runtime.storageChangeListeners[0]({ [key]: { newValue: entries[key] } }, "sync");
+  finishLoad(runtime, api.DEFAULT_SETTINGS, entries);
+  assert.equal(runtime.elements.save.disabled, false);
+  assert.equal(quickReplyInput(runtime, 0, "body").value, "Will review.");
+});
+
+test("quick reply cleanup preserves a body that arrived before its new index", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  const entries = api.quickReplyStorageEntries([{ id: "one", label: "Review", body: "First" }]);
+  const incoming = api.quickReplyStorageKey("one", "incoming");
+  finishLoad(runtime, api.DEFAULT_SETTINGS, { ...entries, [incoming]: { label: "Review", body: "Second" } });
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  assert.equal(Object.hasOwn(runtime.pendingSets[0], incoming), false);
+  assert.deepEqual(Array.from(runtime.pendingRemoves[0]), [api.quickReplyStorageKey("one")]);
 });
 
 test("options page keeps settings disabled until storage has loaded", () => {
@@ -550,6 +593,91 @@ test("options page preserves edited values when auto-save fails", () => {
   assert.equal(runtime.elements.save.disabled, false);
   assert.equal(runtime.elements.reset.disabled, false);
   assert.equal(runtime.elements.status.textContent, "Could not save settings.");
+});
+
+test("Repo checks saved data before autosave, explicit save and reset even without a storage notification", () => {
+  for (const action of ["auto", "save", "reset"]) {
+    for (const changed of ["body", "index", "scalar", "missing"]) {
+      const runtime = runOptionsPage({ permissionGranted: true, attachmentEnabled: true });
+      const api = runtime.context.KosajiGithubSettings;
+      const key = api.quickReplyStorageKey("one");
+      const entries = api.quickReplyStorageEntries([{ id: "one", label: "One", body: "Initial" }]);
+      finishLoad(runtime, api.DEFAULT_SETTINGS, entries);
+      const field = quickReplyInput(runtime, 0, "body");
+      field.value = "Keep my draft";
+      runtime.elements["options-form"].listeners.input({ target: field });
+      if (changed === "body") runtime.syncValues[key] = { label: "One", body: "New from Sync" };
+      if (changed === "missing") delete runtime.syncValues[key];
+      if (changed === "index") runtime.syncValues[api.QUICK_REPLIES_INDEX_KEY] = [];
+      if (changed === "scalar") runtime.syncValues[api.SYNC_STORAGE_KEYS.manualBatchSize] = 99;
+      if (action === "auto") latestActiveTimer(runtime, 5000).callback();
+      if (action === "save") runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+      if (action === "reset") runtime.elements.reset.listeners.click();
+      assert.equal(runtime.pendingSets.length, 0, action + " " + changed);
+      assert.equal(runtime.pendingRemoves.length, 0);
+      assert.equal(runtime.localSets.length, 0);
+      assert.equal(field.value, "Keep my draft");
+      assert.match(runtime.elements.status.textContent, /Settings changed in another tab/);
+      assert.equal(runtime.elements.save.disabled, true);
+    }
+  }
+});
+
+test("a Sync notification during the final read invalidates even a previously matching response", () => {
+  const runtime = runOptionsPage({ deferReads: true });
+  finishLoad(runtime);
+  const api = runtime.context.KosajiGithubSettings;
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  assert.equal(runtime.pendingSets.length, 0);
+  runtime.storageChangeListeners[0]({ [api.QUICK_REPLIES_INDEX_KEY]: { newValue: [] } }, "sync");
+  finishLoad(runtime);
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.match(runtime.elements.status.textContent, /Settings changed in another tab/);
+});
+
+test("reset rechecks Sync after removing download permission and reflects the completed local change", () => {
+  const runtime = runOptionsPage({ deferReads: true, permissionGranted: true, attachmentEnabled: true });
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+  runtime.elements.reset.listeners.click();
+  assert.equal(runtime.localSets.length, 0);
+  finishLoad(runtime);
+  assert.equal(runtime.localSets.length, 1);
+  finishLoad(runtime, api.DEFAULT_SETTINGS, { [api.QUICK_REPLIES_INDEX_KEY]: [] });
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.elements["attachment-filename-preservation-enabled"].checked, false);
+  assert.match(runtime.elements.status.textContent, /Settings changed in another tab/);
+});
+
+test("storage read failures leave the draft editable for retry without attempting cleanup", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const { chrome } = runtime.context;
+  const get = chrome.storage.sync.get;
+  const field = quickReplyInput(runtime, 0, "body");
+  field.value = "Pending reply";
+  runtime.elements["options-form"].listeners.input({ target: field });
+  const submit = () => runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  for (const failure of [
+    () => { throw new Error("Sync unavailable"); },
+    (_key, callback) => {
+      chrome.runtime.lastError = { message: "Read failed" };
+      callback({});
+      chrome.runtime.lastError = null;
+    }
+  ]) {
+    chrome.storage.sync.get = failure;
+    submit();
+    assert.equal(runtime.pendingSets.length, 0);
+    assert.equal(runtime.pendingRemoves.length, 0);
+    assert.equal(runtime.elements.save.disabled, false);
+    assert.equal(field.value, "Pending reply");
+    assert.match(runtime.elements.status.textContent, /Could not save/);
+  }
+  chrome.storage.sync.get = get;
+  submit();
+  assert.equal(runtime.pendingSets.length, 1);
+  assert.equal(runtime.elements.status.textContent, "Saved.");
 });
 
 test("options reset locks fields during its write and renders defaults on success", () => {

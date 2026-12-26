@@ -858,6 +858,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "設定ファイルには有効なJSONを含める必要があります。"
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "CC・BCCルールのファイル形式と各項目の値を確認してください。"
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "ファイルの読み込み中に保存済み設定が変更されました。内容を確認してから、もう一度インポートしてください。"
+  },
   "copy_rules_settings_file_not_object": {
     "message": "設定ファイルにはJSONオブジェクトを含める必要があります。"
   },
@@ -1320,7 +1326,10 @@
     "message": "生成がタイムアウトしました。もう一度試してください。"
   },
   "reply_draft_error_too_large": {
-    "message": "スレッドが長すぎます（最大100通・本文合計6万文字）。履歴を省略せずに作成するため、生成を停止しました。"
+    "message": "AIへの入力が大きすぎるため、返信を作成できませんでした。"
+  },
+  "reply_draft_history_shortened": {
+    "message": "長いスレッドのため、AIに渡す内容を一部省略しました。"
   },
   "reply_draft_error_polish_too_large": {
     "message": "推敲できる本文は2万文字までです。"
@@ -1933,7 +1942,7 @@
     "message": "予定登録"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "「返信をドラフト」を押すと、スレッドの先頭から選択したメールまでの本文・送信者・件名と返信の方針を、MacのCLI経由で選択したAIサービスに渡します。折りたたまれた過去のメールも読み込みます。別メールの添付を探すよう指示した場合は、候補の件名・送信者・日付・添付ファイル名も渡します。添付ファイルの内容はAIへ渡しません。生成文と指定の添付を返信下書きへ入れ、送信は自分で行います。"
+    "message": "「返信をドラフト」を押すと、選択したメールとそれ以前のメールの本文・送信者・件名と返信の方針を、MacのCLI経由で選択したAIサービスに渡します。折りたたまれた過去のメールも読み込みます。長いスレッドでは、選択したメールに近い本文を優先し、古いメールや引用、長い本文の末尾を省くことがあります。別メールの添付を探すよう指示した場合は、候補の件名・送信者・日付・添付ファイル名も渡します。添付ファイルの内容はAIへ渡しません。生成文と指定の添付を返信下書きへ入れ、送信は自分で行います。"
   },
   "reply_draft_show_reply_buttons": {
     "message": "返信ボタンを表示する"
@@ -1985,9 +1994,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "メールごとの方針は、Gmailの「返信をドラフト」の上にある「返信の方針（任意）」欄で指定できます。"
-  },
-  "reply_draft_save": {
-    "message": "保存"
   },
   "reply_draft_status": {
     "message": "設定を読み込んでいます…"
@@ -2208,6 +2214,15 @@
   },
   "github_counts": {
     "message": "リアクション数を表示する"
+  },
+  "github_retry_load": {
+    "message": "設定の読み込みを再試行"
+  },
+  "github_discard_reload": {
+    "message": "変更を破棄して再読み込み"
+  },
+  "github_settings_conflict": {
+    "message": "別の画面でGitHubリアクションの設定が変更されました。この画面での変更は保存されていません。"
   },
   "github_verified": {
     "message": "GitHubアカウントを確認しました。"

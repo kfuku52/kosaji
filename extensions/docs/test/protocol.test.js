@@ -9,11 +9,23 @@ import {
   sanitizeDocumentList,
   sanitizeDocumentMetadata,
   validateHandshake,
+  validBridgeResponse,
 } from "../packages/bridge/src/protocol.js";
 import { ANCHOR_TEXT_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION, BRIDGE_CAPABILITIES, UNMANAGED_CITATION_COUNT_CAPABILITY, compatibleBridgePeer } from "../packages/core/src/version.js";
 
 const capability = "test-capability";
 const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
+
+test("bridge replies distinguish explicit falsy Zotero results from absent or conflicting outcomes", () => {
+  const id = "synthetic", error = { code: "EXAMPLE", message: "Example." };
+  for (const result of [null, 0, false, "", [], {}]) assert.equal(validBridgeResponse({ id, ok: true, result }), true);
+  assert.equal(validBridgeResponse({ id, ok: false, error }), true);
+  for (const invalid of [null, [], { ok: true, result: null }, { id, ok: false, result: null, error },
+    { id, ok: false }, { id, ok: true }, { id, ok: true, result: 1, error }, { id, ok: 1, result: 1 },
+    { id, ok: false, error: { code: "", message: "" } }, { id, type: "ready", ok: true, result: 1 }]) {
+    assert.equal(validBridgeResponse(invalid), false);
+  }
+});
 
 test("document discovery accepts only bounded, exact metadata and rejects duplicate identities", () => {
   const entry = { documentId: "1Abcdefghijklmnop", title: "Fixture", canEdit: true, open: true, active: false };

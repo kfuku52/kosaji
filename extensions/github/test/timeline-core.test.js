@@ -73,6 +73,37 @@ test("GitHub's load-top React control is detected for issue #409", () => {
   assert.equal(api.findNextLoadButton(documentObject, new WeakMap()), loadTop);
 });
 
+test("pagination ignores detached controls and controls inside Markdown or hidden timeline copies", () => {
+  const api = loadApi();
+  const genuine = button();
+  genuine.textContent = "35 remaining items";
+  for (const blocker of [".markdown-body", "[hidden]", "[inert]", "[aria-hidden", "detached"]) {
+    const ignored = button();
+    ignored.textContent = "900 remaining items";
+    ignored.isConnected = blocker !== "detached";
+    ignored.closest = selector => selector.includes(blocker) ? {} : null;
+    const pagination = [ignored, genuine];
+    assert.equal(api.isLoadButtonAvailable(ignored), false, blocker);
+    assert.equal(api.hasLoadButtonIn([ignored]), false, blocker);
+    assert.equal(api.findNextLoadButtonFrom(pagination, new WeakMap()), genuine, blocker);
+    assert.equal(api.readRemainingItemCountFrom(pagination), 35, blocker);
+    assert.equal(api.findLatestComment({ querySelectorAll: () => [genuine, ignored] }), genuine, blocker);
+  }
+});
+
+test("load controls follow disabled fieldsets and ancestors without treating them as the end of a timeline", () => {
+  const api = loadApi();
+  const control = button();
+  control.closest = selector => selector.includes("aria-disabled") ? {} : null;
+  assert.equal(api.isLoadButtonAvailable(control), false);
+  assert.equal(api.hasLoadButtonIn([control]), true);
+  control.closest = () => null;
+  const matches = control.matches;
+  control.matches = selector => selector === ":disabled" || matches(selector);
+  assert.equal(api.isLoadButtonAvailable(control), false);
+  assert.equal(api.hasLoadButtonIn([control]), true);
+});
+
 test("remaining item counts are parsed from React and legacy timeline labels", () => {
   const api = loadApi();
 

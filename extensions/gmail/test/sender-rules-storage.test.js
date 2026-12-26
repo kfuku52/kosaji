@@ -90,6 +90,24 @@ test("incomplete sharded generations fail closed", () => {
   );
 });
 
+test("a referenced empty cleanup chunk or missing base cannot clear sender settings", () => {
+  const options = { enabled: false, trustedSenders: ["owner@example.test"], protectedSenders: [] };
+  const { entries, index } = storageApi.buildEntries(options);
+  const [key] = index.fields.trustedSenders;
+  for (const invalid of [{ ...entries, [key]: [] }, { ...entries, [storageApi.BASE_KEY]: null }]) {
+    assert.throws(() => storageApi.readStoredOptions(invalid), { code: "INCOMPLETE_SENDER_RULES" });
+    let result;
+    const storage = {
+      get(_keys, callback) { callback(invalid); },
+      set() { assert.fail("Incomplete storage must not be overwritten"); }
+    };
+    storageApi.save(storage, {}, options, error => { result = error; });
+    assert.equal(result.code, "INCOMPLETE_SENDER_RULES");
+  }
+  const cleared = storageApi.buildEntries({ ...options, trustedSenders: [] });
+  assert.deepEqual(storageApi.readStoredOptions({ ...cleared.entries, [key]: [] }).trustedSenders, []);
+});
+
 test("sender-rule metadata rejects duplicate or out-of-order chunk references", () => {
   const key = `${storageApi.CHUNK_PREFIX}fixedtoken123456:trustedSenders:0`;
   assert.throws(

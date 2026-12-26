@@ -42,6 +42,7 @@ function ui(options = {}) {
     }
     return field;
   }, querySelectorAll: () => headings };
+  doc.body.append(...(options.pageElements || []));
   const chrome = { storage: { onChanged: { addListener(fn) { changed = fn; } }, local: {
     get(key, cb) {
       if (key === panelHiddenKey) {
@@ -189,6 +190,62 @@ test("settings preserve edits during save and status refresh; credentials are tr
   const count = f.calls.length; f.get("run").fire("click", { isTrusted: false }); assert.equal(f.calls.length, count);
   runSource("src/calendar-registration/ui.js", f.context); assert.equal(f.calls.length, count);
 });
+test("permission prompts serialize Calendar actions without losing secrets typed for the next connection", () => {
+  const f = ui({ hold: true });
+  const permissions = [];
+  f.chrome.permissions.request = (_value, callback) => permissions.push(callback);
+  const commands = ["connect", "connect-calendar", "check", "disconnect", "save", "run", "preview"];
+  const set = disabled => {
+    for (const id of commands) assert.equal(f.get(id).disabled, disabled, id);
+    assert.equal(f.get("refresh").disabled, false);
+  };
+  const count = f.calls.length;
+  f.get("clientSecret").value = "first";
+  f.get("connect").fire("click");
+  set(true);
+  assert.equal(f.get("clientSecret").value, "");
+  f.get("clientSecret").value = "second";
+  f.get("run").fire("click");
+  f.get("form").fire("submit");
+  assert.equal(permissions.length, 1);
+  permissions.shift()(true);
+  assert.equal(f.calls.length, count + 1);
+  assert.equal(f.calls.at(-1).request.clientSecret, "first");
+  assert.equal(f.get("clientSecret").value, "second");
+  f.timer();
+  set(true);
+  f.complete({ ok: true, calendar: state() });
+  set(false);
+  f.get("connect-calendar").fire("click");
+  permissions.shift()(false);
+  set(false);
+  assert.equal(f.get("clientSecret").value, "");
+  assert.match(f.get("status").textContent, /Mac/);
+});
+
+test("Calendar dispatch failures restore controls and late permission checks cannot replace a newer operation", () => {
+  const f = ui();
+  let complete;
+  f.chrome.permissions.contains = (_value, callback) => { complete = callback; };
+  f.timer();
+  f.get("check").fire("click");
+  const count = f.calls.length;
+  const message = f.get("status").textContent;
+  complete(true);
+  assert.equal(f.calls.length, count);
+  assert.equal(f.get("status").textContent, message);
+  assert.equal(f.get("refresh").disabled, false);
+  const reject = () => { throw new Error("private browser details"); };
+  f.chrome.runtime.sendMessage = reject;
+  f.get("run").fire("click");
+  assert.equal(f.get("run").disabled, false);
+  assert.match(f.get("status").textContent, /Mac/);
+  f.chrome.permissions.request = reject;
+  f.get("preview").fire("click");
+  assert.equal(f.get("preview").disabled, false);
+  assert.doesNotMatch(f.get("status").textContent, /private/);
+});
+
 test("Gmail controls use trusted clicks, current account, safe reason links, and refuse changed accounts", () => {
   const options = { gmail: true, hold: true }, f = ui(options);
   const panel = f.doc.getElementById("kosaji-calendar-panel"); assert.ok(panel); panel.open = true;
@@ -202,6 +259,26 @@ test("Gmail controls use trusted clicks, current account, safe reason links, and
   f.timer(); f.get("settings")?.fire("click");
   options.result.calendar.requests[0].reason = "access_denied"; f.get("refresh").fire("click"); assert.match(f.get("requests").children[0].textContent, /ラベルの切替未完了.*権限/);
 });
+test("losing the open thread during a read restores refresh and a settings failure offers feedback", () => {
+  const f = ui({ gmail: true });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  let complete;
+  f.chrome.runtime.sendMessage = (_message, callback) => { complete = callback; };
+  panel.open = true;
+  panel.fire("toggle");
+  assert.equal(f.get("refresh").disabled, true);
+  f.setThread(null);
+  complete({ ok: true, calendar: state() });
+  assert.equal(f.get("refresh").disabled, false);
+  assert.match(f.get("status").textContent, /メールを開いて/);
+  f.get("settings").fire("click");
+  complete({ ok: false });
+  assert.match(f.get("status").textContent, /設定を開けません/);
+  f.chrome.runtime.sendMessage = () => { throw new Error("private details"); };
+  f.get("settings").fire("click");
+  assert.match(f.get("status").textContent, /設定を開けません/);
+});
+
 test("opening the Gmail panel fetches status immediately without requesting a new registration", () => {
   const f = ui({ gmail: true }), panel = f.doc.getElementById("kosaji-calendar-panel");
   assert.equal(f.calls.length, 0); panel.open = true; panel.fire("toggle");
@@ -223,6 +300,91 @@ test("Gmail shows only the open thread, clears switched mail, and ignores late r
   f.setThread("a1"); f.headings()[0].excluded = true; const beforeExcluded = f.calls.length; f.get("refresh").fire("click"); assert.equal(f.calls.length, beforeExcluded); assert.equal(f.get("requests").children.length, 0);
   f.headings()[0].excluded = false; const foreign = new Field("h2"); foreign.setAttribute("data-legacy-thread-id", "b2"); f.headings().push(foreign);
   f.get("refresh").fire("click"); assert.equal(f.calls.length, beforeExcluded); assert.equal(f.get("requests").children.length, 0);
+});
+test("the Calendar panel binds its own buttons and results even when page IDs overlap", () => {
+  const pageElements = ["run", "preview", "refresh", "settings", "requests", "status"].map(id => {
+    const node = new Field();
+    node.id = "calendar-" + id;
+    return node;
+  });
+  const f = ui({ gmail: true, pageElements });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  const local = id => panel.children.find(node => node.id === "calendar-" + id);
+  panel.open = true;
+  for (const element of pageElements) element.fire("click");
+  assert.equal(f.calls.length, 0);
+  local("run").fire("click");
+  assert.equal(f.calls[0].request.action, "run");
+  assert.match(local("status").textContent, /owner@example/);
+  assert.equal(local("requests").children.length, 1);
+  assert.equal(f.get("requests").children.length, 0);
+  assert.equal(f.get("status").textContent, "");
+});
+
+test("a Gmail account switch clears Calendar details immediately even when the thread ID is unchanged", () => {
+  const record = { threadId: "a1", state: "done", count: 1, updatedAt: 1 };
+  const value = { ok: true, calendar: { ...state(), requests: [record] } };
+  const f = ui({ gmail: true, result: value });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  panel.open = true;
+  panel.fire("toggle");
+  assert.equal(f.get("requests").children.length, 1);
+  const callbacks = [];
+  f.chrome.runtime.sendMessage = (message, callback) => callbacks.push({ request: message.request, callback });
+  f.get("refresh").fire("click");
+  f.setAccount({ status: "found", email: "other@example.test" });
+  f.setThread("a1");
+  assert.equal(f.get("requests").children.length, 0);
+  assert.doesNotMatch(f.get("status").textContent, /owner@example/);
+  assert.equal(callbacks[1].request.expectedAccount, "other@example.test");
+  callbacks[1].callback(value);
+  assert.match(f.get("status").textContent, /一致しません/);
+  f.setAccount({ status: "found", email: config.account });
+  f.setThread("a1");
+  callbacks[0].callback(value);
+  assert.equal(f.get("requests").children.length, 0, "an old reply stays ignored after switching back");
+  callbacks[2].callback(value);
+  assert.equal(f.get("requests").children.length, 1);
+  f.setThread("a1");
+  assert.equal(callbacks.length, 3);
+});
+
+test("collapsing the Gmail panel drops details and ignores late results until reopened", () => {
+  const value = { ok: true, calendar: state() };
+  const f = ui({ gmail: true, hold: true });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  panel.open = true;
+  panel.fire("toggle");
+  f.get("preview").fire("click");
+  panel.open = false;
+  panel.fire("toggle");
+  assert.equal(f.get("requests").children.length, 0);
+  f.complete(value);
+  assert.equal(f.get("requests").children.length, 0);
+  assert.doesNotMatch(f.get("status").textContent, /owner@example/);
+  assert.equal(f.get("preview").disabled, false);
+  f.setThread("b2");
+  assert.equal(f.calls.length, 2);
+  panel.open = true;
+  panel.fire("toggle");
+  assert.equal(f.calls.at(-1).request.threadId, "b2");
+});
+
+test("hidden conversation headings cannot direct a Calendar operation or obscure the visible mail", () => {
+  const f = ui({ gmail: true });
+  const hidden = f.headings()[0];
+  hidden.checkVisibility = options => !(options.checkVisibilityCSS && options.checkOpacity);
+  for (const action of ["run", "preview", "refresh"]) f.get(action).fire("click");
+  assert.equal(f.calls.length, 0);
+  assert.match(f.get("status").textContent, /メールを開いて/);
+  const visible = new Field("h2");
+  visible.setAttribute("data-legacy-thread-id", "b2");
+  f.headings().push(visible);
+  f.get("run").fire("click");
+  assert.equal(f.calls.at(-1).request.threadId, "b2");
+  hidden.checkVisibility = () => true;
+  f.get("preview").fire("click");
+  assert.equal(f.calls.length, 1, "ambiguous visible headings block the preview");
 });
 test("manual skip and request-label failures remain visible even before a receipt exists", () => {
   const options = { gmail: true }, f = ui(options);
@@ -258,13 +420,108 @@ test("manual run completion wins over status requests started before and during 
     assert.match(f.get("requests").children[0].textContent, /登録・ラベル確認済み/); assert.match(f.get("status").textContent, /待機中/);
   }
 });
-function background() {
+function background(clock = {}) {
   let listener, receive, disconnected, posted, permission = true, result = { ok: true, calendar: state() };
   const replies = [], opened = [], id = "a".repeat(32), chrome = { runtime: { id, onMessage: { addListener(fn) { listener = fn; } }, getURL: p => `chrome-extension://${id}/${p}`, connectNative() { return { onMessage: { addListener(fn) { receive = fn; } }, onDisconnect: { addListener(fn) { disconnected = fn; } }, disconnect() {}, postMessage(req) { posted = req; if (result) receive({ id: req.id, ...result }); } }; } }, tabs: { create(value, cb) { opened.push(value); cb({ id: 1 }); } }, permissions: { contains(_v, cb) { cb(permission); } }, storage: { local: { get(_k, cb) { cb({ [reply.KEY]: reply.settings({ provider: "claude", models: { claude: "sonnet" }, efforts: { claude: "low" }, instructions: "PRIVATE_PREFS" }) }); } } } };
-  runSource("src/calendar-registration/background.js", vm.createContext({ chrome, KosajiCalendar: api, KosajiReplyDraft: reply, URL, setTimeout, clearTimeout }));
+  runSource("src/calendar-registration/background.js", vm.createContext({ chrome, KosajiCalendar: api, KosajiReplyDraft: reply, URL, setTimeout, clearTimeout, ...clock }));
   const call = (action, fields = {}, sender = { id, url: `chrome-extension://${id}/src/options.html`, frameId: 0 }) => listener({ channel: "kosaji-calendar", request: { version: 1, type: "calendar", id: "req", action, ...fields } }, sender, value => replies.push(value));
   return { call, listener, replies, opened, id, chrome, posted: () => posted, result: value => { result = value; }, deny: () => { permission = false; }, disconnect: () => disconnected() };
 }
+test("Calendar bridge setup failures settle once without starting the native helper", () => {
+  const save = { settings: config, revision: 0, ai: { provider: "codex", model: "", effort: "" } };
+  const reject = () => { throw new Error("private Chrome detail"); };
+  for (const fail of ["permission", "denied", "read", "missing", "invalid", "settings", "lastError"]) {
+    const f = background();
+    if (fail === "permission") f.chrome.permissions.contains = reject;
+    else if (fail === "denied") f.chrome.permissions.contains = (_key, done) => done("true");
+    else if (fail === "read") f.chrome.storage.local.get = reject;
+    else f.chrome.storage.local.get = (_key, done) => {
+      if (fail === "lastError") f.chrome.runtime.lastError = { message: "private Chrome detail" };
+      done(fail === "missing" ? undefined : fail === "invalid" ? [] :
+        fail === "settings" ? { get [reply.KEY]() { return reject(); } } : {});
+    };
+    f.call("save", save);
+    assert.equal(f.replies.length, 1, fail);
+    assert.equal(f.replies[0].error, ["permission", "denied"].includes(fail) ? "helper_unavailable" : "storage_failed", fail);
+    assert.equal(f.posted(), undefined);
+    assert.doesNotMatch(JSON.stringify(f.replies), /private Chrome/);
+  }
+});
+test("late Calendar permission, storage and native callbacks cannot restart a timed out operation", () => {
+  for (const stage of ["permission", "storage", "native"]) {
+    let resume, now = 0;
+    const timers = new Map();
+    const f = background({
+      setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+      clearTimeout(fn) { timers.delete(fn); },
+      Date: { now: () => now }
+    });
+    if (stage === "permission") f.chrome.permissions.contains = (_v, cb) => { resume = () => cb(true); };
+    if (stage === "storage") f.chrome.storage.local.get = (_v, cb) => { resume = () => cb({}); };
+    if (stage === "native") f.result(null);
+    if (stage === "storage") f.call("save", { settings: config, revision: 0, ai: { provider: "codex", model: "", effort: "" } });
+    else f.call("run");
+    assert.equal(timers.size, 1, stage);
+    const [[expire, ms]] = timers;
+    assert.equal(ms, stage === "native" ? 660000 : 15000);
+    now = ms + 1;
+    if (stage === "storage") resume();
+    else expire();
+    assert.equal(f.replies[0].error, "timeout");
+    if (stage === "native") f.disconnect();
+    else { resume(); assert.equal(f.posted(), undefined); }
+    assert.equal(f.replies.length, 1);
+    assert.equal(timers.size, 0);
+  }
+});
+test("Calendar commands and completion flags reject coercible values", () => {
+  for (const action of [["status"], ["save"], "toString", "__proto__", {}, undefined]) {
+    assert.throws(() => api.validate({ version: 1, type: "calendar", id: "req", action }), /invalid_request/);
+  }
+  for (const value of ["false", 1, null, []]) {
+    const run = { results: [{ threadId: "a1" }] };
+    assert.throws(() => api.response({ ...state(), run: { ...run, preview: value } }), /invalid_request/);
+    assert.throws(() => api.response({ ...state(), run: { results: [{ threadId: "a1", done: value }] } }), /invalid_request/);
+  }
+  const run = api.response({ ...state(), run: { results: [{ threadId: "a1" }] } }).run;
+  assert.equal(run.preview, false);
+  assert.equal(run.results[0].done, false);
+});
+test("ambiguous native Calendar replies cannot confirm a save or expose unknown errors", () => {
+  const f = background();
+  for (const result of [
+    { ok: "false", calendar: state() }, { ok: 1, calendar: state() }, { calendar: state() },
+    { ok: true, error: "timeout", calendar: state() }, { ok: false, error: ["timeout"] },
+    { ok: false, error: "access_denied", calendar: state() }, { ok: true, calendar: null }
+  ]) {
+    f.result(result);
+    f.call("save", { settings: config, revision: 0, ai: { provider: "codex", model: "", effort: "" } });
+    assert.deepEqual({ ...f.replies.at(-1) }, { ok: false, error: "helper_update_required" });
+  }
+  f.result({ ok: false, error: "settings_conflict" });
+  f.call("status");
+  assert.deepEqual({ ...f.replies.at(-1) }, { ok: false, error: "settings_conflict" });
+});
+test("the Calendar bridge keeps unrelated receipts and accounts out of Gmail replies", () => {
+  const f = background(), gmail = { id: f.id, url: "https://mail.google.com/mail/u/0/", frameId: 0 };
+  const request = { expectedAccount: config.account.toUpperCase(), threadId: "a1" };
+  const record = threadId => ({ threadId, state: "done", updatedAt: 1, count: 1 });
+  const requests = [record("a1"), record("private-thread")];
+  const value = { ...state(), requests, run: { preview: true, results: requests, totalResults: 12 } };
+  f.result({ ok: true, calendar: value });
+  f.call("preview", request, gmail);
+  const result = f.replies.at(-1).calendar;
+  assert.deepEqual(result.requests.map(row => row.threadId), ["a1"]);
+  assert.deepEqual(result.run.results.map(row => row.threadId), ["a1"]);
+  assert.equal(result.run.totalResults, 1);
+  f.call("preview");
+  assert.equal(f.replies.at(-1).calendar.requests.length, 2);
+  assert.equal(f.replies.at(-1).calendar.run.totalResults, 12);
+  f.call("status", { ...request, expectedAccount: "another@example.test" }, gmail);
+  assert.equal(f.replies.at(-1).error, "account_mismatch");
+  assert.equal(f.replies.at(-1).calendar, undefined);
+});
+
 test("extension Calendar bridge scopes settings and Gmail actions, isolates AI preferences and rejects unsafe responses", () => {
   const f = background(), options = { id: f.id, url: `chrome-extension://${f.id}/src/options.html`, frameId: 0 }, gmail = { id: f.id, url: "https://mail.google.com/mail/u/0/", frameId: 0 };
   f.call("status"); assert.equal(f.replies.at(-1).ok, true);
@@ -296,6 +553,16 @@ test("Calendar response boundary validates and minimizes progress, previews, tim
   assert.deepEqual(api.response({ ...state(), settings: api.DEFAULTS }).settings, api.DEFAULTS);
   for (const run of [{ ...value.run, totalResults: 0 }, { ...value.run, totalResults: 10001 }, { ...value.run, totalResults: 1.5 }, { results: "untrusted" }, { results: Array(5001).fill(value.run.results[0]) }]) assert.throws(() => api.response({ ...value, run }), /invalid_request/);
 });
+test("helper results require actual thread IDs, known reason strings and renderable timestamps", () => {
+  for (const threadId of [undefined, null, 123, ["a1"], false]) {
+    const item = { threadId, state: "done", count: 1, updatedAt: 1 };
+    assert.throws(() => api.response({ ...state(), requests: [item] }), /invalid_request/);
+    assert.throws(() => api.response({ ...state(), run: { results: [item] } }), /invalid_request/);
+  }
+  assert.throws(() => api.response({ ...state(), error: ["label_pending"] }), /invalid_request/);
+  assert.throws(() => api.response({ ...state(), lastAttempt: 1e99 }), /invalid_request/);
+});
+
 test("bounded preview replies display their total instead of implying that only the returned requests exist", () => {
   const f = ui({ result: { ok: true, calendar: { ...state(), run: { preview: true, totalResults: 5000, results: [{ threadId: "t1", count: 1 }] } } } });
   assert.match(f.get("status").textContent, /全5000件.*先頭1件/);

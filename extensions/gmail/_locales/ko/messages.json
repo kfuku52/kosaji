@@ -861,6 +861,12 @@
   "copy_rules_settings_file_invalid_json": {
     "message": "설정 파일에는 유효한 JSON이 포함되어야 합니다."
   },
+  "copy_rules_settings_file_invalid_fields": {
+    "message": "참조/숨은참조 규칙 파일 형식과 각 필드의 데이터 유형을 확인하세요."
+  },
+  "copy_rules_import_changed_during_read": {
+    "message": "파일을 읽는 동안 저장된 설정이 변경되었습니다. 설정을 확인한 후 다시 가져오세요."
+  },
   "copy_rules_settings_file_not_object": {
     "message": "설정 파일에는 JSON 개체가 포함되어야 합니다."
   },
@@ -1323,7 +1329,10 @@
     "message": "초기화. 다시 시도하십시오."
   },
   "reply_draft_error_too_large": {
-    "message": "이 대화는 100 메시지 또는 60,000 문자를 초과합니다. 그라프팅은 omitting 역사를 피하기 위해 중단되었습니다."
+    "message": "AI에 전달할 내용이 너무 많아 답장 초안을 작성할 수 없습니다."
+  },
+  "reply_draft_history_shortened": {
+    "message": "대화가 길어 AI에 전달할 내용 중 일부를 생략했습니다."
   },
   "reply_draft_error_polish_too_large": {
     "message": "20,000 문자까지 광택 할 수 있습니다."
@@ -1727,13 +1736,13 @@
     "message": "설정은 다른 페이지에 변경됩니다. 이 페이지를 재개하기 전에 입력을 복사합니다."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "저장할 수 없습니다. 다시 시도하십시오."
+    "message": "저장할 수 없습니다. 다시 시도해 주세요."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "저장합니다. Gmail 버튼이 업데이트됩니다."
+    "message": "설정을 저장했습니다. Gmail 버튼에 변경 사항이 반영됩니다."
   },
   "reply_draft_access_unknown": {
-    "message": "기타 제품"
+    "message": "미확인"
   },
   "reply_draft_available": {
     "message": "을 얻"
@@ -1840,7 +1849,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "설정을로드 할 수 없습니다. 이 페이지를 엽니다."
+    "message": "설정을 불러올 수 없습니다. 이 페이지를 다시 열어 주세요."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "설정은이 Mac에서 Chrome에서 저장됩니다."
@@ -1855,7 +1864,7 @@
     "message": "Mac 헬퍼에 연결할 권한이 부여되지 않았습니다. BCC 및 기타 Gmail 기능은 사용할 수 있습니다."
   },
   "reply_draft_checking": {
-    "message": "기타..."
+    "message": "확인 중…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "권한이 부여되었습니다. chrome://extensions에서 Kosaji을 새로고침하고 설정을 다시 연 뒤 연결하세요."
@@ -1879,19 +1888,19 @@
     "message": "Mac 헬퍼와 통신이 중단되었습니다. 아래 지침을 사용하여 업데이트하십시오."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Kosaji의 연결 체크를 시작할 수 없습니다. 수정된 설정."
+    "message": "Kosaji 연결 확인을 시작할 수 없습니다. 설정을 다시 열어 주세요."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Mac 헬퍼에 연결할 수 없습니다. 연결 오류를 확인합니다."
   },
   "reply_draft_found": {
-    "message": "- 연혁"
+    "message": "감지됨"
   },
   "reply_draft_not_installed": {
-    "message": "설치하기"
+    "message": "설치되지 않음"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(각 CLI에서 별도의 로그인 확인)"
+    "message": "(로그인 상태는 각 CLI에서 별도로 확인해 주세요.)"
   },
   "reply_draft_effort_low": {
     "message": "낮은 (낮은)"
@@ -1936,7 +1945,7 @@
     "message": "일정 등록"
   },
   "reply_draft_draft_reply_sends_the_message_bodies": {
-    "message": "‘답장 초안 작성’을 누르면 선택한 메일까지의 본문, 발신자, 제목과 입력한 지침이 Mac의 CLI를 통해 선택한 AI 서비스로 전송됩니다. Kosaji은 접혀 있는 이전 메일도 불러옵니다. 다른 메일에서 첨부 파일을 찾을 때는 후보의 메일 제목, 발신자, 날짜와 파일 이름도 전송됩니다. 파일 내용은 AI에 보내지 않습니다. 생성된 텍스트와 선택한 파일을 답장 초안에 넣으며, 검토한 뒤 직접 보낼 수 있습니다."
+    "message": "‘답장 초안 작성’을 누르면 선택한 메일까지의 본문, 발신자, 제목과 입력한 지침이 Mac의 CLI를 통해 선택한 AI 서비스로 전송됩니다. Kosaji은 접혀 있는 이전 메일도 불러옵니다. 대화가 길면 최근 메일을 우선하며 오래된 메일, 인용문 또는 긴 본문의 뒷부분을 생략할 수 있습니다. 다른 메일에서 첨부 파일을 찾을 때는 후보의 메일 제목, 발신자, 날짜와 파일 이름도 전송됩니다. 파일 내용은 AI에 보내지 않습니다. 생성된 텍스트와 선택한 파일을 답장 초안에 넣으며, 검토한 뒤 직접 보낼 수 있습니다."
   },
   "reply_draft_show_reply_buttons": {
     "message": "쇼 대답 단추"
@@ -1988,9 +1997,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "특정 이메일의 경우, Gmail의 \"Draft Answer\"의 \"Reply Instruction (optional)\"에 대한 지침을 입력하십시오."
-  },
-  "reply_draft_save": {
-    "message": "은밀한"
   },
   "reply_draft_status": {
     "message": "로딩..."
@@ -2211,6 +2217,15 @@
   },
   "github_counts": {
     "message": "반응 수 표시"
+  },
+  "github_retry_load": {
+    "message": "설정 다시 불러오기"
+  },
+  "github_discard_reload": {
+    "message": "변경 사항을 버리고 다시 불러오기"
+  },
+  "github_settings_conflict": {
+    "message": "다른 창에서 GitHub 반응 설정을 변경했습니다. 이 창의 변경 사항은 저장되지 않았습니다."
   },
   "github_verified": {
     "message": "GitHub 계정을 확인했습니다."

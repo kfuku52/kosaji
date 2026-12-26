@@ -28,6 +28,7 @@
     legacy_event_changed: "旧登録記録と実カレンダーが一致しません。", stopped: "サービスを停止しました。"
   });
   function fail() { throw new Error("invalid_request"); }
+  function validThreadId(value) { return typeof value === "string" && /^[a-zA-Z0-9_-]{1,200}$/.test(value); }
   function email(value) { return typeof value === "string" && value.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value); }
   function settings(value) {
     if (!value || Object.keys(value).some(k => !Object.hasOwn(DEFAULTS, k)) || typeof value.enabled !== "boolean" || !email(value.account)
@@ -43,9 +44,10 @@
   }
   function validate(value) {
     if (!value || value.version !== 1 || value.type !== "calendar" || typeof value.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(value.id)) fail();
+    if (typeof value.action !== "string") fail();
     const fields = { status: ["threadId"], check: [], run: ["threadId"], preview: ["threadId"], save: ["settings", "revision", "ai"], connect: ["clientId", "clientSecret", "role"], disconnect: [], migrate: ["legacyRepo", "legacyState"], ai: ["ai"] }[value.action];
-    if (!fields || Object.keys(value).some(k => !["version", "type", "id", "action", "expectedAccount", ...fields].includes(k)) || value.expectedAccount !== undefined && !email(value.expectedAccount)) fail();
-    if (value.threadId !== undefined && (typeof value.threadId !== "string" || !/^[a-zA-Z0-9_-]{1,200}$/.test(value.threadId))) fail();
+    if (!Array.isArray(fields) || Object.keys(value).some(k => !["version", "type", "id", "action", "expectedAccount", ...fields].includes(k)) || value.expectedAccount !== undefined && !email(value.expectedAccount)) fail();
+    if (value.threadId !== undefined && !validThreadId(value.threadId)) fail();
     if (value.action === "save") { settings(value.settings); if (!Number.isSafeInteger(value.revision) || value.revision < 0) fail(); ai(value.ai); }
     if (value.action === "ai") ai(value.ai);
     if (value.action === "connect" && (!["gmail", "calendar"].includes(value.role) || typeof value.clientId !== "string" || !/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(value.clientId) || value.clientId.length > 250 || typeof value.clientSecret !== "string" || value.clientSecret.length > 250 || /[\x00-\x20]/.test(value.clientSecret))) fail();
@@ -71,10 +73,10 @@
   function response(value) {
     if (!value || value.protocol !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0 || !Array.isArray(value.requests) || value.requests.length > 200) fail();
     const config = value.settings?.account === "" && value.settings?.calendarId === "" && value.settings?.enabled === false ? { ...DEFAULTS } : settings(value.settings);
-    const code = value => { if (value == null) return null; if (!Object.hasOwn(REASONS, value)) fail(); return value; };
-    const timestamp = value => { if (value === null) return null; if (!Number.isFinite(value) || value < 0) fail(); return value; };
+    const code = value => { if (value == null) return null; if (typeof value !== "string" || !Object.hasOwn(REASONS, value)) fail(); return value; };
+    const timestamp = value => { if (value === null) return null; if (!Number.isFinite(value) || value < 0 || !Number.isFinite(new Date(value).getTime())) fail(); return value; };
     const requests = value.requests.map(item => {
-      if (!item || !/^[a-zA-Z0-9_-]{1,200}$/.test(item.threadId) || !["held", "prepared", "label_pending", "done"].includes(item.state) || !Number.isInteger(item.count) || item.count < 0 || item.count > 20) fail();
+      if (!validThreadId(item?.threadId) || !["held", "prepared", "label_pending", "done"].includes(item.state) || !Number.isInteger(item.count) || item.count < 0 || item.count > 20) fail();
       const result = { threadId: item.threadId, state: item.state, count: item.count, reason: code(item.reason), updatedAt: timestamp(item.updatedAt) };
       if (item.events !== undefined) {
         const omitted = item.eventsOmitted ?? 0;
@@ -93,16 +95,28 @@
       result.migration = { complete: m.complete, registered: m.registered, verified: m.verified, skipped: m.skipped };
     }
     if (value.run) {
+      if (value.run.preview !== undefined && typeof value.run.preview !== "boolean") fail();
       if (!Array.isArray(value.run.results) || value.run.results.length > 5000) fail();
       const totalResults = value.run.totalResults ?? value.run.results.length;
       if (!Number.isInteger(totalResults) || totalResults < value.run.results.length || totalResults > 10000) fail();
       result.run = { preview: Boolean(value.run.preview), error: code(value.run.error), results: value.run.results.map(item => {
-        if (!/^[a-zA-Z0-9_-]{1,200}$/.test(item.threadId) || item.count !== undefined && (!Number.isInteger(item.count) || item.count < 0 || item.count > 20)) fail();
+        if (!validThreadId(item?.threadId) || item.count !== undefined && (!Number.isInteger(item.count) || item.count < 0 || item.count > 20)) fail();
+        if (item.done !== undefined && typeof item.done !== "boolean") fail();
         return { threadId: item.threadId, count: item.count || 0, reason: code(item.reason), done: Boolean(item.done) };
       }) };
       result.run.totalResults = totalResults;
     }
     return result;
   }
-  return Object.freeze({ QUERY, DEFAULTS, REASONS, email, settings, ai, validate, response, reason, eventDetails });
+  function readReply(value) {
+    if (value?.ok === false && value.calendar == null && typeof value.error === "string" && Object.hasOwn(REASONS, value.error)) {
+      return { ok: false, error: value.error };
+    }
+    if (value?.ok === true && value.error == null) {
+      try { return { ok: true, calendar: response(value.calendar) }; }
+      catch { /* An incompatible helper cannot confirm an operation. */ }
+    }
+    return { ok: false, error: "helper_update_required" };
+  }
+  return Object.freeze({ QUERY, DEFAULTS, REASONS, email, settings, ai, validate, response, readReply, reason, eventDetails });
 });

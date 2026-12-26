@@ -199,6 +199,30 @@ assert.deepEqual(plain(settings.uniqueEmailCandidates("User@Example.com user@exa
   "User@example.com",
   "other@example.net"
 ]);
+for (const header of ["to", "cc", "bcc"]) {
+  for (const plus of ["+", "%2B"]) {
+    const input = `mailto:?subject=Update&${header}=Alice${plus}Team%40Example.ORG`;
+    assert.equal(settings.normalizeEmailInput(input), "Alice+Team@example.org");
+  }
+}
+assert.equal(settings.normalizeEmailInput("mailto:Alice+Team@example.org?cc=alice+team@example.org"), "Alice+Team@example.org");
+assert.equal(settings.normalizeEmailInput("Group #2 <Alice+Team@Example.ORG>"), "Alice+Team@example.org");
+const taggedRule = {
+  id: "tagged", mode: "cc", accountEmail: "mailto:?to=Owner+work@example.org",
+  recipient: "mailto:?cc=Alice+Team@Example.ORG"
+};
+assert.deepEqual(plain(settings.activeRulesForSettings({ rules: [taggedRule] }, "work@example.org")), []);
+assert.deepEqual(plain(settings.activeRulesForSettings({ rules: [taggedRule] }, "owner+work@example.org")), [
+  { id: "tagged", mode: "cc", recipient: "Alice+Team@example.org" }
+]);
+for (const input of [
+  "https://example.org/?to=unrelated@example.org",
+  "mailto:#fragment?to=unrelated@example.org",
+  "mailto:team@example.org?bcc=alice+team@example.org"
+]) {
+  assert.equal(settings.normalizeEmailInput(input), input);
+  assert.deepEqual(plain(settings.activeRulesForSettings({ rules: [{ id: "invalid", recipient: input }] })), []);
+}
 assert.deepEqual(plain(settings.normalizeSettings({
   rules: [
     { id: "display", recipient: "Example User <Display@Example.COM>" },

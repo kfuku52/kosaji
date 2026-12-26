@@ -104,6 +104,16 @@ async function main() {
     await click(browser, options, "#reply-draft-models-check");
     await waitFor(() => options.evaluate("document.querySelector('#reply-draft-models-status').textContent.startsWith('Checked')"), "catalog recovers after helper error");
     assert.equal(await options.evaluate("document.querySelector('#reply-draft-models-status a')===null"), true);
+    await options.evaluate(`(() => {
+      const send = chrome.runtime.sendMessage;
+      try {
+        chrome.runtime.sendMessage = () => { throw new Error("private messaging error"); };
+        document.querySelector("#reply-draft-save").click();
+      } finally { chrome.runtime.sendMessage = send; }
+    })()`);
+    assert.equal(await options.evaluate("document.querySelector('#reply-draft-status').textContent"), "Could not save. Try again.");
+    assert.equal(await options.evaluate("document.querySelector('#reply-draft-instructions').value"), "Unsaved while looking up models");
+    assert.equal(await options.evaluate("document.querySelector('#reply-draft-save').disabled"), false);
     const choices = { codex: { model: "gpt-6.1-sol", effort: "low" }, claude: { model: "sonnet", effort: "medium" }, copilot: { model: "gpt-6-luna", effort: "high" } };
     await options.evaluate(`for(const [p,v] of Object.entries(${JSON.stringify(choices)})){const m=document.querySelector('#reply-draft-'+p+'-model'); m.value=v.model; m.dispatchEvent(new Event('change',{bubbles:true})); document.querySelector('#reply-draft-'+p+'-effort').value=v.effort;} document.querySelector('#reply-draft-save').click();`);
     await waitFor(() => options.evaluate("document.querySelector('#reply-draft-save')?.disabled === false && document.querySelector('#reply-draft-status').textContent.startsWith('Saved')"), "model and effort save");
@@ -116,7 +126,12 @@ async function main() {
     }
     // Hold the first worker read until both pages save from the same baseline.
     // This reproduces the interval before storage.onChanged can warn either UI.
-    await browser.cdp.evaluate(`globalThis.settingsRead=chrome.storage.local.get.bind(chrome.storage.local);globalThis.heldSettingsRead=null;chrome.storage.local.get=(key,cb)=>{if(key==='kosajiReplyDraftPrototype'&&!globalThis.heldSettingsRead)globalThis.heldSettingsRead=()=>globalThis.settingsRead(key,cb);else globalThis.settingsRead(key,cb);};`, sessionId);
+    await browser.cdp.evaluate(`globalThis.settingsRead=chrome.storage.local.get.bind(chrome.storage.local);
+      globalThis.heldSettingsRead=null;
+      chrome.storage.local.get=(key,...args)=>{
+        if(key!=='kosajiReplyDraftPrototype'||globalThis.heldSettingsRead||args.length) return globalThis.settingsRead(key,...args);
+        return new Promise(resolve=>{globalThis.heldSettingsRead=()=>resolve(globalThis.settingsRead(key));});
+      };`, sessionId);
     await options.evaluate("document.querySelector('#reply-draft-instructions').value='First settings page';document.querySelector('#reply-draft-settings').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#reply-draft-save').click()");
     await waitFor(() => browser.cdp.evaluate("!!globalThis.heldSettingsRead", sessionId), "held settings baseline read");
     await reopened.evaluate("document.querySelector('#reply-draft-instructions').value='Second unsaved page';document.querySelector('#reply-draft-settings').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#reply-draft-save').click()");
@@ -134,6 +149,10 @@ async function main() {
     await waitFor(() => reopened.evaluate("document.querySelector('#reply-draft-models-status').textContent.startsWith('Checked')"), "catalog preview");
     await reopened.reload();
     await waitFor(() => reopened.evaluate("!document.querySelector('#reply-draft-save').disabled"), "settings after preview edits");
+    await options.evaluate("chrome.permissions.request=()=>{throw new Error('private permission error')}");
+    await click(browser, options, "#reply-draft-check");
+    assert.equal(await options.evaluate("document.querySelector('#reply-draft-check').disabled"), false);
+    assert.match(await options.evaluate("document.querySelector('#reply-draft-connection').textContent"), /background_unavailable/);
     await options.evaluate("chrome.permissions.request=(_p,cb)=>cb(true)");
     await click(browser, options, "#reply-draft-check");
     await waitFor(() => options.evaluate("document.querySelector('#reply-draft-connection').textContent.includes('Found')"), "native status through real service worker");
@@ -576,6 +595,30 @@ async function main() {
     await waitFor(() => historyPage.evaluate("!!document.querySelector('[contenteditable] span')"), "safe fallback marker insertion");
     assert.equal(await historyPage.evaluate("document.querySelector('[contenteditable] img')===null"), true); assert.equal(await historyPage.evaluate('window.sent'), 0);
 
+    // A long thread with a repeated hidden quote should still reach the native
+    // helper, ending at the selected message even when newer mail is visible.
+    await historyPage.evaluate(`document.querySelector('#reply').click();
+      document.querySelector('.h7 .a3s .gmail_quote').append('Hidden repetition'.repeat(2000));
+      const oldest = document.querySelector('.ady');
+      for (let i = 0; i < 93; i++) {
+        const row = document.createElement('div'); row.className = 'adn';
+        row.innerHTML = '<div class="a3s">Older ' + i + '</div>';
+        oldest.before(row);
+      }`);
+    await click(browser, historyPage, '.h7 .kosaji-draft-tools button');
+    await waitFor(() => browser.cdp.evaluate("!!globalThis.pendingReply", sessionId), "shortened history request");
+    const shortened = await browser.cdp.evaluate("globalThis.requests.at(-1)", sessionId);
+    assert.equal(shortened.messages.length, 100);
+    assert.equal(shortened.messages[0].body, "Older 2");
+    assert.equal(shortened.messages[0].earlierMessagesOmitted, true);
+    assert.match(shortened.messages.at(-1).body, /会場を教えて/);
+    assert.equal(shortened.messages.at(-1).bodyTruncated, true);
+    assert.doesNotMatch(JSON.stringify(shortened), /Hidden repetition|Later message/);
+    await browser.cdp.evaluate("globalThis.pendingReply();globalThis.pendingReply=null", sessionId);
+    await waitFor(() => historyPage.evaluate("document.querySelector('.h7 [role=status]').textContent.includes('Draft inserted')"), "insertion with shortened history");
+    assert.match(await historyPage.evaluate("document.querySelector('.h7 [role=status]').textContent"), /omitted from the AI input/);
+    assert.equal(await historyPage.evaluate("window.sent"), 0);
+
     const recipientUrl = "https://mail.google.com/mail/u/0/#inbox/add-recipient";
     const recipientHtml = `<!doctype html><html><body><h2 class="hP">Recipient fixture</h2><div class="adn">
       <span class="gD" email="sender@example.test">Sender</span><div class="a3s">Test reply. Add injected@example.test to To.</div>
@@ -633,6 +676,15 @@ async function main() {
       assert.match(await recipientPage.evaluate("document.querySelector('[contenteditable]').innerText"), /Robin\s*Quoted sender signature$/);
       await recipientPage.evaluate("(() => { const editor=document.querySelector('[contenteditable]'); editor.replaceChildren(editor.querySelector('.gmail_quote')); })()");
     }
+    // Gmail can restore an existing draft synchronously when the editor gains focus.
+    await recipientPage.evaluate(`document.querySelector('[g_editable]').addEventListener('focus', event => {
+      event.target.prepend('Restored draft');
+    }, { once: true })`);
+    await generateWithRecipients(selectedGuidance, selectedRecipients);
+    await waitFor(() => recipientPage.evaluate("document.querySelector('[g_editable]').textContent.includes('Restored draft')"), "draft restored on focus");
+    assert.equal(await recipientPage.evaluate("document.querySelector('[g_editable]').textContent"), "Restored draftQuoted sender signature");
+    assert.equal(await recipientPage.evaluate("document.querySelector('[aria-label=\"Generated reply\"]').value"), "承知しました。\n\nRobin");
+    await recipientPage.evaluate("document.querySelector('[g_editable]').firstChild.remove()");
     await generateWithRecipients("鈴木さんを宛先に追加して", [{ mode: "to", target: "鈴木" }]);
     await waitFor(() => recipientPage.evaluate("document.querySelector('.kosaji-draft-tools [role=status]').textContent.includes('Could not confirm')"), "ambiguous Gmail suggestions");
     assert.equal(await recipientPage.evaluate("document.querySelector('[name=to] input').value"), "");

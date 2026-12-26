@@ -3,11 +3,85 @@ const assert = require("node:assert/strict");
 const { resolve } = require("node:path");
 const { launchExtension, waitFor } = require("../../../packages/shared/extension-browser.cjs");
 
+async function checkTimeline(browser, options) {
+  const url = "https://github.com/kosaji-synthetic/review/issues/2";
+  const button = id => `<button id="${id}" data-testid="issue-timeline-load-more-load-top">Load more</button>`;
+  const html = `<!doctype html><main>
+    <div hidden>${button("hidden")}</div>
+    <div class="markdown-body">${button("markdown")}<span data-testid="issue-timeline-load-more-count">999</span></div>
+    <div inert>${button("inert")}</div>
+    <div aria-hidden="true">${button("copy")}</div>
+    <div id="pagination" hidden>${button("real")}<span data-testid="issue-timeline-load-more-count">35</span></div>
+  </main>`;
+  const page = await browser.page(url, { [url]: html });
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'disabled'"), "initial timeline settings");
+  assert.equal(await page.evaluate("!!document.querySelector('#kosaji-timeline-controls')"), false);
+  await page.evaluate(`
+    window.clicks = [];
+    document.addEventListener('click', event => {
+      if (event.target.closest('#kosaji-timeline-controls')) return;
+      window.clicks.push(event.target.id);
+      if (event.target.id === 'real') document.querySelector('#pagination').remove();
+    });
+    document.querySelector('#pagination').hidden = false;
+  `);
+  await waitFor(() => page.evaluate("document.querySelector('#kosaji-timeline-controls .kosaji-timeline-controls__summary')?.textContent.includes('35')"), "visible pagination count");
+  await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "visible timeline expanded");
+  assert.deepEqual(await page.evaluate("window.clicks"), ["real"]);
+  await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':false})");
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'disabled'"), "automatic expansion off");
+  await page.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="pagination">${button("real")}</div>')`);
+  const expand = "#kosaji-timeline-controls .kosaji-timeline-controls__button--accent";
+  await waitFor(() => page.evaluate(`document.querySelector('${expand}')?.disabled === false`), "manual controls available");
+  const point = await page.evaluate(`(() => {
+    const expand = document.querySelector('${expand}');
+    expand.click();
+    expand.scrollIntoView({ block: 'center' });
+    const { x, y, width, height } = expand.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2, disabled: expand.disabled };
+  })()`);
+  assert.equal(point.disabled, false, "page scripts cannot start a manual expansion");
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await browser.cdp.send("Input.dispatchMouseEvent", { type, x: point.x, y: point.y, button: "left", clickCount: 1 }, page.sessionId);
+  }
+  await waitFor(() => page.evaluate("window.clicks.length === 2"), "user-initiated expansion");
+  assert.deepEqual(await page.evaluate("window.clicks"), ["real", "real"]);
+  await page.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="issuecomment-42">Comment</div>');
+    location.hash = 'issuecomment-42';`);
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiScrollToLatest === 'skipped-anchor'"), "comment permalink");
+  assert.equal(await page.evaluate("document.documentElement.dataset.kosajiTimelineLoadCount"), "2");
+
+  await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true, 'kosajiGithubSettings.autoScrollToLatestEnabled':true})");
+  const readingUrl = "https://github.com/kosaji-synthetic/review/issues/3";
+  const reading = await browser.page(readingUrl, { [readingUrl]: `<!doctype html><main>
+    <div style="height:4000px">Start</div>
+    <div id="pager">${button("delayed")}<span data-testid="issue-timeline-load-more-count">80</span></div>
+    <div id="issuecomment-39">Latest comment</div>
+  </main>` });
+  await waitFor(() => reading.evaluate("document.documentElement.dataset.kosajiTimelineLoadCount === '1'"), "pending timeline load");
+  await browser.cdp.send("Input.dispatchMouseEvent", {
+    type: "mouseWheel", x: 90, y: 90, deltaX: 0, deltaY: 300
+  }, reading.sessionId);
+  await waitFor(() => reading.evaluate("scrollY > 0"), "reader scroll");
+  await reading.evaluate("document.getElementById('pager').remove()");
+  await waitFor(() => reading.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "timeline settled after user scroll");
+  assert.equal(await reading.evaluate("document.documentElement.dataset.kosajiScrollToLatest"), "interrupted");
+  assert.ok(await reading.evaluate("scrollY > 0 && scrollY < 1000"), "the reader stays near the beginning");
+}
+
 async function main() {
   const browser = await launchExtension(resolve(__dirname, ".."));
   try {
     const options = await browser.page(`${browser.extensionUrl}/src/options.html`);
     await waitFor(() => options.evaluate("!!document.querySelector('#quick-replies-list input')"), "stored quick replies");
+    await options.evaluate("chrome.storage.sync.set({kosajiGithubQuickReplyIndex:['incoming']})");
+    await waitFor(() => options.evaluate("document.querySelector('#save').disabled && document.querySelector('#status').textContent.includes('incomplete')"), "wait for partial Quick Replies sync");
+    assert.equal(await options.evaluate("document.querySelector('#reset').disabled"), true);
+    await options.evaluate("chrome.storage.sync.set({'kosajiGithubQuickReply:incoming':{label:'Review',body:'Checking now'}})");
+    await waitFor(() => options.evaluate("!document.querySelector('#save').disabled && document.querySelector('#quick-replies-list textarea').value==='Checking now'"), "restore after the reply body arrives");
+    await options.evaluate("chrome.storage.sync.remove(['kosajiGithubQuickReplyIndex','kosajiGithubQuickReply:incoming'])");
+    await waitFor(() => options.evaluate("document.querySelectorAll('#quick-replies-list textarea').length === 4"), "restore starter replies");
     await options.evaluate(`document.querySelector('#load-delay').value = '500'; document.querySelector('#load-delay').dispatchEvent(new Event('change', {bubbles:true})); document.querySelector('#save').click()`);
     await waitFor(() => options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.loadDelayMs').then(value => value['kosajiGithubSettings.loadDelayMs'] === 500)"), "settings save");
     await options.reload();
@@ -52,15 +126,67 @@ async function main() {
     await waitFor(() => options.evaluate("document.querySelector('#status').classList.contains('is-error') && document.querySelector('#save').disabled"), "external settings conflict");
     assert.equal(await options.evaluate("document.querySelector('#auto-expand-item-limit').value"), "777");
     assert.equal(await options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.autoExpandItemLimit').then(value => value['kosajiGithubSettings.autoExpandItemLimit'])"), 321);
+    // Deliver an older pre-save snapshot after the other page commits a change.
+    await waitFor(() => otherOptions.evaluate("document.querySelector('#manual-batch-size').value === '75'"), "second page settings updated");
+    await otherOptions.evaluate(`(() => {
+      const get = chrome.storage.sync.get.bind(chrome.storage.sync);
+      chrome.storage.sync.get = (keys, callback) => get(keys, result => {
+        chrome.storage.sync.get = get;
+        window.releaseSaveRead = () => callback(result);
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'sync' && changes['kosajiGithubSettings.manualBatchSize']) window.sawNewBatchSize = true;
+      });
+      const field = document.querySelector('#quick-replies-list textarea');
+      field.value = 'Pending reply';
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      document.querySelector('#save').click();
+    })()`);
+    await waitFor(() => otherOptions.evaluate("typeof window.releaseSaveRead === 'function'"), "pre-save snapshot");
+    await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.manualBatchSize':88})");
+    await waitFor(() => otherOptions.evaluate("window.sawNewBatchSize === true"), "external change during save");
+    await otherOptions.evaluate("window.releaseSaveRead()");
+    await waitFor(() => otherOptions.evaluate("document.querySelector('#status').classList.contains('is-error') && document.querySelector('#save').disabled"), "stale save blocked");
+    assert.equal(await otherOptions.evaluate("document.querySelector('#quick-replies-list textarea').value"), "Pending reply");
+    assert.equal(await otherOptions.evaluate("chrome.storage.sync.get(null).then(values => !Object.values(values).some(item => item?.body === 'Pending reply'))"), true);
     const url = "https://github.com/kosaji-synthetic/review/issues/1";
     const html = '<!doctype html><html><body><form class="js-new-comment-form"><textarea id="new_comment_field" name="comment[body]" aria-label="Comment body"></textarea></form></body></html>';
     const issue = await browser.page(url, { [url]: html });
+    async function clickToolbarButton(selector) {
+      const position = await issue.evaluate(`(() => {
+        const button = document.querySelector(${JSON.stringify("#kosaji-quick-replies " + selector)});
+        button.scrollIntoView();
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await browser.cdp.send("Input.dispatchMouseEvent", { ...position, type, button: "left", clickCount: 1 }, issue.sessionId);
+      }
+    }
     await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "manifest content-script toolbar");
-    const text = await issue.evaluate(`document.querySelector('#kosaji-quick-replies button').click(); document.querySelector('textarea').value`);
-    assert.ok(text.length > 0, "real extension button inserts a stored reply");
-    await issue.evaluate(`document.querySelector('textarea').replaceWith(Object.assign(document.createElement('textarea'), { id: 'new_comment_field', name: 'comment[body]' }))`);
-    await waitFor(() => issue.evaluate("document.querySelectorAll('#kosaji-quick-replies').length === 1"), "composer remount");
     await issue.evaluate("document.querySelector('#kosaji-quick-replies button').click()");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "", "script clicks leave the draft alone");
+    for (const attribute of ["inert", "aria-disabled", "aria-hidden"]) {
+      await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', 'true')`);
+      await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${attribute}`);
+      await issue.evaluate(`document.querySelector('form').removeAttribute('${attribute}')`);
+      await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), `restore toolbar after ${attribute}`);
+    }
+    await clickToolbarButton("button");
+    const text = await issue.evaluate("document.querySelector('textarea').value");
+    assert.ok(text.length > 0, "real extension button inserts a stored reply");
+    await issue.evaluate(`document.querySelector('textarea').maxLength = ${text.length}`);
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
+    assert.match(await issue.evaluate("document.querySelector('#kosaji-quick-replies [role=status]').textContent"), /field limit/);
+    await issue.evaluate("document.querySelector('textarea').select()");
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
+    assert.equal(await issue.evaluate("document.querySelector('#kosaji-quick-replies [role=status]').textContent"), "");
+    await issue.evaluate(`window.previousToolbar = document.querySelector('#kosaji-quick-replies');
+      document.querySelector('textarea').replaceWith(Object.assign(document.createElement('textarea'), { id: 'new_comment_field', name: 'comment[body]' }))`);
+    await waitFor(() => issue.evaluate("!window.previousToolbar.isConnected && document.querySelectorAll('#kosaji-quick-replies').length === 1"), "composer remount");
+    await clickToolbarButton("button");
     assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
     const { targetInfos } = await browser.cdp.send("Target.getTargets");
     const worker = targetInfos.find((target) => target.type === "service_worker" && target.url.startsWith(browser.extensionUrl));
@@ -78,15 +204,7 @@ async function main() {
     const version = workers.findLast((entry) => entry.scriptURL === worker.url);
     await browser.cdp.send("ServiceWorker.stopWorker", { versionId: version.versionId }, options.sessionId);
     await waitFor(() => workers.findLast((entry) => entry.scriptURL === worker.url)?.runningStatus === "stopped", "service worker stop");
-    const settingsButton = await issue.evaluate(`(() => {
-      const button = document.querySelector('#kosaji-quick-replies button:last-child');
-      button.scrollIntoView();
-      const { x, y, width, height } = button.getBoundingClientRect();
-      return { x: x + width / 2, y: y + height / 2 };
-    })()`);
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      await browser.cdp.send("Input.dispatchMouseEvent", { ...settingsButton, type, button: "left", clickCount: 1 }, issue.sessionId);
-    }
+    await clickToolbarButton("button:last-child");
     const settingsUrl = `${browser.extensionUrl}/src/options.html#quick-replies`;
     let settingsTarget;
     await waitFor(async () => {
@@ -104,8 +222,25 @@ async function main() {
     const restarted = (await browser.cdp.send("Target.getTargets")).targetInfos.find((entry) => entry.type === "service_worker" && entry.url === worker.url);
     const restartedSession = await browser.cdp.send("Target.attachToTarget", { targetId: restarted.targetId, flatten: true });
     assert.equal(await browser.cdp.evaluate("chrome.runtime.onMessage.hasListeners()", restartedSession.sessionId), true);
+    const popup = await browser.page(`${browser.extensionUrl}/src/popup.html`);
+    await browser.cdp.send("Page.enable", {}, popup.sessionId);
+    await browser.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const get = chrome.storage.sync.get.bind(chrome.storage.sync);
+      chrome.storage.sync.get = () => {
+        chrome.storage.sync.get = get;
+        throw new Error("Synthetic storage failure");
+      };
+    })()` }, popup.sessionId);
+    await popup.reload();
+    await waitFor(() => popup.evaluate("!document.querySelector('#retry-load').hidden"), "popup retry after load failure");
+    assert.equal(await popup.evaluate("document.querySelectorAll('input:disabled').length"), 3);
+    await popup.evaluate("document.querySelector('#retry-load').click()");
+    await waitFor(() => popup.evaluate("document.querySelectorAll('input:enabled').length === 3"), "popup retry completion");
+    assert.equal(await popup.evaluate("document.querySelector('#popup-status').textContent"), "");
+    assert.equal(await popup.evaluate("document.querySelector('#retry-load').hidden"), true);
+    await checkTimeline(browser, options);
     assert.equal(browser.fixtureErrors.length, 0);
-    process.stdout.write("Loaded extension passed: options persistence and draft races, isolated GitHub content script, composer replacement, and opening Quick Replies settings after service worker restart.\n");
+    process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, timeline controls and scroll position, composer replacement, and opening Quick Replies settings after service worker restart.\n");
   } finally { await browser.close(); }
 }
 main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

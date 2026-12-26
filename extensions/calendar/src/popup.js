@@ -19,6 +19,7 @@
     nextActions: document.getElementById("next-actions"),
     nextFlags: document.getElementById("next-flags"),
     nextHeading: document.getElementById("next-heading"),
+    nextSection: document.getElementById("next-section"),
     nextTime: document.getElementById("next-time"),
     openSettings: document.getElementById("open-settings"),
     pause: document.getElementById("pause"),
@@ -35,8 +36,11 @@
   });
 
   let dashboard = null;
+  let accessVersion = 0;
+  let upcomingMeetings = new WeakMap();
   let busy = false;
   let countdownTimer = null;
+  let deckTimer = null;
   let timeFormatter = null;
   const formattedTimes = new Map();
   const labels = new Map();
@@ -51,27 +55,46 @@
   elements.joinNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
     if (event) {
-      runAction("kosaji.openNow", { eventId: event.id, startMs: event.startMs });
+      joinMeeting(event);
     }
   });
   elements.skipNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
     if (event) {
-      runAction("kosaji.skipOnce", { eventId: event.id, startMs: event.startMs });
+      runAction("kosaji.skipOnce", {
+        eventId: event.id, startMs: event.startMs,
+        expectedTitle: event.title, expectedMeetingUrl: event.meetingUrl
+      });
     }
   });
   elements.upcomingList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-event-id]");
-    if (!button) {
-      return;
-    }
-    runAction("kosaji.openNow", {
-      eventId: button.dataset.eventId,
-      startMs: Number(button.dataset.startMs)
-    });
+    const selected = upcomingMeetings.get(button);
+    if (selected && dashboard?.connected) joinMeeting(selected);
+  });
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.kosajiCalendarState) return;
+    const { oldValue, newValue: state } = changes.kosajiCalendarState;
+    // A failed first sign-in has its own feedback. Invalidate pending reads
+    // only for removal, explicit disconnect or loss of an existing grant.
+    const lostGrant = !state?.connected && (state?.lastSyncAt || oldValue?.connected || dashboard?.connected);
+    if (state && !state.authorizationDisabled && !lostGrant) return;
+    accessVersion++;
+    showDisconnected(state?.lastSyncAt && !state.authorizationDisabled
+      ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
+      : t("calendar_not_connected", "Google Calendar is not connected."));
   });
 
   load();
+
+  function joinMeeting(event) {
+    runAction("kosaji.openNow", {
+      eventId: event.id,
+      startMs: event.startMs,
+      expectedTitle: event.title,
+      expectedMeetingUrl: event.meetingUrl
+    });
+  }
 
   function t(key, fallback, substitutions) {
     return globalThis.KosajiI18n
@@ -110,12 +133,14 @@
 
   async function load() {
     if (busy) return;
+    const version = accessVersion;
     busy = true;
     setButtonsDisabled(true);
     try {
-      render(await send("kosaji.getDashboard"));
+      const response = await send("kosaji.getDashboard");
+      if (version === accessVersion) render(response);
     } catch (error) {
-      showLoadFailure(error);
+      if (version === accessVersion) showLoadFailure(error);
     } finally {
       busy = false;
       setButtonsDisabled(false);
@@ -126,17 +151,19 @@
     if (busy) {
       return;
     }
+    const version = accessVersion;
     busy = true;
     setButtonsDisabled(true);
     hideError(elements.actionError);
     hideError(elements.connectionError);
     try {
       const response = await send(type, payload);
-      if (response.deck) {
+      if (version === accessVersion && response.deck) {
         render(response);
       }
     } catch (error) {
-      if (error.code === "AUTH_REQUIRED" || (dashboard && !dashboard.connected)) {
+      if (version !== accessVersion && type !== "kosaji.authorize") return;
+      if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED") {
         showDisconnected(error.message);
       } else if (!dashboard) {
         showLoadFailure(error);
@@ -153,24 +180,21 @@
   }
 
   function render(value) {
+    if (!value.connected) {
+      showDisconnected(value.lastSyncError);
+      return;
+    }
+    stopDeckTimer();
     timeFormatter = null;
     formattedTimes.clear();
     labels.clear();
     dashboard = value;
     elements.loading.hidden = true;
-    elements.disconnected.hidden = Boolean(value.connected);
-    elements.dashboard.hidden = !value.connected;
+    elements.disconnected.hidden = true;
+    elements.dashboard.hidden = false;
     elements.retryLoad.hidden = true;
     hideError(elements.actionError);
     hideError(elements.connectionError);
-
-    if (!value.connected) {
-      if (value.lastSyncError) {
-        showError(elements.connectionError, value.lastSyncError);
-      }
-      stopCountdown();
-      return;
-    }
 
     const deck = value.deck || {
       events: [],
@@ -184,7 +208,7 @@
       month: "short",
       day: "numeric",
       weekday: "short"
-    }).format(new Date());
+    }).format(new Date(Date.now()));
     elements.eventCount.textContent = String(deck.eventCount);
     elements.meetingTime.textContent = duration(deck.totalMinutes);
     elements.freeCount.textContent = String(deck.freeBlocks.length);
@@ -193,7 +217,8 @@
     if (invalidTiming) warnings.push(t("invalid_launch_timing", "When Meeting Launch is enabled, the lead time and late allowance cannot both be zero."));
     if (value.lastSyncError) warnings.push(value.lastSyncError);
     if (warnings.length) showError(elements.actionError, warnings.join(" "));
-    elements.syncStatus.textContent = value.paused
+    const launchEnabled = value.settings?.meetingLaunchEnabled !== false;
+    elements.syncStatus.textContent = launchEnabled && value.paused
       ? t("status_paused", "Meeting Launch paused")
       : invalidTiming
         ? t("status_invalid_launch_timing", "Meeting Launch needs valid timing")
@@ -202,19 +227,48 @@
           : t("status_calendar_ready", "Calendar ready");
     const lastSync = value.lastSyncAt && relativeTime(value.lastSyncAt);
     elements.syncDetail.textContent = lastSync ? t("last_synced", `Updated ${lastSync}`, [lastSync]) : "";
+    elements.pause.hidden = !launchEnabled;
     elements.pause.textContent = value.paused
       ? t("resume_button", "Resume")
       : t("pause_today_button", "Pause today");
-    const todayDeckEnabled = !value.settings || value.settings.todayDeckEnabled;
+    const todayDeckEnabled = value.settings?.todayDeckEnabled !== false;
+    const guardEnabled = value.settings?.meetingGuardEnabled !== false;
     elements.todayDeck.hidden = !todayDeckEnabled;
+    elements.nextSection.hidden = !todayDeckEnabled;
     elements.upcomingSection.hidden = !todayDeckEnabled;
 
-    renderNext(deck.nextEvent);
-    renderGuard(deck.alerts || [], value.settings && value.settings.meetingGuardEnabled);
-    renderUpcoming(deck.events || []);
+    renderNext(todayDeckEnabled ? deck.nextEvent : null, guardEnabled, launchEnabled);
+    renderGuard(deck.alerts || [], guardEnabled);
+    renderUpcoming(todayDeckEnabled ? deck.events || [] : [], guardEnabled);
+    scheduleDeckRefresh(deck);
   }
 
-  function renderNext(event) {
+  function stopDeckTimer() {
+    if (deckTimer !== null) clearTimeout(deckTimer);
+    deckTimer = null;
+  }
+
+  function scheduleDeckRefresh(deck) {
+    const snapshot = Date.parse(deck.now);
+    if (!Number.isFinite(snapshot)) return;
+    // A shorter overlapping meeting may finish before the one on the Next card.
+    const midnight = new Date(snapshot);
+    let boundary = midnight.setHours(24, 0, 0, 0);
+    for (const event of deck.events || []) {
+      if (event.endMs > snapshot && event.endMs < boundary) boundary = event.endMs;
+    }
+    function refresh() {
+      if (busy) {
+        deckTimer = setTimeout(refresh, 1000);
+        return;
+      }
+      deckTimer = null;
+      return load();
+    }
+    deckTimer = setTimeout(refresh, Math.max(0, boundary - Date.now()));
+  }
+
+  function renderNext(event, guardEnabled, launchEnabled) {
     stopCountdown();
     elements.nextFlags.replaceChildren();
     if (!event) {
@@ -227,9 +281,9 @@
 
     elements.nextHeading.textContent = event.title;
     elements.nextTime.textContent = eventTimeRange(event);
-    renderFlags(elements.nextFlags, event);
+    renderFlags(elements.nextFlags, event, guardEnabled);
     elements.nextActions.hidden = !event.meetingUrl;
-    elements.skipNext.hidden = !event.autoOpenEligible;
+    elements.skipNext.hidden = !launchEnabled || !event.autoOpenEligible;
     updateCountdown(event.startMs);
   }
 
@@ -253,7 +307,8 @@
     });
   }
 
-  function renderUpcoming(events) {
+  function renderUpcoming(events, guardEnabled) {
+    upcomingMeetings = new WeakMap();
     elements.upcomingList.replaceChildren();
     const visibleEvents = events.slice(0, 6);
     elements.upcomingEmpty.hidden = visibleEvents.length > 0;
@@ -271,10 +326,11 @@
       copy.className = "event-copy";
       const title = document.createElement("strong");
       title.textContent = event.title;
+      title.title = event.title;
       const detail = document.createElement("small");
       detail.textContent = event.provider
         ? rowLabel("zoom_meeting_label", "Zoom meeting")
-        : event.flags.includes("missing_link")
+        : guardEnabled && event.flags.includes("missing_link")
           ? rowLabel("meeting_link_missing_short", "Meeting link missing")
           : rowLabel("calendar_event_label", "Calendar event");
       copy.append(title, detail);
@@ -286,17 +342,20 @@
         join.className = "join-small";
         join.dataset.eventId = event.id;
         join.dataset.startMs = String(event.startMs);
+        upcomingMeetings.set(join, event);
         join.textContent = rowLabel("join_button", "Join");
+        join.ariaLabel = `${join.textContent} · ${title.textContent} · ${time.textContent}`;
         row.append(join);
       }
       elements.upcomingList.append(row);
     });
   }
 
-  function renderFlags(container, event) {
+  function renderFlags(container, event, guardEnabled) {
     if (event.provider === "zoom") {
       addChip(container, rowLabel("zoom_meeting_label", "Zoom meeting"), "");
     }
+    if (!guardEnabled) return;
     event.flags.forEach((flag) => {
       addChip(
         container,
@@ -403,14 +462,26 @@
     return t("minutes_ago", `${minutes}m ago`, [String(minutes)]);
   }
 
-  function showDisconnected(errorMessage) {
+  function clearDeck() {
     dashboard = null;
-    stopCountdown();
+    stopDeckTimer();
+    formattedTimes.clear();
+    renderNext(null, false, false);
+    renderGuard([], false);
+    renderUpcoming([], false);
+    for (const field of ["eventCount", "meetingTime", "alertCount", "freeCount", "syncDetail", "syncStatus"]) {
+      elements[field].textContent = "";
+    }
+  }
+
+  function showDisconnected(errorMessage) {
+    clearDeck();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;
     elements.disconnected.hidden = false;
     elements.retryLoad.hidden = true;
     hideError(elements.actionError);
+    hideError(elements.connectionError);
     if (errorMessage) {
       showError(elements.connectionError, errorMessage);
     }
@@ -421,8 +492,7 @@
       showDisconnected(error.message);
       return;
     }
-    dashboard = null;
-    stopCountdown();
+    clearDeck();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;
     elements.disconnected.hidden = true;

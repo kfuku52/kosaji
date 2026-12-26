@@ -110,6 +110,15 @@ process.stdin.on("end", () => {
     assert.match(await options.evaluate("document.querySelector('[data-i18n=comment_ai_data]').textContent"), /Polishing sends only/);
     assert.equal(await options.evaluate("document.getElementById('comment-ai-model').value"), "");
     await selectProvider("codex");
+    await enterModel("draft-model");
+    await options.evaluate("chrome.storage.local.set({'kosajiGithubCommentAiProvider:model:codex':'other-model'.padEnd(160, 'x')})");
+    await click(browser, options, "Save model", "#comment-ai");
+    await waitFor(() => options.evaluate("!document.getElementById('comment-ai-model-reload').hidden"), "concurrent model change warning");
+    assert.equal(await options.evaluate("document.getElementById('comment-ai-model').value"), "draft-model");
+    assert.match(await options.evaluate("document.getElementById('comment-ai-model-status').textContent"), /other-model/);
+    assert.equal(await options.evaluate("document.getElementById('comment-ai-model-status').getBoundingClientRect().right <= innerWidth"), true);
+    await click(browser, options, "Use saved model", "#comment-ai");
+    await waitFor(() => options.evaluate("document.getElementById('comment-ai-model').value==='other-model'.padEnd(160, 'x')"), "adopt saved model");
     await enterModel("gpt-6.1-sol");
     await click(browser, options, "Save model", "#comment-ai");
     await waitFor(() => options.evaluate("document.getElementById('comment-ai-model-status').textContent.includes('gpt-6.1-sol')"), "Codex model saved");
@@ -177,6 +186,14 @@ process.stdin.on("end", () => {
       await browser.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, issue.sessionId);
     }
     assert.equal(await issue.evaluate("window.posted"), 0, "Enter in guidance does not submit the Issue form");
+    await issue.evaluate(`${editor}.maxLength = 5`);
+    await click(browser, issue, "Draft reply");
+    await waitFor(() => issue.evaluate(`Boolean(${preview})`), "oversized draft available for copying");
+    assert.equal(await issue.evaluate(`${editor}.value`), "");
+    assert.match(await issue.evaluate(status), /too long/);
+    assert.equal(await issue.evaluate(`${preview}.querySelector('button').hidden`), true);
+    await click(browser, issue, "Close");
+    await issue.evaluate(`${editor}.removeAttribute("maxlength")`);
     await click(browser, issue, "Draft reply");
     await waitFor(() => issue.evaluate(`${editor}.value.includes('［要確認：形式］')`), "draft from visible timeline content");
     assert.match(await issue.evaluate(status), /visible Issue content/);
@@ -320,6 +337,15 @@ process.stdin.on("end", () => {
     await legacy.evaluate(`document.getElementById("issue_body").value = ${JSON.stringify(draft)}; ${guidance}.value = "cli default";`);
     await click(browser, legacy, "Polish issue body");
     await waitFor(() => legacy.evaluate(`Boolean(${preview})`), "blank model omits the CLI flag");
+
+    // Chrome cannot revoke the required permission in this disposable manifest.
+    await click(browser, options, "Disconnect", "#comment-ai");
+    await waitFor(() => options.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('may still allow native messaging')"), "incomplete permission removal explained");
+    assert.equal(await options.evaluate("document.getElementById('comment-ai-disconnect').disabled"), false);
+    assert.equal(await options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => Object.keys(value).length)"), 0);
+    await waitFor(() => legacy.evaluate(`!${preview}`), "clearing the provider closes the preview");
+    await options.reload();
+    await waitFor(() => options.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('may still allow native messaging')"), "remaining permission still visible after reload");
 
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("GitHub Comment AI passed in isolated Chrome with the installed native helper and a synthetic CLI. No comments were posted.\n");

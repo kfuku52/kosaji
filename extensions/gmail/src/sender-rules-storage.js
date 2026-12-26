@@ -143,11 +143,17 @@
     if (!validIndex(index)) {
       throw storageError("INVALID_SENDER_RULES_INDEX", "Stored sender-rule metadata is invalid.");
     }
+    const settings = stored[BASE_KEY];
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+      throw storageError("INCOMPLETE_SENDER_RULES", "Stored sender settings are incomplete.");
+    }
     for (const field of LIST_FIELDS) {
       const rules = [];
       for (const key of index.fields[field]) {
         const chunk = stored[key];
-        if (!Array.isArray(chunk) || !chunk.every((rule) => typeof rule === "string")) {
+        // An empty list has no index entries. Empty chunks belong only to
+        // superseded generations and can arrive before the index during sync.
+        if (!Array.isArray(chunk) || !chunk.length || !chunk.every((rule) => typeof rule === "string")) {
           throw storageError("INCOMPLETE_SENDER_RULES", "Stored sender rules are incomplete.");
         }
         rules.push(...chunk);
@@ -196,7 +202,7 @@
     }
   }
 
-  function save(storage, runtime, options, callback) {
+  function save(storage, runtime, options, callback, canReplace) {
     try {
       storage.get(null, (before) => {
         const readError = runtimeError(runtime);
@@ -206,6 +212,10 @@
         }
         let built;
         try {
+          const current = readStoredOptions(before);
+          if (canReplace && !canReplace(current)) {
+            throw storageError("SENDER_RULES_CHANGED", "Sender settings changed before saving.");
+          }
           built = buildEntries(options, STORAGE_GENERATION_TOKEN);
         } catch (error) {
           callback(error);

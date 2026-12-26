@@ -19,8 +19,15 @@ function loadBackground({
     [attachmentSettingKey]: featureEnabled
   };
   let permissionState = permissionGranted;
+  const timers = new Set();
   const context = {
     URL,
+    setTimeout(callback, delay) {
+      assert.ok(delay > 0 && delay <= 10000);
+      timers.add(callback);
+      return callback;
+    },
+    clearTimeout(callback) { timers.delete(callback); },
     chrome: {
       downloads: {
         download(options, callback) {
@@ -101,6 +108,12 @@ function loadBackground({
   runSource("src/background.js", context);
   return {
     context,
+    timers,
+    expire() {
+      for (const callback of [...timers]) {
+        if (timers.delete(callback)) callback();
+      }
+    },
     downloads,
     listeners,
     localState,
@@ -115,6 +128,8 @@ function loadBackground({
 function githubSender() {
   return {
     id: "kosaji-extension-id",
+    frameId: 0,
+    tab: { id: 7 },
     url: "https://github.com/owner/repo/issues/1"
   };
 }
@@ -194,7 +209,7 @@ test("delayed session reads and writes preserve concurrent filename suggestions"
 test("background rejects non-GitHub senders and non-attachment URLs", () => {
   const runtime = loadBackground();
   const untrusted = send(runtime, attachmentMessage(), {
-    id: "kosaji-extension-id",
+    ...githubSender(),
     url: "https://example.com/"
   });
   const invalidUrl = send(runtime, {
@@ -208,6 +223,28 @@ test("background rejects non-GitHub senders and non-attachment URLs", () => {
   assert.equal(invalidUrl.keepAlive, false);
   assert.equal(invalidUrl.response.ok, false);
   assert.equal(runtime.downloads.length, 0);
+});
+
+test("only the top-level GitHub document can request downloads, hints or settings", () => {
+  const runtime = loadBackground();
+  const sender = githubSender();
+  const opened = [];
+  runtime.context.chrome.runtime.getURL = name => name;
+  runtime.context.chrome.tabs = { create(options, callback) { opened.push(options); callback({ id: 8 }); } };
+  for (const invalid of [
+    { frameId: 1 }, { frameId: undefined }, { tab: undefined }, { tab: { id: -1 } },
+    { url: undefined, tab: { id: 7, url: sender.url } }, { url: "about:blank" }
+  ]) {
+    for (const message of [attachmentMessage(), attachmentMessage("kosaji-remember-github-attachment-filename"),
+      { type: "kosaji-open-quick-reply-settings" }, { type: "kosaji-open-comment-ai-settings" }]) {
+      const result = send(runtime, message, { ...sender, ...invalid });
+      assert.equal(result.keepAlive, false);
+      assert.equal(result.response.ok, false);
+    }
+  }
+  assert.deepEqual(opened, []);
+  assert.deepEqual(runtime.downloads, []);
+  assert.deepEqual(Object.keys(runtime.sessionState[suggestionStorageKey]), []);
 });
 
 test("only a trusted sender can open the fixed Quick Replies settings URL", () => {
@@ -237,13 +274,14 @@ test("Comment AI settings open from top-level Issue and creation pages", () => {
   const opened = [];
   runtime.context.chrome.tabs = { create(options, callback) { opened.push(options.url); callback({ id: 1 }); } };
   runtime.context.chrome.runtime.getURL = (file) => "chrome-extension://kosaji-extension-id/" + file;
-  const sender = { id: "kosaji-extension-id", frameId: 0, url: "https://github.com/owner/repo/issues/4" };
+  const sender = { ...githubSender(), url: "https://github.com/owner/repo/issues/4" };
   const message = { type: "kosaji-open-comment-ai-settings" };
   assert.equal(runtime.listeners.message(message, sender, () => {}), true);
   for (const url of ["https://github.com/owner/repo/issues/new?template=bug.yml", "https://github.com/owner/repo/issues"]) {
     assert.equal(runtime.listeners.message(message, { ...sender, url }, () => {}), true);
   }
   assert.equal(runtime.listeners.message(message, { ...sender, frameId: 1 }, () => {}), false);
+  assert.equal(runtime.listeners.message(message, { ...sender, url: "/owner/repo/issues/4" }, () => {}), false);
   assert.equal(runtime.listeners.message(message, { ...sender, url: "https://github.com/owner/repo/pull/4" }, () => {}), false);
   assert.deepEqual(opened, Array(3).fill("chrome-extension://kosaji-extension-id/src/options.html#comment-ai"));
 });
@@ -271,6 +309,52 @@ test("right-click suggestions override Save Link As filenames once", () => {
   assert.equal(first.suggestion.filename, "2026_福島.txt");
   const second = determine(runtime);
   assert.equal(second.suggestion, undefined);
+});
+
+test("Save Link As cannot overtake a pending context menu or apply an older label", () => {
+  const runtime = loadBackground();
+  const checks = [];
+  runtime.context.chrome.permissions.contains = (_, callback) => checks.push(callback);
+  const replies = [], suggestions = [];
+  const remember = filename => runtime.listeners.message(
+    attachmentMessage("kosaji-remember-github-attachment-filename", filename), githubSender(),
+    response => replies.push(response.ok));
+  const take = () => runtime.listeners.determiningFilename({ url: attachmentMessage().url },
+    value => suggestions.push(value?.filename));
+  remember("2026_甲.txt");
+  remember("2026_乙.txt");
+  take();
+  while (checks.length) checks.pop()(true);
+  take();
+  while (checks.length) checks.pop()(true);
+  assert.deepEqual(replies, [true, true]);
+  assert.deepEqual(suggestions, ["2026_乙.txt", undefined]);
+});
+
+test("a new context menu cannot rename a download that was already starting", () => {
+  const runtime = loadBackground();
+  const checks = [];
+  runtime.context.chrome.permissions.contains = (_, callback) => checks.push(callback);
+  const names = [];
+  runtime.listeners.determiningFilename({ url: attachmentMessage().url }, value => names.push(value?.filename));
+  send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
+  while (checks.length) checks.pop()(true);
+  assert.deepEqual(names, [undefined]);
+  runtime.context.chrome.permissions.contains = (_, callback) => callback(true);
+  assert.equal(determine(runtime).suggestion.filename, "2026_福島.txt");
+});
+
+test("revocation during the session read cannot reinstall a listener or persist a menu hint", () => {
+  const runtime = loadBackground();
+  const reads = [], replies = [];
+  runtime.context.chrome.storage.session.get = (key, callback) => reads.push(() => callback({ [key]: runtime.sessionState[key] }));
+  runtime.listeners.message(attachmentMessage("kosaji-remember-github-attachment-filename"), githubSender(),
+    response => replies.push(response.ok));
+  runtime.listeners.permissionRemoved({ permissions: ["downloads"] });
+  while (reads.length) reads.shift()();
+  assert.deepEqual(replies, [false]);
+  assert.equal(runtime.listeners.determiningFilename, null);
+  assert.ok(runtime.storageWrites.session.every(write => !Object.keys(write[suggestionStorageKey]).length));
 });
 
 test("a persisted right-click suggestion survives a service worker restart", () => {
@@ -331,6 +415,57 @@ test("a service worker wake deletes expired filename suggestions", () => {
   assert.equal(Object.keys(sessionState[suggestionStorageKey]).length, 0);
 });
 
+test("a menu hint expires one minute after the gesture even during permission and storage work", () => {
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  for (const stage of ["authorization", "remember", "consume"]) {
+    const runtime = loadBackground();
+    let now = 1000;
+    runtime.context.Date = { now: () => now };
+    let done;
+    const replies = [];
+    if (stage === "authorization") {
+      runtime.context.chrome.permissions.contains = (_, callback) => { done = () => callback(true); };
+    }
+    const delayWrite = () => {
+      const session = runtime.context.chrome.storage.session;
+      const set = session.set;
+      session.set = (value, callback) => {
+        session.set = set;
+        done = () => set(value, callback);
+      };
+    };
+    if (stage === "remember") delayWrite();
+    runtime.listeners.message(message, githubSender(), result => replies.push(result.ok));
+    const names = [];
+    if (stage === "consume") {
+      now += 59999;
+      delayWrite();
+      runtime.listeners.determiningFilename({ url: message.url }, result => names.push(result?.filename));
+    }
+    now = 61000;
+    done();
+    assert.deepEqual(replies, [stage === "consume"], stage);
+    assert.deepEqual(names, stage === "consume" ? [undefined] : [], stage);
+    assert.deepEqual(Object.keys(runtime.sessionState[suggestionStorageKey]), [], stage);
+  }
+});
+
+test("only one unambiguous, short-lived menu hint can survive per canonical URL", () => {
+  const { url, filename } = attachmentMessage();
+  const hint = { filename, id: "one", kind: "context", expiresAt: Date.now() + 30000 };
+  for (const entry of [
+    { [url]: [hint, { ...hint, id: "two", filename: "2026_別名.txt" }] },
+    { [url]: [{ ...hint, expiresAt: Date.now() + 600000 }] },
+    { [url]: [{ ...hint, id: "" }] },
+    { [new URL(url).pathname]: [hint] }
+  ]) {
+    const sessionState = { [suggestionStorageKey]: entry };
+    const runtime = loadBackground({ sessionState });
+    assert.deepEqual(Object.keys(sessionState[suggestionStorageKey]), []);
+    assert.equal(determine(runtime).suggestion, undefined);
+  }
+});
+
 test("reversed direct filename events retain each download's name and menu hints", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename", "2026_メニュー.txt"));
@@ -367,6 +502,60 @@ test("a failed direct download reports failure without storing a URL hint", () =
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
 });
 
+test("a stalled permission or preference check falls back once without starting a late download", () => {
+  for (const stage of ["permission", "preference"]) {
+    const runtime = loadBackground();
+    const chrome = runtime.context.chrome;
+    const replies = [];
+    let resume;
+    if (stage === "permission") chrome.permissions.contains = (_, callback) => { resume = () => callback(true); };
+    else chrome.storage.local.get = (key, callback) => { resume = () => callback({ [key]: true }); };
+    runtime.listeners.message(attachmentMessage(), githubSender(), response => replies.push(response.ok));
+    runtime.expire();
+    assert.deepEqual(replies, [false]);
+    resume();
+    assert.deepEqual(replies, [false]);
+    assert.equal(runtime.downloads.length, 0);
+    assert.equal(runtime.timers.size, 0);
+  }
+  const runtime = loadBackground();
+  const replies = [];
+  let finish;
+  runtime.context.chrome.downloads.download = (_, callback) => { finish = callback; };
+  runtime.listeners.message(attachmentMessage(), githubSender(), response => replies.push(response.ok));
+  runtime.expire();
+  assert.deepEqual(replies, [], "a download already handed to Chrome must not trigger a second navigation");
+  finish(1);
+  assert.deepEqual(replies, [true]);
+});
+
+test("stalled filename checks release Chrome and the queue, then ignore late callbacks", () => {
+  for (const stage of ["permission", "read", "write"]) {
+    const runtime = loadBackground();
+    const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+    send(runtime, message);
+    const { permissions, storage } = runtime.context.chrome;
+    const owner = stage === "permission" ? permissions : storage.session;
+    const method = stage === "permission" ? "contains" : stage === "read" ? "get" : "set";
+    const original = owner[method];
+    let resume;
+    owner[method] = (input, callback) => {
+      owner[method] = original;
+      original(input, result => { resume = () => callback(result); });
+    };
+    const results = [];
+    runtime.listeners.determiningFilename({ url: message.url }, value => results.push(value?.filename));
+    runtime.expire();
+    assert.deepEqual(results, [undefined], stage);
+    assert.equal(determine(runtime).suggestion, undefined, "the timed-out download cannot rename a later one");
+    assert.equal(send(runtime, { ...message, filename: "2026_新.txt" }).response.ok, true);
+    resume();
+    assert.deepEqual(results, [undefined]);
+    assert.equal(determine(runtime).suggestion.filename, "2026_新.txt");
+    assert.equal(runtime.timers.size, 0);
+  }
+});
+
 test("revoking download permission clears local enablement and pending filenames", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
@@ -376,6 +565,26 @@ test("revoking download permission clears local enablement and pending filenames
   assert.equal(runtime.listeners.determiningFilename, null);
   assert.equal(runtime.localState[attachmentSettingKey], false);
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
+});
+
+test("a queued Save Link As falls back on time even if an earlier menu check stalls", () => {
+  const runtime = loadBackground();
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  const replies = [];
+  send(runtime, message);
+  const { session } = runtime.context.chrome.storage;
+  const read = session.get;
+  const delayed = [];
+  session.get = (key, callback) => delayed.push(() => read(key, callback));
+  runtime.listeners.message(message, githubSender(), result => replies.push(result.ok));
+  runtime.listeners.determiningFilename({ url: message.url }, result => replies.push(result?.filename));
+  runtime.expire();
+  assert.deepEqual(replies, [false, undefined]);
+  session.get = read;
+  for (const resume of delayed) resume();
+  assert.deepEqual(replies, [false, undefined]);
+  assert.equal(determine(runtime).suggestion, undefined);
+  assert.equal(runtime.timers.size, 0);
 });
 
 test("granting download permission completes local enablement", () => {
@@ -397,6 +606,23 @@ test("a later permission revocation wins over an earlier grant", () => {
 
   assert.equal(runtime.localState[attachmentSettingKey], false);
   assert.equal(runtime.listeners.determiningFilename, null);
+});
+
+test("delayed enablement checks never override a later revocation or grant", () => {
+  for (const staleGrant of [true, false]) {
+    const runtime = loadBackground();
+    const permissions = runtime.context.chrome.permissions;
+    let finish;
+    permissions.contains = (_, callback) => { finish = callback; };
+    runtime.listeners.storageChanged({ [attachmentSettingKey]: { newValue: true } }, "local");
+    runtime.listeners.permissionRemoved({ permissions: ["downloads"] });
+    if (!staleGrant) runtime.listeners.permissionAdded({ permissions: ["downloads"] });
+    const writes = runtime.storageWrites.local.length;
+    finish(staleGrant);
+    assert.equal(runtime.storageWrites.local.length, writes);
+    assert.equal(runtime.localState[attachmentSettingKey], !staleGrant);
+    assert.equal(Boolean(runtime.listeners.determiningFilename), !staleGrant);
+  }
 });
 
 test("turning the local feature off removes the global filename listener and queue", () => {
@@ -443,6 +669,16 @@ test("unrelated downloads are ignored synchronously", () => {
   assert.equal(keepAlive, false);
   assert.equal(suggestion, undefined);
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
+});
+
+test("a relative download URL never consumes a GitHub context-menu hint", () => {
+  const runtime = loadBackground();
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  send(runtime, message);
+  const invalid = determine(runtime, new URL(message.url).pathname);
+  assert.equal(invalid.keepAlive, false);
+  assert.equal(invalid.suggestion, undefined);
+  assert.equal(determine(runtime).suggestion.filename, message.filename);
 });
 
 test("direct Chrome download failures are reported without consuming context hints", () => {

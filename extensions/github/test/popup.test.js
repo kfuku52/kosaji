@@ -21,6 +21,7 @@ function loadPopup({
   attachmentEnabled = permissionGranted,
   permissionRemoveSucceeded = true,
   requestGranted = true,
+  storageReadFails = false,
   storageWriteFails = false
 } = {}) {
   const writes = [];
@@ -35,6 +36,7 @@ function loadPopup({
     "attachment-filename-enabled",
     "attachment-filename-status",
     "popup-status",
+    "retry-load",
     "open-options",
   ].map((id) => [id, element()]));
   const context = {
@@ -76,7 +78,9 @@ function loadPopup({
         },
         sync: {
           get(key, callback) {
+            if (storageReadFails) context.chrome.runtime.lastError = { message: "read failed" };
             callback({});
+            context.chrome.runtime.lastError = null;
           },
           set(value, callback) {
             writes.push({ area: "sync", value });
@@ -107,6 +111,30 @@ function loadPopup({
   runSource("src/popup.js", context);
   return { context, elements, permissionRemovals, permissionRequests, writes };
 }
+
+test("popup retries a failed settings load without enabling controls with defaults", () => {
+  const { elements, context } = loadPopup({ storageReadFails: true });
+  const retry = elements["retry-load"];
+  assert.equal(elements["timeline-enabled"].disabled, true);
+  assert.equal(retry.hidden, false);
+  assert.equal(elements["popup-status"].textContent, "Could not load settings.");
+  const key = context.KosajiGithubSettings.SYNC_STORAGE_KEYS.timelineLoaderEnabled;
+  context.chrome.storage.sync.get = (_keys, respond) => respond({ [key]: false });
+  retry.listeners.click();
+  assert.equal(elements["timeline-enabled"].disabled, false);
+  assert.equal(elements["timeline-enabled"].checked, false);
+  assert.equal(retry.hidden, true);
+  assert.equal(elements["popup-status"].textContent, "");
+});
+
+test("popup reports a rejected settings tab request and lets the user retry", async () => {
+  const { elements, context } = loadPopup();
+  const open = elements["open-options"];
+  context.chrome.runtime.openOptionsPage = async () => { throw new Error("closed"); };
+  await open.listeners.click();
+  assert.equal(elements["popup-status"].textContent, "Could not open settings.");
+  assert.equal(open.disabled, false);
+});
 
 test("popup grants optional download permission before enabling filename preservation", () => {
   const runtime = loadPopup();
@@ -153,6 +181,28 @@ test("popup removes download permission after disabling filename preservation", 
     ],
     false
   );
+});
+
+test("popup waits for permission removal before accepting another change", () => {
+  const { elements, context, permissionRequests, writes } = loadPopup({ permissionGranted: true });
+  const checkbox = elements["attachment-filename-enabled"];
+  const remove = context.chrome.permissions.remove;
+  let finish;
+  context.chrome.permissions.remove = (details, done) => { finish = () => remove(details, done); };
+  checkbox.checked = false;
+  checkbox.listeners.change();
+  assert.equal(checkbox.disabled, true);
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal(permissionRequests.length, 0);
+  assert.equal(writes.length, 1);
+  finish();
+  assert.equal(checkbox.checked, false);
+  assert.equal(checkbox.disabled, false);
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  assert.equal(checkbox.checked, true);
+  assert.equal(permissionRequests.length, 1);
 });
 
 test("popup reports a permission left behind after an enable save failure", () => {

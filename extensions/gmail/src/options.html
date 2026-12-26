@@ -270,7 +270,7 @@
 
       <section id="reply-draft" class="settings-section" aria-labelledby="reply-draft-heading">
         <h2 id="reply-draft-heading" data-i18n="module_reply_draft">Reply Draft</h2>
-        <p data-i18n="reply_draft_draft_reply_sends_the_message_bodies">“Draft reply” sends the message bodies, senders and subjects up to the selected message, plus your instructions, to the selected AI service via the CLI on your Mac. Kosaji loads earlier collapsed messages. When searching other emails for attachments, it also sends candidate subjects, senders, dates and filenames. File contents stay out of the AI request. Kosaji inserts the generated text and selected files into the reply draft for you to review and send.</p>
+        <p data-i18n="reply_draft_draft_reply_sends_the_message_bodies">“Draft reply” sends the message bodies, senders and subjects up to the selected message, plus your instructions, to the selected AI service via the CLI on your Mac. Kosaji loads earlier collapsed messages. In long conversations, Kosaji prioritizes recent messages and may omit older messages, quotes or the ends of long messages. When searching other emails for attachments, it also sends candidate subjects, senders, dates and filenames. File contents stay out of the AI request. Kosaji inserts the generated text and selected files into the reply draft for you to review and send.</p>
 <form id="reply-draft-settings" class="reply-draft-form"><label><input id="reply-draft-enabled" type="checkbox"><span data-i18n="reply_draft_show_reply_buttons">Show reply buttons</span></label>
 <label><span data-i18n="reply_draft_ai_service_for_replies">AI service for replies</span><select id="reply-draft-provider"><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="copilot">GitHub Copilot</option></select></label>
 <p data-i18n="reply_draft_model_and_reasoning_effort_are_saved">Model and reasoning effort are saved for each service. “CLI default” uses the CLI’s default setting.</p>
@@ -287,7 +287,7 @@
 <p id="reply-draft-effort-note" class="note" data-i18n="reply_draft_effort_note">Higher reasoning effort can increase generation time and usage. Only supported levels appear for each model. Unsupported selections revert to “CLI default”.</p>
 <label><span data-i18n="reply_draft_shared_reply_instructions">Shared reply instructions</span><textarea id="reply-draft-instructions" rows="5" maxlength="4000"></textarea></label>
 <p class="note" data-i18n="reply_draft_for_specific_email_enter_instructions_in">For a specific email, enter instructions in “Reply instructions (optional)” above “Draft reply” in Gmail.</p>
-<button type="submit" id="reply-draft-save" class="primary" disabled data-i18n="reply_draft_save">Save</button></form>
+<button type="submit" id="reply-draft-save" class="primary" disabled data-i18n="button_save">Save</button></form>
         <p id="reply-draft-status" role="status" aria-live="polite" data-i18n="reply_draft_status">Loading settings…</p>
         <h3 data-i18n="reply_draft_mac_helper_connection">Mac helper connection</h3>
         <p data-i18n="reply_draft_sign_in_to_the_cli_before">Sign in to the CLI before connecting. Chrome asks for permission when you select the button.</p>
@@ -346,7 +346,8 @@
         <label class="check-row"><input type="checkbox" id="github-auto" disabled><span data-i18n="github_auto">Automatically fetch my reactions when I open a message</span></label>
         <label class="check-row"><input type="checkbox" id="github-counts" disabled><span data-i18n="github_counts">Show reaction counts</span></label>
         <div class="settings-actions">
-          <button type="button" class="primary" id="github-save" disabled data-i18n="reply_draft_save">Save</button>
+          <button type="button" class="primary" id="github-save" disabled data-i18n="button_save">Save</button>
+          <button type="button" id="github-reload" hidden disabled data-i18n="github_retry_load">Retry loading settings</button>
           <p id="github-status" role="status"></p>
         </div>
       </section>

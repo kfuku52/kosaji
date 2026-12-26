@@ -38,7 +38,7 @@ function loadApi(results = {}) {
   };
   vm.createContext(context);
   runSource("src/download-permission.js", context);
-  return { api: context.KosajiGithubDownloadPermission, calls };
+  return { api: context.KosajiGithubDownloadPermission, calls, permissions: context.chrome.permissions };
 }
 
 test("download permission is requested only through the declared optional capability", () => {
@@ -68,4 +68,14 @@ test("permission API failures are reported without throwing", () => {
   });
 
   assert.equal(granted, false);
+});
+
+test("removal succeeds only when Chrome confirms downloads are no longer permitted", () => {
+  for (const result of [undefined, null, 0, "false", true, false]) {
+    const runtime = loadApi({ remove: true, contains: true });
+    runtime.permissions.contains = (_, callback) => callback(result);
+    let removed;
+    runtime.api.remove(value => { removed = value; });
+    assert.equal(removed, result === false);
+  }
 });

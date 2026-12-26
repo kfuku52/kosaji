@@ -193,6 +193,15 @@ h1 {
   gap: 8px;
 }
 
+#options-status {
+  color: #b3261e;
+  font-size: 12px;
+}
+
+#options-status:empty {
+  display: none;
+}
+
 button {
   min-height: 38px;
   border: 1px solid var(--line);

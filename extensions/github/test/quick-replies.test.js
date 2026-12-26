@@ -245,15 +245,60 @@ test("the content runtime mounts localized default buttons and inserts without s
   const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
 
   assert.ok(toolbar);
-  assert.equal(toolbar.children.length, 6);
+  assert.equal(toolbar.children.length, 7);
+  assert.equal(toolbar.children.at(-2).getAttribute("role"), "status");
   assert.equal(toolbar.children[1].textContent, "確認します");
   assert.equal(runtime.composer.value, "draft");
 
-  toolbar.children[1].listeners.click();
+  toolbar.children[1].listeners.click({ isTrusted: true });
   assert.equal(runtime.composer.value, "draftご報告ありがとうございます。内容を確認します。");
   assert.equal(runtime.composer.dispatchedEvents.length, 1);
   assert.equal(runtime.composer.dispatchedEvents[0].type, "input");
   assert.equal(runtime.composer.focusCalls, 1);
+});
+
+test("a quick reply exceeding the field limit leaves the draft intact and explains how to retry", () => {
+  const runtime = createRuntime({}, "ja-JP");
+  runtime.runTimers();
+  const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  const insert = () => toolbar.children[1].listeners.click({ isTrusted: true });
+  runtime.composer.maxLength = 5;
+  insert();
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
+  const feedback = toolbar.children.find(child => child.getAttribute("role") === "status");
+  assert.match(feedback.textContent, /上限/);
+  runtime.composer.listeners.input();
+  assert.equal(feedback.textContent, "");
+  insert();
+  assert.match(feedback.textContent, /上限/);
+  runtime.composer.maxLength = -1;
+  insert();
+  assert.equal(feedback.textContent, "");
+  assert.equal(runtime.composer.dispatchedEvents.length, 1);
+});
+
+test("only user activation on the current conversation may insert a stored reply", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const button = runtime.documentObject.getElementById("kosaji-quick-replies").children[1];
+  button.listeners.click({ isTrusted: false });
+  runtime.location.pathname = "/owner/repo/issues/2";
+  runtime.location.href = "https://github.com/owner/repo/issues/2";
+  button.listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.focusCalls, 0);
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
+});
+
+test("focus handlers cannot redirect a quick reply to a stale or read-only draft", () => {
+  const runtime = createRuntime();
+  runtime.runTimers();
+  const button = runtime.documentObject.getElementById("kosaji-quick-replies").children[1];
+  runtime.composer.focus = () => { runtime.composer.readOnly = true; };
+  button.listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
 test("the localized settings button opens settings on user activation and leaves the draft alone", () => {
@@ -276,12 +321,36 @@ test("the localized settings button opens settings on user activation and leaves
   assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
+test("the toolbar waits for a complete list and keeps its last valid version during partial sync", () => {
+  const index = "kosajiGithubQuickReplyIndex";
+  const runtime = createRuntime({ [index]: ["one"] });
+  runtime.runTimers();
+  const toolbar = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+  assert.equal(toolbar(), null);
+  const change = (key, value) => {
+    runtime.storageValues[key] = value;
+    runtime.storageListeners[0]({ [key]: { newValue: value } }, "sync");
+    runtime.runTimers();
+  };
+  change("kosajiGithubQuickReply:one", { label: "One", body: "First" });
+  const original = toolbar();
+  assert.equal(original.children[1].textContent, "One");
+  change(index, ["two"]);
+  assert.equal(toolbar(), original);
+  change("kosajiGithubQuickReply:two", { label: "Two", body: "Second" });
+  assert.equal(toolbar().children[1].textContent, "Two");
+  change(index, []);
+  assert.equal(toolbar(), null);
+});
+
 test("a stale storage read cannot restore replies after disabling the toolbar", () => {
   const runtime = createRuntime({}, "en", false);
   const reads = [];
   runtime.context.chrome.storage.sync.get = (_keys, callback) => reads.push(callback);
   runSource("src/quick-replies.js", runtime.context);
   const index = runtime.context.KosajiGithubSettings.QUICK_REPLIES_INDEX_KEY;
+  runtime.runTimers();
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
   runtime.storageListeners[0]({ [index]: { newValue: [] } }, "sync");
   reads[1]({ [index]: [] });
   reads[0]({});
@@ -341,7 +410,9 @@ test("stale reply cleanup keeps the toolbar mounted while body edits refresh it"
   runtime.storageListeners[0]({ [activeKey]: { newValue: editedReply } }, "sync");
   runtime.runTimers();
   assert.notEqual(getToolbar(), toolbar);
-  getToolbar().children[1].listeners.click();
+  toolbar.children[1].listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.value, "draft");
+  getToolbar().children[1].listeners.click({ isTrusted: true });
   assert.equal(runtime.composer.value, "draftEdited");
 });
 
@@ -508,7 +579,9 @@ test("composer replacement mounts new buttons that edit only the replacement dra
   const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
   assert.ok(toolbar);
   assert.notEqual(toolbar, firstToolbar);
-  toolbar.children[1].listeners.click();
+  firstToolbar.children[1].listeners.click({ isTrusted: true });
+  assert.equal(nextComposer.value, "draft");
+  toolbar.children[1].listeners.click({ isTrusted: true });
   assert.equal(nextComposer.value, "draftFirst");
   assert.equal(runtime.composer.value, "draft");
   assert.equal(nextComposer.dispatchedEvents.length, 1);
@@ -796,6 +869,63 @@ test("Issue creation follows the focused field and invalidates a result when the
   observer.callback([{ target: second }]);
   runtime.runTimers();
   assert.equal(runtime.root(), null);
+});
+
+test("Comment AI keeps oversized drafts and polish proposals available to copy without applying", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { composer, click, requests, flush, root, find } = runtime;
+  composer.maxLength = 4;
+  runtime.compose("");
+  click("Draft reply");
+  requests[0].respond({ ok: true, body: "Long reply" });
+  await flush();
+  assert.equal(composer.value, "");
+  assert.match(runtime.status(), /too long/);
+  assert.ok(find(root(), "Apply").hidden);
+  click("Copy");
+  await flush();
+  assert.deepEqual(runtime.copies, ["Long reply"]);
+  click("Close");
+
+  runtime.compose("old");
+  click("Polish comment");
+  requests[1].respond({ ok: true, body: "abcd" });
+  await flush();
+  assert.equal(find(root(), "Apply").hidden, false);
+  composer.focus = () => { composer.maxLength = 3; };
+  click("Apply");
+  assert.equal(composer.value, "old");
+  assert.match(runtime.status(), /too long/);
+  assert.equal(composer.dispatchedEvents.length, 0);
+  assert.ok(find(root(), "Apply").hidden);
+});
+
+test("Comment AI keeps late clipboard results from overwriting later actions", async () => {
+  for (const action of ["close", "apply", "edit", "regenerate"]) {
+    const runtime = createCommentAiRuntime();
+    await runtime.flush();
+    runtime.compose("Original");
+    runtime.click("Polish comment");
+    runtime.requests[0].respond({ ok: true, body: "Proposed" });
+    await runtime.flush();
+    const pending = Promise.withResolvers();
+    let writes = 0;
+    runtime.context.navigator.clipboard.writeText = () => { writes++; return pending.promise; };
+    runtime.click("Copy");
+    runtime.click("Copy");
+    assert.equal(writes, 1);
+    if (action === "close") runtime.click("Close");
+    if (action === "apply") runtime.click("Apply");
+    if (action === "edit") runtime.compose("Edited");
+    if (action === "regenerate") runtime.click("Polish comment");
+    const status = runtime.status();
+    if (action === "apply" || action === "regenerate") pending.reject(new Error("denied"));
+    else pending.resolve();
+    await runtime.flush();
+    assert.equal(runtime.status(), status, action);
+    if (action === "edit") assert.equal(runtime.find(runtime.root(), "Copy").disabled, false);
+  }
 });
 
 test("Comment AI previews the polish, protects edits and composition, and cancels on detach", async () => {
