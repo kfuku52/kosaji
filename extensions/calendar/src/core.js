@@ -132,14 +132,21 @@
   }
 
   function selfResponseStatus(event) {
-    const attendees = event && Array.isArray(event.attendees) ? event.attendees : [];
-    const self = attendees.find((attendee) => attendee && attendee.self);
-    if (self && typeof self.responseStatus === "string") {
-      return self.responseStatus;
+    const attendees = Array.isArray(event.attendees) ? event.attendees : [];
+    let response;
+    for (const attendee of attendees) {
+      if (attendee?.self !== true) continue;
+      const status = attendee.responseStatus;
+      if (status === "declined") return status;
+      if ((response && response !== status) || (status !== "accepted" && status !== "tentative")) {
+        response = "needsAction";
+      } else {
+        response = status;
+      }
     }
-    if (event && event.organizer && event.organizer.self) {
-      return "accepted";
-    }
+    if (response) return response;
+    if (event.attendeesOmitted || (event.attendees !== undefined && !Array.isArray(event.attendees))) return "needsAction";
+    if (event.organizer?.self === true) return "accepted";
     return attendees.length ? "needsAction" : "accepted";
   }
 
@@ -201,9 +208,10 @@
     const otherAttendees = hasOtherAttendees(event);
     const flags = [];
 
-    if (responseStatus === "tentative") {
-      flags.push("tentative");
-    } else if (responseStatus === "needsAction") {
+    const tentative = event.status === "tentative" || responseStatus === "tentative";
+    if (responseStatus === "tentative") flags.push("tentative");
+    else if (event.status === "tentative") flags.push("provisional");
+    if (responseStatus === "needsAction") {
       flags.push("needs_action");
     }
 
@@ -219,11 +227,8 @@
 
     const autoOpenEligible = Boolean(
       meeting
-      && responseStatus !== "declined"
-      && (
-        responseStatus === "accepted"
-        || (responseStatus === "tentative" && settings.includeTentative)
-      )
+      && (responseStatus === "accepted" || responseStatus === "tentative")
+      && (!tentative || settings.includeTentative)
     );
 
     return {

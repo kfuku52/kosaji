@@ -380,6 +380,7 @@
     get missing_link() { return rowLabel("flag_missing_link", "Meeting link missing"); },
     get needs_action() { return rowLabel("flag_needs_action", "Response needed"); },
     get overlap() { return rowLabel("flag_overlap", "Overlapping event"); },
+    get provisional() { return rowLabel("flag_provisional", "Event not confirmed"); },
     get tentative() { return rowLabel("flag_tentative", "Tentative"); }
   };
 

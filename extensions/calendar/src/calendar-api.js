@@ -25,6 +25,7 @@
     "start(dateTime,date)",
     "end(dateTime,date)",
     "organizer/self",
+    "attendeesOmitted",
     "attendees(self,responseStatus,resource)",
     "conferenceData/entryPoints(entryPointType,uri)"
   ].join(",");

@@ -263,6 +263,46 @@ test("tentative meetings are visible but do not open unless opted in", () => {
   assert.equal(optedInEvent.autoOpenEligible, true);
 });
 
+test("a provisional event needs the tentative opt-in even when the invitation was accepted", () => {
+  const source = timedEvent({ status: "tentative", location: "https://zoom.us/j/123456789" });
+  const event = Core.normalizeEvent(source);
+  assert.equal(event.responseStatus, "accepted");
+  assert.deepEqual(event.flags, ["provisional"]);
+  assert.equal(event.autoOpenEligible, false);
+  assert.equal(Core.normalizeEvent(source, { includeTentative: true }).autoOpenEligible, true);
+  for (const responseStatus of ["tentative", "needsAction", "declined"]) {
+    const invite = { ...source, attendees: [{ self: true, responseStatus }] };
+    const normalized = Core.normalizeEvent(invite, { includeTentative: true });
+    assert.equal(normalized.autoOpenEligible, responseStatus === "tentative");
+    assert.equal(normalized.flags[0], responseStatus === "tentative" ? "tentative" : "provisional");
+    assert.equal(normalized.flags.length, responseStatus === "needsAction" ? 2 : 1);
+  }
+});
+
+test("omitted, incomplete or conflicting responses cannot grant automatic launch", () => {
+  const self = { self: true, responseStatus: "accepted" };
+  for (const fields of [
+    { attendees: [], attendeesOmitted: true },
+    { attendees: {} },
+    { attendees: [{ self: true }] },
+    { attendees: [self, { ...self, responseStatus: "needsAction" }] },
+    { attendees: [{ ...self, responseStatus: "unknown" }] },
+    { attendees: [{ ...self, self: "false" }], organizer: { self: "false" } }
+  ]) {
+    const event = Core.normalizeEvent(timedEvent({ ...fields, location: "https://zoom.us/j/123456789" }),
+      { includeTentative: true });
+    assert.equal(event.autoOpenEligible, false);
+    assert.deepEqual(event.flags, ["needs_action"]);
+  }
+  const declined = { ...self, responseStatus: "declined" };
+  for (const attendees of [[self, declined], [declined, self]]) {
+    assert.equal(Core.normalizeEvent(timedEvent({ attendees })).responseStatus, "declined");
+  }
+  for (const fields of [{ attendees: [self], attendeesOmitted: true }, { attendees: [] }]) {
+    assert.equal(Core.normalizeEvent(timedEvent(fields)).responseStatus, "accepted");
+  }
+});
+
 test("Today Deck counts schedule time, free blocks, and overlaps", () => {
   const settings = {
     ...Settings.DEFAULT_SETTINGS,

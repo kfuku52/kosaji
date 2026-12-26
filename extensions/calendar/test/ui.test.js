@@ -536,6 +536,22 @@ test("an open popup updates at each meeting end and at local midnight without po
   assert.equal(pending.size, 0);
 });
 
+test("Meeting Guard distinguishes a provisional event from a tentative reply", async () => {
+  const events = ["accepted", "tentative"].map(responseStatus => Core.normalizeEvent({
+    status: "tentative", start: { dateTime: "2026-09-01T10:00:00Z" }, end: { dateTime: "2026-09-01T11:00:00Z" },
+    attendees: [{ self: true, responseStatus }]
+  }));
+  const messages = JSON.parse(read("_locales/ja/messages.json"));
+  const value = dashboard();
+  value.deck.alerts = events;
+  const { nodes } = await pageHarness("popup", () => value, {
+    getUILanguage: () => "ja", getMessage: key => messages[key]?.message
+  });
+  const alerts = nodes.get("guard-list").children;
+  assert.match(alerts[0].children[0].textContent, /予定が未確定です$/u);
+  assert.match(alerts[1].children[0].textContent, /仮承諾です$/u);
+});
+
 test("popup refreshes flag translations and retains fallback and unknown labels", async () => {
   let language = "en";
   let fallback = false;

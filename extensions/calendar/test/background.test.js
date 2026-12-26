@@ -531,6 +531,19 @@ test("alarm conflict detection uses the current Calendar group, including new me
   }
 });
 
+test("an alarm recheck stops if the event became tentative or lost its attendee information", async () => {
+  for (const change of [{ status: "tentative" }, { attendeesOmitted: true }]) {
+    const event = futureEvent();
+    const harness = await createHarness({ listedEvents: [event] });
+    const [alarm] = Object.keys((await harness.getState()).scheduled);
+    harness.setCalendarEvents([{ ...event, ...change }]);
+    await harness.fireAlarm(alarm);
+    assert.deepEqual(harness.getEventCalls, [event.id]);
+    assert.equal(harness.tabs.length, 0);
+    assert.equal((await harness.getState()).events[0].autoOpenEligible, false);
+  }
+});
+
 test("a failed conflict-group recheck never opens an automatic meeting", async () => {
   const event = futureEvent();
   const options = { listedEvents: [event], eventById: { [event.id]: event } };

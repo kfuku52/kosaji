@@ -54,6 +54,7 @@ test("listEvents requests the primary calendar with read-only query parameters",
   assert.equal(url.searchParams.get("fields").includes("attachments"), false);
   assert.equal(url.searchParams.get("fields").includes("htmlLink"), false);
   assert.equal(url.searchParams.get("fields").includes("organizer/self"), true);
+  assert.equal(url.searchParams.get("fields").includes("attendeesOmitted"), true);
   assert.equal(
     url.searchParams.get("fields").includes("attendees(self,responseStatus,resource)"),
     true
@@ -540,6 +541,7 @@ test("getEvent validates and safely encodes Calendar event IDs", async () => {
   assert.match(requestedUrl, /events\/event%2Fone\?/u);
   const fields = new URL(requestedUrl).searchParams.get("fields");
   assert.equal(fields.includes("organizer/self"), true);
+  assert.equal(fields.includes("attendeesOmitted"), true);
   assert.equal(fields.includes("attendees(self,responseStatus,resource)"), true);
 });
 
