@@ -1,8 +1,10 @@
+![Kosaji — A spoonful of productivity](docs/assets/kosaji-header.png)
+
 # Kosaji
 
 [日本語](README.ja.md) · [Privacy](PRIVACY.md) · [Development](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Four independent Chrome extensions. Install only the ones you need.
+Each Kosaji extension for Chrome works on its own. Install only the ones you need.
 
 | Extension | What it does | Setup |
 | --- | --- | --- |

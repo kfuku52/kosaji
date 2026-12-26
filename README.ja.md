@@ -1,15 +1,17 @@
+![Kosaji（小さじ）— A spoonful of productivity](docs/assets/kosaji-header.png)
+
 # Kosaji（小さじ）
 
 [English](README.md) · [プライバシー](PRIVACY.md) · [開発手順](CONTRIBUTING.md) · [脆弱性の報告](SECURITY.md)
 
-Chrome向けの独立した拡張機能を4つ収録しています。使いたいものだけを導入できます。
+KosajiのChrome拡張機能はそれぞれ単独で使えます。使いたいものだけを導入できます。
 
 | 製品 | 主な機能 | 導入するフォルダー |
 | --- | --- | --- |
-| [Kosaji Mail](extensions/gmail/README.md) | Gmailの宛先確認、コピーのルール、返信表示の調整 | `extensions/gmail` |
-| [Kosaji Repo](extensions/github/README.md) | GitHubの会話の展開、定型返信、添付ファイル名の保持 | `extensions/github` |
-| [Kosaji Calendar](extensions/calendar/README.md) | Google カレンダーの予定確認、重複の把握、会議リンクの起動 | `extensions/calendar/dist/extension` |
-| [Kosaji Cite](extensions/docs/README.md) | Google ドキュメントでZoteroの引用と文献一覧を管理 | `extensions/docs/dist/extension` |
+| <img src="extensions/gmail/assets/icon-32.png" width="20" alt=""> [Kosaji Mail](extensions/gmail/README.md) | Gmailの宛先確認、コピーのルール、返信表示の調整 | `extensions/gmail` |
+| <img src="extensions/github/assets/icon-32.png" width="20" alt=""> [Kosaji Repo](extensions/github/README.md) | GitHubの会話の展開、定型返信、添付ファイル名の保持 | `extensions/github` |
+| <img src="extensions/calendar/assets/icon-32.png" width="20" alt=""> [Kosaji Calendar](extensions/calendar/README.md) | Google カレンダーの予定確認、重複の把握、会議リンクの起動 | `extensions/calendar/dist/extension` |
+| <img src="extensions/docs/packages/extension/assets/icon-32.png" width="20" alt=""> [Kosaji Cite](extensions/docs/README.md) | Google ドキュメントでZoteroの引用と文献一覧を管理 | `extensions/docs/dist/extension` |
 
 ## 導入と更新
 
