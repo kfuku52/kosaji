@@ -472,11 +472,39 @@ test("countdown skips unchanged minutes, switches to seconds, and stops on refre
       pending.set(callback, delay - 1000);
     }
     const left = 3600 - second;
-    const expected = left >= 60 ? `in ${Math.floor(left / 60)}m` : left ? `in ${left}s` : "Starting now";
+    const expected = left >= 60 ? `in ${Math.floor(left / 60)}m` : left ? `in ${left}s` : "In progress";
     assert.equal(countdown.textContent, expected);
   }
   assert.equal(ticks, 119);
   assert.equal(pending.size, 0);
+});
+
+test("overnight meetings show the other date and an ongoing status on both sides of midnight", async () => {
+  const start = new Date(2026, 9, 23, 23, 30);
+  const end = new Date(2026, 9, 24, 1, 15);
+  let now = new Date(2026, 9, 23, 23, 45);
+  const clock = { Date: class extends Date { static now() { return now.getTime(); } } };
+  const event = Core.normalizeEvent({
+    id: "night", summary: "Planning", start: { dateTime: start.toISOString() }, end: { dateTime: end.toISOString() },
+    location: "https://zoom.us/j/123456789", attendees: [{ self: true, responseStatus: "tentative" }]
+  });
+  const messages = JSON.parse(read("_locales/ja/messages.json"));
+  const { nodes } = await pageHarness("popup", () => dashboard({ deck: Core.buildTodayDeck([event], now) }), {
+    getUILanguage: () => "ja", getMessage: key => messages[key]?.message
+  }, clock);
+  const timeOptions = { hour: "2-digit", minute: "2-digit" };
+  const short = new Intl.DateTimeFormat(undefined, timeOptions);
+  const dated = new Intl.DateTimeFormat(undefined, { ...timeOptions, month: "numeric", day: "numeric" });
+  assert.equal(nodes.get("next-time").textContent, `${short.format(start)}–${dated.format(end)}`);
+  assert.equal(nodes.get("countdown").textContent, "進行中");
+  now = new Date(2026, 9, 24, 0, 30);
+  await nodes.get("refresh").trigger("click");
+  assert.equal(nodes.get("next-time").textContent, `${dated.format(start)}–${short.format(end)}`);
+  assert.equal(nodes.get("countdown").textContent, "進行中");
+  const row = nodes.get("upcoming-list").children[0];
+  assert.equal(row.children[0].textContent, dated.format(start));
+  assert.ok(row.children.at(-1).ariaLabel.includes(dated.format(start)));
+  assert.ok(nodes.get("guard-list").children[0].children[0].textContent.startsWith(dated.format(start)));
 });
 
 test("an open popup updates at each meeting end and at local midnight without polling", async () => {

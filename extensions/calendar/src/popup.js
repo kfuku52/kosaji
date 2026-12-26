@@ -42,6 +42,8 @@
   let countdownTimer = null;
   let deckTimer = null;
   let timeFormatter = null;
+  let datedTimeFormatter = null;
+  let today = null;
   const formattedTimes = new Map();
   const labels = new Map();
 
@@ -186,6 +188,8 @@
     }
     stopDeckTimer();
     timeFormatter = null;
+    datedTimeFormatter = null;
+    today = new Date(Date.now());
     formattedTimes.clear();
     labels.clear();
     dashboard = value;
@@ -208,7 +212,7 @@
       month: "short",
       day: "numeric",
       weekday: "short"
-    }).format(new Date(Date.now()));
+    }).format(today);
     elements.eventCount.textContent = String(deck.eventCount);
     elements.meetingTime.textContent = duration(deck.totalMinutes);
     elements.freeCount.textContent = String(deck.freeBlocks.length);
@@ -392,7 +396,7 @@
     const delta = Number(startMs) - Date.now();
     if (delta <= 0) {
       countdownTimer = null;
-      elements.countdown.textContent = t("starting_now", "Starting now");
+      elements.countdown.textContent = t("in_progress", "In progress");
       return;
     }
     const minutes = Math.floor(delta / 60_000);
@@ -450,11 +454,13 @@
 
   function formatTime(value) {
     if (formattedTimes.has(value)) return formattedTimes.get(value);
-    timeFormatter ||= new Intl.DateTimeFormat(undefined, {
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-    const result = timeFormatter.format(new Date(value));
+    const date = new Date(value);
+    const options = { hour: "2-digit", minute: "2-digit" };
+    const sameDay = date.toDateString() === today.toDateString();
+    const formatter = sameDay
+      ? (timeFormatter ||= new Intl.DateTimeFormat(undefined, options))
+      : (datedTimeFormatter ||= new Intl.DateTimeFormat(undefined, { ...options, month: "numeric", day: "numeric" }));
+    const result = formatter.format(date);
     formattedTimes.set(value, result);
     return result;
   }

@@ -46,7 +46,7 @@
   "flag_overlap": { "message": "別の予定と重複しています" },
   "flag_provisional": { "message": "予定が未確定です" },
   "flag_tentative": { "message": "仮承諾です" },
-  "starting_now": { "message": "まもなく開始" },
+  "in_progress": { "message": "進行中" },
   "starts_in_hours": { "message": "開始まで$1時間$2分" },
   "starts_in_minutes": { "message": "開始まで$1分" },
   "starts_in_seconds": { "message": "開始まで$1秒" },

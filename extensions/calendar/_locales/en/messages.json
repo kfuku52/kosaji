@@ -46,7 +46,7 @@
   "flag_overlap": { "message": "Overlapping event" },
   "flag_provisional": { "message": "Event not confirmed" },
   "flag_tentative": { "message": "Tentative" },
-  "starting_now": { "message": "Starting now" },
+  "in_progress": { "message": "In progress" },
   "starts_in_hours": { "message": "in $1h $2m" },
   "starts_in_minutes": { "message": "in $1m" },
   "starts_in_seconds": { "message": "in $1s" },
