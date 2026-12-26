@@ -220,7 +220,9 @@
   }
 
   function writeDraft(field, replyText, replace, canReplace = () => true) {
-    const insertedText = String(replyText == null ? "" : replyText);
+    // Match the native field's newline handling before computing the caret and input data.
+    const text = String(replyText ?? "");
+    const insertedText = field.tagName === "INPUT" ? text.replace(/[\r\n]/g, "") : text.replace(/\r\n?/g, "\n");
     if (!insertedText) return false;
     try {
       if (typeof field.focus === "function") field.focus();

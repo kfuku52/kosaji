@@ -172,6 +172,16 @@ test("insertion replaces the selection, preserves surrounding draft text, and em
   assert.equal(events[0].type, "input");
   assert.equal(events[0].bubbles, true);
   assert.equal(events[0].inputType, "insertText");
+
+  field.selectionStart = 7;
+  assert.equal(api.insertQuickReply(field, "a\r\nb\rc"), true);
+  assert.equal(field.value, "before a\nb\nc after");
+  assert.equal(field.selectionStart, 12);
+  assert.equal(field.selectionEnd, 12);
+  assert.equal(events[1].data, "a\nb\nc");
+  assert.equal(api.replaceCommentDraft(field, "a\r\nb"), true);
+  assert.equal(field.value, "a\nb");
+  assert.equal(events[2].data, field.value);
 });
 
 test("title writes use the native text input setter and recheck the draft after focus", () => {
@@ -189,6 +199,10 @@ test("title writes use the native text input setter and recheck the draft after 
   assert.equal(api.replaceIssueTitle(input, "A title", () => true), true);
   assert.equal(input.written, "A title");
   assert.equal(input.selectionStart, 7);
+  assert.equal(api.replaceIssueTitle(input, "An\r\nissue"), true);
+  assert.equal(input.written, "Anissue");
+  assert.equal(input.selectionStart, 7);
+  assert.equal(api.replaceIssueTitle(input, "\r\n"), false);
   assert.equal(api.insertQuickReply(input, "Comment"), false);
   for (const type of ["password", "hidden", "submit"]) {
     input.type = type;
