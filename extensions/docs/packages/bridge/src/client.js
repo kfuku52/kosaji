@@ -16,9 +16,10 @@ export async function bridgeRequest(method, params, options = {}) {
   const socketPath = options.socketPath ?? runtimePaths().socket;
   const capability = options.capability ?? getCapability();
   const mutation = ["insertCitation", "refreshCitations", "insertBibliography"].includes(method);
+  const id = (options.randomUUIDImpl ?? randomUUID)();
+  remainingTime(deadlineAt);
   const socket = (options.connectImpl ?? connect)(socketPath);
   const channel = new LineChannel(socket);
-  const id = (options.randomUUIDImpl ?? randomUUID)();
   return new Promise((resolve, reject) => {
     let settled = false;
     let sent = false;
@@ -37,9 +38,15 @@ export async function bridgeRequest(method, params, options = {}) {
       mutation && sent ? uncertainOutcome() : new KosajiError(code, message),
     );
     const invalidResponse = () => disconnected("INVALID_BRIDGE_RESPONSE", "The local bridge sent an invalid response.");
-    const timeout = setTimeout(() => {
-      disconnected("BRIDGE_TIMEOUT", "The local bridge did not respond.");
-    }, timeoutMs);
+    const expire = () => disconnected("BRIDGE_TIMEOUT", "The local bridge did not respond.");
+    const timeout = setTimeout(expire, Math.max(0, deadlineAt - Date.now()));
+    // A socket callback can run before a due timer in the same event-loop turn.
+    const expired = () => {
+      if (settled) return true;
+      if (Date.now() < deadlineAt) return false;
+      expire();
+      return true;
+    };
     channel.on("error", () => {
       disconnected("BRIDGE_UNAVAILABLE", "The local bridge is unavailable.");
     });
@@ -47,7 +54,7 @@ export async function bridgeRequest(method, params, options = {}) {
       disconnected("BRIDGE_DISCONNECTED", "The local bridge closed before responding.");
     });
     channel.on("message", (message) => {
-      if (settled) return;
+      if (expired()) return;
       if (message?.type === "error") {
         if (sent || !validBridgeError(message.error)) { invalidResponse(); return; }
         rejectOnce(new KosajiError(message.error.code, message.error.message));
@@ -105,6 +112,7 @@ export async function bridgeRequest(method, params, options = {}) {
       }
     });
     socket.on("connect", () => {
+      if (expired()) return;
       try {
         channel.send({
           type: "hello",

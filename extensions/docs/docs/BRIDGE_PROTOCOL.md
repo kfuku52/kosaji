@@ -199,6 +199,11 @@ requests default to five seconds and use a separate bounded queue. The MCP
 server can handle a status call while another call waits for Zotero. Requests that
 are disconnected or expired before their turn never start a write.
 
+Local setup and the connection handshake consume the same deadline. The
+client checks the clock before sending and on receipt, even if the socket
+becomes readable before a due timer runs. A late reply to a submitted
+mutation requires checking the original request key.
+
 For an explicit `documentId`, the bridge compares the returned document hash
 with the requested ID on citation lists, duplicate audits and insertions.
 The final citation list for a Zotero command must match the document opened
