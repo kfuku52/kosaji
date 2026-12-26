@@ -30,7 +30,9 @@ Audit and diagnostic records exclude manuscript prose, rendered citations, title
 
 ## Data flows and disclosure
 
-Google Docs API, Google Drive metadata API and Google Picker requests go directly to Google under the user's authorization. The extension opens a static Picker page on an HTTPS origin selected at build time. The OAuth token, callback value, and random request state stay in the URL fragment, are not included in the page request, and are removed before Picker loads. The page has no analytics, telemetry, storage, or Kosaji data endpoint and returns only the selected document IDs directly to the extension.
+Google Docs API, Google Drive metadata API and Google Picker requests go directly to Google under the user's authorization. For Docs and Drive API requests, the extension bypasses the browser's HTTP cache and refuses redirects.
+
+The extension opens a static Picker page on an HTTPS origin selected at build time. The OAuth token, callback value, and random request state stay in the URL fragment, are not included in the page request, and are removed before Picker loads. The page has no analytics, telemetry, storage, or Kosaji data endpoint and returns only the selected document IDs directly to the extension.
 
 Zotero requests go directly to Zotero Desktop on the same computer. The companion refuses HTTP redirects for item lookups and citing commands. Extension-to-companion traffic stays on the local computer through Chrome Native Messaging and a user-private local socket.
 

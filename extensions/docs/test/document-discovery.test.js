@@ -74,6 +74,10 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.deepEqual(created, []);
     assert.deepEqual(focused, []);
     assert.deepEqual(calls.map(c => c.url.searchParams.get("fields")), ["documentId", "documentId"]);
+    for (const { init } of calls) {
+      assert.equal(init.cache, "no-store");
+      assert.equal(init.redirect, "error");
+    }
     selected = [second, first];
     assert.equal((await picker()).ok, true);
     assert.deepEqual(focused, [{ tabId: 9, options: { active: true } }]);
@@ -413,6 +417,8 @@ test("authorized document discovery and multi-selection preserve exact targets a
       { documentId: closed, title: "Fixture Read Only", canEdit: false, open: false, active: false },
     ], incompleteSearch: false, nextPageToken: "opaque+/=&token" });
     const driveCall = calls.at(-1);
+    assert.equal(driveCall.init.cache, "no-store");
+    assert.equal(driveCall.init.redirect, "error");
     assert.equal(driveCall.url.pathname, "/drive/v3/files");
     assert.equal(driveCall.url.searchParams.get("q"), "mimeType = 'application/vnd.google-apps.document' and trashed = false");
     assert.equal(driveCall.url.searchParams.get("pageSize"), "100");
@@ -619,6 +625,8 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.deepEqual(await Promise.all(actions), [{ ok: true }, { ok: true }]);
     assert.equal(calls.length, start + 1);
     assert.equal(calls.at(-1).init.method, "POST");
+    assert.equal(calls.at(-1).init.redirect, "error");
+    assert.equal(calls.at(-1).init.cache, "no-store");
     assert.equal(created.length, opened + 1);
     assert.deepEqual(created.at(-1), { url: `https://docs.google.com/document/d/${closed}/edit` });
 

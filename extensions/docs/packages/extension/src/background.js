@@ -792,6 +792,8 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
   try {
     response = await fetch(url, {
       ...requestInit,
+      cache: "no-store",
+      redirect: "error",
       signal: signal ? AbortSignal.any([timeout.signal, signal]) : timeout.signal,
       headers: {
         Authorization: `Bearer ${token}`,
