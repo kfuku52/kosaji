@@ -32,6 +32,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
       focus() { this.focused = true; focused = this; },
+      blur() { if (focused === this) focused = undefined; },
       click() {
         assert.equal(this.tag, "a");
         downloads.push({ href: this.href, name: this.download });
@@ -79,7 +80,8 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   if (read(`src/${page}.html`).includes('src="request.js"')) vm.runInContext(read("src/request.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { nodes, requests, storageChanged, downloads, runtime: context.chrome.runtime, get optionsOpened() { return optionsOpened; } };
+  return { nodes, requests, storageChanged, downloads, runtime: context.chrome.runtime,
+    get activeElement() { return focused; }, get optionsOpened() { return optionsOpened; } };
 }
 
 function dashboard(overrides = {}) {
@@ -482,6 +484,34 @@ test("a failed chooser reload clears previous actions and retries only the same 
   assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
 });
 
+test("chooser keyboard retries keep the same meeting or focus a safe review target", async () => {
+  const records = ["a", "b"].map(key => ({ key, title: key, start: "2026-01-02T12:00:00Z" }));
+  const pendingChoice = { id: "group", records };
+  let finish;
+  const page = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
+    ? { ok: true, pendingChoice }
+    : new Promise(resolve => { finish = resolve; }));
+  const list = page.nodes.get("choice-list");
+  const button = list.children[1].children.at(-1);
+  const retry = page.nodes.get("retry-load");
+  assert.equal(page.activeElement, undefined);
+  for (const outcome of ["failed", "moved", "changed"]) {
+    button.focus();
+    await list.trigger("click", { closest: () => button });
+    button.blur();
+    if (outcome === "moved") list.focus();
+    finish({ ok: false, code: outcome === "changed" ? "CHOICE_CHANGED" : "ERROR", message: "Failed" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(page.activeElement, { failed: button, moved: list, changed: retry }[outcome], outcome);
+  }
+  await retry.trigger("click");
+  assert.equal(page.activeElement, list);
+  assert.equal(page.requests.at(-1).type, "kosaji.getPendingChoice");
+  list.children[0].children.at(-1).focus();
+  page.storageChanged({ kosajiCalendarState: { newValue: { connected: false } } }, "local");
+  assert.equal(page.activeElement, retry);
+});
+
 test("a group change during Join offers review without repeating the open action", async () => {
   const records = [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }];
   const { nodes, requests } = await pageHarness("chooser", request => {
@@ -531,10 +561,12 @@ test("a changed meeting list is reloaded for review without retrying Skip all", 
     return { ok: true, pendingChoice: { id: "group", records } };
   });
   const skip = nodes.get("skip-all");
+  skip.focus();
   await skip.trigger("click");
   assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
   assert.equal(requests.at(-1).choiceId, "group");
   assert.equal(skips, 1);
+  assert.equal(nodes.get("choice-list").focused, true);
   assert.equal(nodes.get("error").textContent, "Review the list");
   const displayed = nodes.get("choice-list").children.map(row => row.children.at(-1).dataset.choiceKey);
   assert.deepEqual(displayed, ["b", "c"]);

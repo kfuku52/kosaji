@@ -12,6 +12,7 @@
     weekday: "short", hour: "2-digit", minute: "2-digit"
   });
   let busy = false;
+  let restoreAfterRequest;
   let accessVersion = 0;
   let refreshNeeded = false;
   let pendingUpdate;
@@ -37,6 +38,7 @@
   document.addEventListener?.("visibilitychange", expireChoice);
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.kosajiCalendarState) return;
+    const restore = !busy && captureFocus();
     const state = changes.kosajiCalendarState.newValue;
     const access = KosajiCalendarSettings.accountAccess(state);
     if (!access.connected) {
@@ -51,6 +53,7 @@
     } else {
       reconcileChoice(state);
     }
+    if (restore) restore();
   });
   load();
 
@@ -171,10 +174,12 @@
 
   function expireChoice() {
     if (expiresAtMs === undefined || Date.now() < expiresAtMs) return false;
+    const restore = !busy && captureFocus();
     accessVersion++;
     pendingUpdate = null;
     render(null);
     error.hidden = true;
+    if (restore) restore();
     return true;
   }
 
@@ -284,9 +289,25 @@
     showError(caught.message);
   }
 
+  function captureFocus() {
+    const control = document.activeElement;
+    if (control !== retryLoad && control !== skipAll && control !== choiceList && !displayed.has(control)) return;
+    const originalList = displayed;
+    return () => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== control) return;
+      // A second Enter must never act on a different set of meetings.
+      if (!retryLoad.hidden) retryLoad.focus();
+      else if (!empty.hidden) empty.focus();
+      else if (originalList !== displayed) choiceList.focus();
+      else if (active !== control) control.focus();
+    };
+  }
+
   function setBusy(value) {
     busy = value;
     if (value) {
+      restoreAfterRequest = captureFocus();
       error.hidden = true;
       error.textContent = "";
     }
@@ -297,6 +318,10 @@
       const state = pendingUpdate;
       pendingUpdate = null;
       reconcileChoice(state);
+    }
+    if (!value) {
+      restoreAfterRequest?.();
+      restoreAfterRequest = null;
     }
   }
 
