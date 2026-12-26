@@ -311,6 +311,21 @@ test("legacy timed receipts match equivalent RFC3339 instants while retaining ti
   }
   assert.deepEqual(receipt, original);
 });
+test("reply headers on the first line or after CRLF cannot supply dates or links for registration", async t => {
+  for (const header of ["On Monday, Sam wrote:", "   On Monday, Sam wrote:", "前のメールで山田さんは書きました：",
+    "From: Sam <sender@example.test>\r\nSent: Last week", "From: Sam\n  Sent: Last week"]) {
+    for (const prefix of ["", "Thank you!\r\n"]) {
+      const active = p.activeText(prefix + header + "\r\n" + body);
+      assert.equal(active, prefix.trim(), header);
+    }
+  }
+  assert.equal(p.activeText("Keep this\r\n＞ Old date\r\n  > old meeting\r\nKeep that"), "Keep this\nKeep that");
+  const f = fixture(t);
+  f.setBody("On Monday, Sam wrote:\r\n" + body);
+  assert.equal((await f.engine().run()).error, "invalid_plan");
+  assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+});
+
 test("long quoted multipart threads retain all originals and full fingerprints without repeating quotes in AI input", async () => {
   const { Mailbox } = require("../prototype/ai-reply/calendar/gmail.cjs"), quote = "Superseded quoted date 2025-09-18. ".repeat(600);
   const originals = Array.from({ length: 25 }, (_, i) => `Original ${i}: confirmed update 2026-11-05. https://join.example.test/${i}`);

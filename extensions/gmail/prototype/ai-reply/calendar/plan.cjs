@@ -12,7 +12,17 @@ function instant(value) {
   date(value.slice(0, 10)); assert(Number(value.slice(11, 13)) < 24 && Number(value.slice(14, 16)) < 60 && Number(value.slice(17, 19)) < 60); return new Date(value).toISOString();
 }
 function text(value, max) { assert(typeof value === "string" && value.length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f<>]|https?:\/\//i.test(value)); return value.trim(); }
-function activeText(body) { return body.split(/\n(?:On .{1,300}wrote:|[-_]{5,}|.{0,150}(?:書きました|さんは書きました)[：:]|From: .{1,200}\nSent:)/i)[0].split("\n").filter(line => !/^\s*>/.test(line)).join("\n"); }
+function activeText(body) {
+  const lines = body.split(/\r\n?|\n/), active = [];
+  for (const [index, line] of lines.entries()) {
+    const text = line.trimStart();
+    if (/^(?:On .{1,300}wrote:|.{0,150}書きました[：:]|-----Original Message-----)/i.test(text)
+      || (/^From: .{1,200}$/i.test(text) && /^\s*Sent:/i.test(lines[index + 1]))
+      || (index > 0 && /^[-_]{5,}/.test(text))) break;
+    if (!/^[>＞]/.test(text)) active.push(line);
+  }
+  return active.join("\n");
+}
 function decodeEntities(value) { return value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/gi, s => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" })[s.toLowerCase()] || String.fromCodePoint(Math.min(0x10ffff, parseInt(s.slice(s[2].toLowerCase() === "x" ? 3 : 2, -1), s[2].toLowerCase() === "x" ? 16 : 10)))); }
 function htmlText(html) { return decodeEntities(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "").replace(/<(?:br|\/p|\/div|\/tr|\/blockquote)\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, " ")).replace(/[ \t]+/g, " "); }
 function urls(value) {
