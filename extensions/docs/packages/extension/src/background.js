@@ -665,15 +665,17 @@ function pinnedDocumentContext(expected, options = { deadlineAt: Date.now() + DO
 }
 
 function activeDocumentContext(options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS }) {
-  return withinDeadline(readActiveDocumentContext, options);
+  return withinDeadline(() => readActiveDocumentContext(options), options);
 }
 
-async function readActiveDocumentContext() {
+async function readActiveDocumentContext({ deadlineAt, signal }) {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  remainingTime(deadlineAt, signal);
   if (!Number.isInteger(tab?.id)) {
     throw codedError("NO_ACTIVE_DOCUMENT", "Open an editable Google Docs document first.");
   }
   const context = await readTabDocumentContext(tab.id);
+  remainingTime(deadlineAt, signal);
   if (!context) throw codedError("NO_ACTIVE_DOCUMENT", "Open an editable Google Docs document first.");
   return context;
 }
@@ -700,9 +702,10 @@ async function confirmActiveDocument(expected, options) {
 async function authorizeGoogle() {
   const context = await activeDocumentContext();
   const token = await googleToken(true);
-  await confirmActiveDocument(context);
-  await verifyDocumentAccess(context.documentId, token);
-  await confirmActiveDocument(context);
+  const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
+  await confirmActiveDocument(context, options);
+  await verifyDocumentAccess(context.documentId, token, options);
+  await confirmActiveDocument(context, options);
 }
 
 async function createKosajiDocument() {
@@ -775,11 +778,11 @@ function getDocument(documentId, token, options) {
 }
 
 async function verifyDocumentAccess(documentId, token, options) {
-  const document = await docsRequest(
+  const document = await withinDeadline(() => docsRequest(
     `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}?fields=documentId`,
     token,
     options,
-  );
+  ), options);
   if (document?.documentId !== documentId) {
     throw codedError("DOCUMENT_MISMATCH", "Google Docs did not confirm the requested document.");
   }
@@ -996,7 +999,7 @@ async function popupStatus() {
     const token = await withinDeadline(() => googleToken(false), options);
     googleAuthorized = true;
     if (context) {
-      await withinDeadline(() => verifyDocumentAccess(context.documentId, token, options), options);
+      await verifyDocumentAccess(context.documentId, token, options);
       documentAuthorized = true;
     }
   } catch (error) {
@@ -1012,6 +1015,7 @@ async function popupStatus() {
   const ready = bridgeHandshake?.promise;
   if (ready) await withinDeadline(() => ready, options);
   if (context) await confirmActiveDocument(context, options);
+  remainingTime(options.deadlineAt);
   return {
     connected: Boolean(nativePort && !bridgeHandshake),
     bridgeVersionCompatible: compatibleBridgePeer(bridgeInfo),
@@ -1062,7 +1066,7 @@ async function openPicker() {
   const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
   const token = await withinDeadline(() => googleToken(false), options);
   for (const documentId of documentIds) {
-    await withinDeadline(() => verifyDocumentAccess(documentId, token, options), options);
+    await verifyDocumentAccess(documentId, token, options);
   }
   // Verify the entire selection before opening tabs. Later selections add grants;
   // they do not replace grants for documents selected in earlier Picker sessions.

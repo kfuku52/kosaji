@@ -232,6 +232,65 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
   });
 
+  await t.test("access checks share a post-consent deadline even when a Docs response stalls", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const { getAuthToken } = chrome.identity;
+    const { query } = chrome.tabs;
+    const pending = Promise.withResolvers();
+    const reading = Promise.withResolvers();
+    let queries = 0;
+    chrome.identity.getAuthToken = options => {
+      t.mock.timers.tick(45_000); // The user may need time to grant consent.
+      return getAuthToken(options);
+    };
+    chrome.tabs.query = filter => {
+      if (++queries === 2) t.mock.timers.tick(8_000);
+      return query(filter);
+    };
+    fetchOverride = () => { reading.resolve(); return pending.promise; };
+    const action = message("kosaji.authorizeGoogle");
+    try {
+      await reading.promise;
+      t.mock.timers.tick(12_000);
+      const result = await Promise.race([action, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(result?.code, "REQUEST_EXPIRED");
+    } finally {
+      fetchOverride = undefined;
+      chrome.identity.getAuthToken = getAuthToken;
+      pending.resolve(Response.json({ documentId: first }));
+      await action;
+      chrome.tabs.query = query;
+    }
+    assert.equal(queries, 2);
+    assert.equal((await message("kosaji.authorizeGoogle")).ok, true);
+  });
+
+  await t.test("tab responses after sleep cannot start consent or confirm expired document access", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { query, sendMessage } = chrome.tabs;
+    let reads = 0;
+    const before = tokenCalls.length;
+    try {
+      chrome.tabs.query = filter => { t.mock.timers.tick(20_001); return query(filter); };
+      chrome.tabs.sendMessage = (...args) => { reads++; return sendMessage(...args); };
+      assert.equal((await message("kosaji.authorizeGoogle")).code, "REQUEST_EXPIRED");
+      assert.equal(reads, 0);
+      assert.equal(tokenCalls.length, before);
+      chrome.tabs.query = query;
+      for (const type of ["kosaji.popupStatus", "kosaji.authorizeGoogle"]) {
+        reads = 0;
+        chrome.tabs.sendMessage = (...args) => {
+          if (++reads === (type === "kosaji.popupStatus" ? 2 : 3)) t.mock.timers.tick(20_001);
+          return sendMessage(...args);
+        };
+        const result = await message(type);
+        assert.equal(result.errorCode ?? result.code, "REQUEST_EXPIRED");
+      }
+    } finally {
+      Object.assign(chrome.tabs, { query, sendMessage });
+    }
+  });
+
   await t.test("passive setup checks share one deadline and ignore late identity results", async t => {
     t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
     const { getAuthToken } = chrome.identity;
@@ -258,6 +317,20 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
     assert.equal(calls.length, before);
     assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
+  });
+
+  await t.test("a late identity result on the setup tab cannot publish a stale report after sleep", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { getAuthToken } = chrome.identity;
+    activeId = 99;
+    chrome.identity.getAuthToken = options => { t.mock.timers.tick(21_000); return getAuthToken(options); };
+    try {
+      assert.equal((await message("kosaji.popupStatus")).errorCode, "REQUEST_EXPIRED");
+      assert.equal((await message("kosaji.diagnostics")).ok, false);
+    } finally {
+      chrome.identity.getAuthToken = getAuthToken;
+      activeId = 7;
+    }
   });
 
   await t.test("failed tab discovery cannot produce a misleading setup or diagnostics report", async () => {
