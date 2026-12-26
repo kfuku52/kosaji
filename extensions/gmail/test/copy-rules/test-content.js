@@ -1863,8 +1863,29 @@ async function runAsyncTests() {
     let prevented = false;
     const shortcut = change === "shortcut" || change === "subject" || change === "hidden";
     const event = { target: shortcut ? body : send, key: "Enter", ctrlKey: true, preventDefault() { prevented = true; } };
+    const repeatShortcut = (target, modifiers) => {
+      const calls = [];
+      sendGuardListeners[1].listener({
+        target, key: "Enter", repeat: true, ...modifiers,
+        preventDefault() { calls.push("prevented"); },
+        stopImmediatePropagation() { calls.push("stopped"); }
+      });
+      return calls;
+    };
+    if (change === "shortcut") {
+      assert.deepEqual(repeatShortcut(body, { ctrlKey: true, isComposing: true }), []);
+      assert.deepEqual(repeatShortcut(body, { metaKey: true, shiftKey: true }), []);
+      assert.deepEqual(repeatShortcut(body, { metaKey: true }), ["prevented", "stopped"]);
+      assert.equal(input.value, undefined, "a repeat alone must not start recipient insertion");
+    }
     sendGuardListeners[shortcut ? 1 : 0].listener(event);
     assert.equal(prevented, true, change);
+    if (change === "shortcut") {
+      assert.deepEqual(repeatShortcut(input, { ctrlKey: true }), ["prevented", "stopped"]);
+      prevented = false;
+      sendGuardListeners[0].listener({ ...event, target: send });
+      assert.equal(prevented, true, "a click cannot bypass a pending shortcut check");
+    }
     if (change === "before-input") currentAccount = "replacement@example.com";
     if (change === "moved-input") row.children = [];
     await new Promise(resolve => setImmediate(resolve));
@@ -1873,6 +1894,24 @@ async function runAsyncTests() {
     const expected = change === "none" || change === "shortcut";
     assert.equal(send.clickCount || 0, expected ? 1 : 0, change);
     assert.match(statusNode.textContent, expected ? /verified CC\/BCC/ : /blocked send/i, change);
+    if (change === "shortcut") {
+      assert.deepEqual(repeatShortcut(body, { ctrlKey: true }), ["prevented", "stopped"]);
+      assert.equal(send.clickCount, 1, "holding Enter must not cause a second send after verification");
+      prevented = false;
+      sendGuardListeners[1].listener(event);
+      assert.equal(prevented, false, "a fresh key press is allowed after verification");
+      const scoped = { mode: "bcc", recipient: "copy@example.com", accountEmail: "other@example.com" };
+      const setRules = rules => settingsChangeListener({ [settingsKey]: { newValue: {
+        enabled: true, guardBeforeSend: true, rules
+      } } }, "sync");
+      setRules([scoped]);
+      assert.deepEqual(repeatShortcut(body, { metaKey: true }), [], "another account's rule is inactive");
+      currentAccount = "";
+      assert.deepEqual(repeatShortcut(body, { metaKey: true }), ["prevented", "stopped"]);
+      sendGuardListeners[1].listener(event);
+      assert.equal(prevented, true, "an unidentified account still requires review");
+      setRules([{ mode: "bcc", recipient: "copy@example.com" }]);
+    }
   }
 
   const loadedSettings = await content.loadContentSettingsFrom({

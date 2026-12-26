@@ -923,6 +923,36 @@
     return matches;
   }
 
+  function needsSendVerification(event, root, repeat = false) {
+    if (!root || !isComposeLike(root)) return false;
+    refreshAccountContext();
+    const checking = guardedComposeRoots.has(composeStateKey(root));
+    const unknownAccount = shouldBlockSendForUnknownAccount();
+    const rules = activeRules();
+    // Gmail may receive later keydowns in the recipient input as focus moves.
+    // Only the original press may start a check or reach Gmail's send handler.
+    if (repeat) {
+      if (checking || unknownAccount || rules.length) blockSendEvent(event);
+      return false;
+    }
+    if (unknownAccount) {
+      blockSendEvent(event);
+      showUnknownAccountSendBlockedStatus();
+      return false;
+    }
+    if (checking) {
+      blockSendEvent(event);
+      showStatus(t(
+        "copy_rules_still_checking_before_send",
+        "Copy Rules is still checking CC/BCC before sending..."
+      ));
+      return false;
+    }
+    if (!missingRules(root, rules).length) return false;
+    blockSendEvent(event);
+    return true;
+  }
+
   function handleSendClick(event) {
     if (!settings.enabled || !settings.guardBeforeSend) {
       return;
@@ -943,31 +973,7 @@
     }
 
     const root = resolveComposeRootForSendControl(sendControl, document);
-    if (!root || !isComposeLike(root)) {
-      return;
-    }
-
-    refreshAccountContext();
-    if (shouldBlockSendForUnknownAccount()) {
-      blockSendEvent(event);
-      showUnknownAccountSendBlockedStatus();
-      return;
-    }
-
-    if (guardedComposeRoots.has(composeStateKey(root))) {
-      blockSendEvent(event);
-      showStatus(t(
-        "copy_rules_still_checking_before_send",
-        "Copy Rules is still checking CC/BCC before sending..."
-      ));
-      return;
-    }
-
-    if (!missingRules(root, activeRules()).length) {
-      return;
-    }
-
-    blockSendEvent(event);
+    if (!needsSendVerification(event, root)) return;
 
     const command = sendControlKind(sendControl);
     guardAndReplaySend(root, () => {
@@ -989,36 +995,12 @@
       return;
     }
 
-    if (!isKeyboardSendEvent(event)) {
+    if (!isKeyboardSendEvent(event, { includeRepeat: true })) {
       return;
     }
 
     const root = nearestComposeRoot(event.target);
-    if (!root || !isComposeLike(root)) {
-      return;
-    }
-
-    refreshAccountContext();
-    if (shouldBlockSendForUnknownAccount()) {
-      blockSendEvent(event);
-      showUnknownAccountSendBlockedStatus();
-      return;
-    }
-
-    if (guardedComposeRoots.has(composeStateKey(root))) {
-      blockSendEvent(event);
-      showStatus(t(
-        "copy_rules_still_checking_before_send",
-        "Copy Rules is still checking CC/BCC before sending..."
-      ));
-      return;
-    }
-
-    if (!missingRules(root, activeRules()).length) {
-      return;
-    }
-
-    blockSendEvent(event);
+    if (!needsSendVerification(event, root, event.repeat)) return;
 
     guardAndReplaySend(root, () => {
       const sendControl = findSendControl(root);
@@ -1083,14 +1065,14 @@
     }
   }
 
-  function isKeyboardSendEvent(event) {
+  function isKeyboardSendEvent(event, { includeRepeat = false } = {}) {
     return Boolean(isEventLike(event) &&
       event.key === "Enter" &&
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       !event.shiftKey &&
       !event.isComposing &&
-      !event.repeat &&
+      (includeRepeat || !event.repeat) &&
       !event.defaultPrevented);
   }
 

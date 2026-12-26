@@ -156,9 +156,20 @@ async function main() {
       quote.firstChild.addEventListener('click', () => { window.quotedSend = true; });
       body.append(quote);
       draft.querySelector('div[name=bcc]').innerHTML = '<input name="bcc">';
+      window.repeatedShortcuts = 0;
+      document.addEventListener('keydown', event => {
+        if (event.repeat && event.key === 'Enter') window.repeatedShortcuts++;
+      });
+      window.repeatShortcut = (target, modifiers) => target.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', ...modifiers, repeat: true, bubbles: true, cancelable: true
+      }));
       body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+      repeatShortcut(draft.querySelector('input[name=bcc]'), { ctrlKey: true });
     })()`);
     await waitFor(() => gmail.evaluate("window.sent.first === 3"), "verified shortcut chooses the actual compose toolbar");
+    assert.equal(await gmail.evaluate("repeatShortcut(document.querySelector('#first [contenteditable]'), { metaKey: true })"),
+      false, "holding the shortcut after confirmation must not send again");
+    assert.equal(await gmail.evaluate("window.repeatedShortcuts"), 0, "Gmail must never handle repeats during verification");
     assert.equal(await gmail.evaluate("!!window.quotedSend"), false, "a quoted Send control must never be activated");
     const diagnostics = await otherOptions.evaluate("KosajiDiagnostics.collectReport({chromeApi:chrome,guardApi:Kosaji,copyRulesApi:KosajiCopyRules})");
     assert.match(diagnostics, /Responsive Gmail tabs: 1/);
