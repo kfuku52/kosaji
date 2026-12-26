@@ -25,7 +25,8 @@ const HISTORY_LIMIT = 100;
 const DIAGNOSTIC_CODES = new Set([
   "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_INVALID_RESPONSE",
   "CALENDAR_PAGINATION_FAILED", "CALENDAR_REQUEST_FAILED", "CALENDAR_REQUEST_TIMEOUT", "EVENT_ID_REQUIRED",
-  "CHROME_RESPONSE_TIMEOUT", "EVENT_NOT_FOUND", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
+  "CHROME_RESPONSE_TIMEOUT", "EVENT_NOT_FOUND", "JOIN_UNCONFIRMED", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED",
+  "TAB_OPEN_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
 ]);
 const DIAGNOSTIC_OUTCOMES = {
   alarm: new Set(["failed", "cleanup_failed", "restore_failed"]),
@@ -1063,6 +1064,17 @@ function checkLaunchDeadline(deadline) {
   }
 }
 
+async function openActiveTab(url) {
+  try {
+    const tab = await waitForChrome(chrome.tabs.create({ url, active: true }));
+    return Number.isSafeInteger(tab?.id) && tab.id >= 0 ? tab : null;
+  } catch (error) {
+    if (error?.code === "CHROME_RESPONSE_TIMEOUT") return null;
+    // Browser errors can contain a private meeting URL.
+    throw CalendarApi.codedError("TAB_OPEN_FAILED", message("tab_open_failed", "Chrome could not open a new tab. Try again."));
+  }
+}
+
 async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings, choice, launchDeadlineMs } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
@@ -1104,14 +1116,13 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     });
     return;
   }
+  let tab;
   try {
     checkLaunchConnection();
     checkLaunchDeadline(launchDeadlineMs);
     if (choice && pendingChoiceIsExpired(choice, Date.now())) throw choiceNotFound();
     if (manual && Date.now() >= record.endMs) throw meetingChangedError();
-    const tab = await chrome.tabs.create({ url, active: true });
-    onCommitted();
-    if (manual) recentManualLaunches.set(record.key, { at: Date.now(), tabId: tab.id });
+    tab = await openActiveTab(url);
   } catch (error) {
     delete state.launchClaims[record.key];
     // The manual caller restores the choice and sibling alarms together with
@@ -1119,6 +1130,15 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     if (!manual) await saveState(state);
     throw error;
   }
+  // A lost acknowledgement can follow a successful launch. Keep the saved
+  // claim and sibling suppression so an alarm or restart cannot repeat it.
+  onCommitted();
+  if (!tab) {
+    if (manual) await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
+    throw CalendarApi.codedError(choice ? "CHOICE_UNCONFIRMED" : "JOIN_UNCONFIRMED",
+      message("join_unconfirmed", "Could not confirm that the meeting opened. Check your tabs before trying again."));
+  }
+  if (manual) recentManualLaunches.set(record.key, { at: Date.now(), tabId: tab.id });
   await finishRecord(state, record, source, true, {
     timingDeltaSeconds: Math.round((Date.now() - record.startMs) / 1000)
   });

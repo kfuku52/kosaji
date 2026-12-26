@@ -1850,6 +1850,58 @@ test("a durable launch claim is saved before the Zoom tab opens", async () => {
   assert.equal(state.openedKeys.includes(key), true);
 });
 
+test("missing meeting tab acknowledgements retain claims and never repeat a launch after restart", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const source of ["popup", "chooser", "alarm"]) {
+    for (const reply of [undefined, { id: -1 }, { id: "private" }, "timeout"]) {
+      const event = futureEvent(), second = { ...event, id: "second" };
+      const options = {
+        listedEvents: source === "chooser" ? [event, second] : [event],
+        eventById: { [event.id]: event, second }
+      };
+      const h = await createHarness(options);
+      const [record, sibling] = Object.values((await h.getState()).scheduled);
+      if (sibling) await h.fireAlarm(record.alarmName);
+      const started = deferred(), late = deferred();
+      const { create } = h.chrome.tabs;
+      h.chrome.tabs.create = async details => {
+        await create(details);
+        started.resolve();
+        return reply === "timeout" ? late.promise : reply;
+      };
+      const result = source === "alarm" ? h.fireAlarm(record.alarmName)
+        : source === "chooser" ? h.send({ type: "kosaji.openChoice", key: record.key, choiceId: String(record.startMs) })
+        : h.send({ type: "kosaji.openNow", eventId: event.id, startMs: record.startMs });
+      await started.promise;
+      const settings = h.send({ type: "kosaji.getSettings" });
+      if (reply === "timeout") t.mock.timers.tick(8_000);
+      const response = await Promise.race([settings, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(response?.ok, true);
+      const outcome = await result;
+      if (source !== "alarm") {
+        assert.equal(outcome.code, sibling ? "CHOICE_UNCONFIRMED" : "JOIN_UNCONFIRMED");
+        assert.match(outcome.message, /check your tabs/i);
+        assert.doesNotMatch(outcome.message, /private|zoom\.us/i);
+      }
+      assert.ok(response.state.launchClaims[record.key]);
+      assert.equal(response.state.pendingChoice, null);
+      assert.equal(h.notifications.size, 0);
+      if (sibling) assert.ok(response.state.skippedKeys.includes(sibling.key));
+      late.resolve({ id: 7 });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(h.tabs.length, 1);
+      if (source === "alarm") {
+        const { report } = await h.send({ type: "kosaji.exportDiagnostics" });
+        assert.equal(report.diagnostics.at(-1).code, "JOIN_UNCONFIRMED");
+      }
+      const restarted = await createHarness({ ...options, localState: await h.getState() });
+      await restarted.fireAlarm(record.alarmName);
+      assert.equal(restarted.tabs.length, 0);
+      assert.equal(Object.keys((await restarted.getState()).scheduled).length, 0);
+    }
+  }
+});
+
 test("a failed tab creation rolls back its durable launch claim", async () => {
   const listed = futureEvent();
   const harness = await createHarness({
@@ -1865,6 +1917,8 @@ test("a failed tab creation rolls back its durable launch claim", async () => {
   });
 
   assert.equal(response.ok, false);
+  assert.equal(response.code, "TAB_OPEN_FAILED");
+  assert.doesNotMatch(response.message, /Tab creation failed|zoom\.us/);
   assert.equal(harness.tabs.length, 0);
   const state = await harness.getState();
   assert.equal(Object.keys(state.launchClaims).length, 0);

@@ -42,6 +42,8 @@ The meeting chooser expires two hours after the prompt or the meeting start, whi
 
 If the chooser loses a reply, **Retry** reloads the same group without repeating **Open this meeting** or **Skip all**. Check your tabs before trying to open a meeting again. Kosaji stops a manual launch if it has not asked Chrome to open the tab within a minute.
 
+If Chrome does not confirm whether it opened a meeting tab, Kosaji suppresses automatic retries for that meeting and other meetings starting at the same time. Check your open tabs before joining manually from the popup.
+
 An open settings page follows connection changes and updates saved values from other tabs or devices. If you are editing a field, Kosaji keeps the form as you left it and shows a notice.
 
 Saving settings updates only the fields you edited. Kosaji keeps your edits on screen and stops the save if another tab or device changed the same field or the combined changes would invalidate the working hours or launch timing. Copy any values you want to keep before choosing **Discard edits and reload**.
