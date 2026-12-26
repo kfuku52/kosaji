@@ -271,6 +271,21 @@ async function main() {
       }
     }
     await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "manifest content-script toolbar");
+    await issue.evaluate(`
+      const editor = document.querySelector("textarea");
+      editor.removeAttribute("name");
+      editor.removeAttribute("id");
+      document.querySelector("form").removeAttribute("class");
+    `);
+    const bothEditors = "['kosaji-quick-replies', 'kosaji-comment-ai'].filter(id => document.getElementById(id)).length";
+    await waitFor(() => issue.evaluate(bothEditors + " === 0"), "retire actions after the last field marker disappears");
+    await issue.evaluate("document.querySelector('textarea').id = 'new_comment_field'");
+    await waitFor(() => issue.evaluate(bothEditors + " === 2"), "restore both toolbars after an ID-only change");
+    await issue.evaluate("document.querySelector('textarea').removeAttribute('id')");
+    await waitFor(() => issue.evaluate(bothEditors + " === 0"), "retire both toolbars after an ID-only change");
+    await issue.evaluate("document.querySelector('form').className = 'js-new-comment-form'; document.querySelector('textarea').name = 'comment[body]'");
+    await waitFor(() => issue.evaluate(bothEditors + " === 2"), "restore original composer");
+    await issue.evaluate("document.querySelector('textarea').id = 'new_comment_field'");
     await issue.evaluate("document.querySelector('form').action = '/kosaji-synthetic/review/issues/2/comments'");
     await waitFor(() => issue.evaluate("!document.getElementById('kosaji-quick-replies')"), "outgoing comment form retired");
     await issue.evaluate("document.querySelector('form').action = '/kosaji-synthetic/review/issues/1/comments'");

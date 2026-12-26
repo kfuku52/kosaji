@@ -375,12 +375,18 @@
       ? `${quickRepliesApi.COMPOSER_SELECTOR},${issueFormSelector}` : issueFormSelector;
     const contains = selector ? node => quickRepliesApi.containsComposerCandidate(node, selector)
       : quickRepliesApi.containsComposerCandidate;
-    // A batch can contain many edits to one subtree. Query its current DOM
-    // once, including any added children still attached to the target.
+    // An attribute change may have just removed the final composer marker.
+    // Check the field itself even when it no longer matches the full selector.
+    const checkedAttributes = new Set();
     const checkedTargets = new Set();
     return someMutationNodes(mutations, (mutation) => {
       if (mutationTouchesToolbar(mutation)) return false;
       const target = mutation.target;
+      if (mutation.attributeName) {
+        if (checkedAttributes.has(target)) return false;
+        checkedAttributes.add(target);
+        return quickRepliesApi.containsComposerCandidate(target, issueFormSelector ? "textarea,input" : "textarea");
+      }
       if (!checkedTargets.has(target)) {
         if (contains(target)) return true;
         checkedTargets.add(target);
@@ -398,7 +404,7 @@
       });
       observer.observe(document, {
         attributeFilter: ["action", "aria-disabled", "aria-hidden", "aria-readonly", "aria-selected", "class",
-          "disabled", "form", "hidden", "inert", "readonly", "style"],
+          "data-testid", "disabled", "form", "hidden", "id", "inert", "name", "readonly", "style"],
         attributes: true,
         childList: true,
         subtree: true

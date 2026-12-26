@@ -190,7 +190,7 @@ function createRuntime(storageValues = {}, language = "en", loadToolbar = true) 
         this.callback = callback;
         mutationObservers.push(this);
       }
-      observe() {}
+      observe(target, options) { this.target = target; this.options = options; }
     },
     setTimeout(callback, delay) {
       const timer = { id: nextTimerId++, callback, delay, cleared: false };
@@ -602,6 +602,32 @@ test("in-page navigation removes quick replies outside conversations", () => {
   runtime.runTimers();
 
   assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
+});
+
+test("attribute changes can add or remove the last composer marker without replacing the field", () => {
+  const runtime = createRuntime();
+  const { composer, documentObject, documentRoot, runTimers } = runtime;
+  const observer = runtime.mutationObservers[0];
+  for (const name of ["action", "id", "name", "data-testid", "class"]) assert.ok(observer.options.attributeFilter.includes(name), name);
+  const find = () => documentObject.getElementById("kosaji-quick-replies");
+  runTimers();
+  const original = find();
+  let eligible = false;
+  composer.matches = selector => selector === "textarea" || (eligible && selector.includes("textarea"));
+  documentObject.querySelectorAll = () => eligible ? [composer] : [];
+  observer.callback([{ target: composer, attributeName: "id" }]);
+  runTimers();
+  assert.equal(find(), null);
+  eligible = true;
+  observer.callback([{ target: documentRoot, attributeName: "id" }]);
+  runTimers();
+  assert.ok(find());
+  original.children[1].listeners.click({ isTrusted: true });
+  assert.equal(composer.value, "draft");
+  eligible = false;
+  observer.callback([{ target: documentRoot, addedNodes: [] }, { target: documentRoot, attributeName: "action" }]);
+  runTimers();
+  assert.equal(find(), null);
 });
 
 test("Preview mode hides the toolbar and Write mode restores it", () => {
