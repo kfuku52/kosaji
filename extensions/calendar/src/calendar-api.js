@@ -60,13 +60,11 @@
       throw codedError("API_UNAVAILABLE", "Google Calendar authorization is unavailable.");
     }
 
-    function runtimeError() {
+    function hasRuntimeError() {
       try {
-        return chromeApi.runtime && chromeApi.runtime.lastError
-          ? chromeApi.runtime.lastError.message
-          : "";
+        return Boolean(chromeApi.runtime?.lastError);
       } catch (_error) {
-        return "";
+        return true;
       }
     }
 
@@ -74,19 +72,18 @@
       return new Promise((resolve, reject) => {
         try {
           chromeApi.identity.getAuthToken({ interactive: Boolean(interactive) }, (result) => {
-            const message = runtimeError();
-            const token = typeof result === "string" ? result : result && result.token;
-            if (message || !token) {
+            const token = typeof result === "string" ? result : result?.token;
+            if (hasRuntimeError() || typeof token !== "string" || !/^[!-~]+$/u.test(token)) {
               reject(codedError(
                 interactive ? "AUTH_FAILED" : "AUTH_REQUIRED",
-                message || "Google Calendar is not connected."
+                interactive ? "Could not connect to Google Calendar." : "Google Calendar is not connected."
               ));
               return;
             }
             resolve(token);
           });
-        } catch (error) {
-          reject(codedError("AUTH_FAILED", error && error.message ? error.message : "Authorization failed."));
+        } catch (_error) {
+          reject(codedError("AUTH_FAILED", "Could not connect to Google Calendar."));
         }
       });
     }
@@ -94,7 +91,11 @@
     function removeToken(token) {
       return new Promise((resolve) => {
         try {
-          chromeApi.identity.removeCachedAuthToken({ token }, resolve);
+          chromeApi.identity.removeCachedAuthToken({ token }, () => {
+            // Best effort. Chrome may still provide a fresh token on retry.
+            hasRuntimeError();
+            resolve();
+          });
         } catch (_error) {
           resolve();
         }
@@ -285,17 +286,14 @@
 
     function disconnect() {
       return new Promise((resolve, reject) => {
+        const fail = () => reject(codedError("DISCONNECT_FAILED", "Could not clear Google Calendar authorization."));
         try {
           chromeApi.identity.clearAllCachedAuthTokens(() => {
-            const message = runtimeError();
-            if (message) {
-              reject(codedError("DISCONNECT_FAILED", message));
-              return;
-            }
-            resolve();
+            if (hasRuntimeError()) fail();
+            else resolve();
           });
-        } catch (error) {
-          reject(codedError("DISCONNECT_FAILED", error && error.message ? error.message : "Disconnect failed."));
+        } catch (_error) {
+          fail();
         }
       });
     }
