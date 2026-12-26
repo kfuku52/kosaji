@@ -1108,6 +1108,22 @@ test("held mail becomes visible if Gmail removes the Load controls", () => {
   }
 });
 
+test("Load renews the row shift guard only for messages that become visible", () => {
+  const { document, list, insert, runtime } = createInboxWithHold();
+  const first = insert("first");
+  const detached = insert("second");
+  const hidden = insert("third");
+  hidden.getClientRects = () => [];
+  list.removeChild(detached);
+  runtime.rowChanges.length = 0;
+  document.querySelector(loadSelector).listeners.click();
+  assert.equal(runtime.rowChanges.length, 1);
+  assert.equal(runtime.rowChanges[0].method, "inserted");
+  assert.deepEqual(Array.from(runtime.rowChanges[0].nodes), [first]);
+  assert.equal(detached.getAttribute(heldAttribute), null);
+  assert.equal(hidden.getAttribute(heldAttribute), null);
+});
+
 test("content holds newly inserted top inbox rows until load is clicked", () => {
   const document = createDocument();
   const firstRow = createMessageRow("old-1");

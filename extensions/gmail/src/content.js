@@ -1240,11 +1240,16 @@
   }
 
   function releaseHeldNewRows() {
-    for (const row of heldNewRows.keys()) unmarkNewRowHeld(row);
+    const released = Array.from(heldNewRows.keys());
+    for (const row of released) unmarkNewRowHeld(row);
     heldNewRows.clear();
 
     removeNewRowHoldBar();
     refreshNewRowBaseline();
+    // The original cooldown may have elapsed before Load moved the rows
+    // under a stationary pointer, for example after keyboard activation.
+    notifyRowListChange(released.filter(row => isNodeConnected(row)
+      && readNodeLayoutVisibility(row) !== false), "noteRowsInserted");
   }
 
   function updateNewRowHoldBar() {
