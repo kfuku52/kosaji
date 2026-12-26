@@ -376,15 +376,27 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
     // Only the checks can safely time out. Once Chrome has accepted a download
     // request, falling back to navigation could download the file twice.
+    const now = Date.now();
+    const { downloadDeadlineMs = now + DOWNLOAD_CHECK_MS } = message;
+    if (!Number.isSafeInteger(downloadDeadlineMs) || downloadDeadlineMs <= now) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    const deadline = Math.min(downloadDeadlineMs, now + DOWNLOAD_CHECK_MS);
     let checking = true;
     const timer = setTimeout(() => {
       checking = false;
       sendResponse({ ok: false });
-    }, DOWNLOAD_CHECK_MS);
+    }, deadline - now);
     hasEnabledDownloadFeature((enabled) => {
       if (!checking) return;
       checking = false;
       clearTimeout(timer);
+      // On wake, storage callbacks may run before expired timers.
+      if (Date.now() >= deadline) {
+        sendResponse({ ok: false });
+        return;
+      }
       if (!enabled || requestRevision !== permissionRevision) {
         sendResponse({ ok: false, permissionRequired: true });
         return;

@@ -98,6 +98,7 @@ function clickEvent(anchor, overrides = {}) {
 
 test("plain attachment clicks request a download with the visible Unicode filename", () => {
   const runtime = loadContent();
+  runtime.context.Date = { now: () => 1000 };
   const anchor = {
     href: "https://github.com/user-attachments/files/31362785/2026_.txt",
     textContent: "2026_福島.txt"
@@ -109,6 +110,7 @@ test("plain attachment clicks request a download with the visible Unicode filena
   assert.equal(event.prevented, true);
   assert.equal(event.stopped, true);
   assert.equal(runtime.messages[0].filename, "2026_福島.txt");
+  assert.equal(runtime.messages[0].downloadDeadlineMs, 11000);
   assert.equal(runtime.navigations.length, 0);
 });
 

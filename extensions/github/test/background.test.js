@@ -561,6 +561,33 @@ test("a failed direct download reports failure without storing a URL hint", () =
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
 });
 
+test("direct downloads cannot start after a suspended worker misses the gesture or check deadline", () => {
+  for (const [deadline, elapsed] of [[undefined, 5000], [2000, 1000], [999999, 5000], [2001, 1000]]) {
+    const runtime = loadBackground();
+    let now = 1000, resume;
+    runtime.context.Date = { now: () => now };
+    runtime.context.chrome.storage.local.get = (key, callback) => { resume = () => callback({ [key]: true }); };
+    const replies = [];
+    const message = { ...attachmentMessage(), downloadDeadlineMs: deadline };
+    runtime.listeners.message(message, githubSender(), response => replies.push(response.ok));
+    now += elapsed;
+    resume();
+    resume();
+    runtime.expire();
+    const valid = deadline === 2001;
+    assert.deepEqual(replies, [valid]);
+    assert.equal(runtime.downloads.length, Number(valid));
+    assert.equal(runtime.timers.size, 0);
+  }
+  for (const deadline of [null, "2000", 1000, -1, NaN]) {
+    const runtime = loadBackground();
+    runtime.context.Date = { now: () => 1000 };
+    const response = send(runtime, { ...attachmentMessage(), downloadDeadlineMs: deadline });
+    assert.equal(response.response.ok, false);
+    assert.equal(runtime.downloads.length, 0);
+  }
+});
+
 test("a stalled permission or preference check falls back once without starting a late download", () => {
   for (const stage of ["permission", "preference"]) {
     const runtime = loadBackground();

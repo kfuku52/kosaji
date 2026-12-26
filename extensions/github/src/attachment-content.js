@@ -132,6 +132,7 @@
       return;
     }
     const openInNewContext = linkOpensInNewContext(event, link);
+    const downloadDeadlineMs = Date.now() + 10_000;
     const sourceUrl = location.href;
     const reservedContext = reserveNewContext(openInNewContext);
 
@@ -139,7 +140,7 @@
     event.stopImmediatePropagation();
 
     try {
-      chrome.runtime.sendMessage(request, (response) => {
+      chrome.runtime.sendMessage({ ...request, downloadDeadlineMs }, (response) => {
         const runtimeError = chrome.runtime.lastError;
         finishDownload(!runtimeError && response?.ok === true, request.url, reservedContext, sourceUrl);
       });
