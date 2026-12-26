@@ -47,11 +47,9 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   let pendingCommand;
   let started = false;
   let dispatchAttempted = false;
-  let released = false;
+  let cleanupHandled = false;
   let adapterFailure;
   let adapterFailureCommand;
-  let zoteroStopAlert = false;
-  let cancelled = false;
   let regenerated = false;
   try {
     const initial = await postJson(request, `${baseUrl}/execCommand`, { command, docId: documentId }, signal,
@@ -61,15 +59,13 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       const parsed = pendingCommand;
       // Receiving complete releases the native transaction. Never respond to
       // it, including when cancellation or local cleanup fails at this point.
-      if (parsed.command === "Document.complete") released = true;
+      if (parsed.command === "Document.complete") cleanupHandled = true;
       if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
       invariant(PROCESSOR_COMMANDS.has(parsed.command), "UNSUPPORTED_ZOTERO_COMMAND", `Zotero requested unsupported command ${parsed.command}.`);
       const alertArgs = parsed.arguments[0] === documentId ? parsed.arguments.slice(1) : parsed.arguments;
-      if (parsed.command === "Document.displayAlert") {
-        // The published STOP icon is an error, regardless of the answer to a
-        // troubleshooting prompt. Document.complete only releases resources.
-        if (alertArgs.length === 3 && alertArgs[1] === 0) zoteroStopAlert = true;
-      }
+      const alert = parsed.command === "Document.displayAlert" && alertArgs.length === 3;
+      const stop = alert && alertArgs[1] === 0;
+      let cancelled = false;
       if (adapterFailure && parsed.command === "Document.activate"
         && !cleanupDocumentArguments(parsed.arguments, documentId)) {
         throw adapterCommandFailure(adapterFailure, adapterFailureCommand);
@@ -87,8 +83,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           result = await withZoteroSignal(() => adapter(parsed.command, parsed.arguments), signal);
           if (parsed.command === "Field.setText") regenerated = true;
         }
-        if (parsed.command === "Document.displayAlert" && alertArgs.length === 3
-          && [1, 3].includes(alertArgs[2]) && result === 0) cancelled = true;
+        cancelled = alert && [1, 3].includes(alertArgs[2]) && result === 0;
       } catch (error) {
         if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
         if (!adapterFailure) {
@@ -111,10 +106,6 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           // Name the first failing Zotero command; command names carry no document content.
           throw adapterCommandFailure(adapterFailure, adapterFailureCommand);
         }
-        if (zoteroStopAlert) {
-          throw new KosajiError("ZOTERO_UPDATE_FAILED", "Zotero reported that the document update failed.");
-        }
-        if (cancelled) return { completed: false, outcome: "cancelled", steps: step + 1 };
         // Native preferences cancellation has no explicit wire outcome. Report
         // only the fact we can establish, never label an unchanged refresh Cancel.
         if (command === "setDocPrefs" && !regenerated) {
@@ -128,13 +119,24 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       pendingCommand = undefined;
       const next = await postJson(request, `${baseUrl}/respond`, result ?? null, signal);
       pendingCommand = parseProcessorCommand(next);
+      if (stop || cancelled) {
+        // Deliver the user's choice once, then give the bounded cleanup loop
+        // sole ownership of subsequent commands, even if a write follows.
+        const failure = adapterFailure ? adapterCommandFailure(adapterFailure, adapterFailureCommand)
+          : stop ? new KosajiError("ZOTERO_UPDATE_FAILED", "Zotero reported that the document update failed.")
+            : new KosajiError("CANCELLED", "The Zotero command was cancelled.");
+        cleanupHandled = true;
+        const steps = await drainTransaction(request, baseUrl, adapter, failure, pendingCommand, documentId);
+        if (!steps || adapterFailure || stop) throw failure;
+        return { completed: false, outcome: "cancelled", steps: step + 1 + steps };
+      }
     }
     throw new KosajiError("ZOTERO_PROTOCOL_LIMIT", "Zotero citing transaction exceeded the command limit.");
   } catch (error) {
     if (!started && error?.code === "ZOTERO_BUSY") {
       error.details = { zoteroTransactionStarted: false };
     }
-    if (started && !released) await releaseFailedTransaction(request, baseUrl, adapter, error, pendingCommand, documentId);
+    if (started && !cleanupHandled) await drainTransaction(request, baseUrl, adapter, error, pendingCommand, documentId);
     else if (!started && dispatchAttempted && error?.code !== "ZOTERO_BUSY") {
       markCleanupIncomplete(error);
     }
@@ -142,7 +144,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   }
 }
 
-async function releaseFailedTransaction(request, baseUrl, adapter, failure, pendingCommand, documentId) {
+async function drainTransaction(request, baseUrl, adapter, failure, pendingCommand, documentId) {
   // This independent cleanup budget also works after the operation expires.
   // Refuse all document mutation commands while draining an invalid workflow.
   const signal = AbortSignal.timeout(20_000);
@@ -153,13 +155,15 @@ async function releaseFailedTransaction(request, baseUrl, adapter, failure, pend
       if (!pending) break; // Transport/JSON uncertainty does not prove ownership.
       if (pending.command === "Document.complete") {
         if (!cleanupDocumentArguments(pending.arguments, documentId)) break;
-        try { await withZoteroSignal(() => adapter(pending.command, pending.arguments), signal); }
-        catch {
+        try {
+          const result = await withZoteroSignal(() => adapter(pending.command, pending.arguments), signal);
+          if (!result?.error) return step + 1;
+        } catch {
           // The native transaction is released even if the expired browser
           // session cannot acknowledge local resource cleanup.
-          failure.details = { ...failure.details, zoteroLocalCleanupIncomplete: true };
-          failure.message += " Local document-session cleanup could not be confirmed.";
         }
+        failure.details = { ...failure.details, zoteroLocalCleanupIncomplete: true };
+        failure.message += " Local document-session cleanup could not be confirmed.";
         return;
       }
       let result = errorResult;

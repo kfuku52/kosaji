@@ -14,7 +14,7 @@ Use **Check again** in the popup or setup page to refresh the status without pro
 
 Place the cursor outside existing Zotero citations and bibliographies before inserting a new field. If Kosaji reports incomplete cleanup, check for a temporary `⟦FD-…⟧` marker in the intended document and remove only that marker before retrying.
 
-In a Zotero dialog, Escape chooses **Cancel** or **No** when available. If the only button is **OK**, select it to acknowledge the message. Escape dismisses that dialog without confirming it.
+In a Zotero dialog, Escape chooses **Cancel** or **No** when available. **Cancel** stops further changes in the current Zotero operation. Check the document for changes already made. **No** can let the operation continue. If the only button is **OK**, select it to acknowledge the message. Escape dismisses that dialog without confirming it.
 
 Setup checks have a 20-second time limit. If Chrome loses the reply, the popup and setup page let you retry after 25 seconds. When you check access to the active document, the verification period starts after Google consent. Keep the intended document active until verification finishes. A failed check alone does not mean that Google access was revoked.
 

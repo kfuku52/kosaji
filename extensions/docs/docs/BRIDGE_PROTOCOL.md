@@ -286,7 +286,12 @@ answering its troubleshooting question does not make the update successful.
 `Document.complete` releases resources and is not itself a success signal.
 Explicit Cancel from OK/CANCEL or YES/NO/CANCEL produces
 `officialZoteroCompleted: false, outcome: cancelled`; the terminal result is
-retained for replay without redispatch. A native preferences dialog does not
+retained for replay without redispatch. After sending the response to Cancel
+or a STOP alert, Kosaji switches to bounded cleanup. Later processor requests
+cannot read or change the document, move focus or open another prompt. The
+cancelled outcome requires confirmation of both native and local completion.
+No in a non-STOP YES/NO prompt still allows the workflow to continue.
+A native preferences dialog does not
 expose its button choice over this protocol. If `setDocPrefs` ends without a
 successful `Field.setText`, the result instead reports
 `outcome: regenerationNotConfirmed`, also with `officialZoteroCompleted: false`.

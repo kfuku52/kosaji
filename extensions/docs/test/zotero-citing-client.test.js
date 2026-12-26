@@ -216,6 +216,75 @@ test("explicit Cancel is a terminal non-success, but No and unchanged refresh ar
     { fetch: async () => response(commands.shift()) })).completed, true);
 });
 
+test("Cancel and STOP allow only passive native cleanup after the user's answer", async () => {
+  for (const [icon, buttons, choice] of [[2, 1, 0], [1, 3, 0], [0, 2, 1], [0, 0, 1]]) {
+    const commands = [
+      { command: "Document.displayAlert", arguments: [documentId, "Synthetic prompt", icon, buttons] },
+      { command: "Document.activate", arguments: [documentId] },
+      { command: "Document.getFields", arguments: [documentId, "Http"] },
+      { command: "Field.delete", arguments: [documentId, "Ab3xY9"] },
+      { command: "Document.setDocumentData", arguments: [documentId, "{}"] },
+      { command: "Document.displayAlert", arguments: [documentId, "Unexpected retry?", 2, 2] },
+      { command: "Document.complete", arguments: [documentId] },
+    ];
+    const calls = [], bodies = [];
+    const outcome = runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      return command === "Document.displayAlert" ? choice : null;
+    }, { fetch: async (_url, init) => { bodies.push(JSON.parse(init.body)); return response(commands.shift()); } });
+    if (icon === 0) await assert.rejects(outcome, { code: "ZOTERO_UPDATE_FAILED" });
+    else assert.deepEqual(await outcome, { completed: false, outcome: "cancelled", steps: 7 });
+    assert.deepEqual(calls, ["Document.displayAlert", "Document.complete"]);
+    assert.equal(bodies.length, 7);
+    assert.deepEqual(bodies.slice(1, 3), [choice, null]);
+    assert.ok(bodies.slice(3, 6).every(body => body.error === (icon === 0 ? "ZOTERO_UPDATE_FAILED" : "CANCELLED")));
+    assert.equal(bodies[6], 0);
+  }
+});
+
+test("Cancel is not confirmed after lost cleanup, foreign commands or failed local completion", async () => {
+  for (const stage of ["foreign", "lost", "local", "rejected", "limit"]) {
+    let posts = 0;
+    const calls = [];
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      if (command === "Document.displayAlert") return 0;
+      if (stage === "local") throw new Error("unavailable");
+      return { error: "UNAVAILABLE" };
+    }, { fetch: async () => {
+      posts++;
+      if (posts === 1) return response({ command: "Document.displayAlert", arguments: [documentId, "Confirm?", 1, 1] });
+      if (stage === "lost" && posts === 3) throw new Error("lost");
+      if (stage === "foreign") return response({ command: "Field.delete", arguments: ["2OtherDocumentId", "Ab3xY9"] });
+      if (stage === "limit" || stage === "lost") return response({ command: "Field.delete", arguments: [documentId, "Ab3xY9"] });
+      return response({ command: "Document.complete", arguments: [documentId] });
+    } }), error => {
+      assert.equal(error.code, "CANCELLED");
+      assert.deepEqual(error.details, ["local", "rejected"].includes(stage)
+        ? { zoteroLocalCleanupIncomplete: true } : { zoteroCleanupIncomplete: true });
+      return true;
+    });
+    assert.deepEqual(calls, ["local", "rejected"].includes(stage)
+      ? ["Document.displayAlert", "Document.complete"] : ["Document.displayAlert"]);
+    assert.equal(posts, stage === "limit" ? 66 : stage === "lost" ? 3 : 2);
+  }
+});
+
+test("No to a Yes/No question leaves subsequent processor commands active", async () => {
+  const commands = [
+    { command: "Document.displayAlert", arguments: [documentId, "Synthetic prompt", 2, 2] },
+    { command: "Field.setText", arguments: [documentId, "Ab3xY9", "Synthetic", true] },
+    { command: "Document.complete", arguments: [documentId] },
+  ];
+  const calls = [];
+  const outcome = await runZoteroCitingCommand("refresh", documentId, async command => {
+    calls.push(command);
+    return command === "Document.displayAlert" ? 0 : null;
+  }, { fetch: async () => response(commands.shift()) });
+  assert.deepEqual(outcome, { completed: true, steps: 3 });
+  assert.deepEqual(calls, ["Document.displayAlert", "Field.setText", "Document.complete"]);
+});
+
 test("unsupported commands drain without writes while an unidentifiable command leaves cleanup explicitly uncertain", async () => {
   for (const bad of [{ command: "Document.unknownCommand", arguments: [] }, { invalid: true }]) {
     const commands = [bad, { command: "Field.delete", arguments: [documentId, "Ab3xY9"] },
