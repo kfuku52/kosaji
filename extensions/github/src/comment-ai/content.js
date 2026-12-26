@@ -144,10 +144,10 @@
     const polish = button(isIssueForm ? "polish_issue" : "polish", () => start("polish"));
     const suggest = title && button("suggest_title", () => start("title"));
     const cancel = button("cancel", () => {
-      if (!current()) return;
+      if (!running || !current()) return;
+      const previous = running.previous;
       stop();
-      status.textContent = t("cancelled");
-      render();
+      restorePreview(previous, t("cancelled"));
     });
     const settings = button("settings", () => {
       if (!current()) return;
@@ -230,7 +230,17 @@
       preview = null;
     }
 
-    function showPreview(snapshot, proposal) {
+    function restorePreview(previous, message) {
+      if (previous) {
+        showPreview(previous.snapshot, previous.proposal, true);
+        status.textContent = message + " " + status.textContent;
+      } else {
+        status.textContent = message;
+        render();
+      }
+    }
+
+    function showPreview(snapshot, proposal, previous = false) {
       const panel = node("div");
       panel.className = "kosaji-comment-ai__preview";
       if (snapshot.original) {
@@ -241,7 +251,8 @@
       }
       const text = node("pre");
       text.textContent = proposal;
-      panel.append(node("h4", snapshot.isTitle ? "proposed_title" : "proposal"), text);
+      const heading = snapshot.isTitle ? "proposed_title" : "proposal";
+      panel.append(node("h4", previous ? "previous_" + heading : heading), text);
       const actions = node("div");
       actions.className = "kosaji-comment-ai__actions";
       function active(action) {
@@ -290,7 +301,7 @@
       actions.append(apply, copy, close);
       panel.append(actions);
       root.append(panel);
-      preview = { root: panel, apply, snapshot };
+      preview = { root: panel, apply, snapshot, proposal };
       review();
     }
 
@@ -317,8 +328,11 @@
       if (error) { status.textContent = errorText(error, context); return; }
       snapshot.issue = content.issue;
 
+      // Keep only the text and editor snapshot. Recreate the controls after
+      // a failed retry so old clicks and clipboard callbacks stay inactive.
+      const previous = preview && { snapshot: preview.snapshot, proposal: preview.proposal };
       dismiss();
-      const job = request(value);
+      const job = { ...request(value), previous };
       running = job;
       status.textContent = t("generating");
       render();
@@ -330,11 +344,12 @@
         replace(snapshot, response.body, () => running === job);
       if (running !== job) return;
       running = null;
-      render();
-      if (!current()) { status.textContent = t("cancelled"); return; }
-      if (!response.ok) { status.textContent = errorText(response.error, context); return; }
-      if (inserted) status.textContent = t(isTitle ? "title_ready" : "draft_ready");
-      else showPreview(snapshot, response.body);
+      if (!current()) { status.textContent = t("cancelled"); render(); return; }
+      if (!response.ok) { restorePreview(previous, errorText(response.error, context)); return; }
+      if (inserted) {
+        status.textContent = t(isTitle ? "title_ready" : "draft_ready");
+        render();
+      } else showPreview(snapshot, response.body);
     }
 
     function edited(event) {

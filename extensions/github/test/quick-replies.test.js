@@ -972,6 +972,8 @@ test("title suggestions protect both fields during editing, composition and form
   requests[5].respond({ ok: false, error: "helper_update_required" });
   await flush();
   assert.match(runtime.status(), /suggest a title/);
+  assert.ok(find(root(), "Previous title suggestion"));
+  assert.ok(find(root(), "Apply").hidden);
   suggest();
   fields = [title, title];
   scan();
@@ -1177,6 +1179,45 @@ test("Comment AI ignores superseded previews and checks the displayed proposal a
   requests.at(-1).respond({ ok: true, body: "Fourth" });
   await flush();
   assert.ok(find(root(), "Fourth"));
+});
+
+test("Comment AI restores the previous proposal after a failed or cancelled retry and rechecks it", async () => {
+  for (const action of ["cancel", "fail", "edit", "switch"]) {
+    const runtime = createCommentAiRuntime();
+    const { click, requests, root, find, flush, composer } = runtime;
+    await flush();
+    runtime.compose("Original");
+    click("Polish comment");
+    requests[0].respond({ ok: true, body: "Earlier proposal" });
+    await flush();
+    const oldApply = find(root(), "Apply");
+    click("Polish comment");
+    assert.equal(find(root(), "Earlier proposal"), undefined);
+    if (action === "edit") runtime.compose("Keep my changes");
+    if (action === "cancel") click("Cancel");
+    else if (action === "switch") runtime.selectProvider("claude");
+    else requests[1].respond({ ok: false, error: "cli_failed" });
+    await flush();
+    oldApply.listeners.click({ isTrusted: true });
+    assert.equal(composer.value, action === "edit" ? "Keep my changes" : "Original");
+    if (action === "switch") {
+      assert.equal(find(root(), "Earlier proposal"), undefined);
+      continue;
+    }
+    assert.match(runtime.status(), action === "cancel" ? /cancelled/ : /AI CLI failed/);
+    assert.ok(find(root(), "Previous proposal"));
+    assert.ok(find(root(), "Earlier proposal"));
+    if (action === "edit") {
+      assert.match(runtime.status(), /draft changed/);
+      assert.ok(find(root(), "Apply").hidden);
+      click("Copy");
+      await flush();
+      assert.deepEqual(runtime.copies, ["Earlier proposal"]);
+    } else {
+      click("Apply");
+      assert.equal(composer.value, "Earlier proposal");
+    }
+  }
 });
 
 test("Comment AI keeps late clipboard results from overwriting later actions", async () => {

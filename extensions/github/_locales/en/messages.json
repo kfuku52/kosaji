@@ -506,6 +506,12 @@
   "comment_ai_proposal": {
     "message": "Proposed text"
   },
+  "comment_ai_previous_proposal": {
+    "message": "Previous proposal"
+  },
+  "comment_ai_previous_proposed_title": {
+    "message": "Previous title suggestion"
+  },
   "comment_ai_generating": {
     "message": "Generating a draft…"
   },

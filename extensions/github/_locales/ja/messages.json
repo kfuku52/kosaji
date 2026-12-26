@@ -506,6 +506,12 @@
   "comment_ai_proposal": {
     "message": "提案"
   },
+  "comment_ai_previous_proposal": {
+    "message": "前回の提案"
+  },
+  "comment_ai_previous_proposed_title": {
+    "message": "前回のタイトル案"
+  },
   "comment_ai_generating": {
     "message": "下書きを作成中…"
   },

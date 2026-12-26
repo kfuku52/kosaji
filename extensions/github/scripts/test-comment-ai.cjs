@@ -232,6 +232,12 @@ process.stdin.on("end", () => {
     assert.equal(await issue.evaluate(`${editor}.value`), draft);
     const proposal = `${preview}.querySelectorAll("pre")[1]`;
     const expected = await issue.evaluate(`${proposal}.textContent`);
+    await issue.evaluate(`${guidance}.value = "fail"`);
+    await click(browser, issue, "Polish comment");
+    await waitFor(() => issue.evaluate(`${status}.includes("AI CLI failed")`), "failed retry");
+    assert.match(await issue.evaluate(`${preview}.textContent`), /Previous proposal/);
+    assert.equal(await issue.evaluate(`${proposal}.textContent`), expected);
+    await issue.evaluate(`${guidance}.value = ""`);
     await issue.evaluate(`${editor}.addEventListener("focus", () => { ${proposal}.textContent = "Changed"; }, {once:true})`);
     await click(browser, issue, "Apply");
     assert.equal(await issue.evaluate(`${editor}.value`), draft, "changed preview is not applied on focus");
