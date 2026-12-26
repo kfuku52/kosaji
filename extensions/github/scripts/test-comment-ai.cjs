@@ -401,6 +401,10 @@ process.stdin.on("end", () => {
     await newIssue.evaluate("issueTitle.setAttribute('aria-label', 'Add a title')");
     await waitFor(() => newIssue.evaluate(canSuggest), "title action for accessible label");
     await newIssue.evaluate("issueTitle.removeAttribute('aria-label'); issueTitle.id = 'issue-title'; issueTitle.dataset.testid = 'issue-title-input'");
+    await newIssue.evaluate("issueTitle.setAttribute('form', 'another-form')");
+    await waitFor(() => newIssue.evaluate(`(${canSuggest}) === false`), "unresolved title form owner");
+    await newIssue.evaluate("issueTitle.removeAttribute('form')");
+    await waitFor(() => newIssue.evaluate(canSuggest), "title returns to the body form");
     assert.equal(await newIssue.evaluate("document.querySelector('#kosaji-comment-ai button').disabled"), true);
     await newIssue.evaluate(`${bodyField}.value = ${JSON.stringify(draft)}; ${bodyField}.dispatchEvent(new Event('input', { bubbles: true })); ${guidance}.value = 'issue body';`);
     await click(browser, newIssue, "Polish issue body");

@@ -16,6 +16,8 @@ If Chrome cannot load the timeline settings, Kosaji pauses automatic expansion a
 
 Finish composing text with your input method before choosing a Quick Reply. If GitHub restores a draft or moves the selection when the editor regains focus, Kosaji skips the insertion. Check the cursor position and choose the reply again.
 
+Quick Replies and Comment AI follow the current editor as GitHub updates a page. If an input belongs to a different form or its form is temporarily missing, Kosaji waits for the editor to be ready before offering actions.
+
 In settings, choose **Add reply** to focus the new button label. Kosaji waits for text composition to finish before saving. If a label or comment needs attention, **Save** takes you to the field and shows the reply number. Automatic checks leave the cursor where you are typing.
 
 Removing every Quick Reply hides the toolbar as soon as the empty list reaches an open tab. An earlier settings read cannot restore the removed buttons. If Chrome fails to return the list, the toolbar retries once and keeps the last complete list while waiting.

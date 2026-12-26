@@ -58,6 +58,12 @@
   }
 
   function isEditable(element) {
+    // During a form redraw the HTML form owner can temporarily disagree
+    // with the visible editor or disappear before its replacement mounts.
+    if (readAttribute(element, "form") !== null) {
+      const container = closest(element, "form");
+      if (!element.form || (container && element.form !== container)) return false;
+    }
     return element.isConnected !== false && !isEffectivelyDisabled(element) &&
       !element.readOnly &&
       !element.hidden &&

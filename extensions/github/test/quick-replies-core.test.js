@@ -149,6 +149,25 @@ test("disabled, readonly, hidden, and existing-comment textareas are rejected", 
   assert.equal(api.findCommentComposer({ querySelectorAll: () => candidates }), null);
 });
 
+test("an explicit form association must resolve and agree with the surrounding form, including after focus", () => {
+  const api = loadApi();
+  const form = { id: "new_comment" };
+  const field = Object.assign(textarea({ form }), { value: "Draft", form });
+  const get = field.getAttribute;
+  field.getAttribute = name => name === "form" ? "new_comment" : get.call(field, name);
+  assert.equal(api.isEditableTextarea(field), true);
+  field.focus = () => { field.form = { id: "other" }; };
+  assert.equal(api.insertQuickReply(field, "Unread"), false);
+  assert.equal(field.value, "Draft");
+  assert.equal(api.isEditableTextarea(field), false);
+  field.form = null;
+  assert.equal(api.isEditableTextarea(field), false);
+  Object.assign(field, { tagName: "INPUT", type: "text" });
+  assert.equal(api.isEditableTitle(field), false);
+  field.form = form;
+  assert.equal(api.isEditableTitle(field), true);
+});
+
 test("ARIA state on a live comment or title is checked before focus and again before insertion", () => {
   const api = loadApi();
   for (const attribute of ["aria-readonly", "aria-disabled", "aria-hidden"]) {
