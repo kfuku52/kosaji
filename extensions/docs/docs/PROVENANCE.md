@@ -239,10 +239,16 @@ Google's [documents.get reference](https://developers.google.com/workspace/docs/
 states that `includeTabsContent=true` populates `Document.tabs` instead of the
 legacy top-level content fields. Its [field-mask guide](https://developers.google.com/workspace/docs/api/how-tos/field-masks)
 recommends requesting only needed fields for large documents. Kosaji's read
-mask now requests the revision and tab-scoped content, while retaining full
+mask now requests the document ID, revision and tab-scoped content, retaining full
 child-tab data to avoid dropping nested citations. The original HTTP 400 response
 body was not available, so whether the old mixed mask alone caused that specific
 failure remains unverified until a live read of the same document succeeds.
+
+Kosaji checks each document read against the requested ID. It also checks the
+updated document ID in the [batchUpdate response](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate)
+before confirming a write. A missing or conflicting ID leaves the outcome
+unconfirmed. Check the document before retrying. Synthetic tests verify that
+Kosaji does not replay the update in this case.
 
 The [Zotero HTTP Citing Protocol](https://www.zotero.org/support/dev/client_coding/http_integration_protocol)
 requires `Document.getFields` to return every field ID and code in document order.

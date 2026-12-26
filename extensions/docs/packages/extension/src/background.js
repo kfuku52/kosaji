@@ -845,6 +845,7 @@ function requireRequestedDocument(document, documentId) {
 
 async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = DOCS_RESPONSE_LIMIT) {
   const { deadlineAt, signal, ...requestInit } = init;
+  const batchUpdate = api === "Docs" && requestInit.method === "POST" && url.endsWith(":batchUpdate");
   const timeout = requestTimeout(deadlineAt === undefined ? DOCS_TIMEOUT_MS : Math.min(DOCS_TIMEOUT_MS, remainingTime(deadlineAt, signal)));
   let response;
   try {
@@ -866,8 +867,7 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
         void removeGoogleToken(token).catch(() => {});
       }
       const detail = api === "Docs" && response.status === 400
-        ? await safeDocsBadRequestDetail(response, url.endsWith(":batchUpdate") && requestInit.method === "POST"
-          ? requestInit.body : undefined)
+        ? await safeDocsBadRequestDetail(response, batchUpdate ? requestInit.body : undefined)
         : undefined;
       throw codedError(
         detail?.code ?? await safeGoogleErrorCode(response, api),
@@ -876,6 +876,12 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
     }
     const value = await readBoundedJson(response, responseLimit);
     if (deadlineAt !== undefined) remainingTime(deadlineAt, signal);
+    // A successful POST may already have changed the document. An ambiguous
+    // acknowledgement must never trigger the revision-conflict retry.
+    if (batchUpdate && (typeof value?.documentId !== "string" || !DOCUMENT_ID.test(value.documentId)
+        || !url.endsWith(`/${value.documentId}:batchUpdate`) || value.error != null)) {
+      throw codedError("DOCUMENT_UPDATE_UNCONFIRMED", "Check the document for the requested changes before retrying.");
+    }
     if (value?.error != null) {
       throw codedError(api === "Drive" ? "INVALID_GOOGLE_RESPONSE" : "DOCS_API_ERROR",
         `Google ${api} returned an error in a successful response.`);

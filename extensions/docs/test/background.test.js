@@ -102,6 +102,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   let scenario = "success";
   let captureResponse = { ok: true, anchor };
   let documentOverride;
+  let writeOverride;
   let getCount = 0;
   let postCount = 0;
   let fallbackRemoved = true;
@@ -282,7 +283,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
       return new Response("", { status: 409 });
     }
     requests[requests.length - 1].rollbackRequest = true;
-    return new Response(JSON.stringify({ writeControl: { requiredRevisionId: "revision-after" } }), {
+    return new Response(JSON.stringify({ documentId, writeControl: { requiredRevisionId: "revision-after" }, ...writeOverride }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
@@ -527,6 +528,27 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   assert.equal(markerBatch.requests[1].insertText.text, "1");
   assert.ok(markerBatch.requests.some((request) => request.createNamedRange));
   assert.doesNotMatch(JSON.stringify(markerResult.result), /Zotero: Fixture/);
+
+  await t.test("a missing or contradictory batch acknowledgement never confirms or retries a citation write", async () => {
+    try {
+      for (const [index, override] of [
+        { documentId: undefined },
+        { documentId: "other-private-document" },
+        { documentId: [documentId] },
+        { error: { message: "private server error", status: "FAILED_PRECONDITION" } },
+      ].entries()) {
+        writeOverride = override;
+        const before = postCount;
+        const id = "marker-ack-" + index;
+        await bridgeListener({ id, method: "extension.insertCitation", params: { ...cursorParams, anchorText: marker },
+          deadlineAt: Date.now() + 150_000 });
+        const response = bridgeMessages.find(message => message.id === id);
+        assert.equal(response.error?.code, "DOCUMENT_UPDATE_UNCONFIRMED");
+        assert.doesNotMatch(JSON.stringify(response), /private|revision-after|HVG8QRU8/);
+        assert.equal(postCount, before + 1);
+      }
+    } finally { writeOverride = undefined; }
+  });
 
   const plainMarkerRequestsBefore = requests.length;
   await bridgeListener({ id: "marker-insert-plain", method: "extension.insertCitation", params: {
