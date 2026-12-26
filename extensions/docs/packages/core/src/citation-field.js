@@ -153,7 +153,7 @@ function validProcessorId(value, documentOwned) {
   // Published CSL citation IDs are opaque strings or numbers. The conservative
   // numeric namespace applies only to IDs Kosaji assigns, not IDs already
   // owned by a document and accepted by its citation processor.
-  if (documentOwned) return (typeof value === "string" && value.length > 0 && value.length <= MAX_DOCUMENT_DATA)
+  if (documentOwned) return (isUnicodeText(value) && value.length > 0 && value.length <= MAX_DOCUMENT_DATA)
     || (typeof value === "number" && Number.isFinite(value));
   return Number.isSafeInteger(value) && value > 0 && value < PROCESSOR_ID_LIMIT;
 }
@@ -183,8 +183,16 @@ function embeddedItem(records, itemUri, options) {
   invariant(matches.every(({ itemData }) => itemData && typeof itemData === "object" && !Array.isArray(itemData)
     && typeof itemData.type === "string" && itemData.type.trim().length > 0 && validCslValue(itemData)),
     "INCONSISTENT_DOCUMENT_ITEM", "The document item has no usable embedded CSL data.");
+  const ids = new Set();
+  for (const { processorId, itemData } of matches) {
+    invariant(itemData.id === undefined || validProcessorId(itemData.id, true),
+      "INCONSISTENT_DOCUMENT_ITEM", "The embedded CSL item ID is invalid.");
+    if (processorId === undefined) continue;
+    invariant(validProcessorId(processorId, true),
+      "INCONSISTENT_DOCUMENT_ITEM", "The document processor item ID is invalid.");
+    ids.add(processorId);
+  }
   const data = JSON.stringify(canonicalItemData(first.itemData));
-  const ids = [...new Set(matches.filter(item => item.processorId !== undefined).map(item => JSON.stringify(item.processorId)))];
   const consistentData = matches.every(item => JSON.stringify(canonicalItemData(item.itemData)) === data);
   if (!consistentData) {
     // Classify the mismatch without returning any CSL values. An embedded CSL
@@ -198,18 +206,16 @@ function embeddedItem(records, itemUri, options) {
     const metadata = JSON.stringify(withoutId(first.itemData));
     const idOnly = matches.every(item => JSON.stringify(withoutId(item.itemData)) === metadata);
     invariant(false, "INCONSISTENT_DOCUMENT_ITEM", idOnly
-      ? ids.length > 1
+      ? ids.size > 1
         ? "Embedded CSL item IDs and document processor IDs differ for the same exact identity."
         : "Embedded CSL item IDs differ for the same exact document identity."
-      : ids.length > 1
+      : ids.size > 1
         ? "Embedded CSL metadata and document processor IDs differ for the same exact identity."
         : "Embedded CSL metadata differs for the same exact document identity.");
   }
-  invariant(ids.length <= 1, "INCONSISTENT_DOCUMENT_ITEM",
+  invariant(ids.size <= 1, "INCONSISTENT_DOCUMENT_ITEM",
     "Document processor IDs differ for the same exact document identity.");
-  const processorId = ids.length ? JSON.parse(ids[0]) : stableProcessorId(itemUri);
-  invariant(validProcessorId(processorId, true),
-    "INCONSISTENT_DOCUMENT_ITEM", "The document processor item ID is invalid.");
+  const [processorId = stableProcessorId(itemUri)] = ids;
   return { ...exactIdentity(itemUri), itemUri, itemData: structuredClone(first.itemData), uris: [...first.uris], processorId, source: "document", options };
 }
 

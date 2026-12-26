@@ -118,6 +118,26 @@ test("missing processor ID uses the exact-URI fallback and document-owned CSL ID
   assert.throws(() => buildCitationField([{ ...requested, processorId: "42" }]), { code: "INVALID_ITEM_DATA" });
 });
 
+test("document identities are validated before serialization and keep string and number IDs distinct", () => {
+  const deep = JSON.parse("[".repeat(12000) + "0" + "]".repeat(12000));
+  for (const id of [deep, {}, false, null, "", "broken\udfff", "\ud800", Infinity]) {
+    for (const malformed of [{ ...record, processorId: id }, { ...record, itemData: { ...record.itemData, id } }]) {
+      for (const records of [[malformed], [record, malformed]]) {
+        assert.throws(() => resolveDocumentCitationItems([requested], records), { code: "INCONSISTENT_DOCUMENT_ITEM" });
+      }
+    }
+  }
+  for (const id of ["文献 🐧", "42", 42, -1, 1.25, 0]) {
+    const itemData = { ...record.itemData, id };
+    const { items } = resolveDocumentCitationItems([requested], [{ ...record, processorId: id, itemData }]);
+    assert.equal(items[0].processorId, id);
+    assert.deepEqual(items[0].itemData, itemData);
+  }
+  const { id, ...withoutId } = record.itemData;
+  const resolved = resolveDocumentCitationItems([requested], [{ ...record, itemData: withoutId }]);
+  assert.deepEqual(resolved.items[0].itemData, withoutId);
+});
+
 test("opaque document IDs reject collisions without coercion or metadata changes", () => {
   const opaque = { ...record, processorId: "opaque-document-item" };
   const reused = resolveDocumentCitationItems([requested], [opaque]).items[0];
