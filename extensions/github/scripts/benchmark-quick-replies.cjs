@@ -44,10 +44,14 @@ async function main() {
     const setup = await page.evaluate(`(() => {
       ${coreSource}
       const toolbar = document.createElement("div");
+      // Older revisions use the DOM element directly. Recent scanners receive
+      // a mounted toolbar and a separate (optional) Comment AI controller.
+      const mounted = { root: toolbar, intact: () => true, attached: () => true };
       const make = source => new Function(
-        "quickRepliesApi", "toolbar", "location", "currentUrl", "isEligiblePage", "NodeList",
+        "quickRepliesApi", "toolbar", "location", "currentUrl", "isEligiblePage", "NodeList", "commentAi",
         source + "; return shouldScanAfterMutations;"
-      )(KosajiGithubQuickRepliesCore, toolbar, location, location.href, () => true, NodeList);
+      )(KosajiGithubQuickRepliesCore, source.includes("toolbar.root") ? mounted : toolbar,
+        location, location.href, () => true, NodeList, null);
       const variants = {
         baseline: make(${JSON.stringify(mutationFunctions(baselineSource))}),
         candidate: make(${JSON.stringify(mutationFunctions(candidateSource))})
