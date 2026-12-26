@@ -12,6 +12,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   const mutationQueue = [];
   let filenameListenerInstalled = false;
   let mutationInProgress = false;
+  let clearSuggestionsPending = false;
   let permissionRevision = 0;
   let suggestionCounter = 0;
 
@@ -126,7 +127,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
           callback(false, {});
           return;
         }
-        callback(true, normalizeStoredSuggestions(result[PENDING_SUGGESTIONS_STORAGE_KEY]));
+        // If clearing the session failed, the next queued write must start
+        // from an empty list even if access has since been granted again.
+        callback(true, clearSuggestionsPending ? {} : normalizeStoredSuggestions(result[PENDING_SUGGESTIONS_STORAGE_KEY]));
       });
     } catch (_error) {
       callback(false, {});
@@ -163,6 +166,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (success) clearSuggestionsPending = false;
       if (!success && !permissionRequired && request.url) {
         // Chrome can still download with the default name after a failed
         // permission or storage read. Retire the previous label either way.
@@ -216,7 +220,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
         delete suggestions[url];
       }
       return null;
-    });
+    }, success => { clearSuggestionsPending = !success; });
   }
 
   function prunePendingSuggestions() {

@@ -833,6 +833,30 @@ test("delayed enablement checks never override a later revocation or grant", () 
   }
 });
 
+test("a failed cleanup cannot restore pre-disable hints when download access returns", () => {
+  for (const stage of ["read", "write", "timeout"]) {
+    const runtime = loadBackground();
+    const { session } = runtime.context.chrome.storage;
+    const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+    assert.equal(send(runtime, message).response.ok, true);
+    const method = stage === "write" ? "set" : "get";
+    const original = session[method];
+    session[method] = () => { if (stage !== "timeout") throw new Error("unavailable"); };
+    runtime.listeners.storageChanged({ [attachmentSettingKey]: { newValue: false } }, "local");
+    runtime.expire();
+    assert.equal(runtime.listeners.determiningFilename, null);
+    assert.ok(runtime.sessionState[suggestionStorageKey][message.url]);
+    // A second failure while re-enabling must also leave cleanup pending.
+    runtime.listeners.storageChanged({ [attachmentSettingKey]: { newValue: true } }, "local");
+    runtime.expire();
+    session[method] = original;
+    assert.equal(determine(runtime).suggestion, undefined, stage);
+    assert.equal(send(runtime, message).response.ok, true);
+    assert.equal(determine(runtime).suggestion.filename, message.filename);
+    assert.equal(runtime.timers.size, 0);
+  }
+});
+
 test("turning the local feature off removes the global filename listener and queue", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
