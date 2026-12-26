@@ -84,17 +84,21 @@
   function write(next) {
     writing = true; save.disabled = true;
     for (const field of form.elements) field.disabled = true;
-    chrome.runtime.sendMessage({ channel: "kosaji-reply-draft-settings", expected: saved, next }, result => {
+    function complete(result) {
       writing = false; save.disabled = false;
       for (const field of form.elements) field.disabled = false;
       modelsCheck.disabled = checkingModels;
-      if (chrome.runtime.lastError || !result?.ok) {
+      if (result?.ok !== true) {
         if (result?.error === "settings_conflict") { save.disabled = true; status.textContent = t("reply_draft_settings_changed_on_another_page_copy"); }
         else status.textContent = t("reply_draft_could_not_save_try_again");
         return;
       }
       saved = next; dirty = false; fill(saved); status.textContent = t("reply_draft_saved_the_gmail_buttons_will_update");
-    });
+    }
+    try {
+      chrome.runtime.sendMessage({ channel: "kosaji-reply-draft-settings", expected: saved, next },
+        result => complete(chrome.runtime.lastError ? null : result));
+    } catch { complete(null); }
   }
   function option(value, label) {
     const item = document.createElement("option"); item.value = value; item.textContent = label; return item;
@@ -195,9 +199,14 @@
   });
   document.querySelector("#reply-draft-extension-id").textContent = chrome.runtime.id;
   document.querySelector("#reply-draft-helper-command").textContent = `npm run reply-draft:install-host -- ${chrome.runtime.id}`;
+  function loadFailed() {
+    save.disabled = true;
+    status.textContent = t("reply_draft_could_not_load_settings_reopen_this");
+  }
   function applyStored(value) {
     const initial = !saved;
-    saved = api.settings(value);
+    try { saved = api.settings(value); }
+    catch { loadFailed(); return; }
     save.disabled = dirty;
     if (dirty) {
       status.textContent = t("reply_draft_settings_changed_on_another_page_copy_2");
@@ -206,12 +215,15 @@
       if (initial) status.textContent = t("reply_draft_settings_are_saved_in_chrome_on");
     }
   }
-  chrome.storage.local.get(api.KEY, values => {
-    const error = chrome.runtime.lastError;
-    if (saved) return;
-    if (error) { status.textContent = t("reply_draft_could_not_load_settings_reopen_this"); return; }
-    applyStored(values[api.KEY]);
-  });
+  save.disabled = true;
+  try {
+    chrome.storage.local.get(api.KEY, values => {
+      const error = chrome.runtime.lastError;
+      if (saved) return;
+      if (error || !values || typeof values !== "object" || Array.isArray(values)) { loadFailed(); return; }
+      applyStored(values[api.KEY]);
+    });
+  } catch { loadFailed(); }
   form.addEventListener("input", () => { dirty = true; });
   form.addEventListener("change", () => { dirty = true; });
   chrome.storage.onChanged.addListener((changes, area) => {

@@ -33,16 +33,20 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     catch { respond({ ok: false, error: "invalid_settings" }); return false; }
     // All settings pages and imports share this queue and compare their saved
     // baseline after the preceding write, even before onChanged is delivered.
-    settingsWrites = settingsWrites.then(() => new Promise(resolve => {
-      const finish = result => { respond(result); resolve(); };
-      chrome.storage.local.get(KosajiReplyDraft.KEY, values => {
-        if (chrome.runtime.lastError) { finish({ ok: false, error: "settings_unavailable" }); return; }
+    settingsWrites = settingsWrites.then(async () => {
+      let result;
+      try {
+        const values = await chrome.storage.local.get(KosajiReplyDraft.KEY);
+        if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("settings_unavailable");
         if (JSON.stringify(KosajiReplyDraft.settings(values[KosajiReplyDraft.KEY])) !== JSON.stringify(expected)) {
-          finish({ ok: false, error: "settings_conflict" }); return;
+          result = { ok: false, error: "settings_conflict" };
+        } else {
+          await chrome.storage.local.set({ [KosajiReplyDraft.KEY]: next });
+          result = { ok: true };
         }
-        chrome.storage.local.set({ [KosajiReplyDraft.KEY]: next }, () => finish({ ok: !chrome.runtime.lastError, error: chrome.runtime.lastError ? "settings_unavailable" : undefined }));
-      });
-    }));
+      } catch { result = { ok: false, error: "settings_unavailable" }; }
+      try { respond(result); } catch { /* A closed page must not interrupt the queue. */ }
+    });
     return true;
   }
   if (message?.channel !== "kosaji-reply-draft") return false;

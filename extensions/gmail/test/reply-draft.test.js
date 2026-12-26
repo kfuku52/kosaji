@@ -54,6 +54,8 @@ async function optionsUI(initial = api.settings(), options = {}) {
     callback(permission);
   } }, storage: { local: {
     get(_key, callback) {
+      if (options.throwRead) throw new Error("PRIVATE read failure");
+      if (options.emptyRead) { callback(undefined); return; }
       const snapshot = structuredClone(local);
       if (options.holdInitialRead) options.holdInitialRead(() => callback(snapshot));
       else queueMicrotask(() => callback(snapshot));
@@ -203,6 +205,30 @@ test("integrated settings keep saved models and handle permission and concurrent
   ui.deny(); ui.fields.check.fire("click"); assert.match(ui.fields.connection.textContent, /許可されていません/);
   ui.fields.instructions.value = "Unsaved"; ui.fields.settings.fire("input"); ui.change(api.settings());
   assert.equal(ui.fields.instructions.value, "Unsaved"); assert.equal(ui.fields.save.disabled, true);
+});
+test("Reply Draft requires a readable baseline and keeps edits retryable after a failed save", async () => {
+  for (const options of [{ throwRead: true }, { emptyRead: true }, {}]) {
+    const ui = await optionsUI({ models: { codex: { toString: null } } }, options);
+    assert.equal(ui.fields.save.disabled, true);
+    assert.match(ui.fields.status.textContent, /読み込めません/);
+    ui.fields.settings.fire("submit");
+    assert.equal(ui.writes.length, 0);
+    ui.change(api.settings());
+    assert.equal(ui.fields.save.disabled, false);
+  }
+  const options = { throwMessage: true };
+  const { fields, writes } = await optionsUI(api.settings(), options);
+  fields.instructions.value = "Retry this edit";
+  fields.settings.fire("input");
+  fields.settings.fire("submit");
+  assert.equal(writes.length, 0);
+  assert.match(fields.status.textContent, /保存できません/);
+  assert.equal(fields.instructions.disabled, false);
+  assert.equal(fields.save.disabled, false);
+  options.throwMessage = false;
+  fields.settings.fire("submit");
+  await flush();
+  assert.equal(writes[0][api.KEY].instructions, "Retry this edit");
 });
 test("reply helper checks recover from thrown permission and messaging errors without exposing details", async () => {
   for (const stage of ["throwPermission", "throwMessage"]) {
@@ -986,10 +1012,56 @@ test("an ambiguous thread boundary stops drafting without borrowing a different 
   ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} }); await ui.settle();
   assert.equal(ui.records.length, 0); assert.match(ui.controls.querySelector('[role="status"]').textContent, /すべて展開/); assert.equal(ui.editor.textContent, "");
 });
+test("a failed storage call or a closed settings page cannot block later Reply Draft saves", async () => {
+  let listener, stored = api.settings(), failure, writes = 0;
+  const chrome = { runtime: { id: "a".repeat(32), onMessage: { addListener(fn) { listener = fn; } } },
+    tabs: { onRemoved: { addListener() {} } }, storage: { local: {
+      get() {
+        if (failure === "read") throw new Error("PRIVATE read");
+        if (failure === "empty") return Promise.resolve(null);
+        if (failure === "corrupt") return Promise.resolve({ [api.KEY]: { provider: { toString: false } } });
+        return Promise.resolve({ [api.KEY]: stored });
+      },
+      set(values) {
+        if (failure === "write") throw new Error("PRIVATE write");
+        stored = values[api.KEY]; writes++;
+        return Promise.resolve();
+      }
+    } } };
+  runSource("src/reply-draft/background.js", vm.createContext({ chrome, KosajiReplyDraft: api, importScripts() {}, URL, setTimeout, clearTimeout }));
+  const sender = { id: chrome.runtime.id, url: `chrome-extension://${chrome.runtime.id}/src/options.html` };
+  const message = { channel: "kosaji-reply-draft-settings", expected: stored, next: api.settings({ instructions: "First" }) };
+  const replies = [];
+  for (failure of ["read", "empty", "corrupt", "write"]) {
+    listener(message, sender, result => replies.push(result));
+    await flush();
+    assert.deepEqual(structuredClone(replies.shift()), { ok: false, error: "settings_unavailable" });
+  }
+  assert.equal(writes, 0);
+  failure = null;
+  listener(message, sender, () => { throw new Error("Page closed"); });
+  listener(message, sender, result => replies.push(result));
+  listener({ ...message, expected: message.next, next: api.settings({ instructions: "Second" }) }, sender, result => replies.push(result));
+  await flush();
+  assert.deepEqual(replies.map(result => result.error || result.ok), ["settings_conflict", true]);
+  assert.equal(stored.instructions, "Second");
+  assert.equal(writes, 2);
+});
 test("background serializes competing settings saves and rejects stale or foreign writes", async () => {
   let listener, pendingWrite, stored = api.settings(), failRead = false, failWrite = false;
   const chrome = { runtime: { id: "a".repeat(32), onMessage: { addListener(fn) { listener = fn; } } },
-    storage: { local: { get(_key, cb) { if (failRead) chrome.runtime.lastError = { message: "fixture private path" }; cb({ [api.KEY]: stored }); delete chrome.runtime.lastError; }, set(values, cb) { pendingWrite = () => { if (failWrite) chrome.runtime.lastError = { message: "fixture quota" }; else stored = values[api.KEY]; cb(); delete chrome.runtime.lastError; }; } } },
+    storage: { local: {
+      async get() { if (failRead) throw new Error("fixture private path"); return { [api.KEY]: stored }; },
+      set(values) {
+        return new Promise((resolve, reject) => {
+          pendingWrite = () => {
+            if (failWrite) { reject(new Error("fixture quota")); return; }
+            stored = values[api.KEY];
+            resolve();
+          };
+        });
+      }
+    } },
     tabs: { onRemoved: { addListener() {} } } };
   runSource("src/reply-draft/background.js", vm.createContext({ chrome, KosajiReplyDraft: api, importScripts() {}, URL, setTimeout, clearTimeout }));
   const sender = { id: chrome.runtime.id, url: `chrome-extension://${chrome.runtime.id}/src/options.html#reply-draft` };
