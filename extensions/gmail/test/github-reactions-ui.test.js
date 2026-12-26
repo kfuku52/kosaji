@@ -19,7 +19,7 @@ function worker(initial = saved) {
   const state = { settings: initial, permission: true, posted: [], mode: "ok", account };
   const chrome = {
     storage: { local: {
-      async get() { return { [api.KEY]: state.settings }; },
+      async get() { return { [api.KEY]: await state.settings }; },
       async set(items) { if (state.failSave) throw new Error(); state.settings = items[api.KEY]; }
     } },
     permissions: { async contains() { return state.permission; } },
@@ -30,6 +30,7 @@ function worker(initial = saved) {
         disconnect() {},
         postMessage(request) {
           state.posted.push(request);
+          state.onPost?.(request);
           const result = { ok: true, id: request.id, github: request.action === "status" ? { protocol: 1, account: state.account } : github };
           if (state.mode === "disconnect") return disconnect();
           if (state.mode === "timeout") return timeout();
@@ -50,6 +51,7 @@ function worker(initial = saved) {
     KosajiGitHub: api, KosajiReplyDraft: { HOST: "fixture" }, chrome, URL, crypto,
     setTimeout(fn) { timeout = fn; }, clearTimeout() {}
   }));
+  state.expire = () => timeout();
   state.send = (message, sender = gmail) => new Promise(resolve => {
     if (!listen({ channel: api.CHANNEL, ...message }, sender, resolve)) resolve(null);
   });
@@ -92,6 +94,49 @@ test("the worker requires explicit success and confirmation of the requested Git
   }
   assert.equal((await w.send({ ...list, action: "add", content: "eyes" })).ok, true);
   assert.equal(w.posted.length, 6);
+});
+
+test("late Mail reaction prerequisites cannot launch a helper or block a later save", async () => {
+  for (const field of ["settings", "permission"]) {
+    const w = worker();
+    const waiting = Promise.withResolvers();
+    w[field] = waiting.promise;
+    const save = { action: "save", expected: saved, next: { ...saved, counts: false } };
+    const result = w.send(save, options);
+    await tick();
+    w.expire();
+    assert.equal((await Promise.race([result, tick()]))?.error, "timeout");
+    waiting.resolve(field === "permission" ? true : saved);
+    await tick();
+    assert.equal(w.posted.length, 0);
+    w[field] = field === "permission" ? true : saved;
+    assert.equal((await w.send(save, options)).ok, true);
+  }
+});
+
+test("disabled reactions and changed accounts take effect while permission checks are pending", async () => {
+  for (const next of [api.settings(), { ...saved, account: { ...account, id: 42 } }]) {
+    const w = worker();
+    const permissions = Promise.withResolvers();
+    w.permission = permissions.promise;
+    const result = w.send({ ...list, action: "add", content: "eyes" });
+    await tick();
+    w.settings = next;
+    permissions.resolve(true);
+    assert.equal((await result).error, "mismatch");
+    assert.equal(w.posted.length, 0);
+  }
+});
+
+test("a delayed CLI check cannot overwrite newer settings or enable reactions after permission loss", async () => {
+  for (const reason of ["conflict", "permission"]) {
+    const w = worker();
+    const expected = reason === "conflict" ? api.settings() : saved;
+    w.onPost = () => { w.settings = expected; w.permission = reason !== "permission"; };
+    const result = await w.send({ action: "save", expected: saved, next: { ...saved, counts: false } }, options);
+    assert.equal(result.error, reason);
+    assert.deepEqual(w.settings, expected);
+  }
 });
 
 test("settings writes serialize, verify the selected account and allow disabling without CLI access", async () => {

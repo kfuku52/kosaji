@@ -3,14 +3,29 @@
   const api = KosajiGitHub;
   let writes = Promise.resolve();
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  async function prerequisite(read) {
+    let timer;
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), 15000);
+    });
+    try { return await Promise.race([read, limit]); }
+    finally { clearTimeout(timer); }
+  }
   async function current() {
-    const values = await chrome.storage.local.get(api.KEY);
+    const values = await prerequisite(chrome.storage.local.get(api.KEY));
     return api.settings(values[api.KEY]);
+  }
+  async function requirePermission() {
+    const allowed = await prerequisite(chrome.permissions.contains({ permissions: ["nativeMessaging"] }));
+    if (allowed !== true) throw new Error("permission");
   }
 
   async function native(params) {
     const request = api.validate({ ...params, type: "github_reactions", version: 1, id: crypto.randomUUID() });
-    if (!await chrome.permissions.contains({ permissions: ["nativeMessaging"] })) throw new Error("permission");
+    await requirePermission();
+    // A settings tab may have disabled reactions or changed accounts while
+    // Chrome was checking permission. Never post under an obsolete binding.
+    if (request.account && !same(request.account, (await current()).account)) throw new Error("mismatch");
     return new Promise((resolve, reject) => {
       let port, done = false;
       const timer = setTimeout(() => finish("timeout"), 45000);
@@ -50,6 +65,8 @@
     if (settings.enabled) {
       if (saved.enabled && !same(settings.account, saved.account)) throw new Error("mismatch");
       if (!same(settings.account, (await native({ action: "status" })).account)) throw new Error("mismatch");
+      await requirePermission();
+      if (!same(saved, await current())) throw new Error("conflict");
     }
     try { await chrome.storage.local.set({ [api.KEY]: settings }); }
     catch { throw new Error("storage"); }
@@ -77,7 +94,7 @@
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.channel !== api.CHANNEL) return false;
     handle(message, sender).then(value => respond({ ok: true, ...value }), error =>
-      respond({ ok: false, error: Object.hasOwn(api.ERRORS, error.message) ? error.message : "unavailable" }));
+      respond({ ok: false, error: Object.hasOwn(api.ERRORS, error?.message) ? error.message : "unavailable" }));
     return true;
   });
 })();
