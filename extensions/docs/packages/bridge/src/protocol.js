@@ -277,6 +277,7 @@ function validateItemIdentity(input) {
   const value = exactObject(input, ["libraryUri", "itemKey"], "item identity");
   invariant(typeof value.libraryUri === "string" && /^http:\/\/zotero\.org\/(users|groups)\/[1-9][0-9]*$/.test(value.libraryUri) && validItemKey(value.itemKey),
     "INVALID_EXTENSION_RESULT", "The extension returned an invalid exact item identity.");
+  return `${value.libraryUri}/items/${value.itemKey}`;
 }
 
 /** @param {unknown} input */
@@ -288,10 +289,14 @@ export function sanitizeDuplicateAudit(input) {
     const group = exactObject(raw, ["group", "items"], "duplicate group");
     invariant(group.group === index + 1 && Array.isArray(group.items) && group.items.length >= 2 && group.items.length <= 1000,
       "INVALID_EXTENSION_RESULT", "The extension returned invalid duplicate items.");
+    const identities = new Set();
     for (const rawItem of group.items) {
       const item = exactObject(rawItem, ["libraryUri", "itemKey", "fieldIds"], "duplicate item");
-      validateItemIdentity({ libraryUri: item.libraryUri, itemKey: item.itemKey });
+      const identity = validateItemIdentity({ libraryUri: item.libraryUri, itemKey: item.itemKey });
+      invariant(!identities.has(identity), "INVALID_EXTENSION_RESULT", "A duplicate group repeats the same item.");
+      identities.add(identity);
       invariant(Array.isArray(item.fieldIds) && item.fieldIds.length > 0 && item.fieldIds.length <= 1000
+        && new Set(item.fieldIds).size === item.fieldIds.length
         && item.fieldIds.every(id => typeof id === "string" && /^[A-Za-z0-9]{6}$/.test(id)), "INVALID_EXTENSION_RESULT", "Duplicate field identities are invalid.");
     }
   }

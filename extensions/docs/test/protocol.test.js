@@ -68,6 +68,20 @@ test("reuse and duplicate results reject bibliographic metadata and unexpected n
   }
 });
 
+test("duplicate groups count distinct Zotero identities and list each affected field once", () => {
+  const document = { source: "activeGoogleDocsTab", idHash: "a".repeat(64) };
+  const first = { libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8", fieldIds: ["First1"] };
+  const second = { ...first, libraryUri: "http://zotero.org/groups/123456", fieldIds: ["First1", "Other2"] };
+  const report = items => ({ document, duplicateGroups: [{ group: 1, items }] });
+  assert.deepEqual(sanitizeDuplicateAudit(report([first, second])), report([first, second]));
+  for (const items of [
+    [first, { ...first, fieldIds: ["Other2"] }],
+    [first, { ...second, fieldIds: ["First1", "First1"] }],
+  ]) {
+    assert.throws(() => sanitizeDuplicateAudit(report(items)), { code: "INVALID_EXTENSION_RESULT" });
+  }
+});
+
 test("document inspection exposes only bounded counts, syntax and field validity", () => {
   const result = { documentData: { syntax: "json", chunkCount: 2, rangeCount: 4,
     duplicateChunkCount: 2, conflictingChunkCount: 0 },

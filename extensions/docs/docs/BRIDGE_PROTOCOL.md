@@ -190,8 +190,10 @@ Reasons are `doiMatch`, `documentSelection`, `noDoi`, `noDocumentMatch` and
 The read-only MCP tool `kosaji_docs_audit_duplicate_items` (bridge method
 `auditDuplicateItems`) accepts optional `documentId`. Its `duplicateGroups`
 contain `{ group, items: [{ libraryUri, itemKey, fieldIds }] }` only; numbered
-groups reveal no DOI, titles, authors or manuscript text. No Zotero request is
-needed for the audit. All document tabs, including nested tabs, are considered.
+groups reveal no DOI, titles, authors or manuscript text. Each group has at
+least two distinct items identified by library URI and item key. A field may
+appear once per item. The audit covers all document tabs, including nested tabs,
+without contacting Zotero.
 
 Idempotency hashes always include the normalized reuse boolean. Omission and
 true share a hash; false conflicts. Keys from before this default-on change
