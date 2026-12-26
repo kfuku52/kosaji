@@ -357,6 +357,29 @@ test("permission service errors suspend pending filename work without recording 
   }
 });
 
+test("a failed menu or filename permission check cannot leave the previous name armed", () => {
+  for (const check of ["permission", "setting"]) {
+    for (const action of ["menu", "save"]) {
+      const runtime = loadBackground();
+      const type = "kosaji-remember-github-attachment-filename";
+      const other = { ...attachmentMessage(type), url: attachmentMessage().url.replace("31362785", "42") };
+      assert.equal(send(runtime, attachmentMessage(type, "2026_古い.txt")).response.ok, true);
+      assert.equal(send(runtime, other).response.ok, true);
+      const { permissions, storage } = runtime.context.chrome;
+      const target = check === "permission" ? permissions : storage.local;
+      const method = check === "permission" ? "contains" : "get";
+      const original = target[method];
+      target[method] = (_, callback) => callback(undefined);
+      if (action === "menu") assert.equal(send(runtime, attachmentMessage(type)).response.ok, false);
+      else assert.equal(determine(runtime).suggestion, undefined);
+      target[method] = original;
+      assert.equal(determine(runtime).suggestion, undefined, check + "/" + action);
+      assert.equal(determine(runtime, other.url).suggestion.filename, other.filename);
+      assert.equal(runtime.storageWrites.local.length, 0);
+    }
+  }
+});
+
 test("right-click suggestions override Save Link As filenames once", () => {
   const runtime = loadBackground();
   const result = send(runtime, attachmentMessage(

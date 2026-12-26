@@ -52,21 +52,20 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     try {
       chrome.storage.local.get(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (result) => {
         const runtimeError = chrome.runtime.lastError;
-        callback(Boolean(
-          !runtimeError &&
-          result &&
-          result[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY] === true
-        ));
+        if (runtimeError || !result || typeof result !== "object" || Array.isArray(result)) return callback(null);
+        const value = result[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY];
+        callback(value === undefined || typeof value === "boolean" ? value === true : null);
       });
     } catch (_error) {
-      callback(false);
+      callback(null);
     }
   }
 
   function hasEnabledDownloadFeature(callback) {
     hasDownloadPermission((granted) => {
       if (!granted) {
-        callback(false, granted);
+        // Preserve null for an unavailable check and false for a known opt-out.
+        callback(granted, granted);
         return;
       }
       readFilenamePreservationSetting(enabled => callback(enabled, granted));
@@ -166,8 +165,8 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       done = true;
       clearTimeout(timer);
       if (!success && !permissionRequired && request.url) {
-        // The user may have finished a normal download while storage stalled.
-        // Drop the old hint before handling another menu for this URL.
+        // Chrome can still download with the default name after a failed
+        // permission or storage read. Retire the previous label either way.
         mutationQueue.unshift(discardHint(request.url));
       }
       mutationInProgress = false;
@@ -189,6 +188,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     // order. Cleanup must still run when the feature has been turned off.
     if (request.revision === undefined) return read();
     hasEnabledDownloadFeature(enabled => {
+      if (enabled === null) return finish(false);
       if (!enabled || !current()) return finish(false, null, true);
       read();
     });
