@@ -47,6 +47,10 @@ async function checkTimeline(browser, options) {
   }
   await waitFor(() => page.evaluate("window.clicks.length === 2"), "user-initiated expansion");
   assert.deepEqual(await page.evaluate("window.clicks"), ["real", "real"]);
+  await page.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="issuecomment-42">Comment</div>');
+    location.hash = 'issuecomment-42';`);
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiScrollToLatest === 'skipped-anchor'"), "comment permalink");
+  assert.equal(await page.evaluate("document.documentElement.dataset.kosajiTimelineLoadCount"), "2");
 }
 
 async function main() {

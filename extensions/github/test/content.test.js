@@ -656,6 +656,45 @@ test("the emergency timeline limit leaves no enabled expansion actions", () => {
   assert.equal(ui.all.disabled, true);
 });
 
+test("following a comment link preserves the expansion limit until the conversation changes", () => {
+  const ui = timelineFixture({ count: 300, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 100 } });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  const panel = ui.panel;
+  ui.location.hash = "#issuecomment-123";
+  ui.location.href += ui.location.hash;
+  ui.navigation.popstate();
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.panel, panel);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-item-count"), "100");
+  ui.location.hash = "";
+  ui.location.href = "https://github.com/owner/repo/issues/11";
+  ui.navigation.hashchange();
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  ui.location.href = "https://github.com/owner/repo/issues/12";
+  ui.location.pathname = "/owner/repo/issues/12";
+  ui.navigation["turbo:load"]();
+  ui.drain();
+  assert.equal(ui.loadClicks, 4);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-load-count"), "2");
+});
+
+test("a hash change keeps an in-flight manual expansion and its pending replacement", () => {
+  const ui = timelineFixture();
+  ui.all.listeners.click({ isTrusted: true });
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  ui.location.hash = "#discussion";
+  ui.location.href += ui.location.hash;
+  ui.navigation.popstate();
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.remainingItems, 0);
+  assert.match(ui.status, /All remaining items are visible/);
+});
+
 function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}) {
   let nextTimerId = 1;
   let elapsedMs = 0;

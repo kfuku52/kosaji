@@ -2,6 +2,8 @@
 
 Load this directory as an unpacked extension, then refresh an issue or pull request on GitHub. In settings, select how many hidden timeline sections to load and whether to scroll to the latest comment. Configure quick replies independently.
 
+Following a comment link on the same page keeps the automatic expansion limit and any manual batch in progress. Opening a different conversation starts a new count.
+
 Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive.
 
 Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. Copy any edits you want to keep before reloading.

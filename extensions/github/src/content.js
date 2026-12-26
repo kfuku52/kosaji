@@ -148,12 +148,18 @@
       return;
     }
 
+    const fragmentOnly = currentUrl.split("#", 1)[0] === nextUrl.split("#", 1)[0];
     currentUrl = nextUrl;
     anchorAttemptCount = 0;
     anchorFollowActive = false;
+    didAlignIssueCommentAnchor = false;
+    scrollFollowActive = false;
+    // A comment permalink changes the scroll target within the same timeline.
+    // Keep both the load budget and any user-requested batch in progress.
+    if (fragmentOnly) return;
+
     autoLoadCount = 0;
     clickHistory = new WeakMap();
-    didAlignIssueCommentAnchor = false;
     didScrollToLatest = false;
     initialRemainingItems = null;
     lastPanelStatus = "limit";
@@ -164,7 +170,6 @@
     pendingLoadButton = null;
     pendingLoadStartedAt = null;
     scrollAttemptCount = 0;
-    scrollFollowActive = false;
     clearScheduledScan();
     removeControlPanel();
   }
@@ -816,7 +821,7 @@
   }
 
   function installNavigationListeners() {
-    ["popstate", "turbo:load", "pjax:end"].forEach((eventName) => {
+    ["hashchange", "popstate", "turbo:load", "pjax:end"].forEach((eventName) => {
       try {
         addEventListener(eventName, () => {
           resetForNavigation();
