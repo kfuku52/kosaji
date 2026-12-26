@@ -179,14 +179,23 @@
       } catch { failed(); }
     });
   }
-  let revision = 0, dirty = false, editVersion = 0, actionVersion = 0, statusVersion = 0;
+  let revision = 0, latestRevision = 0, dirty = false, editVersion = 0, actionVersion = 0, statusVersion = 0;
   const commands = (options
-    ? ["run", "preview", "save", "connect", "connect-calendar", "check", "disconnect"]
+    ? ["run", "preview", "save", "reload", "connect", "connect-calendar", "check", "disconnect"]
     : ["run", "preview"]).map(get);
   let actionPending = false;
+  let settingsConflict = false;
+  function showConflict(conflict) {
+    if (conflict && settingsConflict) return;
+    settingsConflict = conflict;
+    get("conflict").textContent = conflict ? t("calendar_edits_conflict") : "";
+    get("reload").hidden = !conflict;
+    get("save").disabled = conflict || actionPending;
+  }
   function setActionPending(pending) {
     actionPending = pending;
     for (const button of commands) button.disabled = pending;
+    if (options && settingsConflict) get("save").disabled = true;
   }
   const output = get("status"), form = get("form");
   let activeAccount, activeThread;
@@ -255,8 +264,6 @@
     }
   }
   function render(value) {
-    if (!value || value.protocol !== 1) { output.textContent = reason("helper_update_required"); return; }
-    if (value.revision < revision) return;
     const config = value.settings;
     let statusFormat;
     const format = timestamp => {
@@ -269,7 +276,7 @@
     };
     output.textContent = t("calendar_last_check_last_success", config.account || t("calendar_not_set"), config.calendarId || t("calendar_not_set"), config.enabled ? t("calendar_enabled") : t("calendar_disabled"), value.running ? t("calendar_running") : t("calendar_idle"), format(value.lastAttempt), format(value.lastSuccess), value.error ? "\n" + reason(value.error) : "", value.run?.error ? "\n" + reason(value.run.error) : "");
     if (value.run && value.run.totalResults > value.run.results.length) output.textContent += t("calendar_showing_the_first_of_results_refresh", value.run.totalResults, value.run.results.length);
-    if (options && !dirty) {
+    if (options && !dirty && !settingsConflict) {
       revision = value.revision;
       for (const key of Object.keys(api.DEFAULTS)) { const field = get(key); if (key === "enabled") field.checked = config[key]; else field.value = key === "calendarAccount" ? config.calendarAccount || config.account : config[key]; }
     }
@@ -291,7 +298,10 @@
   function send(action, fields = {}, requestPermission = true) {
     const isStatus = action === "status";
     if (!isStatus && actionPending) return;
-    const request = { version: 1, type: "calendar", id: crypto.randomUUID(), action, ...fields };
+    // Reload uses a read-only status request, but it owns the form until
+    // completion. A periodic status refresh never discards drafts.
+    const reload = action === "reload";
+    const request = { version: 1, type: "calendar", id: crypto.randomUUID(), action: reload ? "status" : action, ...fields };
     if (!options) {
       request.expectedAccount = currentAccount();
       request.threadId = currentThread();
@@ -319,13 +329,39 @@
       else if (startedStatus === statusVersion) get("refresh").disabled = false;
       if (!current()) return;
       if (!isStatus) actionVersion++;
-      if (!result?.ok) { get("requests").replaceChildren(); output.textContent = reason(result?.error || "helper_unavailable"); return; }
-      if (!options && (currentAccount() !== request.expectedAccount || result.calendar?.settings?.account !== request.expectedAccount)) {
+      if (!result?.ok) {
+        const conflict = action === "save" && result?.error === "settings_conflict";
+        if (conflict) {
+          latestRevision = Math.max(latestRevision, revision + 1);
+          showConflict(true);
+        }
+        get("requests").replaceChildren();
+        output.textContent = conflict ? "" : reason(result?.error || "helper_unavailable");
+        return;
+      }
+      if (result.calendar?.protocol !== 1) {
+        output.textContent = reason("helper_update_required");
+        return;
+      }
+      if (!options && (currentAccount() !== request.expectedAccount || result.calendar.settings?.account !== request.expectedAccount)) {
         get("requests").replaceChildren();
         output.textContent = reason("account_mismatch");
         return;
       }
-      if (action === "save") { revision = result.calendar.revision; if (startedEditVersion === editVersion) dirty = false; }
+      if (options) {
+        if (result.calendar.revision < latestRevision) {
+          output.textContent = settingsConflict ? "" : reason("settings_conflict");
+          return;
+        }
+        latestRevision = result.calendar.revision;
+        if (action === "save" || (reload && startedEditVersion === editVersion)) {
+          revision = latestRevision;
+          dirty = startedEditVersion !== editVersion;
+          showConflict(false);
+        } else if (dirty && latestRevision > revision) {
+          showConflict(true);
+        }
+      }
       render(result.calendar);
     };
     const invoke = granted => {
@@ -359,9 +395,13 @@
   for (const [id, action] of [["refresh", "status"], ["run", "run"], ["preview", "preview"]]) get(id).addEventListener("click", event => { if (event.isTrusted) send(action); });
   if (options) {
     bindPanelVisibility(get("show-panel"));
+    showConflict(false);
+    get("reload").addEventListener("click", event => {
+      if (event.isTrusted && settingsConflict) send("reload");
+    });
     form.addEventListener("input", () => { dirty = true; editVersion++; });
     form.addEventListener("submit", event => {
-      event.preventDefault(); if (!event.isTrusted) return;
+      event.preventDefault(); if (!event.isTrusted || settingsConflict) return;
       const settings = Object.fromEntries(Object.keys(api.DEFAULTS).map(k => [k, k === "enabled" ? get(k).checked : k === "intervalMinutes" ? Number(get(k).value) : get(k).value.trim()]));
       try { api.settings(settings); send("save", { settings, revision, ai: { provider: "codex", model: "", effort: "" } }); }
       catch { output.textContent = reason("invalid_request"); }

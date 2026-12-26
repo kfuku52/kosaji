@@ -19,6 +19,15 @@
 #kosaji-calendar-panel #calendar-hide-panel:focus-visible { outline: 2px solid #1a73e8; outline-offset: 1px; }
 #calendar-status { white-space: pre-wrap; }
 #calendar-registration label { display: block; margin: 12px 0; }
+#calendar-conflict:not(:empty) {
+  display: block;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-inline-start: 3px solid #b06000;
+  border-radius: 4px;
+  background: #fef7e0;
+  color: #663c00;
+}
 #calendar-registration input:not([type=checkbox]) { display: block; width: min(100%,540px); box-sizing: border-box; padding: 8px; }
 #calendar-requests { padding-left: 20px; }
 #calendar-requests > li { margin: 10px 0; overflow-wrap: anywhere; }

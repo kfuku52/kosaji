@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "Vorschau ohne Speichern"
   },
+  "calendar_edits_conflict": {
+    "message": "Die gespeicherten Einstellungen für die Kalenderregistrierung haben sich geändert. Kopiere vor dem Neuladen alle Änderungen, die du behalten möchtest."
+  },
+  "calendar_discard_reload": {
+    "message": "Änderungen verwerfen und neu laden"
+  },
   "calendar_refresh": {
     "message": "Status aktualisieren"
   },

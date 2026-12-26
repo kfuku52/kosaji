@@ -107,6 +107,18 @@ async function main() {
     assert.deepEqual(saved.ai, { provider: "claude", model: "sonnet", effort: "low" }); assert.doesNotMatch(JSON.stringify(saved), /PRIVATE_REPLY_PREFERENCES/); assert.equal(saved.settings.intervalMinutes, 15);
     await waitFor(() => options.evaluate("!document.querySelector('#calendar-connect').disabled"), "Calendar save finished");
     await options.evaluate(`
+      const interval = document.querySelector('#calendar-intervalMinutes');
+      interval.value = '25';
+      interval.dispatchEvent(new Event('input', { bubbles: true }));
+    `);
+    await browser.cdp.evaluate("calendarStatus.revision++; calendarStatus.settings.intervalMinutes = 30", sessionId);
+    await click(browser, options, "#calendar-refresh");
+    await waitFor(() => options.evaluate("!document.querySelector('#calendar-reload').hidden && document.querySelector('#calendar-save').disabled"), "Calendar settings conflict");
+    assert.equal(await options.evaluate("document.querySelector('#calendar-intervalMinutes').value"), "25");
+    await click(browser, options, "#calendar-reload");
+    await waitFor(() => options.evaluate("document.querySelector('#calendar-reload').hidden && !document.querySelector('#calendar-save').disabled && document.querySelector('#calendar-intervalMinutes').value==='30'"), "Calendar settings reloaded");
+    assert.equal(await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='save').length", sessionId), 1);
+    await options.evaluate(`
       document.querySelector('#calendar-clientId').closest('details').open = true;
       document.querySelector('#calendar-clientId').value = 'client.apps.googleusercontent.com';
       document.querySelector('#calendar-clientSecret').value = 'PRIVATE_OAUTH_SECRET';

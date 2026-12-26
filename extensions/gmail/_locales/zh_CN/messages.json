@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "预览而不写入"
   },
+  "calendar_edits_conflict": {
+    "message": "已保存的日程登记设置已更改。重新加载前，请复制要保留的修改内容。"
+  },
+  "calendar_discard_reload": {
+    "message": "放弃更改并重新加载"
+  },
   "calendar_refresh": {
     "message": "刷新状态"
   },

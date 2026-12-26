@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "預覽而不寫入"
   },
+  "calendar_edits_conflict": {
+    "message": "已儲存的行程登錄設定已變更。重新載入前，請先複製要保留的修改內容。"
+  },
+  "calendar_discard_reload": {
+    "message": "捨棄變更並重新載入"
+  },
   "calendar_refresh": {
     "message": "重新整理狀態"
   },

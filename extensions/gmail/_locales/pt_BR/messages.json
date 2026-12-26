@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "Prévia sem salvar alterações"
   },
+  "calendar_edits_conflict": {
+    "message": "As configurações salvas para o registro de eventos mudaram. Copie as alterações que deseja manter antes de recarregar."
+  },
+  "calendar_discard_reload": {
+    "message": "Descartar alterações e recarregar"
+  },
   "calendar_refresh": {
     "message": "Atualizar status"
   },

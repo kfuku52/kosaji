@@ -43,6 +43,13 @@ verified completion, never merely read or expired. Held mail retains Calendar.
    selected Reply Draft provider/model/effort to the Mac. Save again after changing
    those AI choices; reply-writing instructions are never copied to extraction.
 
+If saved settings change while you edit, Kosaji keeps your entries visible
+and pauses saving. Copy the values you want to keep, then choose **Discard
+edits and reload**. This reads the saved Calendar registration settings
+without reloading the rest of the page. **Refresh status** keeps your edits.
+If you type during a reload or the helper cannot be reached, your edits stay
+in the form. Review the saved settings before reapplying your changes.
+
 The helper runs under the logged-in user through
 `com.kosaji.calendar_registration`. It works with Gmail/Chrome closed while the
 Mac is awake and online, and catches up after login or sleep. It does not wake

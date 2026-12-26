@@ -365,6 +365,8 @@
           <label><span data-i18n="calendar_default_time_zone">Default time zone</span><input id="calendar-timezone" value="Asia/Tokyo" required></label>
           <label><span data-i18n="calendar_check_interval_minutes">Check interval (minutes)</span><input id="calendar-intervalMinutes" type="number" min="5" max="1440" value="10" required></label>
           <button id="calendar-save" type="submit" data-i18n="calendar_save">Save and apply current AI settings</button>
+          <span id="calendar-conflict" role="alert"></span>
+          <button id="calendar-reload" type="button" hidden data-i18n="calendar_discard_reload">Discard edits and reload</button>
         </form>
         <p data-i18n="calendar_save_with_calendar_registration_disabled_first">Save with calendar registration disabled first. Connect Google and run a preview before enabling it. Calendar Registration uses the service, model and reasoning effort saved in Reply Draft. Save these settings again after changing those preferences.</p>
         <details><summary data-i18n="calendar_google_connection">Google connection</summary>

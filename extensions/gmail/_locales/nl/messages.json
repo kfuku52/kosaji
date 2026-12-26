@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "Voorbeeld zonder wijzigingen op te slaan"
   },
+  "calendar_edits_conflict": {
+    "message": "De opgeslagen instellingen voor agendaregistratie zijn gewijzigd. Kopieer de wijzigingen die je wilt bewaren voordat je de instellingen opnieuw laadt."
+  },
+  "calendar_discard_reload": {
+    "message": "Wijzigingen verwerpen en opnieuw laden"
+  },
   "calendar_refresh": {
     "message": "Status vernieuwen"
   },

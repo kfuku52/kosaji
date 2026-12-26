@@ -18,7 +18,7 @@ class Field {
   setPointerCapture(id) { this.capturedPointer = id; }
 }
 function ui(options = {}) {
-  const fields = new Map(), fieldsList = ["status", "form", "requests", ...Object.keys(api.DEFAULTS), "save", "connect", "connect-calendar", "check", "disconnect", "run", "preview", "refresh", "clientId", "clientSecret", "show-panel", "panel-visibility-status"];
+  const fields = new Map(), fieldsList = ["status", "form", "requests", ...Object.keys(api.DEFAULTS), "save", "reload", "conflict", "connect", "connect-calendar", "check", "disconnect", "run", "preview", "refresh", "clientId", "clientSecret", "show-panel", "panel-visibility-status"];
   for (const id of options.gmail ? [] : fieldsList) { const f = new Field(); f.id = `calendar-${id}`; fields.set(f.id, f); }
   let account = { status: "found", email: config.account }, pending, timer, granted = true, mutation, panelResized, positionLoaded;
   const viewport = new Field("window"), savedPositions = [], savedVisibility = [];
@@ -190,6 +190,77 @@ test("settings preserve edits during save and status refresh; credentials are tr
   const count = f.calls.length; f.get("run").fire("click", { isTrusted: false }); assert.equal(f.calls.length, count);
   runSource("src/calendar-registration/ui.js", f.context); assert.equal(f.calls.length, count);
 });
+test("new Calendar settings are noticed while editing and only an explicit reload replaces the form", () => {
+  const options = { locale: "en" }, f = ui(options);
+  const form = f.get("form"), reload = f.get("reload"), save = f.get("save");
+  assert.equal(reload.hidden, true);
+  f.get("intervalMinutes").value = "16";
+  f.get("clientSecret").value = "next-connection";
+  form.fire("input");
+  options.result = { ok: true, calendar: { ...state(), revision: 3, settings: { ...config, intervalMinutes: 45 } } };
+  f.timer();
+  assert.equal(f.get("intervalMinutes").value, "16");
+  assert.equal(save.disabled, true);
+  assert.equal(reload.hidden, false);
+  assert.match(f.get("conflict").textContent, /copy/i);
+  const count = f.calls.length;
+  reload.fire("click", { isTrusted: false });
+  form.fire("submit");
+  assert.equal(f.calls.length, count);
+  f.get("refresh").fire("click");
+  assert.equal(save.disabled, true);
+  assert.equal(f.get("intervalMinutes").value, "16");
+  reload.fire("click");
+  assert.equal(f.calls.at(-1).request.action, "status");
+  assert.equal(f.get("intervalMinutes").value, 45);
+  assert.equal(f.get("clientSecret").value, "next-connection");
+  assert.equal(reload.hidden, true);
+  assert.equal(f.get("conflict").textContent, "");
+  assert.equal(save.disabled, false);
+  form.fire("submit");
+  assert.equal(f.calls.at(-1).request.revision, 3);
+});
+
+test("a rejected Calendar save preserves new edits across a failed, outdated or interrupted reload", () => {
+  const options = {}, f = ui(options);
+  const form = f.get("form"), reload = f.get("reload");
+  f.get("account").value = "changed@example.test";
+  form.fire("input");
+  options.result = { ok: false, error: "settings_conflict" };
+  form.fire("submit");
+  assert.equal(f.get("save").disabled, true);
+  assert.equal(reload.hidden, false);
+  options.result = { ok: true, calendar: state() };
+  reload.fire("click");
+  assert.equal(f.get("account").value, "changed@example.test");
+  assert.equal(reload.hidden, false);
+  options.result = { ok: false, error: "helper_unavailable" };
+  reload.fire("click");
+  assert.match(f.get("status").textContent, /Mac/);
+  assert.equal(reload.disabled, false);
+  assert.equal(f.get("account").value, "changed@example.test");
+  assert.equal(f.get("save").disabled, true);
+  const callbacks = [];
+  f.chrome.runtime.sendMessage = (_request, callback) => callbacks.push(callback);
+  reload.fire("click");
+  assert.equal(reload.disabled, true);
+  f.timer();
+  callbacks.pop()({ ok: true, calendar: { ...state(), revision: 4 } });
+  callbacks.shift()({ ok: true, calendar: { ...state(), revision: 2 } });
+  assert.equal(f.get("account").value, "changed@example.test");
+  assert.equal(reload.hidden, false);
+  reload.fire("click");
+  f.get("account").value = "new@example.test";
+  form.fire("input");
+  callbacks.shift()({ ok: true, calendar: { ...state(), revision: 4 } });
+  assert.equal(f.get("account").value, "new@example.test");
+  assert.equal(reload.hidden, false);
+  reload.fire("click");
+  callbacks.shift()({ ok: true, calendar: { ...state(), revision: 4 } });
+  assert.equal(f.get("account").value, config.account);
+  assert.equal(reload.hidden, true);
+});
+
 test("permission prompts serialize Calendar actions without losing secrets typed for the next connection", () => {
   const f = ui({ hold: true });
   const permissions = [];

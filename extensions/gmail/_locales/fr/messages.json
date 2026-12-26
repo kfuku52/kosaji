@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "Aperçu sans enregistrer"
   },
+  "calendar_edits_conflict": {
+    "message": "Les paramètres enregistrés pour l’ajout d’événements à l’agenda ont changé. Copiez les modifications à conserver avant de les recharger."
+  },
+  "calendar_discard_reload": {
+    "message": "Annuler les modifications et recharger"
+  },
   "calendar_refresh": {
     "message": "Actualiser l’état"
   },

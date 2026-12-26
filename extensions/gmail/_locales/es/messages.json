@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "Vista previa sin guardar cambios"
   },
+  "calendar_edits_conflict": {
+    "message": "Cambió la configuración guardada del registro en Calendar. Copia los cambios que quieras conservar antes de volver a cargarla."
+  },
+  "calendar_discard_reload": {
+    "message": "Descartar cambios y volver a cargar"
+  },
   "calendar_refresh": {
     "message": "Actualizar estado"
   },

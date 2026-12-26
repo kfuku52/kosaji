@@ -942,6 +942,12 @@
   "calendar_preview": {
     "message": "書込みなしで確認"
   },
+  "calendar_edits_conflict": {
+    "message": "予定登録の保存済み設定が変更されました。入力した内容を残したい場合は、再読み込みの前にコピーしてください。"
+  },
+  "calendar_discard_reload": {
+    "message": "変更を破棄して再読み込み"
+  },
   "calendar_refresh": {
     "message": "状態を確認"
   },

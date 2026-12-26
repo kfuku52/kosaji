@@ -945,6 +945,12 @@
   "calendar_preview": {
     "message": "Preview without writing"
   },
+  "calendar_edits_conflict": {
+    "message": "The saved Calendar registration settings changed. Copy any edits you want to keep before reloading."
+  },
+  "calendar_discard_reload": {
+    "message": "Discard edits and reload"
+  },
   "calendar_refresh": {
     "message": "Refresh status"
   },
