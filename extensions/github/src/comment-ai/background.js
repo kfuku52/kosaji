@@ -112,13 +112,14 @@
         native.onMessage.addListener(result => {
           if (expired()) return;
           if (result?.version !== 1) { fail("invalid_output"); return; }
-          if (result.ok === false && typeof result.error === "string") {
+          if (result.ok === false && api.NATIVE_ERRORS.includes(result.error) && !Object.hasOwn(result, "body")) {
             // Older helpers reject title requests or the model field before running the CLI.
             const outdated = result.error === "invalid_request" && (request.type === "title" || nativeRequest.model);
             fail(outdated ? "helper_update_required" : result.error);
             return;
           }
-          if (result.ok !== true || request.type !== "status" && !api.validOutput(request.type, result.body)) {
+          if (result.ok !== true || Object.hasOwn(result, "error") ||
+              (request.type === "status" ? Object.hasOwn(result, "body") : !api.validOutput(request.type, result.body))) {
             fail("invalid_output"); return;
           }
           finish(request.type === "status" ? { ok: true } : { ok: true, body: result.body });

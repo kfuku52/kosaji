@@ -429,6 +429,29 @@ test("the worker supplies the saved CLI model and flags an outdated helper", asy
   assert.equal(connection.messages[0].error, "helper_update_required");
 });
 
+test("Comment AI rejects conflicting helper results without forwarding diagnostics to Issue pages", async () => {
+  const instance = worker();
+  for (const result of [
+    { ok: true, body: "Output", error: "cli_failed" },
+    { ok: false, body: "private output", error: "timeout" },
+    { ok: false, error: "private CLI diagnostic" },
+    { ok: false, error: ["timeout"] },
+    { ok: "true", body: "Output" }
+  ]) {
+    const connection = instance.connect();
+    await connection.onMessage.send(request);
+    instance.native.at(-1).onMessage.send({ version: 1, ...result });
+    assert.deepEqual({ ...connection.messages[0] }, { ok: false, error: "invalid_output" });
+  }
+  for (const properties of [{ body: "unexpected" }, { error: "cli_missing" }]) {
+    const connection = instance.connect(options);
+    await connection.onMessage.send(status);
+    instance.native.at(-1).onMessage.send({ version: 1, ok: true, ...properties });
+    assert.deepEqual({ ...connection.messages[0] }, { ok: false, error: "invalid_output" });
+  }
+  assert.equal(instance.timers.size, 0);
+});
+
 test("native responses, timeout, disconnected ports and permission revocation settle the right job", async () => {
   const instance = worker();
   const connection = instance.connect();

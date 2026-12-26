@@ -4,10 +4,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { executable, runText } = require("./native/text-cli.cjs");
 const api = require("./github-protocol.cjs");
-const nativeErrors = new Set([
-  "invalid_request", "invalid_output", "markdown_changed", "too_large", "cli_missing",
-  "cli_failed", "model_unavailable", "not_authenticated", "cancelled", "timeout"
-]);
 
 // Only an explicit request in Guidance can opt into appending a second version.
 function requestsAppendedTranslation(instructions) {
@@ -63,7 +59,7 @@ async function reply(request, config, signal, generate = runText) {
     if (body.length > api.MAX_TEXT) throw new Error("invalid_output");
     return { version: 1, ok: true, body };
   } catch (error) {
-    return { version: 1, ok: false, error: nativeErrors.has(error.message) ? error.message : "cli_failed" };
+    return { version: 1, ok: false, error: api.NATIVE_ERRORS.includes(error?.message) ? error.message : "cli_failed" };
   }
 }
 
