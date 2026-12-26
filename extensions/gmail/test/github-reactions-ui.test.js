@@ -37,6 +37,10 @@ function worker(initial = saved) {
           if (state.mode === "malformed") result.github = { protocol: 1 };
           if (state.mode === "old") result.github = {};
           if (state.mode === "failed") { result.ok = false; result.error = "access"; }
+          if (state.mode === "false-string") result.ok = "false";
+          if (state.mode === "mixed") result.error = "access";
+          if (state.mode === "duplicate") result.github = { ...github, mine: ["eyes", "eyes"] };
+          if (state.mode === "ok" && request.action === "remove") result.github = { ...github, mine: [] };
           receive(result);
         }
       };
@@ -66,13 +70,30 @@ test("worker validates sender, channel, binding, permissions and data crossing t
   assert.equal((await w.send(list)).error, "permission");
   assert.equal(w.posted.length, 0);
   w.permission = true;
-  assert.deepEqual((await w.send({ ...list, action: "remove", content: "eyes", email_token: "secret", body: "private" })).mine, ["eyes"]);
+  assert.deepEqual((await w.send({ ...list, action: "remove", content: "eyes", email_token: "secret", body: "private" })).mine, []);
   assert.deepEqual(Object.keys(w.posted[0]).sort(), ["account", "action", "content", "id", "target", "type", "version"]);
   for (const [mode, error] of Object.entries({ old: "update", malformed: "update", id: "update", timeout: "timeout", failed: "access", disconnect: "helper" })) {
     w.mode = mode;
     assert.equal((await w.send(list)).error, error);
   }
 });
+
+test("the worker requires explicit success and confirmation of the requested GitHub reaction", async () => {
+  const w = worker();
+  for (const mode of ["false-string", "mixed", "duplicate"]) {
+    w.mode = mode;
+    assert.equal((await w.send(list)).error, "update");
+  }
+  w.mode = "unchanged";
+  for (const [action, content] of [["add", "heart"], ["remove", "eyes"]]) {
+    const result = await w.send({ ...list, action, content });
+    assert.equal(result.ok, false);
+    assert.equal(result.error, "unavailable");
+  }
+  assert.equal((await w.send({ ...list, action: "add", content: "eyes" })).ok, true);
+  assert.equal(w.posted.length, 6);
+});
+
 test("settings writes serialize, verify the selected account and allow disabling without CLI access", async () => {
   const w = worker(api.settings());
   const save = { action: "save", expected: api.settings(), next: saved };

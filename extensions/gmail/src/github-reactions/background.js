@@ -27,9 +27,15 @@
         port.onDisconnect.addListener(() => { void chrome.runtime.lastError; finish("helper"); });
         port.onMessage.addListener(result => {
           if (result?.id !== request.id) return finish("update");
-          if (!result.ok) return finish(result.error || "unavailable");
-          try { finish(null, api.response(request.action, result.github)); }
-          catch { finish("update"); }
+          if (result.ok === false) return finish(result.error || "unavailable");
+          if (result.ok !== true || Object.hasOwn(result, "error")) return finish("update");
+          try {
+            const value = api.response(request.action, result.github);
+            if (request.content && value.mine.includes(request.content) !== (request.action === "add")) {
+              return finish("unavailable");
+            }
+            finish(null, value);
+          } catch { finish("update"); }
         });
         port.postMessage(request);
       } catch { finish("helper"); }

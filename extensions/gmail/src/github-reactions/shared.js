@@ -73,7 +73,8 @@
     const { mine, counts } = result;
     fields(counts, Object.keys(EMOJI));
     check(Object.values(counts).every(n => Number.isSafeInteger(n) && n >= 0));
-    check(Array.isArray(mine) && mine.length <= 8 && mine.every(c => typeof c === "string" && Object.hasOwn(EMOJI, c) && counts[c] > 0));
+    check(Array.isArray(mine) && mine.length <= 8 && new Set(mine).size === mine.length
+      && mine.every(c => typeof c === "string" && Object.hasOwn(EMOJI, c) && counts[c] > 0));
     return { mine, counts };
   }
   return Object.freeze({ KEY, CHANNEL, EMOJI, ERRORS, errorKey, settings, target, link, validate, response });
