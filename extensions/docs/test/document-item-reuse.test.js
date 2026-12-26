@@ -21,6 +21,19 @@ test("DOI normalization matches only an exact valid DOI, with documented prefixe
   for (const doi of [undefined, 3, "", "not-a-doi", "https://other.example/10.1234/fixture", "10.1234/with space"]) assert.equal(normalizeDoi(doi), undefined);
 });
 
+test("malformed DOI text cannot pair two items for automatic reuse or a duplicate report", () => {
+  for (const DOI of ["10.1234/a\u0000b", "10.1234/\u007f", "10.1234/\u0080", "10.1234/bad\udfff"]) {
+    const local = { ...requested, itemData: { ...requested.itemData, DOI } };
+    const embedded = { ...record, itemData: { ...record.itemData, DOI } };
+    assert.equal(normalizeDoi(DOI), undefined);
+    const resolved = resolveDocumentCitationItems([local], [embedded]);
+    assert.equal(resolved.reusedItems[0].reason, "noDoi");
+    assert.equal(resolved.items[0].itemUri, localUri);
+    assert.deepEqual(auditDuplicateDocumentItems([embedded, { ...embedded, itemUri: thirdUri }]), []);
+  }
+  assert.equal(normalizeDoi("\n DOI: 10.1234/文献-01\t"), "10.1234/文献-01");
+});
+
 test("default reuse retains embedded data, processor ID and requested citation options", () => {
   const result = resolveDocumentCitationItems([requested], [record]);
   assert.equal(result.items[0].itemUri, documentUri);

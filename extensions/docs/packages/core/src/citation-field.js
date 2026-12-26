@@ -159,9 +159,9 @@ function validProcessorId(value, documentOwned) {
 }
 
 export function normalizeDoi(value) {
-  if (typeof value !== "string") return undefined;
+  if (!isUnicodeText(value)) return undefined;
   const doi = value.trim().replace(/^doi:\s*/i, "").replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "").trim().toLowerCase();
-  return /^10\.[0-9]{4,9}\/[^\s]+$/.test(doi) ? doi : undefined;
+  return /^10\.[0-9]{4,9}\/[^\s\p{Cc}]+$/u.test(doi) ? doi : undefined;
 }
 
 function exactIdentity(itemUri) {

@@ -177,7 +177,8 @@ Insert and preview accept `reuseDocumentItems` (boolean, default **true**).
 Omission and explicit true now reuse a unique document item with an exactly
 matching normalized DOI. Only explicit false retains the local item's identity.
 DOIs are trimmed, lowercased and stripped of `doi:` or HTTP(S) `(dx.)doi.org/`
-prefixes. Missing/invalid DOI never triggers title, author, year or ISBN matching.
+prefixes. Control characters inside the DOI and incomplete Unicode prevent
+matching. Missing/invalid DOI never triggers title, author, year or ISBN matching.
 Multiple document identities yield `AMBIGUOUS_DOCUMENT_ITEM`; conflicting CSL
 data or processor IDs for one identity yield `INCONSISTENT_DOCUMENT_ITEM`.
 Embedded CSL data and an existing processor ID are preserved without overwriting
