@@ -22,6 +22,8 @@ Chrome Sync can deliver the Quick Replies list and its text separately. While th
 
 Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. If Chrome does not acknowledge a save, Kosaji checks the stored replies before continuing. When the page reports a conflict or cannot confirm the save, you can still select and copy your reply text before reloading.
 
+If Chrome stops responding while you change a switch in the popup, Kosaji reloads the saved switches. Check the current state before trying again. Choose **Retry loading settings** if Chrome cannot read them.
+
 Filename preservation requires optional download access. If Chrome keeps that access after you switch the feature off, choose **Remove download permission** in the popup or under **Attachment Filenames** in settings. You can retry removal without turning the feature back on.
 
 [Comment AI](docs/COMMENT_AI.md) requires a separate local native messaging helper and a CLI you configure. Review text before submitting it. [Privacy](PRIVACY.md)

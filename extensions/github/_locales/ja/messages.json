@@ -59,6 +59,9 @@
   "popup_could_not_open_options": {
     "message": "設定を開けませんでした。"
   },
+  "popup_save_unconfirmed": {
+    "message": "変更を保存できたか確認できません。スイッチの状態を確認してから、もう一度お試しください。"
+  },
   "status_saving": {
     "message": "保存しています..."
   },

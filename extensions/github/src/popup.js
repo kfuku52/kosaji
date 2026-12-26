@@ -78,7 +78,7 @@
     popupStatus.classList.add("is-error");
   }
 
-  function loadSettings() {
+  function loadSettings(verify = null) {
     if (writeInProgress) {
       refreshQueued = true;
       return;
@@ -105,6 +105,9 @@
       downloadPermissionGranted = permissionResult;
       currentSettings = settingsApi.settingsFromStorage(syncResult, localResult);
       render();
+      if (verify && verify.checkbox.checked !== verify.expected) {
+        showError(t("popup_save_unconfirmed", "Chrome could not confirm this change. Check the switch before trying again."));
+      }
     }
 
     function failLoad(message = t("status_could_not_load_settings", "Could not load settings.")) {
@@ -178,6 +181,7 @@
     }
 
     const previous = currentSettings;
+    clearError();
     const next = settingsApi.normalizeSettings({
       ...currentSettings,
       [settingName]: checkbox.checked
@@ -192,37 +196,33 @@
       ? settingsApi.localStorageEntries(next, [settingName])
       : settingsApi.syncStorageEntries(next, [settingName]);
 
-    try {
-      storageArea.set(entries, () => {
-        writeInProgress = false;
-        if (chrome.runtime.lastError) {
-          currentSettings = previous;
-          render();
-          showError(t("status_could_not_save_settings", "Could not save settings."));
-          if (onFailed) {
-            onFailed();
-          }
-          finishRefresh();
-          return;
-        }
-
-        currentSettings = next;
-        clearError();
-        render();
-        if (onSaved) {
-          onSaved();
-        }
-        finishRefresh();
-      });
-    } catch (_error) {
+    // A lost callback is not a rejection. Read back the effective switches
+    // without replaying the write or revoking a possibly active permission.
+    let timer = setTimeout(() => finish("timeout"), 5000);
+    function finish(error) {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
       writeInProgress = false;
-      currentSettings = previous;
+      if (error === "timeout") {
+        loadSettings({ checkbox, expected: next[settingName] });
+        return;
+      }
+      currentSettings = error ? previous : next;
       render();
-      showError(t("status_could_not_save_settings", "Could not save settings."));
-      if (onFailed) {
-        onFailed();
+      if (error) {
+        showError(t("status_could_not_save_settings", "Could not save settings."));
+        if (onFailed) onFailed();
+      } else {
+        clearError();
+        if (onSaved) onSaved();
       }
       finishRefresh();
+    }
+    try {
+      storageArea.set(entries, () => finish(chrome.runtime.lastError ? "failed" : null));
+    } catch (_error) {
+      finish("failed");
     }
   }
 
@@ -318,7 +318,7 @@
     );
   });
 
-  retryLoad.addEventListener("click", loadSettings);
+  retryLoad.addEventListener("click", () => loadSettings());
 
   openOptionsButton.addEventListener("click", async () => {
     openOptionsButton.disabled = true;

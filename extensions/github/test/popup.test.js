@@ -389,6 +389,78 @@ test("popup updates only the changed synchronized setting", () => {
   );
 });
 
+test("a lost popup save reply reloads switches without replaying writes or trusting a late result", () => {
+  for (const committed of [true, false]) {
+    const { elements, context, timers, events } = loadPopup();
+    const { sync } = context.chrome.storage;
+    const key = context.KosajiGithubSettings.SYNC_STORAGE_KEYS.timelineLoaderEnabled;
+    const checkbox = elements["timeline-enabled"];
+    const callbacks = [];
+    sync.set = (_entries, done) => callbacks.push(done);
+    sync.get = (_keys, done) => done({ [key]: committed });
+    checkbox.checked = true;
+    checkbox.listeners.change();
+    events.changed({ [key]: { newValue: committed } }, "sync");
+    assert.equal(checkbox.disabled, true);
+    assert.equal(timers.size, 1);
+    [...timers][0]();
+    assert.equal(callbacks.length, 1);
+    assert.equal(checkbox.disabled, false);
+    assert.equal(checkbox.checked, committed);
+    assert.equal(timers.size, 0);
+    assert.equal(elements["popup-status"].textContent.includes("confirm"), !committed);
+    checkbox.checked = !committed;
+    checkbox.listeners.change();
+    callbacks[0]();
+    assert.equal(checkbox.disabled, true);
+    callbacks[1]();
+    assert.equal(checkbox.checked, !committed);
+    assert.equal(checkbox.disabled, false);
+    assert.equal(elements["popup-status"].textContent, "");
+  }
+});
+
+test("uncertain popup attachment changes never revoke access based on a stale callback", () => {
+  for (const enable of [true, false]) {
+    const { elements, context, timers, permissionRemovals } = loadPopup({ permissionGranted: !enable });
+    const { local } = context.chrome.storage;
+    const checkbox = elements["attachment-filename-enabled"];
+    let late;
+    local.set = (_value, callback) => { late = callback; };
+    checkbox.checked = enable;
+    checkbox.listeners.change();
+    local.get = (_key, callback) => callback(null);
+    [...timers][0]();
+    assert.equal(checkbox.disabled, true);
+    assert.equal(elements["retry-load"].hidden, false);
+    local.get = (key, callback) => callback({ [key]: true });
+    elements["retry-load"].listeners.click();
+    context.chrome.runtime.lastError = enable ? { message: "late error" } : null;
+    late();
+    assert.equal(checkbox.checked, true);
+    assert.equal(checkbox.disabled, false);
+    assert.equal(permissionRemovals.length, 0);
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("popup save callbacks settle once even if storage throws", () => {
+  for (const saved of [false, true]) {
+    const { elements, context, timers } = loadPopup();
+    context.chrome.storage.sync.set = (_values, done) => {
+      if (saved) done();
+      throw new Error("unavailable");
+    };
+    const checkbox = elements["timeline-enabled"];
+    checkbox.checked = true;
+    checkbox.listeners.change();
+    assert.equal(checkbox.checked, saved);
+    assert.equal(checkbox.disabled, false);
+    assert.equal(timers.size, 0);
+    assert.equal(elements["popup-status"].textContent, saved ? "" : "Could not save settings.");
+  }
+});
+
 test("popup follows external timeline, local and permission changes without writing", () => {
   const { elements, context, events, writes } = loadPopup();
   const { storage, permissions } = context.chrome;
