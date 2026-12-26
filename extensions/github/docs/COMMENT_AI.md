@@ -13,6 +13,8 @@ If you move to another control or tab while waiting for a reply or title, Kosaji
 
 You can try different guidance while a proposal is open. If the new request fails or you choose **Cancel**, the previous proposal returns. If you edited the draft in the meantime, use **Copy** to keep the proposal. Closing the preview or switching CLIs clears it.
 
+If Chrome denies clipboard access, Kosaji selects the proposal for manual copying with Command+C when focus and selection allow. If Chrome does not confirm the copy within ten seconds, you can check the clipboard and retry.
+
 To keep the original draft and add a translation, enter `英語版もつけて。`, `Add an English version`, or `Add a Japanese version` on its own in **Guidance**. Choose **Polish comment** or **Polish issue body**. The helper appends the translation below a divider in the preview. Plain link text can be translated. Link destinations, code, mentions, Issue references and confirmation markers must be preserved in order.
 
 The command uses `npm --prefix` to locate the checkout’s `package.json`. For example, after replacing the folder path and extension ID:

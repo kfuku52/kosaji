@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { launchExtension, waitFor } = require("../../../packages/shared/extension-browser.cjs");
+const { launchExtension, stubClipboard, waitFor } = require("../../../packages/shared/extension-browser.cjs");
 const { install, verify } = require("../prototype/ai-reply/install-github-host.cjs");
 
 async function click(browser, page, label, root = "#kosaji-comment-ai") {
@@ -232,6 +232,15 @@ process.stdin.on("end", () => {
     assert.equal(await issue.evaluate(`${editor}.value`), draft);
     const proposal = `${preview}.querySelectorAll("pre")[1]`;
     const expected = await issue.evaluate(`${proposal}.textContent`);
+    const clipboard = await stubClipboard(browser, issue);
+    await clipboard("globalThis.denyCopy = true");
+    await click(browser, issue, "Copy");
+    await waitFor(() => issue.evaluate(`${status}.includes("proposal is selected")`), "manual copy fallback");
+    assert.equal(await issue.evaluate("document.getSelection().toString()"), expected);
+    await clipboard("globalThis.denyCopy = false");
+    await click(browser, issue, "Copy");
+    await waitFor(() => issue.evaluate(`${status}.includes("Proposal copied")`), "clipboard retry");
+    assert.deepEqual(await clipboard("copies"), [expected]);
     await issue.evaluate(`${guidance}.value = "fail"`);
     await click(browser, issue, "Polish comment");
     await waitFor(() => issue.evaluate(`${status}.includes("AI CLI failed")`), "failed retry");

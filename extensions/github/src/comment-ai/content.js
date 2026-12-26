@@ -60,6 +60,33 @@
     return { issue: { title, body, comments } };
   }
 
+  async function copyProposal(proposal) {
+    let timer;
+    try {
+      return await Promise.race([
+        navigator.clipboard.writeText(proposal).then(() => "copied"),
+        new Promise(resolve => { timer = setTimeout(() => resolve("copy_unconfirmed"), 10000); })
+      ]);
+    } catch {
+      return "copy_failed";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function selectProposal(text, proposal, focus) {
+    // A clipboard permission prompt may outlast the user's next interaction.
+    if (document.activeElement !== focus || document.hasFocus?.() === false) return false;
+    try {
+      const selection = document.getSelection();
+      if (!selection?.isCollapsed) return false;
+      selection.selectAllChildren(text);
+      return selection.toString() === proposal;
+    } catch {
+      return false;
+    }
+  }
+
   function node(tag, label) {
     const element = document.createElement(tag);
     if (label) element.textContent = t(label);
@@ -284,12 +311,11 @@
         if (copy.disabled || !displayed(copy) || !current()) return;
         copy.disabled = true;
         const previousStatus = status.textContent;
-        let copied = true;
-        try { await navigator.clipboard.writeText(proposal); }
-        catch { copied = false; }
+        const focus = document.activeElement;
+        const result = await copyProposal(proposal);
         copy.disabled = false;
         if (displayed(copy) && current() && status.textContent === previousStatus) {
-          status.textContent = copied ? t("copied") : errorText("copy_failed");
+          status.textContent = t(result === "copy_failed" && selectProposal(text, proposal, focus) ? "copy_selected" : result);
         }
       });
       const close = button("close", () => {

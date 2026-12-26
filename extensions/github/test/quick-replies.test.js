@@ -1220,6 +1220,64 @@ test("Comment AI restores the previous proposal after a failed or cancelled retr
   }
 });
 
+test("Comment AI selects just the proposal on clipboard denial without disturbing later selections or focus", async () => {
+  for (const action of ["denied", "focus", "selection", "background", "unavailable"]) {
+    const runtime = createCommentAiRuntime();
+    const { click, requests, flush, root, find, documentObject } = runtime;
+    await flush();
+    click("Polish comment");
+    requests[0].respond({ ok: true, body: "Proposed" });
+    await flush();
+    let selected;
+    const selection = {
+      isCollapsed: true,
+      selectAllChildren(node) {
+        if (action === "unavailable") throw new Error("no selection");
+        selected = node;
+      },
+      toString: () => selected.textContent
+    };
+    documentObject.getSelection = () => selection;
+    documentObject.hasFocus = () => action !== "background";
+    runtime.context.navigator.clipboard.writeText = async () => { throw new Error("denied"); };
+    click("Copy");
+    if (action === "focus") documentObject.activeElement = runtime.composer;
+    if (action === "selection") selection.isCollapsed = false;
+    await flush();
+    if (action === "denied") {
+      assert.equal(selected, find(root(), "Proposed"));
+      assert.match(runtime.status(), /selected.*Command\+C/);
+    } else {
+      assert.equal(selected, undefined);
+      assert.match(runtime.status(), /Copy failed/);
+    }
+    assert.equal(find(root(), "Copy").disabled, false);
+  }
+});
+
+test("an unconfirmed clipboard write releases Copy and ignores its eventual completion", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  runtime.click("Polish comment");
+  runtime.requests[0].respond({ ok: true, body: "Proposal" });
+  await runtime.flush();
+  const pending = Promise.withResolvers();
+  const clipboard = runtime.context.navigator.clipboard;
+  const write = clipboard.writeText;
+  clipboard.writeText = () => pending.promise;
+  runtime.click("Copy");
+  runtime.runTimers();
+  await runtime.flush();
+  assert.match(runtime.status(), /could not confirm/);
+  clipboard.writeText = write;
+  runtime.click("Copy");
+  await runtime.flush();
+  pending.reject(new Error("late failure"));
+  await runtime.flush();
+  assert.deepEqual(runtime.copies, ["Proposal"]);
+  assert.match(runtime.status(), /Proposal copied/);
+});
+
 test("Comment AI keeps late clipboard results from overwriting later actions", async () => {
   for (const action of ["close", "apply", "edit", "regenerate"]) {
     const runtime = createCommentAiRuntime();

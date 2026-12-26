@@ -618,6 +618,12 @@
   "comment_ai_editor_changed": {
     "message": "提案の作成中に下書きが変更されました。提案を使うには「コピー」を押してください。最新の下書きでやり直す場合は、提案を閉じてからコメント作成支援を実行してください。"
   },
+  "comment_ai_copy_selected": {
+    "message": "コピーできなかったため、提案のテキストを選択しました。Command+C でコピーしてください。"
+  },
+  "comment_ai_copy_unconfirmed": {
+    "message": "コピーの完了を確認できませんでした。クリップボードを確認するか、もう一度お試しください。"
+  },
   "comment_ai_copy_failed": {
     "message": "コピーできませんでした。提案のテキストを選択し、Command+C を押してください。"
   },

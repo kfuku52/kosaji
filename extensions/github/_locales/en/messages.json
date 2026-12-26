@@ -618,6 +618,12 @@
   "comment_ai_editor_changed": {
     "message": "The draft changed while preparing this proposal. Choose Copy to keep the proposal, or close it and run Comment AI again with the latest draft."
   },
+  "comment_ai_copy_selected": {
+    "message": "Copy failed. The proposal is selected. Press Command+C to copy it."
+  },
+  "comment_ai_copy_unconfirmed": {
+    "message": "Kosaji could not confirm the copy. Check the clipboard or try again."
+  },
   "comment_ai_copy_failed": {
     "message": "Copy failed. Select the proposal text and press Command+C."
   },
