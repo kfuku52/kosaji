@@ -29,6 +29,7 @@
     typeof timelineApi.findNextLoadButtonFrom !== "function" ||
     typeof timelineApi.findPaginationElements !== "function" ||
     typeof timelineApi.hasLoadButtonIn !== "function" ||
+    typeof timelineApi.isTimelineElement !== "function" ||
     typeof timelineApi.findLatestComment !== "function" ||
     typeof timelineApi.readRemainingItemCountFrom !== "function"
   ) {
@@ -232,7 +233,7 @@
       return false;
     }
 
-    if (!target || typeof target.scrollIntoView !== "function") {
+    if (!timelineApi.isTimelineElement(target) || typeof target.scrollIntoView !== "function") {
       anchorAttemptCount += 1;
       if (anchorAttemptCount < MAX_SCROLL_ATTEMPTS) {
         scheduleScan(250);
@@ -834,7 +835,7 @@
         }
       });
       observer.observe(document, {
-        attributeFilter: ["aria-disabled", "disabled"],
+        attributeFilter: ["aria-disabled", "disabled", "hidden", "inert", "aria-hidden"],
         attributes: true,
         childList: true,
         subtree: true

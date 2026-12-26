@@ -3,6 +3,33 @@ const assert = require("node:assert/strict");
 const { resolve } = require("node:path");
 const { launchExtension, waitFor } = require("../../../packages/shared/extension-browser.cjs");
 
+async function checkTimeline(browser, options) {
+  const url = "https://github.com/kosaji-synthetic/review/issues/2";
+  const button = id => `<button id="${id}" data-testid="issue-timeline-load-more-load-top">Load more</button>`;
+  const html = `<!doctype html><main>
+    <div hidden>${button("hidden")}</div>
+    <div class="markdown-body">${button("markdown")}<span data-testid="issue-timeline-load-more-count">999</span></div>
+    <div inert>${button("inert")}</div>
+    <div aria-hidden="true">${button("copy")}</div>
+    <div id="pagination" hidden>${button("real")}<span data-testid="issue-timeline-load-more-count">35</span></div>
+  </main>`;
+  const page = await browser.page(url, { [url]: html });
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'disabled'"), "initial timeline settings");
+  assert.equal(await page.evaluate("!!document.querySelector('#kosaji-timeline-controls')"), false);
+  await page.evaluate(`
+    window.clicks = [];
+    document.addEventListener('click', event => {
+      window.clicks.push(event.target.id);
+      if (event.target.id === 'real') document.querySelector('#pagination').remove();
+    });
+    document.querySelector('#pagination').hidden = false;
+  `);
+  await waitFor(() => page.evaluate("document.querySelector('#kosaji-timeline-controls .kosaji-timeline-controls__summary')?.textContent.includes('35')"), "visible pagination count");
+  await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "visible timeline expanded");
+  assert.deepEqual(await page.evaluate("window.clicks"), ["real"]);
+}
+
 async function main() {
   const browser = await launchExtension(resolve(__dirname, ".."));
   try {
@@ -171,6 +198,7 @@ async function main() {
     await waitFor(() => popup.evaluate("document.querySelectorAll('input:enabled').length === 3"), "popup retry completion");
     assert.equal(await popup.evaluate("document.querySelector('#popup-status').textContent"), "");
     assert.equal(await popup.evaluate("document.querySelector('#retry-load').hidden"), true);
+    await checkTimeline(browser, options);
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, isolated GitHub content script, composer replacement, and opening Quick Replies settings after service worker restart.\n");
   } finally { await browser.close(); }
