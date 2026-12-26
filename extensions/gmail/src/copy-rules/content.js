@@ -65,6 +65,7 @@
     'div[g_editable="true"][role="textbox"]'
   ].join(",");
   const RECIPIENT_AREA_SELECTOR = '[name="to"], [name="cc"], [name="bcc"]';
+  const MESSAGE_CONTENT_SELECTOR = '.a3s, .gmail_quote, blockquote, [contenteditable="true"], [g_editable="true"]';
   const COMPOSE_ANCHOR_SELECTOR = [
     RECIPIENT_AREA_SELECTOR,
     'input[name="subjectbox"]',
@@ -1376,6 +1377,10 @@
     return hasComposeBody(element) && hasRecipientArea(element);
   }
 
+  function isDraftControl(element) {
+    return isVisible(element) && !isDisabled(element) && !safeClosest(element, MESSAGE_CONTENT_SELECTOR);
+  }
+
   function findClickedSendControl(target) {
     let node = elementFromEventTarget(target);
     if (!node) {
@@ -1383,7 +1388,7 @@
     }
 
     for (let depth = 0; node && depth < 8; depth += 1) {
-      if (isSendControlCandidate(node) && isVisible(node) && isClickable(node) && !isDisabled(node) && isSendControl(node)) {
+      if (isSendControlCandidate(node) && isDraftControl(node) && isClickable(node) && isSendControl(node)) {
         return node;
       }
 
@@ -1418,9 +1423,8 @@
     }
     for (const candidate of candidates) {
       if (
-        isVisible(candidate) &&
+        isDraftControl(candidate) &&
         isClickable(candidate) &&
-        !isDisabled(candidate) &&
         sendControlKind(candidate) === "send"
       ) {
         return candidate;
@@ -1472,14 +1476,14 @@
 
   function findRecipientInput(root, mode) {
     const named = safeQuerySelectorAll(root, `textarea[name="${mode}"], input[name="${mode}"]:not([type="hidden"]), [name="${mode}"] input[role="combobox"]`);
-    const byName = named.find(candidate => isVisible(candidate) && !isDisabled(candidate));
+    const byName = named.find(isDraftControl);
     if (byName) {
       return byName;
     }
 
     const candidates = safeQuerySelectorAll(root, "textarea, input");
     for (const candidate of candidates) {
-      if (!isVisible(candidate) || isDisabled(candidate)) {
+      if (!isDraftControl(candidate)) {
         continue;
       }
 
@@ -1499,15 +1503,15 @@
   }
 
   function findPrimaryRecipientInput(root) {
-    const directInput = safeQuerySelector(root, 'textarea[name="to"], input[name="to"]');
-    if (directInput && isVisible(directInput) && !isDisabled(directInput)) {
+    const directInput = safeQuerySelectorAll(root, 'textarea[name="to"], input[name="to"]').find(isDraftControl);
+    if (directInput) {
       return directInput;
     }
 
     const containers = safeQuerySelectorAll(root, '[name="to"]');
     for (const container of containers) {
-      const input = safeQuerySelector(container, "textarea, input");
-      if (input && isVisible(input) && !isDisabled(input)) {
+      const input = safeQuerySelectorAll(container, "textarea, input").find(isDraftControl);
+      if (input) {
         return input;
       }
     }
@@ -1575,7 +1579,7 @@
     ).slice(0, MAX_RECIPIENT_DISCLOSURE_CANDIDATES);
 
     for (const candidate of candidates) {
-      if (!isVisible(candidate) || !isClickable(candidate) || isDisabled(candidate)) {
+      if (!isDraftControl(candidate) || !isClickable(candidate)) {
         continue;
       }
 
@@ -1769,7 +1773,7 @@
     const candidates = safeQuerySelectorAll(root, "[aria-label], [data-tooltip], [title]");
 
     for (const element of candidates) {
-      if (!isVisible(element) || !isClickable(element) || isDisabled(element)) {
+      if (!isDraftControl(element) || !isClickable(element)) {
         continue;
       }
 
@@ -1814,7 +1818,7 @@
   function findTextToggle(root, mode) {
     const candidates = safeQuerySelectorAll(root, "span, div, button, a");
     for (const candidate of candidates) {
-      if (!isVisible(candidate) || !isClickable(candidate) || isDisabled(candidate)) {
+      if (!isDraftControl(candidate) || !isClickable(candidate)) {
         continue;
       }
 
@@ -1856,7 +1860,9 @@
   function findRecipientField(root, mode) {
     const modeContainers = safeQuerySelectorAll(root, `[name="${mode}"]`);
     for (const container of modeContainers) {
-      if (!isDisabled(container)) {
+      // Gmail can collapse a real recipient row after committing a chip.
+      // A named element in pasted or quoted text is never that row.
+      if (!isDisabled(container) && !safeClosest(container, MESSAGE_CONTENT_SELECTOR)) {
         return container;
       }
     }
@@ -2339,7 +2345,8 @@
   }
 
   function isVisible(element) {
-    if (!element || !(element instanceof Element)) {
+    if (!element || !(element instanceof Element) || element.isConnected === false ||
+        safeClosest(element, '[hidden], [inert], [aria-hidden="true"]')) {
       return false;
     }
 

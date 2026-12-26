@@ -148,6 +148,18 @@ async function main() {
     assert.equal(await gmail.evaluate("window.sent.first"), 1, "a changed draft needs another send gesture");
     await gmail.evaluate("document.querySelector('#first [data-send]').click()");
     assert.equal(await gmail.evaluate("window.sent.first"), 2, "a fresh send gesture can use the verified chip");
+    await gmail.evaluate(`(() => {
+      const draft = document.querySelector('#first');
+      const body = draft.querySelector('[contenteditable]');
+      const quote = document.createElement('blockquote');
+      quote.innerHTML = '<button type="button" aria-label="Send">Send</button>';
+      quote.firstChild.addEventListener('click', () => { window.quotedSend = true; });
+      body.append(quote);
+      draft.querySelector('div[name=bcc]').innerHTML = '<input name="bcc">';
+      body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    })()`);
+    await waitFor(() => gmail.evaluate("window.sent.first === 3"), "verified shortcut chooses the actual compose toolbar");
+    assert.equal(await gmail.evaluate("!!window.quotedSend"), false, "a quoted Send control must never be activated");
     const diagnostics = await otherOptions.evaluate("KosajiDiagnostics.collectReport({chromeApi:chrome,guardApi:Kosaji,copyRulesApi:KosajiCopyRules})");
     assert.match(diagnostics, /Responsive Gmail tabs: 1/);
     for (const privateValue of [recipient, "synced@example.test", "Synthetic draft"]) {

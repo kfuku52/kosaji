@@ -45,6 +45,13 @@ class FakeElement {
     return matchesSelectorList(this, selector);
   }
 
+  closest(selector) {
+    for (let node = this; node; node = node.parentElement) {
+      if (node.matches(selector)) return node;
+    }
+    return null;
+  }
+
   getBoundingClientRect() {
     return this.visible
       ? { width: 24, height: 12, left: 0, top: 0 }
@@ -733,6 +740,29 @@ const scheduleSendButton = new FakeElement({
 const sendRoot = fakeRecipientRoot([hiddenSendButton, scheduleSendButton, sendButton]);
 assert.equal(content.findClickedSendControl(nestedSendLabel), sendButton);
 assert.equal(content.findSendControl(sendRoot), sendButton);
+for (const attributes of [{ contenteditable: "true" }, { g_editable: "true" }, { inert: "" }, { "aria-hidden": "true" }]) {
+  const decoy = new FakeElement({ tagName: "button", attributes: { "aria-label": "Send" } });
+  const toggle = new FakeElement({ tagName: "button", attributes: { "aria-label": "Show Bcc" } });
+  const quoted = new FakeElement({ attributes, children: [
+    decoy, toggle, new FakeElement({ tagName: "textarea", attributes: { name: "bcc" } }),
+    new FakeElement({ tagName: "textarea", attributes: { name: "to" } })
+  ] });
+  const real = new FakeElement({ tagName: "button", attributes: { "aria-label": "Send" } });
+  const root = new FakeElement({ children: [quoted, real] });
+  assert.equal(content.findSendControl(root), real);
+  assert.equal(content.findClickedSendControl(decoy), null);
+  assert.equal(content.findRecipientToggle(root, "bcc"), null);
+  assert.equal(content.findRecipientInput(root, "bcc"), null);
+  assert.equal(content.findPrimaryRecipientInput(root), null);
+  const actualTo = root.appendChild(new FakeElement({ tagName: "textarea", attributes: { name: "to" } }));
+  assert.equal(content.findPrimaryRecipientInput(root), actualTo);
+}
+const quotedRecipient = new FakeElement({ attributes: { contenteditable: "true" }, children: [
+  new FakeElement({ attributes: { name: "bcc" }, children: [
+    new FakeElement({ tagName: "span", attributes: { email: "copy@example.com" } })
+  ] })
+] });
+assert.equal(content.recipientExistsForMode(quotedRecipient, "bcc", "copy@example.com"), false);
 const replaySendButton = new FakeElement({
   attributes: { role: "button", "aria-label": "Send" }
 });
