@@ -1265,7 +1265,10 @@ async function routeMessage(request) {
     return updateSettings(request.settings, request.expectedSettings);
   }
   if (type === "kosaji.testZoom") {
-    await chrome.tabs.create({ url: "https://zoom.us/test", active: true });
+    if (!await openActiveTab("https://zoom.us/test")) {
+      throw CalendarApi.codedError("ZOOM_TEST_UNCONFIRMED", message("zoom_test_unconfirmed",
+        "Could not confirm that the Zoom test opened. Check your tabs before trying again."));
+    }
     return {};
   }
   if (type === "kosaji.exportDiagnostics") {
@@ -1564,11 +1567,10 @@ async function openChoicePage(choiceId) {
   if (lastChoicePageId === choiceId && Date.now() - lastChoicePageOpenedAt < CHOICE_PAGE_DEBOUNCE_MS) {
     return;
   }
-  choicePageOpening = chrome.tabs.create({
-    url: chrome.runtime.getURL(`src/chooser.html?choice=${encodeURIComponent(choiceId)}`),
-    active: true
-  });
+  choicePageOpening = openActiveTab(chrome.runtime.getURL(`src/chooser.html?choice=${encodeURIComponent(choiceId)}`));
   try {
+    // Also debounce an unconfirmed opening. Queued clicks may already have
+    // produced a tab even if the reply never reached the worker.
     await choicePageOpening;
     lastChoicePageOpenedAt = Date.now();
     lastChoicePageId = choiceId;

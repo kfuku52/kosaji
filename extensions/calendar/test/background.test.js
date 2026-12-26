@@ -2343,6 +2343,38 @@ test("simultaneous alarms produce one chooser and open neither meeting", async (
   assert.equal(harness.getEventCalls.length, 1);
 });
 
+test("unconfirmed Zoom tests and chooser tabs release Calendar controls without opening twice", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const action of ["test", "chooser"]) {
+    const first = futureEvent(), second = { ...first, id: "second" };
+    const h = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first } });
+    await h.fireAlarm(Object.keys((await h.getState()).scheduled)[0]);
+    const [id] = h.notifications.keys();
+    const started = deferred(), late = deferred();
+    const { create } = h.chrome.tabs;
+    h.chrome.tabs.create = async details => {
+      await create(details);
+      started.resolve();
+      return late.promise;
+    };
+    const pending = action === "test" ? h.send({ type: "kosaji.testZoom" }) : h.clickNotification(id, 2);
+    await started.promise;
+    const next = h.send({ type: "kosaji.getSettings" });
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([next, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.ok, true);
+    if (action === "test") {
+      const response = await pending;
+      assert.equal(response.code, "ZOOM_TEST_UNCONFIRMED");
+      assert.match(response.message, /check your tabs/i);
+    }
+    late.resolve({ id: 7 });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.tabs.length, 1);
+    assert.equal(result.state.pendingChoice.records.length, 2);
+  }
+});
+
 test("rapid conflict-notification clicks open only one chooser tab", async () => {
   const first = futureEvent({ id: "meeting-a", summary: "Meeting A" });
   const second = futureEvent({
