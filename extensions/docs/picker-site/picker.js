@@ -77,6 +77,7 @@
     script.async = true;
     script.referrerPolicy = "strict-origin";
     script.addEventListener("load", () => {
+      if (completed) return;
       if (!globalThis.gapi?.load) {
         pickerUnavailable();
         return;
@@ -140,17 +141,21 @@
     }
     if (data?.action !== pickerApi.Action.PICKED) return;
     const documents = Array.isArray(data.docs) ? data.docs : [];
-    const documentIds = documents.map((selected) => selected?.id);
-    if (
-      documents.length < 1 || documents.length > (request.multiselect ? MAX_DOCUMENTS : 1)
-      || new Set(documentIds).size !== documents.length
-      || documents.some((selected) => typeof selected?.id !== "string" || !DOCUMENT_ID.test(selected.id)
-        || (selected.mimeType ?? selected[pickerApi.Document.MIME_TYPE]) !== MIME_TYPE)
-    ) {
+    if (documents.length < 1 || documents.length > (request.multiselect ? MAX_DOCUMENTS : 1)) {
       finish({ error: "invalid_selection" });
       return;
     }
-    finish({ documentIds });
+    const ids = new Set();
+    for (const selected of documents) {
+      const id = selected?.id;
+      if (typeof id !== "string" || !DOCUMENT_ID.test(id) || ids.has(id)
+        || (selected.mimeType ?? selected[pickerApi.Document.MIME_TYPE]) !== MIME_TYPE) {
+        finish({ error: "invalid_selection" });
+        return;
+      }
+      ids.add(id);
+    }
+    finish({ documentIds: [...ids] });
   }
 
   function pickerUnavailable() {
@@ -162,8 +167,10 @@
     completed = true;
     clearTimeout(timeout);
     clearTimeout(recoveryTimeout);
+    recovery.hidden = true;
     const callback = new URL(request.redirectUri);
     callback.searchParams.set("state", request.state);
+    request = undefined;
     if (result.documentIds) {
       for (const documentId of result.documentIds) callback.searchParams.append("document_id", documentId);
       status.textContent = result.documentIds.length === 1 ? copy.opening : copy.openingMany;
