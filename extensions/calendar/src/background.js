@@ -9,6 +9,7 @@ const calendar = CalendarApi.createClient({ chromeApi: chrome, fetchFn: fetch })
 
 const STATE_KEY = "kosajiCalendarState";
 const SYNC_ALARM = "kosaji.calendar.sync";
+const RESUME_ALARM = "kosaji.calendar.resume";
 const MEETING_ALARM_PREFIX = "kosaji.meeting.";
 const CONFLICT_NOTIFICATION_PREFIX = "kosaji.conflict.";
 const CHANGE_NOTIFICATION_PREFIX = "kosaji.change.";
@@ -94,7 +95,8 @@ function automaticLaunchStopped(record, settings) {
       const next = Settings.normalizeSettings({ ...settings, ...stop.settings });
       const deltaMs = Date.now() - record.startMs;
       // Changing tentative eligibility can change the entire simultaneous group.
-      if (!next.meetingLaunchEnabled || Settings.isPaused(next) || !Settings.isLaunchTimingValid(next)
+      if (!next.meetingLaunchEnabled || Settings.isPaused(next, new Date()) || Settings.isPaused(next, new Date(record.startMs))
+        || !Settings.isLaunchTimingValid(next)
         || next.includeTentative !== settings.includeTentative
         || (next.leadTimeMinutes < settings.leadTimeMinutes && deltaMs < -next.leadTimeMinutes * 60_000)
         || deltaMs > next.maximumLateMinutes * 60_000) return true;
@@ -518,6 +520,14 @@ async function refreshSchedule(interactive) {
   // Keep the empty disconnected state for the failure path after a valid fetch.
   const disconnectedState = state.authorizationDisabled ? { ...state } : null;
   try {
+    // The next periodic sync can be ten minutes after midnight. Wake at
+    // the end of the pause even if the current calendar request fails.
+    const paused = Settings.isPaused(settings, now);
+    if (settings.meetingLaunchEnabled && paused) {
+      await createAlarm(RESUME_ALARM, { when: Date.parse(settings.pausedUntil) });
+    } else {
+      await clearAlarm(RESUME_ALARM);
+    }
     const rawEvents = await calendar.listEvents({ interactive, now });
     const events = Core.normalizeEvents(rawEvents, settings);
     const recoveredClaims = Object.keys(state.launchClaims);
@@ -555,8 +565,10 @@ async function refreshSchedule(interactive) {
 
     await clearMeetingAlarms();
     const scheduled = {};
-    if (settings.meetingLaunchEnabled && !Settings.isPaused(settings, now)) {
+    if (settings.meetingLaunchEnabled && !paused) {
       for (const event of events) {
+        // Yesterday's meetings remain skipped even inside the late allowance.
+        if (Settings.isPaused(settings, new Date(event.startMs))) continue;
         const record = Core.buildAlarmRecord(event, settings, now);
         if (
           !record
@@ -583,7 +595,10 @@ async function refreshSchedule(interactive) {
     await updateBadge(state, settings);
     return state;
   } catch (error) {
-    if (disconnectedState) state = disconnectedState;
+    if (disconnectedState) {
+      state = disconnectedState;
+      await clearAlarm(RESUME_ALARM);
+    }
     state.lastSyncAttemptAt = now.toISOString();
     if (error?.code === "AUTH_REQUIRED" && (wasConnected || state.lastSyncAt)) {
       markAuthorizationExpired(state);
@@ -692,7 +707,7 @@ async function failAlarmRecheck(state, settings, record, error) {
 }
 
 async function handleAlarm(alarm) {
-  if (!alarm || alarm.name === SYNC_ALARM) {
+  if (!alarm || alarm.name === SYNC_ALARM || alarm.name === RESUME_ALARM) {
     await refreshSchedule(false);
     return;
   }
@@ -720,7 +735,7 @@ async function handleAlarm(alarm) {
     return;
   }
 
-  if (Settings.isPaused(settings, new Date())) {
+  if (Settings.isPaused(settings, new Date()) || Settings.isPaused(settings, new Date(record.startMs))) {
     await finishRecord(state, record, "paused", false);
     return;
   }
@@ -1211,6 +1226,7 @@ async function disconnect() {
   try {
     await finishCleanup([
       calendar.disconnect(),
+      clearAlarm(RESUME_ALARM),
       clearMeetingAlarms(),
       clearMeetingNotifications(),
       updateBadge(state, Settings.DEFAULT_SETTINGS)

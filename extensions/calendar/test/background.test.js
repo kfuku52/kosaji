@@ -1633,6 +1633,68 @@ test("rapid conflict-notification clicks open only one chooser tab", async () =>
   assert.equal(new URL(harness.tabs[0].url).searchParams.get("choice"), String((await harness.getState()).pendingChoice.startMs));
 });
 
+test("Pause today wakes at local midnight for early meetings without catching up on yesterday", async () => {
+  const midnight = new Date(2030, 5, 4).getTime();
+  const at = (id, offset) => futureEvent({ id, start: { dateTime: new Date(midnight + offset).toISOString() },
+    end: { dateTime: new Date(midnight + 1_800_000).toISOString() } });
+  const previous = at("previous", -60_000);
+  const early = at("early", 60_000);
+  const options = { nowMs: midnight - 5 * 60_000, listedEvents: [previous, early], eventById: { previous, early } };
+  const harness = await createHarness(options);
+  assert.equal((await harness.send({ type: "kosaji.pauseToday" })).ok, true);
+  const wake = "kosaji.calendar.resume";
+  assert.equal(harness.alarms.get(wake)?.when, midnight);
+  assert.equal(harness.badgeText, "II");
+  assert.deepEqual(Object.keys((await harness.getState()).scheduled), []);
+  options.nowMs = midnight;
+  await harness.fireAlarm(wake);
+  assert.equal(harness.alarms.has(wake), false);
+  assert.notEqual(harness.badgeText, "II");
+  const records = Object.values((await harness.getState()).scheduled);
+  assert.deepEqual(records.map(record => record.eventId), ["early"]);
+  assert.equal(records[0].openAtMs, midnight + 500);
+  options.nowMs = records[0].openAtMs;
+  await harness.fireAlarm(records[0].alarmName);
+  assert.equal(harness.tabs.length, 1);
+  assert.deepEqual(harness.getEventCalls, ["early"]);
+});
+
+test("a failed sync retains the midnight wake but stale alarms cannot launch yesterday's meeting", async () => {
+  const midnight = new Date(2030, 5, 4).getTime();
+  const event = futureEvent({ start: { dateTime: new Date(midnight - 60_000).toISOString() },
+    end: { dateTime: new Date(midnight + 60_000).toISOString() } });
+  const options = { nowMs: midnight - 5 * 60_000, listedEvents: [event], eventById: { [event.id]: event } };
+  const harness = await createHarness(options);
+  const [record] = Object.values((await harness.getState()).scheduled);
+  const wake = "kosaji.calendar.resume";
+  options.listFailureStatus = 403;
+  await harness.changeSyncedSettings({ pausedUntil: new Date(midnight).toISOString() });
+  assert.equal(harness.alarms.get(wake)?.when, midnight);
+  options.nowMs = midnight;
+  await harness.fireAlarm(record.alarmName);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal(harness.getEventCalls.length, 0);
+  assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, true);
+  await harness.changeSyncedSettings({ pausedUntil: Settings.pauseUntilTomorrow(new Date(midnight)) });
+  assert.equal((await harness.send({ type: "kosaji.authorize" })).ok, false);
+  assert.equal(harness.alarms.has(wake), false);
+});
+
+test("Calendar restores the pause wake on restart and clears it on resume, disable and disconnect", async () => {
+  const nowMs = new Date(2030, 2, 1, 12).getTime();
+  const pausedUntil = Settings.pauseUntilTomorrow(new Date(nowMs));
+  const wake = "kosaji.calendar.resume";
+  for (const request of [{ type: "kosaji.resume" }, { type: "kosaji.disconnect" },
+    { type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false } }]) {
+    const harness = await createHarness({ nowMs, syncSettings: { pausedUntil } });
+    assert.equal(harness.alarms.get(wake)?.when, Date.parse(pausedUntil));
+    await harness.changeSyncedSettings({ pausedUntil: new Date(nowMs + 60_000).toISOString() });
+    assert.equal(harness.alarms.get(wake)?.when, nowMs + 60_000);
+    assert.equal((await harness.send(request)).ok, true);
+    assert.equal(harness.alarms.has(wake), false);
+  }
+});
+
 test("disabling Meeting Launch hides its pause badge without discarding the pause", async () => {
   const pausedUntil = new Date(Date.now() + 60 * 60_000).toISOString();
   const harness = await createHarness({ syncSettings: { pausedUntil } });
