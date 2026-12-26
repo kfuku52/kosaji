@@ -195,6 +195,12 @@ function samePlan(actual, expected) {
   return actual.topic === expected.topic && actual.type === expected.type && (expected.type !== 2 ||
     actual.start_time === expected.start_time && actual.duration === expected.duration && actual.timezone === expected.timezone);
 }
+function confirmedMeeting(value, plan, host, expectedId) {
+  const meeting = api.zoomMeeting(value);
+  if ((expectedId !== undefined && meeting.id !== String(expectedId)) ||
+      (value.host_id !== undefined && value.host_id !== host) || !samePlan(meeting, plan)) throw new Error("zoom_meeting_changed");
+  return meeting;
+}
 async function prepare(request, runText, signal, dependencies = {}) {
   if (signal?.aborted) throw new Error("cancelled");
   const store = dependencies.store || new Store();
@@ -213,14 +219,17 @@ async function prepare(request, runText, signal, dependencies = {}) {
     if (Object.values(data.records).reduce((size, item) => size + (item.requests?.length || 0), 0) >= 500) throw new Error("zoom_storage_failed");
     record.requests = [...(record.requests || []), key]; record.plan = meeting; store.save(data);
   }
+  async function readBack(previous, meeting, host, accessToken) {
+    const id = previous.meeting.id;
+    const value = await call(`/meetings/${id}`, "GET", accessToken, null, signal, dependencies);
+    return { meeting: confirmedMeeting(value, meeting, host, id) };
+  }
   async function verified(data, previous, meeting) {
     if (!previous.meeting) throw new Error("zoom_creation_uncertain");
     const accessToken = await access(store, data, signal, dependencies);
     const user = profile(await call("/users/me", "GET", accessToken, null, signal, dependencies));
     if (user.id !== data.credentials.user.id) throw new Error("zoom_auth_required");
-    const current = api.zoomMeeting(await call(`/meetings/${previous.meeting.id}`, "GET", accessToken, null, signal, dependencies));
-    if (!samePlan(current, meeting)) throw new Error("zoom_meeting_changed");
-    return { meeting: current };
+    return readBack(previous, meeting, user.id, accessToken);
   }
   const remembered = await store.locked(async () => {
     const data = store.load(), previous = rememberedRecord(data);
@@ -259,9 +268,7 @@ async function prepare(request, runText, signal, dependencies = {}) {
     if (previous) {
       remember(data, previous, intent, meeting);
       if (!previous.meeting) throw new Error("zoom_creation_uncertain");
-      const current = api.zoomMeeting(await call(`/meetings/${previous.meeting.id}`, "GET", accessToken, null, signal, dependencies));
-      if (!samePlan(current, meeting)) throw new Error("zoom_meeting_changed");
-      return { meeting: current };
+      return readBack(previous, meeting, user.id, accessToken);
     }
     // Authentication/network checks can outlast a near-term start time. Check
     // again before recording or issuing a new create; existing meetings reuse
@@ -277,8 +284,8 @@ async function prepare(request, runText, signal, dependencies = {}) {
     try {
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#", password = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!@#", ...Array(6).fill(alphabet)].map(chars => chars[crypto.randomInt(chars.length)]);
       for (let index = password.length - 1; index > 0; index--) { const other = crypto.randomInt(index + 1); [password[index], password[other]] = [password[other], password[index]]; }
-      const created = api.zoomMeeting(await call("/users/me/meetings", "POST", accessToken, { ...creationFields(meeting), password: password.join(""), settings: { use_pmi: false, waiting_room: true, join_before_host: false } }, signal, dependencies));
-      if (!samePlan(created, meeting)) throw new Error("zoom_creation_uncertain");
+      const response = await call("/users/me/meetings", "POST", accessToken, { ...creationFields(meeting), password: password.join(""), settings: { use_pmi: false, waiting_room: true, join_before_host: false } }, signal, dependencies);
+      const created = confirmedMeeting(response, meeting, user.id);
       data.records[key].meeting = created; store.save(data); return { meeting: created };
     } catch (error) {
       if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) { delete data.records[key]; store.save(data); throw error; }

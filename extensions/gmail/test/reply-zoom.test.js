@@ -263,6 +263,24 @@ test("extension worker restricts Zoom connection requests to settings and reject
   send(request(), gmail); receive({ id: "zoom-test", ok: true, zoomProtocol: 1, body: meeting.join_url, zoomMeeting: { ...meeting, start_url: "PRIVATE" } }); assert.doesNotMatch(JSON.stringify(response), /PRIVATE/); assert.equal(response.zoomMeeting.join_url, meeting.join_url);
   send(request(), gmail); receive({ id: "zoom-test", ok: true, zoomProtocol: 1, body: "missing link", zoomMeeting: meeting }); assert.equal(response.error, "invalid_output");
 });
+test("Zoom never substitutes another meeting or host when verifying a saved or legacy plan", async () => {
+  const other = { id: "11111111111", join_url: "https://example.zoom.us/j/11111111111?pwd=participant-token" };
+  for (const current of [other, { host_id: "other-host" }, { host_id: null }]) {
+    const dep = fixture({ current });
+    await zoom.prepare(request(), planner(), null, dep);
+    for (const input of [request(), request("同じ内容のZoomを作成")]) {
+      await assert.rejects(zoom.prepare(input, planner(), null, dep), /zoom_meeting_changed/);
+    }
+    assert.equal(dep.calls.filter(call => call.method === "POST").length, 1);
+  }
+  const wrongHost = fixture({ created: { host_id: "other-host" } });
+  await assert.rejects(zoom.prepare(request(), planner(), null, wrongHost), /zoom_creation_uncertain/);
+  await assert.rejects(zoom.prepare(request(), planner(), null, wrongHost), /zoom_creation_uncertain/);
+  assert.equal(wrongHost.calls.filter(call => call.method === "POST").length, 1);
+  const ok = fixture({ created: { id: Number(meeting.id), host_id: "host-fixture" }, current: { host_id: "host-fixture" } });
+  assert.deepEqual(await zoom.prepare(request(), planner(), null, ok), { meeting });
+  assert.deepEqual(await zoom.prepare(request(), planner(), null, ok), { meeting });
+});
 test("created, remembered and legacy Zoom plans reject changes to every scheduled field", async () => {
   for (const difference of [{ topic: "Changed" }, { type: 3 }, { start_time: "2026-10-24T15:00:00+09:00" }, { duration: 45 }, { timezone: "UTC" }]) {
     const created = fixture({ created: difference });
