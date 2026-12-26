@@ -42,6 +42,7 @@ import {
   DOCUMENT_ITEM_REUSE_CAPABILITY,
   DOCUMENT_DISCOVERY_CAPABILITY,
   DOCUMENT_METADATA_CAPABILITY,
+  MAX_CITATION_ITEMS,
   CitationTransaction,
   anchorText,
   citationStyleId,
@@ -330,7 +331,7 @@ export function startBridge(options = {}) {
 
   async function prepareItems(params, context) {
     exactObject(params, ["selections"], "citation params");
-    invariant(Array.isArray(params.selections) && params.selections.length > 0 && params.selections.length <= 32, "INVALID_REQUEST", "selections must contain 1–32 exact items.");
+    invariant(Array.isArray(params.selections) && params.selections.length > 0 && params.selections.length <= MAX_CITATION_ITEMS, "INVALID_REQUEST", "selections must contain 1–32 exact items.");
     const selections = params.selections.map(citationSelection);
     context.remaining();
     const batch = new AbortController();

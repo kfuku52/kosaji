@@ -1,7 +1,7 @@
 import { decodeNamedRanges, documentDataShape, encodeNamedRanges, existingDocumentDataString, randomIdentifier, validateDocumentDataString } from "./citation-field.js";
 import { invariant } from "./errors.js";
 import { buildClearTextLinkRequest } from "./docs-request.js";
-import { matchExactItemUri, validateDocsInsertText } from "./validate.js";
+import { MAX_CITATION_ITEMS, matchExactItemUri, validateDocsInsertText } from "./validate.js";
 
 export { validateDocumentDataString } from "./citation-field.js";
 
@@ -547,6 +547,8 @@ function parseCitationItems(value) {
     invariant(false, "INVALID_FIELD_CODE", "Citation field data is invalid.");
   }
   invariant(Array.isArray(citation?.citationItems), "INVALID_FIELD_CODE", "Citation field data is invalid.");
+  // Preserve the complete field for Zotero when a bridge selection cannot represent it.
+  if (citation.citationItems.length > MAX_CITATION_ITEMS) return undefined;
   const items = [];
   for (const item of citation.citationItems) {
     let match;

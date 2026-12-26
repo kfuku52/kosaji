@@ -1,5 +1,5 @@
 import { invariant } from "./errors.js";
-import { isUnicodeText, matchExactItemUri, validCslValue, validateDocsInsertText } from "./validate.js";
+import { MAX_CITATION_ITEMS, isUnicodeText, matchExactItemUri, validCslValue, validateDocsInsertText } from "./validate.js";
 
 const MAX_NAMED_RANGE_NAME = 255;
 const MAX_DOCUMENT_DATA = 1024 * 1024;
@@ -339,7 +339,7 @@ function collectTabNamedRanges(tabs, names) {
 }
 
 export function buildCitationField(items, options = {}) {
-  invariant(Array.isArray(items) && items.length > 0 && items.length <= 32, "INVALID_REQUEST", "A citation needs 1–32 exact items.");
+  invariant(Array.isArray(items) && items.length > 0 && items.length <= MAX_CITATION_ITEMS, "INVALID_REQUEST", "A citation needs 1–32 exact items.");
   requireDistinctItems(items);
   const usedIds = new Set();
   // Reserve document-owned IDs before assigning fallback IDs to local items.

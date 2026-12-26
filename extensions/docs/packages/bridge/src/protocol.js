@@ -1,5 +1,5 @@
 // @ts-check
-import { exactObject, isUnicodeText } from "../../core/src/validate.js";
+import { MAX_CITATION_ITEMS, exactObject, isUnicodeText } from "../../core/src/validate.js";
 import { invariant, KosajiError } from "../../core/src/errors.js";
 import { compatibleBridgePeer } from "../../core/src/version.js";
 import { timingSafeEqual } from "node:crypto";
@@ -120,7 +120,7 @@ export function sanitizePreviewResult(input, expectedItemCount) {
       && value.fallback === "none"
       && typeof value.replacement === "boolean"
       && Array.isArray(value.existingItemKeys)
-      && value.existingItemKeys.length <= 32
+      && value.existingItemKeys.length <= MAX_CITATION_ITEMS
       && value.existingItemKeys.every(validItemKey),
     "INVALID_EXTENSION_RESULT",
     "The extension returned an invalid citation preview.",
@@ -165,7 +165,7 @@ export function sanitizeCitationList(input) {
         && citation.noteIndex === 0
         && Array.isArray(citation.itemKeys)
         && citation.itemKeys.length > 0
-        && citation.itemKeys.length <= 32
+        && citation.itemKeys.length <= MAX_CITATION_ITEMS
         && citation.itemKeys.every(validItemKey)
         && Array.isArray(citation.selections)
         && citation.selections.length === citation.itemKeys.length,
@@ -305,7 +305,7 @@ export function restoreReceiptResult(result, expected) {
     validateInsertionFields(result);
     const { reuseDecisions, ...rest } = result;
     if (reuseDecisions === undefined) return rest;
-    invariant(Array.isArray(reuseDecisions) && reuseDecisions.length <= 32, "INVALID_RECEIPT", "Invalid stored decisions.");
+    invariant(Array.isArray(reuseDecisions) && reuseDecisions.length <= MAX_CITATION_ITEMS, "INVALID_RECEIPT", "Invalid stored decisions.");
     const reusedItems = reuseDecisions.map(entry => {
       const decision = exactObject(entry, ["requested", "used", "reason"]);
       return { requested: restoreIdentity(decision.requested), used: restoreIdentity(decision.used), reason: decision.reason };
@@ -320,7 +320,7 @@ export function restoreReceiptResult(result, expected) {
 
 /** @param {unknown} input @param {number} [expectedItemCount] */
 function sanitizeReusedItems(input, expectedItemCount) {
-  invariant(Array.isArray(input) && input.length > 0 && input.length <= 32
+  invariant(Array.isArray(input) && input.length > 0 && input.length <= MAX_CITATION_ITEMS
     && (expectedItemCount === undefined || input.length === expectedItemCount), "INVALID_EXTENSION_RESULT", "The extension returned invalid reuse decisions.");
   const resolved = new Set();
   for (const entry of input) {

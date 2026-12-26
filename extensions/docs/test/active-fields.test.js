@@ -113,6 +113,20 @@ test("keeps citation fields with unknown identities opaque and uses a later exac
   }]);
 });
 
+test("an oversized Zotero cluster stays intact without blocking other citation listings", () => {
+  const document = fixtureDocument();
+  const items = Array.from({ length: 33 }, (_, i) => ({ uris: [`http://zotero.org/groups/${i + 1}/items/HVG8QRU8`] }));
+  appendCitationField(document, "Fits32", items.slice(0, 32), 10);
+  appendCitationField(document, "Over33", items, 12);
+  const fields = listActiveFields(document);
+  const regular = fields.filter(field => field.kind === "citation").map(safeFieldSummary);
+  assert.deepEqual(regular.map(field => field.selections.length), [1, 32]);
+  const large = fields.find(field => field.fieldId === "Over33");
+  assert.equal(large.kind, "unmanagedCitation");
+  assert.deepEqual(large.items, []);
+  assert.equal(large.code, "ITEM CSL_CITATION " + JSON.stringify({ citationItems: items }));
+});
+
 test("reuses text runs for fields in the same document segment", () => {
   let contentReads = 0;
   const content = [{

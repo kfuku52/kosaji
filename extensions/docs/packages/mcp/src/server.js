@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { bridgeRequest } from "../../bridge/src/client.js";
 import { publicError } from "../../core/src/errors.js";
-import { isUnicodeText } from "../../core/src/validate.js";
+import { MAX_CITATION_ITEMS, isUnicodeText } from "../../core/src/validate.js";
 import { PRODUCT_VERSION } from "../../core/src/version.js";
 
 const MAX_INPUT_BYTES = 1024 * 1024;
@@ -306,7 +306,7 @@ function selectionArraySchema() {
   return {
     type: "array",
     minItems: 1,
-    maxItems: 32,
+    maxItems: MAX_CITATION_ITEMS,
     items: {
       type: "object",
       additionalProperties: false,

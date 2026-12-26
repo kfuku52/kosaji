@@ -1,6 +1,7 @@
 import { invariant } from "./errors.js";
 
 const ITEM_KEY = /^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$/;
+export const MAX_CITATION_ITEMS = 32;
 const LIBRARY_URI = /^http:\/\/zotero\.org\/(users|groups)\/([1-9][0-9]*)$/;
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{16,128}$/;
 const TAB_ID = /^[A-Za-z0-9._-]{1,128}$/;
