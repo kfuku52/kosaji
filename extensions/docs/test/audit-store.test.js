@@ -15,6 +15,38 @@ import { spawnSync } from "node:child_process";
 const auditModule = new URL("../packages/bridge/src/audit.js", import.meta.url).href;
 const runtimeModule = new URL("../packages/bridge/src/runtime.js", import.meta.url).href;
 
+test("a recovery write never reuses stale temporary files and cleans up its own failed replacement", () => {
+  const home = mkdtempSync(join(tmpdir(), "kosaji-audit-test-"));
+  try {
+    const script = `
+      import assert from "node:assert/strict";
+      import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+      import { ensureRuntimeDirectory, runtimePaths } from ${JSON.stringify(runtimeModule)};
+      import { writeIdempotency } from ${JSON.stringify(auditModule)};
+      ensureRuntimeDirectory();
+      const paths = runtimePaths();
+      const stale = paths.idempotency + "." + process.pid + ".tmp";
+      writeFileSync(stale, "interrupted");
+      chmodSync(stale, 0o644);
+      writeIdempotency({});
+      assert.equal(statSync(paths.idempotency).mode & 0o777, 0o600);
+      assert.equal(readFileSync(stale, "utf8"), "interrupted");
+      renameSync(paths.idempotency, paths.idempotency + ".previous");
+      mkdirSync(paths.idempotency);
+      const before = readdirSync(paths.directory).sort();
+      assert.throws(() => writeIdempotency({}));
+      assert.deepEqual(readdirSync(paths.directory).sort(), before);
+      assert.equal(readFileSync(stale, "utf8"), "interrupted");
+    `;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      env: { ...process.env, HOME: home }, encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("writes idempotency state atomically with owner-only permissions and fails closed on corruption", () => {
   const temporaryHome = mkdtempSync(join(tmpdir(), "kosaji-audit-test-"));
   try {

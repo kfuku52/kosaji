@@ -11,7 +11,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { runtimePaths } from "./runtime.js";
 import { KosajiError } from "../../core/src/errors.js";
 import { validateIdempotencyStore } from "./idempotency.js";
@@ -92,28 +92,25 @@ export function readIdempotency() {
 export function writeIdempotency(value) {
   validateIdempotencyStore(value);
   const paths = runtimePaths();
-  const temporary = `${paths.idempotency}.${process.pid}.tmp`;
-  let descriptor;
+  const temporary = `${paths.idempotency}.${randomUUID()}.tmp`;
+  // Exclusive creation keeps an interrupted write's permissions and contents
+  // from carrying over to a new receipt file after process ID reuse.
+  let descriptor = openSync(temporary, "wx", 0o600);
   try {
-    descriptor = openSync(temporary, "w", 0o600);
     writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`, "utf8");
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
     renameSync(temporary, paths.idempotency);
-    const directoryDescriptor = openSync(paths.directory, "r");
-    try {
-      fsyncSync(directoryDescriptor);
-    } finally {
-      closeSync(directoryDescriptor);
-    }
   } catch (error) {
-    if (descriptor !== undefined) closeSync(descriptor);
-    try {
-      unlinkSync(temporary);
-    } catch {
-      // The temporary file may already have been atomically renamed.
-    }
+    try { if (descriptor !== undefined) closeSync(descriptor); } catch { /* Preserve the write failure. */ }
+    try { unlinkSync(temporary); } catch { /* Preserve the write failure. */ }
     throw error;
+  }
+  const directoryDescriptor = openSync(paths.directory, "r");
+  try {
+    fsyncSync(directoryDescriptor);
+  } finally {
+    closeSync(directoryDescriptor);
   }
 }
