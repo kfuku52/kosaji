@@ -477,7 +477,17 @@
     const storageSync = chrome.storage.sync;
     const saveSharded = readObjectProperty(guardStorage, "save");
     if (typeof saveSharded === "function") {
-      saveSharded.call(guardStorage, storageSync, chrome.runtime, options, callback);
+      // Sync can expose a new snapshot before its change event reaches this tab.
+      const expected = JSON.stringify(lastSavedOptions);
+      saveSharded.call(guardStorage, storageSync, chrome.runtime, options, (error) => {
+        if (error?.code === "SENDER_RULES_CHANGED") {
+          setWriteInProgress(false);
+          pendingExternalSettingsChange = null;
+          markExternalSettingsConflict();
+          return;
+        }
+        callback(error);
+      }, stored => JSON.stringify(mergeStoredOptions(stored)) === expected);
       return;
     }
     try {
