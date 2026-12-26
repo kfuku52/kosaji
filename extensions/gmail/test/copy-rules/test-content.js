@@ -173,6 +173,10 @@ vm.createContext(sandbox);
 runSource("src/gmail-compose-body.js", sandbox);
 runSource("src/copy-rules/settings.js", sandbox);
 runSource("src/copy-rules/recipient-state.js", sandbox);
+let currentAccount = "owner@example.com";
+sandbox.KosajiGmailAccountContext = {
+  detectCurrentGmailAccount: () => ({ status: "found", email: currentAccount, routeKey: "0" })
+};
 sandbox.CopyRulesForGmailContentTestMode = true;
 runSource("src/copy-rules/content.js", sandbox);
 
@@ -1794,6 +1798,46 @@ async function runAsyncTests() {
       return [];
     }
   }), inlineComposeRoot);
+
+  sandbox.document = { documentElement: new FakeElement(), getElementById: () => statusNode };
+  settingsChangeListener({ [settingsKey]: { newValue: {
+    enabled: true, guardBeforeSend: true, rules: [{ mode: "bcc", recipient: "copy@example.com" }]
+  } } }, "sync");
+  for (const change of ["none", "shortcut", "body", "format", "subject", "replaced", "closed", "hidden", "account",
+    "disabled", "different-command", "moved-control"]) {
+    currentAccount = "owner@example.com";
+    const body = new FakeElement({ attributes: { g_editable: "true", role: "textbox" }, properties: { textContent: "Original" } });
+    const subject = new FakeElement({ tagName: "input", attributes: { name: "subjectbox" }, properties: { value: "Original" } });
+    const input = new FakeElement({ tagName: "textarea", attributes: { name: "bcc" } });
+    const row = new FakeElement({ attributes: { name: "bcc" }, children: [input] });
+    const send = new FakeElement({ tagName: "button", attributes: { "aria-label": "Send" } });
+    const root = new FakeElement({ attributes: { role: "dialog" }, children: [row, subject, body, send] });
+    input.dispatchEvent = event => {
+      if (event.type !== "keydown") return true;
+      row.appendChild(new FakeElement({ tagName: "span", attributes: { email: input.value } }));
+      input.value = "";
+      if (change === "body") body.textContent = "New text";
+      if (change === "format") body.innerHTML = "<b>Original</b>";
+      if (change === "subject") subject.value = "Changed";
+      if (change === "replaced") root.children[2] = new FakeElement({ attributes: body.attributes });
+      if (change === "closed") root.isConnected = false;
+      if (change === "hidden") body.visible = false;
+      if (change === "account") currentAccount = "other@example.com";
+      if (change === "disabled") send.disabled = true;
+      if (change === "different-command") send.attributes["aria-label"] = "Schedule send";
+      if (change === "moved-control") observerComposeRoot.appendChild(send);
+      return true;
+    };
+    let prevented = false;
+    const shortcut = change === "shortcut" || change === "subject" || change === "hidden";
+    const event = { target: shortcut ? body : send, key: "Enter", ctrlKey: true, preventDefault() { prevented = true; } };
+    sendGuardListeners[shortcut ? 1 : 0].listener(event);
+    assert.equal(prevented, true, change);
+    await new Promise(resolve => setImmediate(resolve));
+    const expected = change === "none" || change === "shortcut";
+    assert.equal(send.clickCount || 0, expected ? 1 : 0, change);
+    assert.match(statusNode.textContent, expected ? /verified CC\/BCC/ : /blocked send/i, change);
+  }
 
   const loadedSettings = await content.loadContentSettingsFrom({
     get(defaults, callback) {

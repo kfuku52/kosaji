@@ -135,6 +135,19 @@ async function main() {
     await gmail.evaluate(`window.commit.second=true; document.querySelector('#second div[name=bcc]').innerHTML='<input name="bcc">'; document.querySelector('#second [data-send]').click()`);
     await waitFor(() => gmail.evaluate("window.sent.second === 1"), "verification after Gmail replaces recipient UI");
     assert.equal(await gmail.evaluate(`document.querySelectorAll('#first [email="${recipient}"]').length`), 1, "second compose must not duplicate first recipient");
+    const blocked = await options.evaluate("chrome.i18n.getMessage('copy_rules_could_not_verify')");
+    await gmail.evaluate(`(() => {
+      const draft = document.querySelector('#first');
+      draft.querySelector('div[name=bcc]').innerHTML = '<input name="bcc">';
+      window.addEventListener('keydown', () => {
+        draft.querySelector('[contenteditable]').textContent = 'Edited during verification';
+      }, { once: true });
+      draft.querySelector('[data-send]').click();
+    })()`);
+    await waitFor(() => gmail.evaluate(`document.getElementById('kosaji-copy-rules-status')?.textContent === ${JSON.stringify(blocked)}`), "edited draft blocked after BCC verification");
+    assert.equal(await gmail.evaluate("window.sent.first"), 1, "a changed draft needs another send gesture");
+    await gmail.evaluate("document.querySelector('#first [data-send]').click()");
+    assert.equal(await gmail.evaluate("window.sent.first"), 2, "a fresh send gesture can use the verified chip");
     const diagnostics = await otherOptions.evaluate("KosajiDiagnostics.collectReport({chromeApi:chrome,guardApi:Kosaji,copyRulesApi:KosajiCopyRules})");
     assert.match(diagnostics, /Responsive Gmail tabs: 1/);
     for (const privateValue of [recipient, "synced@example.test", "Synthetic draft"]) {

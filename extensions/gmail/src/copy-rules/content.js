@@ -964,8 +964,11 @@
 
     blockSendEvent(event);
 
+    const command = sendControlKind(sendControl);
     guardAndReplaySend(root, () => {
-      if (!replaySendControl(sendControl)) {
+      if (sendControl.isConnected === false || findClickedSendControl(sendControl) !== sendControl ||
+          sendControlKind(sendControl) !== command || resolveComposeRootForSendControl(sendControl) !== root ||
+          !replaySendControl(sendControl)) {
         showStatus(t(
           "copy_rules_send_button_could_not_be_clicked",
           "Copy Rules blocked send: send button could not be clicked."
@@ -1014,7 +1017,7 @@
 
     guardAndReplaySend(root, () => {
       const sendControl = findSendControl(root);
-      if (!sendControl) {
+      if (!sendControl || resolveComposeRootForSendControl(sendControl) !== root) {
         showStatus(t(
           "copy_rules_send_button_not_found",
           "Copy Rules blocked send: send button was not found."
@@ -1102,11 +1105,28 @@
     const rules = activeRules();
     const revision = currentRuntimeRevision();
     const stateKey = composeStateKey(root);
+    // Keep this snapshot only for the pending check. Gmail can reuse the
+    // dialog and toolbar for another message while expanding recipients.
+    const subject = safeQuerySelector(root, 'input[name="subjectbox"]');
+    const subjectValue = safeGetValue(subject);
+    const bodyValue = () => safeReadProperty(stateKey, "innerHTML") ?? safeGetTextContent(stateKey);
+    const originalBody = bodyValue();
+    let cancelled = false;
+    const current = () => !cancelled && isRuntimeRevisionCurrent(revision) && root.isConnected !== false &&
+      stateKey.isConnected !== false && isVisible(stateKey) && safeMatches(stateKey, COMPOSE_BODY_SELECTOR) &&
+      composeStateKey(root) === stateKey && !isSubjectTransitionPending() &&
+      safeQuerySelector(root, 'input[name="subjectbox"]') === subject && safeGetValue(subject) === subjectValue &&
+      bodyValue() === originalBody;
+    const verifiedContext = () => {
+      refreshAccountContext();
+      if (current() && !shouldBlockSendForUnknownAccount()) return true;
+      showStatus(isRuntimeRevisionCurrent(revision)
+        ? t("copy_rules_could_not_verify", "Copy Rules blocked send: could not verify CC/BCC.")
+        : t("copy_rules_settings_changed_before_verification",
+          "Copy Rules blocked send: settings changed before CC/BCC could be verified."));
+      return false;
+    };
     const missingBefore = missingRules(root, rules);
-    if (!missingBefore.length) {
-      replaySend();
-      return;
-    }
 
     guardedComposeRoots.add(stateKey);
     showStatus(t("copy_rules_checking_before_send", "Copy Rules is checking CC/BCC before sending..."));
@@ -1115,30 +1135,11 @@
 
     try {
       for (const rule of missingBefore) {
-        if (!isRuntimeRevisionCurrent(revision)) {
-          showStatus(t(
-            "copy_rules_settings_changed_before_verification",
-            "Copy Rules blocked send: settings changed before CC/BCC could be verified."
-          ));
-          return;
-        }
-
-        const result = await ensureRecipient(
-          root,
-          rule.mode,
-          rule.recipient,
-          () => isRuntimeRevisionCurrent(revision)
-        );
-
-        if (result === "cancelled" || !isRuntimeRevisionCurrent(revision)) {
-          showStatus(t(
-            "copy_rules_settings_changed_before_verification",
-            "Copy Rules blocked send: settings changed before CC/BCC could be verified."
-          ));
-          return;
-        }
+        if (!verifiedContext()) return;
+        cancelled = await ensureRecipient(root, rule.mode, rule.recipient, current) === "cancelled";
       }
 
+      if (!verifiedContext()) return;
       missingAfter = missingRules(root, rules);
     } catch (error) {
       console.error("Copy Rules send guard failed.", error);
@@ -1146,14 +1147,6 @@
       return;
     } finally {
       guardedComposeRoots.delete(stateKey);
-    }
-
-    if (!isRuntimeRevisionCurrent(revision)) {
-      showStatus(t(
-        "copy_rules_settings_changed_before_verification",
-        "Copy Rules blocked send: settings changed before CC/BCC could be verified."
-      ));
-      return;
     }
 
     if (!missingAfter.length) {
