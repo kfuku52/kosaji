@@ -983,6 +983,29 @@ test("Skip all checks the displayed titles, links and end times even when every 
   assert.equal((await harness.send(request)).code, "CHOICE_NOT_FOUND");
 });
 
+test("Skip all keeps every upcoming decision through the next refresh and restart", async () => {
+  const first = futureEvent();
+  const listedEvents = Array.from({ length: 251 }, (_, index) => ({ ...first, id: "meeting-" + index }));
+  const options = { listedEvents, eventById: { "meeting-0": listedEvents[0] } };
+  const harness = await createHarness(options);
+  const [record] = Object.values((await harness.getState()).scheduled);
+  await harness.fireAlarm(record.alarmName);
+  const choice = (await harness.getState()).pendingChoice;
+  assert.equal(choice.records.length, listedEvents.length);
+  const result = await harness.send({
+    type: "kosaji.skipPendingChoice", choiceId: choice.id, expectedKeys: choice.records.map(item => item.key)
+  });
+  assert.equal(result.ok, true);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  const after = await harness.getState();
+  assert.equal(Object.keys(after.scheduled).length, 0);
+  assert.equal(after.skippedKeys.length, listedEvents.length);
+  const restarted = await createHarness({ ...options, localState: after });
+  await restarted.fireAlarm(record.alarmName);
+  assert.equal(restarted.tabs.length, 0);
+  assert.equal(restarted.getEventCalls.length, 0);
+});
+
 test("Skip all from a stale chooser cannot skip a newly added candidate", async () => {
   const first = futureEvent({ id: "first" });
   const second = { ...first, id: "second" };

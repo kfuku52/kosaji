@@ -422,8 +422,10 @@ function keyStartMs(key) {
 }
 
 function pruneKeys(keys, nowMs) {
-  const cutoff = nowMs - (24 * 60 * 60 * 1000);
-  return [...new Set(keys)].filter((key) => keyStartMs(key) >= cutoff).slice(-250);
+  // These keys control future launches. A count limit could silently re-arm
+  // an upcoming meeting after a large Skip all, even on the very next sync.
+  const cutoff = nowMs - CACHE_RETENTION_MS;
+  return [...new Set(keys)].filter(key => keyStartMs(key) >= cutoff);
 }
 
 function timestampMs(value) {
