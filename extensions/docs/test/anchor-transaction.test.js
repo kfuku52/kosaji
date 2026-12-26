@@ -113,6 +113,19 @@ test("cleanup has one total deadline and a late read cannot start another mutati
   assert.equal(messages.length, 0);
 });
 
+test("contradictory editor replies neither authorize writes nor confirm local Undo", async () => {
+  for (const response of [{ ok: true, code: "ANCHOR_EXPIRED" }, { ok: true, error: "failed" }, { ok: "true" }]) {
+    const chromeApi = { tabs: { sendMessage: async () => ({ ...response, removed: true }) } };
+    await assert.rejects(markAnchorWriteStarted(chromeApi, context, anchor), { code: "ANCHOR_EXPIRED" });
+    const removed = await rollbackAnchor({
+      context, chromeApi, token: "synthetic", anchor, remoteWriteAttempted: false,
+      getDocument: async () => snapshot(""),
+      batchUpdate: async () => assert.fail("no delete is needed"),
+    });
+    assert.equal(removed, false);
+  }
+});
+
 test("anchor handshakes stop waiting on cancellation and an unavailable commit acknowledgement", async () => {
   const chromeApi = { tabs: { sendMessage: () => new Promise(() => {}) } };
   const controller = new AbortController();

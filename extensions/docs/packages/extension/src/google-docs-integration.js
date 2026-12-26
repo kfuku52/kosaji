@@ -26,7 +26,7 @@ import {
   withinDeadline,
 } from "./lib/core.js";
 import { DocumentSession } from "./document-session.js";
-import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor } from "./anchor-transaction.js";
+import { captureCursorAnchor, commitAnchor, editorConfirmed, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor } from "./anchor-transaction.js";
 
 const FIELD_ID = /^[A-Za-z0-9]{6}$/;
 const MAX_ARGUMENTS = 64;
@@ -791,10 +791,6 @@ function bibliographyTextTarget(document, text) {
     throw codedError("ANCHOR_TEXT_OVERLAPS_FIELD", "The bibliography marker overlaps an existing Zotero field.");
   }
   return target;
-}
-
-function editorConfirmed(response) {
-  return response?.ok === true && !("error" in response) && !("code" in response);
 }
 
 function editorFailure(response, code, message) {
