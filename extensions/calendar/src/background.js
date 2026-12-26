@@ -36,6 +36,7 @@ const DIAGNOSTIC_OUTCOMES = {
 };
 const CHOICE_PAGE_DEBOUNCE_MS = 2_000;
 let operationQueue = Promise.resolve();
+let activeCalendarRead = null;
 let choicePageOpening = null;
 let lastChoicePageOpenedAt = 0;
 let lastChoicePageId = null;
@@ -60,6 +61,7 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   runSerialized(() => handleAlarm(alarm)).catch((error) => {
+    if (error?.code === "DISCONNECTING") return;
     runSerialized(() => recordDiagnostic("alarm", "failed", null, error)).catch(() => undefined);
   });
 });
@@ -128,6 +130,7 @@ function runSerialized(task, stop) {
   // Let in-flight launches see queued stop requests immediately. State writes
   // still run in order and a failed request cannot block a later launch.
   if (stop) pendingLaunchStops.add(stop);
+  if (stop?.type === "kosaji.disconnect") activeCalendarRead?.abort(disconnectingError());
   const run = () => {
     if (stop) pendingLaunchStops.delete(stop);
     return task();
@@ -135,6 +138,31 @@ function runSerialized(task, stop) {
   const operation = operationQueue.then(run, run);
   operationQueue = operation.catch(() => undefined);
   return operation;
+}
+
+function disconnectingError() {
+  return CalendarApi.codedError("DISCONNECTING", message(
+    "calendar_disconnecting", "Calendar is disconnecting. The refresh was cancelled."
+  ));
+}
+
+function disconnectQueued() {
+  return [...pendingLaunchStops].some(stop => stop.type === "kosaji.disconnect");
+}
+
+// Serialized tasks have at most one read in flight. Stop that read promptly
+// without letting disconnect race an earlier storage write or consent prompt.
+async function readCalendar(read) {
+  if (disconnectQueued()) throw disconnectingError();
+  const controller = new AbortController();
+  activeCalendarRead = controller;
+  try {
+    const result = await read(controller.signal);
+    controller.signal.throwIfAborted();
+    return result;
+  } finally {
+    activeCalendarRead = null;
+  }
 }
 
 async function initialize() {
@@ -596,7 +624,7 @@ async function refreshSchedule(interactive) {
     } else {
       await clearAlarm(RESUME_ALARM);
     }
-    const rawEvents = await calendar.listEvents({ interactive, now: startedAt });
+    const rawEvents = await readCalendar(signal => calendar.listEvents({ interactive, now: startedAt, signal }));
     const events = normalizeSchedule(rawEvents, settings);
     // Consent, retries and pagination can cross midnight or a launch deadline.
     const now = new Date();
@@ -669,6 +697,7 @@ async function refreshSchedule(interactive) {
     await updateBadge(state, settings);
     return state;
   } catch (error) {
+    if (error?.code === "DISCONNECTING") throw error;
     if (previousSchedule) state = previousSchedule;
     if (state.authorizationDisabled) {
       await clearAlarm(RESUME_ALARM);
@@ -777,6 +806,7 @@ function markAuthorizationExpired(state) {
 }
 
 async function failAlarmRecheck(state, settings, record, error) {
+  if (error?.code === "DISCONNECTING") return;
   const expired = error?.code === "AUTH_REQUIRED";
   if (expired) markAuthorizationExpired(state);
   // A failed check is not a user decision to skip just this meeting. A
@@ -854,7 +884,7 @@ async function handleAlarm(alarm) {
 
   let currentEvent;
   try {
-    const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
+    const rawEvent = await readCalendar(signal => calendar.getEvent(record.eventId, { signal }));
     currentEvent = Core.normalizeEvent(rawEvent, settings);
   } catch (error) {
     return failAlarmRecheck(state, settings, record, error);
@@ -888,11 +918,11 @@ async function handleAlarm(alarm) {
   let currentGroup;
   try {
     // Google ignores query milliseconds; use a real window, then filter exact starts.
-    const rawEvents = await calendar.listEvents({
-      interactive: false,
+    const rawEvents = await readCalendar(signal => calendar.listEvents({
+      signal,
       timeMin: new Date(record.startMs),
       timeMax: new Date(record.startMs + 60_000)
-    });
+    }));
     currentGroup = normalizeSchedule(rawEvents, settings)
       .filter(event => event.startMs === record.startMs);
   } catch (error) {
@@ -966,7 +996,7 @@ async function finishRecord(state, record, outcome, opened, detail) {
 }
 
 function checkLaunchConnection() {
-  if ([...pendingLaunchStops].some(stop => stop.type === "kosaji.disconnect")) {
+  if (disconnectQueued()) {
     throw CalendarApi.codedError("LAUNCH_CANCELLED", message(
       "meeting_disconnecting", "Calendar is disconnecting. The meeting did not open."
     ));
@@ -1551,9 +1581,10 @@ async function recheckManualRecord(state, record, settings, requireAutoOpenEligi
   }
   let currentEvent;
   try {
-    const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
+    const rawEvent = await readCalendar(signal => calendar.getEvent(record.eventId, { signal }));
     currentEvent = Core.normalizeEvent(rawEvent, settings);
   } catch (error) {
+    checkLaunchConnection();
     if (error?.code === "AUTH_REQUIRED") {
       markAuthorizationExpired(state);
       await saveState(state);

@@ -65,9 +65,6 @@
     const fetchFn = options.fetchFn || (
       typeof globalThis === "object" ? globalThis.fetch : undefined
     );
-    const sleepFn = options.sleepFn || ((milliseconds) => new Promise(
-      (resolve) => setTimeout(resolve, milliseconds)
-    ));
     const requestTimeoutMs = Number.isFinite(options.requestTimeoutMs)
       ? Math.max(1, options.requestTimeoutMs)
       : 12_000;
@@ -87,12 +84,39 @@
       }
     }
 
+    async function waitForRead(signal, start, cancel) {
+      if (!signal) return start();
+      signal.throwIfAborted();
+      let stop;
+      const stopped = new Promise((_resolve, reject) => {
+        stop = () => {
+          reject(signal.reason);
+          cancel?.();
+        };
+        signal.addEventListener("abort", stop, { once: true });
+      });
+      try {
+        return await Promise.race([stopped, start()]);
+      } finally {
+        signal.removeEventListener("abort", stop);
+      }
+    }
+
+    function waitToRetry(signal, milliseconds) {
+      if (options.sleepFn) return waitForRead(signal, () => options.sleepFn(milliseconds));
+      let timer;
+      return waitForRead(signal, () => new Promise(resolve => {
+        timer = setTimeout(resolve, milliseconds);
+      }), () => clearTimeout(timer));
+    }
+
     // Passive Chrome callbacks share the Calendar request timeout. A delayed
     // callback must still consume lastError, but cannot resume an expired call.
-    function identityCall(start, interactive = false) {
+    function identityCall(start, interactive = false, signal) {
       let timer;
       const deadlineAt = interactive ? Infinity : Date.now() + requestTimeoutMs;
-      return new Promise((resolve, reject) => {
+      // Let an open consent prompt settle before disconnect clears Chrome's tokens.
+      return waitForRead(interactive ? null : signal, () => new Promise((resolve, reject) => {
         if (!interactive) {
           timer = setTimeout(() => reject(timeoutError()), requestTimeoutMs);
         }
@@ -105,12 +129,14 @@
         } catch (_error) {
           reject(codedError("AUTH_FAILED", "Could not connect to Google Calendar."));
         }
-      }).finally(() => clearTimeout(timer));
+      })).finally(() => clearTimeout(timer));
     }
 
-    async function getToken(interactive) {
+    async function getToken(interactive, signal) {
+      signal?.throwIfAborted();
       const { result, failed } = await identityCall(callback =>
-        chromeApi.identity.getAuthToken({ interactive: Boolean(interactive) }, callback), interactive);
+        chromeApi.identity.getAuthToken({ interactive: Boolean(interactive) }, callback), interactive, signal);
+      signal?.throwIfAborted();
       const token = typeof result === "string" ? result : result?.token;
       if (failed || typeof token !== "string" || !/^[!-~]+$/u.test(token)) {
         throw codedError(
@@ -121,9 +147,9 @@
       return token;
     }
 
-    function removeToken(token) {
+    function removeToken(token, signal) {
       // Best effort. Chrome may still provide a fresh token on retry.
-      return identityCall(callback => chromeApi.identity.removeCachedAuthToken({ token }, callback))
+      return identityCall(callback => chromeApi.identity.removeCachedAuthToken({ token }, callback), false, signal)
         .catch(() => undefined);
     }
 
@@ -146,7 +172,7 @@
       return { response, payload };
     }
 
-    async function fetchWithTimeout(url, fetchOptions, mayRetry) {
+    async function fetchWithTimeout(url, fetchOptions, mayRetry, signal) {
       const controller = typeof AbortController === "function" ? new AbortController() : null;
       const deadlineAt = Date.now() + requestTimeoutMs;
       let timer;
@@ -157,14 +183,15 @@
         }, requestTimeoutMs);
       });
       try {
-        const result = await Promise.race([
+        const result = await waitForRead(signal, () => Promise.race([
           readResponse(url, { ...fetchOptions, signal: controller?.signal }, mayRetry, deadlineAt),
           deadline
-        ]);
+        ]), () => controller?.abort());
         // A suspended worker can run the fetch or JSON continuation before its timer.
         if (Date.now() >= deadlineAt) throw timeoutError();
         return result;
       } catch (error) {
+        signal?.throwIfAborted();
         if (Date.now() >= deadlineAt || error?.name === "AbortError" || error?.code === "CALENDAR_REQUEST_TIMEOUT") {
           controller?.abort();
           throw timeoutError();
@@ -191,21 +218,23 @@
       return Math.min(2_000, 250 * (2 ** retryIndex));
     }
 
-    async function authorizedRead(interactive, read) {
-      const session = { token: await getToken(interactive), transientRetries: 0, pages: 0 };
+    async function authorizedRead({ interactive, signal }, read) {
+      const session = { token: await getToken(interactive, signal), signal, transientRetries: 0, pages: 0 };
       try {
         return await read(session);
       } catch (error) {
         if (error.code !== "AUTH_REQUIRED") throw error;
         // A replacement credential may represent another primary calendar.
         // Restart once without carrying over a page token or partial results.
-        session.token = await getToken(interactive);
+        session.token = await getToken(interactive, signal);
         return read(session);
       }
     }
 
     async function request(path, session) {
+      const { signal } = session;
       while (true) {
+        signal?.throwIfAborted();
         let response;
         let payload;
         let retry;
@@ -219,25 +248,28 @@
               Authorization: `Bearer ${session.token}`,
               Accept: "application/json"
             }
-          }, session.transientRetries < maxTransientRetries));
+          }, session.transientRetries < maxTransientRetries, signal));
         } catch (error) {
+          signal?.throwIfAborted();
           if (session.transientRetries >= maxTransientRetries) {
             throw error;
           }
-          await sleepFn(250 * (2 ** session.transientRetries));
+          await waitToRetry(signal, 250 * (2 ** session.transientRetries));
           session.transientRetries += 1;
           continue;
         }
 
+        signal?.throwIfAborted();
         if (response.status === 401) {
-          await removeToken(session.token);
+          await removeToken(session.token, signal);
+          signal?.throwIfAborted();
           throw codedError("AUTH_REQUIRED", "Google Calendar authorization expired. Reconnect to continue.");
         }
 
         if (retry) {
           const delay = retryDelay(response, session.transientRetries);
           session.transientRetries += 1;
-          await sleepFn(delay);
+          await waitToRetry(signal, delay);
           continue;
         }
 
@@ -269,7 +301,7 @@
         maxResults: "2500",
         fields: `nextPageToken,items(${EVENT_FIELDS})`
       };
-      return authorizedRead(params.interactive, session => listPages(baseQuery, session));
+      return authorizedRead(params, session => listPages(baseQuery, session));
     }
 
     async function listPages(baseQuery, session) {
@@ -330,7 +362,7 @@
         fields: EVENT_FIELDS
       });
       const path = `/calendars/primary/events/${encodeURIComponent(eventId)}?${query}`;
-      const event = await authorizedRead(params.interactive, session => request(path, session));
+      const event = await authorizedRead(params, session => request(path, session));
       if (event?.id !== eventId || event.error) {
         throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar did not return the requested event.");
       }

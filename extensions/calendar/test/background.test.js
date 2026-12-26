@@ -123,6 +123,7 @@ async function createHarness(options = {}) {
     },
     identity: {
       clearAllCachedAuthTokens(callback) {
+        options.onClearTokens?.();
         if (options.clearTokensFailure) chrome.runtime.lastError = { message: "Token cleanup failed" };
         callback();
         chrome.runtime.lastError = null;
@@ -248,12 +249,12 @@ async function createHarness(options = {}) {
     }
   };
 
-  async function fetchFn(value) {
+  async function fetchFn(value, { signal }) {
     const url = new URL(value);
     const eventMatch = url.pathname.match(/\/events\/([^/]+)$/u);
     if (!eventMatch) {
       listRequestCount += 1;
-      if (options.onListRequest) await options.onListRequest(url);
+      if (options.onListRequest) await options.onListRequest(url, signal);
       if (Number(options.listFailureStatus)) {
         return eventApiResponse(
           { error: { code: Number(options.listFailureStatus) } },
@@ -280,6 +281,7 @@ async function createHarness(options = {}) {
     static now() { return options.nowMs === undefined ? Date.now() : options.nowMs; }
   }
   const context = vm.createContext({
+    AbortController,
     Date: HarnessDate,
     URL,
     URLSearchParams,
@@ -1438,6 +1440,77 @@ test("a stale simultaneous-meeting choice stays pending and does not open", asyn
   assert.equal(response.code, "MEETING_CHANGED");
   assert.equal(harness.tabs.length, 0);
   assert.equal((await harness.getState()).pendingChoice.records[0].key, record.key);
+});
+
+test("Disconnect interrupts a pending page, prevents queued reads and ignores late events", async () => {
+  const options = { listedEvents: [futureEvent()] };
+  const harness = await createHarness(options);
+  const gate = deferred();
+  const started = deferred();
+  let requestSignal;
+  options.onListRequest = (_url, signal) => {
+    requestSignal = signal;
+    started.resolve();
+    return gate.promise;
+  };
+  options.listPage = () => ({ items: [futureEvent()], nextPageToken: "old" });
+  const refresh = harness.send({ type: "kosaji.refresh" });
+  await started.promise;
+  const queued = harness.send({ type: "kosaji.refresh" });
+  const disconnect = harness.send({ type: "kosaji.disconnect" });
+  const result = await Promise.race([disconnect, new Promise(resolve => setImmediate(resolve))]);
+  gate.resolve();
+  assert.equal(result?.ok, true);
+  assert.equal(requestSignal.aborted, true);
+  assert.equal((await refresh).code, "DISCONNECTING");
+  assert.equal((await queued).code, "DISCONNECTING");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(harness.listRequestCount, 2);
+  assert.deepEqual((await harness.getState()).events, []);
+  options.onListRequest = options.listPage = null;
+  assert.equal((await harness.send({ type: "kosaji.authorize" })).connected, true);
+});
+
+test("disconnecting during a scheduled sync leaves no failure diagnostic or late token request", async () => {
+  const options = {};
+  const harness = await createHarness(options);
+  const started = deferred();
+  let reply;
+  options.getToken = (_details, callback) => { reply = callback; started.resolve(); };
+  const sync = harness.fireAlarm("kosaji.calendar.sync");
+  await started.promise;
+  const disconnect = harness.send({ type: "kosaji.disconnect" });
+  const result = await Promise.race([disconnect, new Promise(resolve => setImmediate(resolve))]);
+  reply("late");
+  assert.equal(result?.ok, true);
+  await sync;
+  await harness.waitForIdle();
+  assert.equal(harness.listRequestCount, 1);
+  assert.deepEqual((await harness.getState()).diagnostics, []);
+});
+
+test("Disconnect waits for an open consent prompt before clearing authorization and never uses its token", async () => {
+  const options = {};
+  const harness = await createHarness(options);
+  const started = deferred();
+  let reply;
+  const steps = [];
+  options.getToken = ({ interactive }, callback) => {
+    assert.equal(interactive, true);
+    reply = callback;
+    started.resolve();
+  };
+  options.onClearTokens = () => steps.push("cleared");
+  const consent = harness.send({ type: "kosaji.authorize" });
+  await started.promise;
+  const disconnect = harness.send({ type: "kosaji.disconnect" });
+  await new Promise(resolve => setImmediate(resolve));
+  steps.push("consent");
+  reply("unused");
+  assert.equal((await consent).code, "DISCONNECTING");
+  assert.equal((await disconnect).ok, true);
+  assert.deepEqual(steps, ["consent", "cleared"]);
+  assert.equal(harness.listRequestCount, 1);
 });
 
 test("Disconnect stops automatic and manual launches still checking Calendar or saving a claim", async () => {

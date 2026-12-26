@@ -551,6 +551,43 @@ test("Retry-After seconds are honored within the bounded delay", async () => {
   assert.deepEqual(delays, [1000]);
 });
 
+test("cancelling a passive Calendar read releases each wait and prevents more requests", async () => {
+  for (const stage of ["queued", "identity", "fetch", "json", "backoff", "replacement"]) {
+    const controller = new AbortController();
+    const reason = new Error("stopped");
+    const chromeApi = chromeMock();
+    let reply, fetched, tokens = 0, attempts = 0;
+    const stop = () => controller.abort(reason);
+    const stalled = () => new Promise(() => {});
+    chromeApi.identity.getAuthToken = (_, callback) => {
+      tokens++;
+      if (stage === "identity") { reply = callback; stop(); }
+      else callback("token");
+    };
+    chromeApi.identity.removeCachedAuthToken = (_, callback) => { stop(); callback(); };
+    const client = CalendarApi.createClient({
+      chromeApi,
+      sleepFn: () => { stop(); return stalled(); },
+      fetchFn: async (_url, { signal }) => {
+        attempts++;
+        fetched = signal;
+        if (stage === "fetch") { stop(); return stalled(); }
+        if (stage === "json") return { status: 200, ok: true, json() { stop(); return stalled(); } };
+        if (stage === "replacement") return new Response(null, { status: 401 });
+        return new Response(null, { status: 503 });
+      }
+    });
+    if (stage === "queued") stop();
+    const result = client.getEvent("event", { signal: controller.signal }).catch(error => error);
+    assert.equal(await Promise.race([result, new Promise(resolve => setImmediate(resolve))]), reason, stage);
+    reply?.("late");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(tokens, stage === "queued" ? 0 : 1);
+    assert.equal(attempts, stage === "queued" || stage === "identity" ? 0 : 1);
+    if (stage === "fetch" || stage === "json") assert.equal(fetched.aborted, true);
+  }
+});
+
 test("network failures stop after the configured retry bound", async () => {
   let calls = 0;
   const client = CalendarApi.createClient({

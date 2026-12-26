@@ -55,6 +55,9 @@ opening the link manually.
 ## Data removal
 
 Disconnecting Google stops background access and clears local calendar state.
+Kosaji cancels pending Calendar reads and retries. If a sign-in prompt is
+already open, finish or dismiss it so Chrome can clear authorization. Kosaji
+does not use that prompt's result to request more events.
 The extension asks Chrome to clear cached authorization tokens, meeting alarms
 and meeting notifications. If cleanup is interrupted, a local flag keeps the
 retry option available in settings. Removing the extension removes its Chrome storage.
