@@ -34,8 +34,9 @@
   }
 
   function text(value, maximum, required = false) {
+    // In Unicode mode valid surrogate pairs count as a single code point.
     return typeof value === "string" && value.length <= maximum &&
-      !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value) && (!required || Boolean(value.trim()));
+      !/[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]/u.test(value) && (!required || Boolean(value.trim()));
   }
 
   function validOutput(type, value) {

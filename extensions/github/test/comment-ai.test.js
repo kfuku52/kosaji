@@ -221,6 +221,47 @@ test("large histories stop before reading later comments while the UTF-8 byte li
   }
 });
 
+test("Comment AI rejects invalid Unicode without damaging emoji or non-Latin text", async () => {
+  for (const body of ["broken \ud800", "\udfff low", "\ud800\ud800"]) {
+    assert.equal(api.validate({ ...request, body }), "too_large");
+    assert.equal(api.validOutput("draft", body), false);
+    assert.equal(api.validOutput("title", body), false);
+  }
+  assert.equal(api.validate({ ...request, body: "日本語と😀" }), "");
+  assert.equal(api.validOutput("title", "🐈 更新"), true);
+  const input = new PassThrough(), output = new PassThrough();
+  const config = { extensionIds: [extensionId], executables: { codex: "/nonexistent/cli" } };
+  host.serve(input, output, config, origin + "/");
+  const bytes = host.frame({ ...request, body: "broken bytes" });
+  bytes[bytes.indexOf("broken")] = 0xff;
+  const received = once(output, "data");
+  input.write(bytes);
+  const result = JSON.parse((await received)[0].subarray(4));
+  assert.deepEqual(result, { version: 1, ok: false, error: "invalid_request" });
+  input.end();
+});
+
+test("closed Comment AI streams stop accepting frames and tolerate a broken output pipe", async () => {
+  for (const [side, event] of [["input", "end"], ["input", "close"], ["input", "error"],
+    ["output", "error"], ["output", "close"], ["output", "finish"]]) {
+    const input = new PassThrough(), output = new PassThrough();
+    let lookups = 0;
+    const config = { extensionIds: [extensionId], get executables() { lookups++; return { codex: "/nonexistent/cli" }; } };
+    host.serve(input, output, config, origin + "/");
+    const bytes = host.frame(status);
+    input.emit("data", bytes.subarray(0, 6));
+    (side === "input" ? input : output).emit(event, new Error("closed"));
+    input.emit("data", bytes.subarray(6));
+    await new Promise(setImmediate);
+    assert.equal(lookups, 0, side + " " + event);
+    assert.equal(output.readableLength, 0);
+  }
+  const input = new PassThrough(), output = new PassThrough();
+  output.write = () => { throw new Error("closed pipe"); };
+  host.serve(input, output, { extensionIds: [extensionId] }, origin + "/");
+  assert.doesNotThrow(() => input.write(Buffer.alloc(4)));
+});
+
 test("native transport accepts a registered origin and an incremental frame", async () => {
   const input = new PassThrough();
   const output = new PassThrough();

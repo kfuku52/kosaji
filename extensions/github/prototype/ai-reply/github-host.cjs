@@ -77,8 +77,15 @@ function serve(input, output, config, origin) {
   const controller = new AbortController();
   let buffer = Buffer.alloc(0);
   let received = false;
+  function stop() {
+    received = true;
+    buffer = null;
+    controller.abort();
+  }
   function send(result) {
-    if (!controller.signal.aborted) output.write(frame(result));
+    if (controller.signal.aborted) return;
+    try { output.write(frame(result)); }
+    catch { stop(); }
   }
   input.on("data", chunk => {
     if (received) return;
@@ -87,20 +94,24 @@ function serve(input, output, config, origin) {
     const length = buffer.readUInt32LE();
     if (!length || length > api.MAX_BYTES || buffer.length > length + 4) {
       received = true;
+      buffer = null;
       send({ version: 1, ok: false, error: "invalid_request" });
       return;
     }
     if (buffer.length < length + 4) return;
     received = true;
     let request;
-    try { request = JSON.parse(buffer.subarray(4).toString("utf8")); }
+    try { request = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(4))); }
     catch { request = null; }
     buffer = null;
     void reply(request, config, controller.signal).then(send);
   });
-  input.on("end", () => controller.abort());
-  input.on("error", () => controller.abort());
-  output.on("error", () => controller.abort());
+  input.on("end", stop);
+  input.on("close", stop);
+  input.on("error", stop);
+  output.on("finish", stop);
+  output.on("close", stop);
+  output.on("error", stop);
 }
 
 module.exports = { reply, frame, serve };
