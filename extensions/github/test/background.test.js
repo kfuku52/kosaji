@@ -244,6 +244,7 @@ test("Comment AI settings open from top-level Issue and creation pages", () => {
     assert.equal(runtime.listeners.message(message, { ...sender, url }, () => {}), true);
   }
   assert.equal(runtime.listeners.message(message, { ...sender, frameId: 1 }, () => {}), false);
+  assert.equal(runtime.listeners.message(message, { ...sender, url: "/owner/repo/issues/4" }, () => {}), false);
   assert.equal(runtime.listeners.message(message, { ...sender, url: "https://github.com/owner/repo/pull/4" }, () => {}), false);
   assert.deepEqual(opened, Array(3).fill("chrome-extension://kosaji-extension-id/src/options.html#comment-ai"));
 });

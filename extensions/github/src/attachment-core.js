@@ -23,39 +23,29 @@
     }
   }
 
-  function parseUrl(value, base = GITHUB_ORIGIN) {
+  function parseGithubUrl(value, base) {
     if (typeof value !== "string" || !value.trim()) {
       return null;
     }
     try {
-      return new URL(value, base);
+      const url = new URL(value, base);
+      if (url.protocol !== "https:" || url.origin !== GITHUB_ORIGIN || url.username || url.password) {
+        return null;
+      }
+      return url;
     } catch (_error) {
       return null;
     }
   }
 
   function isGithubPageUrl(value) {
-    if (typeof value !== "string" || !value) {
-      return false;
-    }
-    const url = parseUrl(value);
-    return Boolean(
-      url &&
-      url.origin === GITHUB_ORIGIN &&
-      !url.username &&
-      !url.password
-    );
+    // Chrome supplies an absolute page URL. Only links can be relative.
+    return parseGithubUrl(value) !== null;
   }
 
   function parseAttachmentUrl(value) {
-    const url = parseUrl(value);
-    if (
-      !url ||
-      url.origin !== GITHUB_ORIGIN ||
-      url.username ||
-      url.password ||
-      !USER_ATTACHMENT_PATH_RE.test(url.pathname)
-    ) {
+    const url = parseGithubUrl(value, GITHUB_ORIGIN);
+    if (!url || !USER_ATTACHMENT_PATH_RE.test(url.pathname)) {
       return null;
     }
     return url;
@@ -202,7 +192,9 @@
 
   function readLinkText(link) {
     try {
-      return link && link.textContent;
+      // On non-rendered elements innerText falls back to all descendant text.
+      if (link.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return null;
+      return link.innerText ?? link.textContent;
     } catch (_error) {
       return null;
     }

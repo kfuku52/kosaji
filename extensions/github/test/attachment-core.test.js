@@ -24,10 +24,24 @@ test("GitHub user-attachment file URLs are narrowly recognized", () => {
   assert.ok(api.parseAttachmentUrl("/user-attachments/files/31362785/report.txt"));
   assert.equal(api.isGithubPageUrl(null), false);
   assert.equal(api.isGithubPageUrl(""), false);
+  assert.equal(api.isGithubPageUrl("https://github.com/owner/repo"), true);
+  assert.equal(api.isGithubPageUrl("/owner/repo"), false);
+  assert.equal(api.isGithubPageUrl("blob:https://github.com/id"), false);
   assert.equal(api.parseAttachmentUrl("http://github.com/user-attachments/files/31362785/report.txt"), null);
   assert.equal(api.parseAttachmentUrl("https://github.com.evil.example/user-attachments/files/1/report.txt"), null);
   assert.equal(api.parseAttachmentUrl("https://github.com/user-attachments/assets/uuid"), null);
   assert.equal(api.parseAttachmentUrl("https://github.com/owner/repo/files/1/report.txt"), null);
+});
+
+test("both attachment actions use the rendered filename and ignore hidden links", () => {
+  const api = loadApi();
+  const anchor = link("非表示報告書.pdf", "https://github.com/user-attachments/files/1/_.pdf");
+  for (const request of [api.downloadRequestForLink, api.filenameSuggestionForLink]) {
+    const visible = { ...anchor, innerText: "報告書.pdf" };
+    assert.equal(request(visible).filename, "報告書.pdf");
+    assert.equal(request({ ...visible, innerText: "" }), null);
+    assert.equal(request({ ...visible, checkVisibility: () => false }), null);
+  }
 });
 
 test("attachment requests preserve Unicode names from GitHub link labels", () => {
