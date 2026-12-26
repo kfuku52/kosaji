@@ -53,7 +53,6 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   let dispatchAttempted = false;
   let cleanupHandled = false;
   let adapterFailure;
-  let adapterFailureCommand;
   let regenerated = false;
   try {
     if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
@@ -66,7 +65,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       const alertArgs = alert ? validatedAlertArguments(parsed.arguments, documentId) : undefined;
       if ((alert && !alertArgs) || (["Document.activate", "Document.complete"].includes(parsed.command)
         && !validDocumentArguments(parsed.arguments, documentId))) {
-        if (adapterFailure) throw adapterCommandFailure(adapterFailure, adapterFailureCommand);
+        if (adapterFailure) throw adapterFailure;
         throw new KosajiError("INVALID_ZOTERO_PROTOCOL", "Zotero returned invalid document control arguments.");
       }
       // Receiving complete releases the native transaction. Never respond to
@@ -97,9 +96,10 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
         }
       } catch (error) {
         if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
-        if (!adapterFailure) {
-          adapterFailure = error;
-          adapterFailureCommand = parsed.command;
+        if (!adapterFailure && parsed.command !== "Document.complete") {
+          // A rejected adapter may provide no reason at all. Keep a concrete
+          // failure so later commands cannot resume document access.
+          adapterFailure = adapterCommandFailure(error, parsed.command);
         }
         const alertChoice = cleanupAlertChoice(alertArgs);
         result = alertChoice ?? {
@@ -109,11 +109,9 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       }
       if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
       if (parsed.command === "Document.complete") {
-        if (adapterFailure && adapterFailureCommand !== "Document.complete") {
-          // Name the first failing Zotero command; command names carry no document content.
-          const failure = adapterCommandFailure(adapterFailure, adapterFailureCommand);
-          if (result?.error) markLocalCleanupIncomplete(failure);
-          throw failure;
+        if (adapterFailure) {
+          if (result?.error) markLocalCleanupIncomplete(adapterFailure);
+          throw adapterFailure;
         }
         if (result?.error) {
           throw new KosajiError(result.error, result.message ?? "Kosaji document adapter failed.");
@@ -133,9 +131,9 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       if (stop || cancelled || (alert && adapterFailure)) {
         // Deliver the user's choice once, then give the bounded cleanup loop
         // sole ownership of subsequent commands, even if a write follows.
-        const failure = adapterFailure ? adapterCommandFailure(adapterFailure, adapterFailureCommand)
-          : stop ? new KosajiError("ZOTERO_UPDATE_FAILED", "Zotero reported that the document update failed.")
-            : new KosajiError("CANCELLED", "The Zotero command was cancelled.");
+        const failure = adapterFailure ?? (stop
+          ? new KosajiError("ZOTERO_UPDATE_FAILED", "Zotero reported that the document update failed.")
+          : new KosajiError("CANCELLED", "The Zotero command was cancelled."));
         cleanupHandled = true;
         const steps = await drainTransaction(respond, adapter, failure, pendingCommand, documentId);
         if (!steps || adapterFailure || stop) throw failure;

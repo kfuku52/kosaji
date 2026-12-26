@@ -498,6 +498,24 @@ test("lost cleanup activation reply cannot answer a new native transaction", asy
   assert.equal(requests, 3);
 });
 
+test("an adapter rejection without an Error still stops subsequent Zotero writes", async () => {
+  for (const reason of [undefined, null, false, ""]) {
+    const commands = [
+      { command: "Document.getFields", arguments: [documentId, "Http"] },
+      { command: "Field.delete", arguments: [documentId, "Ab3xY9"] },
+      { command: "Document.complete", arguments: [documentId] },
+    ];
+    const calls = [];
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      if (command === "Document.getFields") return Promise.reject(reason);
+      return null;
+    }, { fetch: async () => response(commands.shift()) }),
+    { code: "KOSAJI_ADAPTER_ERROR", message: "Document.getFields: Kosaji document adapter failed." });
+    assert.deepEqual(calls, ["Document.getFields", "Document.complete"]);
+  }
+});
+
 test("a failed adapter suppresses later document writes while preserving the first failure", async () => {
   const commands = [
     { command: "Document.insertField", arguments: [documentId, "Http", 0] },
