@@ -203,6 +203,13 @@ process.stdin.on("end", () => {
     await click(browser, issue, "Polish comment");
     await waitFor(() => issue.evaluate(`Boolean(${preview})`), "polish preview");
     assert.equal(await issue.evaluate(`${editor}.value`), draft);
+    const proposal = `${preview}.querySelectorAll("pre")[1]`;
+    const expected = await issue.evaluate(`${proposal}.textContent`);
+    await issue.evaluate(`${editor}.addEventListener("focus", () => { ${proposal}.textContent = "Changed"; }, {once:true})`);
+    await click(browser, issue, "Apply");
+    assert.equal(await issue.evaluate(`${editor}.value`), draft, "changed preview is not applied on focus");
+    assert.equal(await issue.evaluate(`${proposal}.textContent`), "Changed");
+    await issue.evaluate(`${proposal}.textContent = ${JSON.stringify(expected)}`);
     await click(browser, issue, "Apply");
     assert.equal(await issue.evaluate(`${editor}.value`), "Please describe `format` in #42.");
 

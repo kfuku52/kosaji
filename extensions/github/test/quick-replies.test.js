@@ -976,6 +976,41 @@ test("Comment AI keeps oversized drafts and polish proposals available to copy w
   assert.ok(find(root(), "Apply").hidden);
 });
 
+test("Comment AI ignores superseded previews and checks the displayed proposal again after focus", async () => {
+  const runtime = createCommentAiRuntime();
+  const { composer, click, requests, flush, root, find } = runtime;
+  await flush();
+  runtime.compose("Original");
+  async function generate(body) {
+    click("Polish comment");
+    requests.at(-1).respond({ ok: true, body });
+    await flush();
+  }
+  await generate("First");
+  const oldActions = ["Apply", "Copy", "Close"].map(label => find(root(), label));
+  await generate("Second");
+  for (const action of oldActions) action.listeners.click({ isTrusted: true });
+  assert.equal(composer.value, "Original");
+  assert.deepEqual(runtime.copies, []);
+  const displayed = find(root(), "Second");
+  assert.ok(displayed);
+  composer.focus = () => { displayed.textContent = "Different text"; };
+  click("Apply");
+  click("Copy");
+  assert.equal(composer.value, "Original");
+  assert.deepEqual(runtime.copies, []);
+  click("Close");
+  assert.equal(find(root(), "Apply"), undefined);
+  await generate("Third");
+  composer.focus = () => click("Polish comment");
+  click("Apply");
+  assert.equal(composer.value, "Original");
+  assert.match(runtime.status(), /Generating/);
+  requests.at(-1).respond({ ok: true, body: "Fourth" });
+  await flush();
+  assert.ok(find(root(), "Fourth"));
+});
+
 test("Comment AI keeps late clipboard results from overwriting later actions", async () => {
   for (const action of ["close", "apply", "edit", "regenerate"]) {
     const runtime = createCommentAiRuntime();

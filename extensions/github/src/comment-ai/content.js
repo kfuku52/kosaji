@@ -150,8 +150,8 @@
           title.value === snapshot.original && title === findIssueTitle(composer)));
     }
 
-    function replace(snapshot, proposal) {
-      const guard = () => unchanged(snapshot);
+    function replace(snapshot, proposal, valid = () => true) {
+      const guard = () => valid() && unchanged(snapshot);
       return snapshot.isTitle ? composers.replaceIssueTitle(title, proposal, guard)
         : composers.replaceCommentDraft(composer, proposal, guard);
     }
@@ -199,6 +199,13 @@
       panel.append(node("h4", snapshot.isTitle ? "proposed_title" : "proposal"), text);
       const actions = node("div");
       actions.className = "kosaji-comment-ai__actions";
+      function active(action) {
+        return preview?.root === panel && panel.parentElement === root &&
+          actions.parentElement === panel && action.parentElement === actions;
+      }
+      function displayed(action) {
+        return active(action) && text.parentElement === panel && text.textContent === proposal;
+      }
       function review() {
         const tooLong = composers.exceedsFieldLimit(snapshot.isTitle ? title : composer, proposal);
         apply.hidden = tooLong || !unchanged(snapshot);
@@ -207,25 +214,33 @@
         render();
       }
       const apply = button("apply", () => {
-        if (unchanged(snapshot) && replace(snapshot, proposal)) {
+        if (!displayed(apply) || apply.hidden || !current()) return;
+        const applied = unchanged(snapshot) && replace(snapshot, proposal, () => displayed(apply));
+        if (!displayed(apply)) return;
+        if (applied) {
           dismiss();
           status.textContent = t("applied");
           render();
         } else review();
       });
       const copy = button("copy", async () => {
-        if (copy.disabled || preview?.root !== panel || !current()) return;
+        if (copy.disabled || !displayed(copy) || !current()) return;
         copy.disabled = true;
         const previousStatus = status.textContent;
         let copied = true;
         try { await navigator.clipboard.writeText(proposal); }
         catch { copied = false; }
         copy.disabled = false;
-        if (preview?.root === panel && current() && status.textContent === previousStatus) {
+        if (displayed(copy) && current() && status.textContent === previousStatus) {
           status.textContent = copied ? t("copied") : errorText("copy_failed");
         }
       });
-      const close = button("close", () => { dismiss(); status.textContent = ""; render(); });
+      const close = button("close", () => {
+        if (!active(close)) return;
+        dismiss();
+        status.textContent = "";
+        render();
+      });
       actions.append(apply, copy, close);
       panel.append(actions);
       root.append(panel);
