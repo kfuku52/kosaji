@@ -254,6 +254,7 @@ async function createHarness(options = {}) {
 
     const eventId = decodeURIComponent(eventMatch[1]);
     getEventCalls.push(eventId);
+    if (options.getFailureStatus) return eventApiResponse({}, options.getFailureStatus);
     if (getEventGate) {
       await getEventGate.promise;
     }
@@ -770,6 +771,8 @@ test("repeated authorization rejection switches the dashboard to reconnect and p
   assert.equal(response.connected, false);
   assert.match(response.lastSyncError, /Reconnect/);
   assert.equal(harness.listRequestCount, requests + 2);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.match((await harness.getState()).lastSyncError, /Reconnect/);
   options.listFailureStatus = 0;
   const recovered = await harness.send({ type: "kosaji.authorize" });
   assert.equal(recovered.connected, true);
@@ -816,6 +819,27 @@ test("lost authorization hides cached choices and blocks stale notifications and
   options.listFailureStatus = 0;
   await harness.send({ type: "kosaji.authorize" });
   assert.equal((await harness.send({ type: "kosaji.getPendingChoice" })).pendingChoice.id, choice.id);
+});
+
+test("authorization loss during a manual, alarm or conflict recheck immediately requires reconnect", async () => {
+  for (const path of ["manual", "alarm", "group"]) {
+    const event = futureEvent();
+    const options = { listedEvents: [event], eventById: { [event.id]: event } };
+    const harness = await createHarness(options);
+    if (path === "group") options.listFailureStatus = 401;
+    else options.getFailureStatus = 401;
+    const open = { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) };
+    if (path === "manual") assert.equal((await harness.send(open)).code, "AUTH_REQUIRED");
+    else await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+    const dashboard = await harness.send({ type: "kosaji.getDashboard" });
+    assert.equal(dashboard.connected, false, path);
+    assert.match(dashboard.lastSyncError, /Reconnect/);
+    assert.equal(harness.badgeText, "?");
+    options.getFailureStatus = options.listFailureStatus = 0;
+    assert.equal((await harness.send(open)).code, "AUTH_REQUIRED");
+    assert.equal(harness.tabs.length, 0);
+    assert.equal((await harness.send({ type: "kosaji.authorize" })).connected, true);
+  }
 });
 
 test("disabled launches stay closed after schedule replacement fails", async () => {

@@ -543,16 +543,15 @@ async function refreshSchedule(interactive) {
     return state;
   } catch (error) {
     if (disconnectedState) state = disconnectedState;
-    state.connected = error && error.code !== "AUTH_REQUIRED" ? state.connected : false;
     state.lastSyncAttemptAt = now.toISOString();
-    state.lastSyncError = error && error.code === "AUTH_REQUIRED"
-      ? wasConnected
-        ? message(
-          "calendar_reconnect_required",
-          "Google Calendar authorization expired. Reconnect to continue."
-        )
-        : message("calendar_not_connected", "Google Calendar is not connected.")
-      : "Could not refresh Google Calendar.";
+    if (error?.code === "AUTH_REQUIRED" && (wasConnected || state.lastSyncAt)) {
+      markAuthorizationExpired(state);
+    } else if (error?.code === "AUTH_REQUIRED") {
+      state.connected = false;
+      state.lastSyncError = message("calendar_not_connected", "Google Calendar is not connected.");
+    } else {
+      state.lastSyncError = "Could not refresh Google Calendar.";
+    }
     state.diagnostics = appendDiagnostic(
       state.diagnostics,
       diagnosticEntry("sync", "failed", null, error)
@@ -630,6 +629,26 @@ async function recordDiagnostic(action, outcome, event, detail) {
   await saveState(state);
 }
 
+function markAuthorizationExpired(state) {
+  state.connected = false;
+  state.lastSyncError = message(
+    "calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue."
+  );
+}
+
+async function failAlarmRecheck(state, settings, record, error) {
+  const expired = error?.code === "AUTH_REQUIRED";
+  if (expired) markAuthorizationExpired(state);
+  await finishRecord(state, record, "recheck_failed", false, error);
+  if (expired) await updateBadge(state, settings);
+  await notify(
+    `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
+    message("notification_recheck_title", "Meeting could not be re-checked"),
+    expired ? state.lastSyncError
+      : message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
+  );
+}
+
 async function handleAlarm(alarm) {
   if (!alarm || alarm.name === SYNC_ALARM) {
     await refreshSchedule(false);
@@ -678,13 +697,7 @@ async function handleAlarm(alarm) {
     const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
     currentEvent = Core.normalizeEvent(rawEvent, settings);
   } catch (error) {
-    await finishRecord(state, record, "recheck_failed", false, error);
-    await notify(
-      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
-      message("notification_recheck_title", "Meeting could not be re-checked"),
-      message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
-    );
-    return;
+    return failAlarmRecheck(state, settings, record, error);
   }
 
   const recheckedAt = Date.now();
@@ -722,13 +735,7 @@ async function handleAlarm(alarm) {
     currentGroup = Core.normalizeEvents(rawEvents, settings)
       .filter(event => event.startMs === record.startMs);
   } catch (error) {
-    await finishRecord(state, record, "recheck_failed", false, error);
-    await notify(
-      `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
-      message("notification_recheck_title", "Meeting could not be re-checked"),
-      message("notification_recheck_body", "Kosaji did not open the meeting. Open Calendar to confirm the latest details.")
-    );
-    return;
+    return failAlarmRecheck(state, settings, record, error);
   }
   const decisionAt = Date.now();
   if (decisionAt > record.startMs + maximumLateMs) {
@@ -1028,7 +1035,7 @@ async function openNow(eventId, startMs, expectedMeetingUrl) {
   if (!record) {
     throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
   }
-  const freshRecord = await recheckManualRecord(record, settings, false, expectedMeetingUrl);
+  const freshRecord = await recheckManualRecord(state, record, settings, false, expectedMeetingUrl);
   await openSelectedMeeting(state, freshRecord, "manual");
 }
 
@@ -1208,7 +1215,7 @@ async function openChoice(key, choiceId, expectedMeetingUrl) {
   if (!record) {
     throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
   }
-  const freshRecord = await recheckManualRecord(record, settings, true, expectedMeetingUrl);
+  const freshRecord = await recheckManualRecord(state, record, settings, true, expectedMeetingUrl);
   await openSelectedMeeting(state, freshRecord, "manual_choice");
 }
 
@@ -1263,7 +1270,7 @@ function meetingChangedError() {
   ));
 }
 
-async function recheckManualRecord(record, settings, requireAutoOpenEligibility, expectedMeetingUrl) {
+async function recheckManualRecord(state, record, settings, requireAutoOpenEligibility, expectedMeetingUrl) {
   // A sync may have replaced the cached URL since the user saw the meeting.
   // Only the rechecked Calendar record can supply the URL to open.
   if (expectedMeetingUrl !== undefined && expectedMeetingUrl !== record.meetingUrl) {
@@ -1273,7 +1280,13 @@ async function recheckManualRecord(record, settings, requireAutoOpenEligibility,
   try {
     const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
     currentEvent = Core.normalizeEvent(rawEvent, settings);
-  } catch (_error) {
+  } catch (error) {
+    if (error?.code === "AUTH_REQUIRED") {
+      markAuthorizationExpired(state);
+      await saveState(state);
+      await updateBadge(state, settings);
+      throw error;
+    }
     throw CalendarApi.codedError(
       "MEETING_RECHECK_FAILED",
       "The meeting could not be re-checked. Open Calendar to confirm the latest details."
