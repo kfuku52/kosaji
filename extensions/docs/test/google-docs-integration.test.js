@@ -738,6 +738,47 @@ test("rechecks the document after awaited reads and before issuing a write", asy
   assert.equal(writes, 0);
 });
 
+test("navigation during a Docs read blocks stale fields, editor selection and queued preferences", async () => {
+  for (const [command, args] of [
+    ["Document.getFields", []],
+    ["Field.getText", ["Ab3xY9"]],
+    ["Field.select", ["Ab3xY9"]],
+    ["Document.setDocumentData", [JSON.stringify({ style: {} })]],
+  ]) {
+    let current = { documentId, chromeTabId: 7 };
+    const { adapter, harness } = integration({
+      getContext: async () => current,
+      getDocument: async () => {
+        current = { documentId: "1OtherDocumentXX", chromeTabId: 7 };
+        return command === "Document.setDocumentData" ? emptyDocument() : activeFieldDocument();
+      },
+    });
+    await assert.rejects(adapter.execute(command, [documentId, ...args]), { code: "DOCUMENT_MISMATCH" });
+    assert.deepEqual(harness.messages, []);
+    assert.equal(adapter.pendingDocumentData.size, 0);
+    assert.equal(adapter.documentSnapshots.size, 0);
+  }
+});
+
+test("ending a session cancels a pending snapshot even when the same document is reopened", async () => {
+  const started = Promise.withResolvers();
+  const stale = Promise.withResolvers();
+  let reads = 0;
+  const { adapter } = integration({ getDocument: async () => {
+    if (++reads > 1) return emptyDocument();
+    started.resolve();
+    return stale.promise;
+  } });
+  const old = adapter.execute("Document.getFields", [documentId]);
+  await started.promise;
+  adapter.end();
+  adapter.begin({ documentId, chromeTabId: 7 }, Date.now() + 150_000);
+  stale.resolve(activeFieldDocument());
+  await assert.rejects(old, { code: "CANCELLED" });
+  assert.deepEqual(await adapter.execute("Document.getFields", [documentId]), []);
+  assert.equal(reads, 2);
+});
+
 test("reuses one document snapshot across consecutive read commands", async () => {
   let documentReads = 0;
   const { adapter } = integration({

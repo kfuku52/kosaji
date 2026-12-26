@@ -582,8 +582,15 @@ export class GoogleDocsIntegration {
 
   async readDocumentSnapshot(documentId, token) {
     if (!this.documentSnapshots.has(documentId)) {
-      const read = this.getDocument(documentId, token, this.session.requestOptions());
-      this.documentSnapshots.set(documentId, Promise.resolve(read).then(document => new DocumentSnapshot(document)));
+      const options = this.session.requestOptions();
+      const read = withinDeadline(() => this.getDocument(documentId, token, options), options);
+      this.documentSnapshots.set(documentId, read.then(async document => {
+        // Navigation while the API was reading must invalidate the snapshot
+        // before returning field contents or sending a selection to the editor.
+        if (options.signal.aborted) throw codedError("CANCELLED", "The document operation ended.");
+        await this.getContext();
+        return new DocumentSnapshot(document);
+      }));
     }
     const pending = this.documentSnapshots.get(documentId);
     try {
