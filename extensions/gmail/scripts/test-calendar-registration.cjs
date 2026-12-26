@@ -4,8 +4,13 @@ const { launchExtension, waitFor } = require("../../../packages/shared/extension
 const settings = { enabled: false, account: "owner@example.test", calendarId: "owner@example.test", timezone: "Asia/Tokyo", intervalMinutes: 10 };
 const panel = "#kosaji-calendar-panel", summary = `${panel} > summary`;
 function center(page, selector) {
-  return page.evaluate(`(() => {
+  return page.evaluate(`(async () => {
     const element = document.querySelector(${JSON.stringify(selector)});
+    // Give ResizeObserver time to reposition the floating panel after its
+    // event list changes. The old Run coordinates can land on the summary.
+    if (element.closest('#kosaji-calendar-panel')) {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
     element.scrollIntoView({ block: 'center' });
     const rect = element.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -159,7 +164,10 @@ async function main() {
       await gmail.evaluate(`document.querySelector('h2[data-legacy-thread-id]').style.cssText=${JSON.stringify(style)}`);
       await waitFor(() => gmail.evaluate("document.querySelector('#calendar-requests').childElementCount===0"), "hidden conversation cleared");
       const prior = await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='run').length", sessionId);
+      await gmail.evaluate(`window.runClicked = false;
+        document.querySelector('#calendar-run').addEventListener('click', e => { window.runClicked = e.isTrusted; }, { once: true })`);
       await click(browser, gmail, "#calendar-run");
+      assert.equal(await gmail.evaluate("window.runClicked"), true, "the hidden conversation check must actually click Run");
       assert.equal(await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='run').length", sessionId), prior);
       await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').removeAttribute('style')");
       await waitFor(() => gmail.evaluate("document.querySelectorAll('.calendar-event-list > li').length===2"), "visible conversation restored");
