@@ -166,6 +166,38 @@ test("hosted Picker offers recovery without timing out a user who is still choos
   assert.equal(late.visible, false);
 });
 
+test("Picker instructions match the requested selection limit and language throughout the flow", () => {
+  const single = executePicker();
+  assert.match(single.instructions, /one Google Doc/);
+  const multi = executePicker({ hash: validHash() + "&multiselect=1" });
+  assert.match(multi.instructions, /32 Google Docs/);
+  assert.doesNotMatch(multi.instructions, /one Google Doc/);
+  assert.match(multi.status, /previously selected/);
+
+  const hash = validHash().replace("en-US", "ja-JP") + "&multiselect=1";
+  const picker = executePicker({ hash, deferApiLoad: true });
+  assert.equal(picker.lang, "ja");
+  assert.match(picker.title, /文書/);
+  assert.match(picker.instructions, /32 件/);
+  assert.match(picker.privacy, /トークン/);
+  assert.match(picker.status, /読み込/);
+  picker.completeApiLoad();
+  assert.equal(picker.builder.locale, "ja");
+  assert.match(picker.status, /以前/);
+  picker.advanceTimers();
+  assert.match(picker.recoveryLabel, /やり直/);
+  picker.useRecovery();
+  assert.match(picker.status, /選択できません/);
+  assert.match(picker.replacedUrl, /error=unavailable$/);
+  assert.match(executePicker({ hash, callbackData: { action: "cancel" } }).status, /選択されません/);
+  assert.match(executePicker({ hash: hash + "&multiselect=0" }).status, /無効/);
+
+  const fallback = executePicker({ hash: validHash().replace("en-US", "fr-FR") });
+  assert.equal(fallback.builder.locale, "fr");
+  assert.equal(fallback.lang, "en");
+  assert.equal(fallback.instructions, single.instructions);
+});
+
 test("hosted Picker production builds fail closed without a valid API key", () => {
   const missing = spawnSync(process.execPath, ["scripts/build-picker-site.js"], {
     cwd: root,
@@ -262,6 +294,7 @@ function validHash() {
 
 function executePicker({ hash = validHash(), callbackData, deferApiLoad = false } = {}) {
   const status = { textContent: "" };
+  const instructions = {}, privacy = {};
   const recovery = { hidden: true, listeners: {}, addEventListener(type, listener) {
     this.listeners[type] = listener;
   } };
@@ -350,6 +383,7 @@ function executePicker({ hash = validHash(), callbackData, deferApiLoad = false 
       if (timers.has(id)) timers.get(id).cleared = true;
     },
     document: {
+      documentElement: {},
       createElement(tag) {
         assert.equal(tag, "script");
         const listeners = {};
@@ -370,8 +404,9 @@ function executePicker({ hash = validHash(), callbackData, deferApiLoad = false 
         },
       },
       querySelector(selector) {
-        assert.ok(["#status", "#picker-recovery"].includes(selector));
-        return selector === "#status" ? status : recovery;
+        const elements = { "#status": status, "#picker-recovery": recovery, "#instructions": instructions, ".privacy-note": privacy };
+        assert.ok(elements[selector], selector);
+        return elements[selector];
       },
     },
     kosajiPickerConfig: {
@@ -427,6 +462,11 @@ function executePicker({ hash = validHash(), callbackData, deferApiLoad = false 
     events,
     historyValues,
     loadCount,
+    lang: context.document.documentElement.lang,
+    title: context.document.title,
+    instructions: instructions.textContent,
+    privacy: privacy.textContent,
+    recoveryLabel: recovery.textContent,
     get replacedUrl() {
       return replacedUrl;
     },
