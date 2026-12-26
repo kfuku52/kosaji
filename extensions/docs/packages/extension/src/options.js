@@ -1,68 +1,67 @@
 import { localize } from "./i18n.js";
+import { bindSetupActions, createStatusLoader } from "./setup-actions.js";
 
 localize();
 const setupStatus = document.querySelector("#setup-status");
-const choose = document.querySelector("#choose");
-const create = document.querySelector("#create");
+const setupProgress = document.querySelector("#setup-progress");
+const actionStatus = document.querySelector("#setup-action-status");
 const diagnostics = document.querySelector("#diagnostics");
 const diagnosticsStatus = document.querySelector("#diagnostics-status");
 const diagnosticsOutput = document.querySelector("#diagnostics-output");
 
+const loadStatus = createStatusLoader(response => {
+  if (!response) {
+    setupStatus.replaceChildren();
+    setupProgress.textContent = message("status_unavailable");
+    return;
+  }
+  setupProgress.textContent = "";
+  const rows = [
+    ["setup_extension", response.productVersion],
+    ["setup_companion", message(response.connected
+      ? response.bridgeVersionCompatible ? "setup_connected" : "setup_mismatch" : "setup_disconnected")],
+    ["setup_google", message(response.googleAuthorized ? "setup_granted" : "setup_not_granted")],
+    ["setup_document", message(response.activeDocument
+      ? response.documentAuthorized ? "setup_authorized" : "setup_needs_selection" : "setup_not_open")],
+    ["setup_picker", message(response.pickerConfigured ? "setup_configured" : "setup_unconfigured")],
+  ];
+  setupStatus.replaceChildren(...rows.flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = message(label);
+    description.textContent = value;
+    return [term, description];
+  }));
+});
 loadStatus();
 
-choose.addEventListener("click", () => invoke({ type: "kosaji.openPicker" }, choose));
-create.addEventListener("click", () => invoke({ type: "kosaji.createDocument" }, create));
+bindSetupActions({
+  "#choose": "kosaji.openPicker",
+  "#create": "kosaji.createDocument",
+}, actionStatus, loadStatus);
+
 diagnostics.addEventListener("click", () => {
   diagnostics.disabled = true;
-  diagnosticsStatus.textContent = "";
-  chrome.runtime.sendMessage({ type: "kosaji.diagnostics" }, async (response) => {
-    diagnostics.disabled = false;
-    if (chrome.runtime.lastError || !response?.ok) {
-      diagnosticsStatus.textContent = message("diagnostics_failed");
-      return;
-    }
-    diagnosticsOutput.value = response.report;
-    diagnosticsOutput.hidden = false;
+  diagnosticsStatus.textContent = message("operation_working");
+  diagnosticsOutput.hidden = true;
+  diagnosticsOutput.value = "";
+  chrome.runtime.sendMessage({ type: "kosaji.diagnostics" }, async response => {
     try {
+      if (chrome.runtime.lastError || !response?.ok || !response.report) {
+        diagnosticsStatus.textContent = message("diagnostics_unavailable");
+        return;
+      }
+      diagnosticsOutput.value = response.report;
+      diagnosticsOutput.hidden = false;
       await navigator.clipboard.writeText(response.report);
       diagnosticsStatus.textContent = message("diagnostics_copied");
     } catch {
       diagnosticsStatus.textContent = message("diagnostics_failed");
+    } finally {
+      diagnostics.disabled = false;
     }
   });
 });
-
-function loadStatus() {
-  chrome.runtime.sendMessage({ type: "kosaji.popupStatus" }, (response) => {
-    if (chrome.runtime.lastError || !response) return;
-    const rows = [
-      ["Extension", response.productVersion],
-      ["Local companion", response.connected ? response.bridgeVersionCompatible ? "Connected" : "Version mismatch" : "Disconnected"],
-      ["Google authorization", response.googleAuthorized ? "Granted" : "Not granted"],
-      ["Active Google Doc", response.activeDocument ? response.documentAuthorized ? "Authorized" : "Needs selection" : "Not open"],
-      ["Google Picker page URL", response.pickerConfigured ? "Configured (live service not checked)" : "Not configured"],
-    ];
-    setupStatus.replaceChildren(...rows.flatMap(([label, value]) => {
-      const term = document.createElement("dt");
-      const description = document.createElement("dd");
-      term.textContent = label;
-      description.textContent = value;
-      return [term, description];
-    }));
-  });
-}
-
-function invoke(payload, button) {
-  button.disabled = true;
-  chrome.runtime.sendMessage(payload, (response) => {
-    button.disabled = false;
-    if (chrome.runtime.lastError || !response?.ok) {
-      diagnosticsStatus.textContent = response?.message ?? "Operation failed.";
-      return;
-    }
-    loadStatus();
-  });
-}
 
 function message(key) {
   return chrome.i18n.getMessage(key);

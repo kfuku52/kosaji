@@ -1,7 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
-async function ui(file, response, options = {}) {
+const catalogs = Object.fromEntries(["en", "ja"].map(locale => [
+  locale, JSON.parse(readFileSync(new URL(`../packages/extension/_locales/${locale}/messages.json`, import.meta.url))),
+]));
+
+function translated(key) {
+  for (const catalog of Object.values(catalogs)) assert.ok(catalog[key]?.message, key);
+  return catalogs.ja[key].message;
+}
+
+async function ui(file, options = {}) {
   const elements = new Map();
   const callbacks = [];
   const copied = [];
@@ -13,67 +23,118 @@ async function ui(file, response, options = {}) {
   };
   globalThis.document = { documentElement: {}, querySelector: element, createElement: () => ({ textContent: "" }),
     querySelectorAll: (selector) => selector.includes("title")
-      ? [{ dataset: { i18nTitle: "title" } }] : [{ dataset: { i18n: "label" } }, { dataset: { i18n: "missing" } }] };
-  globalThis.chrome = { i18n: { getMessage: (key) => key === "missing" ? "" : key, getUILanguage: () => options.language ?? "ja-JP" },
+      ? [{ dataset: { i18nTitle: "settings_title" } }] : [{ dataset: { i18n: "brand_tagline" } }, { dataset: { i18n: "missing" } }] };
+  globalThis.chrome = { i18n: { getMessage: (key) => key === "missing" ? "" : translated(key), getUILanguage: () => "ja-JP" },
     runtime: { lastError: options.lastError, sendMessage(message, callback) {
       callbacks.push({ message, callback });
-      if (message.type === "kosaji.popupStatus") callback(response);
     }, openOptionsPage() { element("options").opened = true; } } };
   globalThis.window = { close() { closed = true; } };
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { async writeText(value) {
-    if (options.clipboardFails) throw new Error("clipboard unavailable"); copied.push(value);
+    if (options.clipboardFails) throw new Error("clipboard unavailable");
+    await options.clipboardReady;
+    copied.push(value);
   } } } });
   await import(`../packages/extension/src/${file}.js`);
-  return { element, callbacks, copied, closed: () => closed };
+  return { element, callbacks, copied, closed: () => closed,
+    latestStatus: () => callbacks.findLast(entry => entry.message.type === "kosaji.popupStatus").callback };
 }
 
 test("popup reports each readiness state and keeps action failures visible", async () => {
-  const h = await ui("popup", null);
-  const status = h.callbacks.find((entry) => entry.message.type === "kosaji.popupStatus").callback;
+  const h = await ui("popup");
+  const initial = h.latestStatus();
   for (const [response, expected] of [
-    [null, "status_bridge_missing"], [{ connected: false }, "status_bridge_missing"],
+    [null, "status_unavailable"], [{ connected: false, errorCode: "STATUS_FAILED" }, "status_unavailable"],
+    [{ connected: false }, "status_bridge_missing"],
     [{ connected: true }, "status_version_mismatch"],
     [{ connected: true, bridgeVersionCompatible: true }, "status_document_missing"],
     [{ connected: true, bridgeVersionCompatible: true, activeDocument: true }, "status_document_unauthorized"],
     [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true }, "status_ready"],
   ]) {
-    status(response);
-    assert.equal(h.element("#status").textContent, expected);
-    for (const id of ["#create", "#authorize", "#choose"]) {
-      h.element(id).listeners.click(); assert.equal(h.element(id).disabled, true);
-      h.callbacks.at(-1).callback({ ok: false }); assert.equal(h.element(id).disabled, false);
-      assert.ok(h.element("#authorization").textContent);
-      h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: true });
-    }
-    h.element("#settings").listeners.click();
-    assert.equal(h.element("options").opened, true);
-    assert.equal(h.closed(), true);
+    h.latestStatus()(response);
+    assert.equal(h.element("#status").textContent, translated(expected));
   }
+  const actions = ["#create", "#authorize", "#choose"];
+  for (const id of actions) {
+    h.element(id).listeners.click();
+    for (const action of actions) assert.equal(h.element(action).disabled, true);
+    h.callbacks.at(-1).callback({ ok: false });
+    for (const action of actions) assert.equal(h.element(action).disabled, false);
+    assert.equal(h.element("#authorization").textContent, translated("operation_failed"));
+    const before = h.latestStatus();
+    h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: true });
+    if (id !== "#choose") {
+      assert.notEqual(h.latestStatus(), before);
+      assert.equal(h.element("#authorization").textContent, translated(id === "#create" ? "document_created" : "document_authorized"));
+    }
+  }
+  assert.equal(h.closed(), true);
+  h.element("#settings").listeners.click();
+  assert.equal(h.element("options").opened, true);
+  h.latestStatus()({ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true });
+  initial({ connected: false });
+  assert.equal(h.element("#status-dot").dataset.state, "ready");
+  h.element("#choose").listeners.click();
+  h.callbacks.at(-1).callback({ ok: false, code: "PICKER_NOT_CONFIGURED" });
+  assert.equal(h.element("#authorization").textContent, translated("picker_not_configured"));
+  h.element("#authorize").listeners.click();
+  h.callbacks.at(-1).callback({ ok: false, message: "Synthetic failure" });
+  assert.equal(h.element("#authorization").textContent, "Synthetic failure");
 });
 
 test("options displays companion compatibility and reports clipboard and command failures", async () => {
   const options = { clipboardFails: false };
-  const h = await ui("options", {}, options);
-  const status = h.callbacks.find((entry) => entry.message.type === "kosaji.popupStatus").callback;
+  const h = await ui("options", options);
+  const initial = h.latestStatus();
+  initial(null);
+  assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
   for (const clipboardFails of [false, true]) {
     options.clipboardFails = clipboardFails;
-    status({ connected: true, bridgeVersionCompatible: !clipboardFails, productVersion: "test",
+    h.latestStatus()({ connected: true, bridgeVersionCompatible: !clipboardFails, productVersion: "test",
       googleAuthorized: true, activeDocument: true, documentAuthorized: !clipboardFails, pickerConfigured: !clipboardFails });
     assert.equal(h.element("#setup-status").children.length, 10);
-    assert.equal(h.element("#setup-status").children[8].textContent, "Google Picker page URL");
+    assert.equal(h.element("#setup-progress").textContent, "");
+    assert.equal(h.element("#setup-status").children[3].textContent,
+      translated(clipboardFails ? "setup_mismatch" : "setup_connected"));
+    assert.equal(h.element("#setup-status").children[8].textContent, "Google Picker ページの URL");
     assert.equal(h.element("#setup-status").children[9].textContent,
-      clipboardFails ? "Not configured" : "Configured (live service not checked)");
+      translated(clipboardFails ? "setup_unconfigured" : "setup_configured"));
+    let release;
+    options.clipboardReady = new Promise(resolve => { release = resolve; });
     h.element("#diagnostics").listeners.click();
-    await h.callbacks.at(-1).callback({ ok: true, report: "Kosaji synthetic diagnostics" });
+    const copy = h.callbacks.at(-1).callback({ ok: true, report: "Kosaji synthetic diagnostics" });
+    assert.equal(h.element("#diagnostics").disabled, true);
+    release();
+    await copy;
+    assert.equal(h.element("#diagnostics").disabled, false);
     assert.equal(h.element("#diagnostics-output").value, "Kosaji synthetic diagnostics");
-    assert.equal(h.element("#diagnostics-status").textContent, clipboardFails ? "diagnostics_failed" : "diagnostics_copied");
+    assert.equal(h.element("#diagnostics-output").hidden, false);
+    assert.equal(h.element("#diagnostics-status").textContent, translated(clipboardFails ? "diagnostics_failed" : "diagnostics_copied"));
     h.element("#diagnostics").listeners.click(); await h.callbacks.at(-1).callback({ ok: false });
-    assert.equal(h.element("#diagnostics-status").textContent, "diagnostics_failed");
+    assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
+    assert.equal(h.element("#diagnostics-output").value, "");
+    assert.equal(h.element("#diagnostics-output").hidden, true);
+    assert.equal(h.element("#diagnostics").disabled, false);
     for (const id of ["#choose", "#create"]) {
-      h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: false, message: "Synthetic failure" });
-      assert.equal(h.element("#diagnostics-status").textContent, "Synthetic failure");
+      h.element(id).listeners.click();
+      assert.equal(h.element("#choose").disabled, true);
+      assert.equal(h.element("#create").disabled, true);
+      h.callbacks.at(-1).callback({ ok: false, message: "Synthetic failure" });
+      assert.equal(h.element("#setup-action-status").textContent, "Synthetic failure");
+      assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
       h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: true });
       assert.equal(h.element(id).disabled, false);
+      assert.equal(h.element("#setup-action-status").textContent, "");
     }
   }
+  h.latestStatus()({ productVersion: "test", connected: false, activeDocument: false });
+  initial({ errorCode: "STATUS_FAILED" });
+  assert.equal(h.element("#setup-status").children[3].textContent, translated("setup_disconnected"));
+  assert.equal(h.element("#setup-status").children[5].textContent, translated("setup_not_granted"));
+  assert.equal(h.element("#setup-status").children[7].textContent, translated("setup_not_open"));
+  h.latestStatus()({ errorCode: "STATUS_FAILED" });
+  assert.equal(h.element("#setup-status").children.length, 0);
+  assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
+  h.element("#create").listeners.click(); h.callbacks.at(-1).callback(null);
+  assert.equal(h.element("#setup-action-status").textContent, translated("operation_failed"));
+  assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
 });

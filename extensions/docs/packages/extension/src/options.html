@@ -18,18 +18,20 @@
       <section>
         <h2 data-i18n="setup_heading"></h2>
         <p data-i18n="setup_description"></p>
+        <p id="setup-progress" role="status" data-i18n="status_checking"></p>
         <dl id="setup-status" aria-live="polite"></dl>
         <div class="actions">
           <button id="choose" class="primary" type="button" data-i18n="choose_document"></button>
           <button id="create" type="button" data-i18n="create_document"></button>
         </div>
+        <p id="setup-action-status" role="status"></p>
       </section>
       <section>
-        <h2 data-i18n="diagnostics_heading"></h2>
+        <h2 id="diagnostics-heading" data-i18n="diagnostics_heading"></h2>
         <p data-i18n="diagnostics_description"></p>
         <button id="diagnostics" type="button" data-i18n="copy_diagnostics"></button>
         <span id="diagnostics-status" role="status" aria-live="polite"></span>
-        <textarea id="diagnostics-output" rows="12" readonly hidden></textarea>
+        <textarea id="diagnostics-output" aria-labelledby="diagnostics-heading" rows="12" readonly hidden></textarea>
       </section>
       <section>
         <h2 data-i18n="privacy_heading"></h2>

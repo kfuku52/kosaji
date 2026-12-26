@@ -48,6 +48,7 @@ const expectedFiles = [
   "popup.css",
   "popup.html",
   "popup.js",
+  "setup-actions.js",
 ].sort();
 mkdirSync(outputDirectory, { recursive: true });
 rmSync(archive, { force: true });
