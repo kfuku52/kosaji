@@ -55,6 +55,9 @@ test("popup reports each readiness state and keeps action failures visible", asy
     [{ connected: true }, "status_version_mismatch"],
     [{ connected: true, bridgeVersionCompatible: true }, "status_document_missing"],
     [{ connected: true, bridgeVersionCompatible: true, activeDocument: true }, "status_document_unauthorized"],
+    [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, accessCheckError: "GOOGLE_AUTH_REQUIRED" }, "google_auth_required"],
+    [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, accessCheckError: "DOCS_API_NOT_ENABLED" }, "docs_api_disabled"],
+    [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, accessCheckError: "DOCUMENT_CHECK_FAILED" }, "document_check_failed"],
     [{ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true }, "status_ready"],
   ]) {
     h.latestStatus()(response);
@@ -90,7 +93,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
     ["PICKER_CANCELLED", "picker_cancelled"], ["PICKER_FAILED", "picker_failed"],
     ["PICKER_OPEN_FAILED", "picker_failed"], ["DOCUMENT_MISMATCH", "document_changed"],
     ["NO_ACTIVE_DOCUMENT", "status_document_missing"], ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
-    ["GOOGLE_AUTH_REQUIRED", "google_auth_required"],
+    ["GOOGLE_AUTH_REQUIRED", "google_auth_required"], ["DOCS_API_NOT_ENABLED", "docs_api_disabled"],
   ]) {
     h.element("#choose").listeners.click();
     h.callbacks.at(-1).callback({ ok: false, code, message: "Provider error" });
@@ -117,6 +120,8 @@ test("options displays companion compatibility and reports clipboard and command
   const initial = h.latestStatus();
   initial(null);
   assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
+  initial({ activeDocument: true, googleAuthorized: true, accessCheckError: "DOCUMENT_CHECK_FAILED" });
+  assert.equal(h.element("#setup-status").children[7].textContent, translated("document_check_failed"));
   for (const clipboardFails of [false, true]) {
     options.clipboardFails = clipboardFails;
     h.latestStatus()({ connected: true, bridgeVersionCompatible: !clipboardFails, productVersion: "test",

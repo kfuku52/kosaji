@@ -19,6 +19,8 @@
   "document_changed": { "message": "Could not confirm the selected document. Switch to the intended Google Doc and check access again." },
   "document_access_denied": { "message": "Access was denied. Check your Google account and select the document again." },
   "google_auth_required": { "message": "Google authorization is required. Try again and allow access when prompted." },
+  "docs_api_disabled": { "message": "Enable the Google Docs API in the Google Cloud project for this extension, then check access again." },
+  "document_check_failed": { "message": "Could not verify document access. Check your connection and try again." },
   "picker_not_configured": { "message": "This development build does not include Google Picker configuration." },
   "operation_working": { "message": "Working…" },
   "document_created": { "message": "A Kosaji-authorized document was opened." },

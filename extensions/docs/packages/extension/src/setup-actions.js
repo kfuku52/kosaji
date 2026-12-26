@@ -7,7 +7,12 @@ const actionMessages = new Map([
   ["DOCUMENT_MISMATCH", "document_changed"],
   ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
   ["GOOGLE_AUTH_REQUIRED", "google_auth_required"],
+  ["DOCS_API_NOT_ENABLED", "docs_api_disabled"],
 ]);
+
+export function accessCheckMessage(code) {
+  return actionMessages.get(code) ?? "document_check_failed";
+}
 
 export function sendSetupMessage(type, callback) {
   try {

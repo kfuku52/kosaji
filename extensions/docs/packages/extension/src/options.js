@@ -1,5 +1,5 @@
 import { localize } from "./i18n.js";
-import { bindSetupActions, createStatusLoader, sendSetupMessage } from "./setup-actions.js";
+import { accessCheckMessage, bindSetupActions, createStatusLoader, sendSetupMessage } from "./setup-actions.js";
 
 localize();
 const setupStatus = document.querySelector("#setup-status");
@@ -21,8 +21,9 @@ const loadStatus = createStatusLoader(response => {
     ["setup_companion", message(response.connected
       ? response.bridgeVersionCompatible ? "setup_connected" : "setup_mismatch" : "setup_disconnected")],
     ["setup_google", message(response.googleAuthorized ? "setup_granted" : "setup_not_granted")],
-    ["setup_document", message(response.activeDocument
-      ? response.documentAuthorized ? "setup_authorized" : "setup_needs_selection" : "setup_not_open")],
+    ["setup_document", message(!response.activeDocument ? "setup_not_open"
+      : response.accessCheckError ? accessCheckMessage(response.accessCheckError)
+        : response.documentAuthorized ? "setup_authorized" : "setup_needs_selection")],
     ["setup_picker", message(response.pickerConfigured ? "setup_configured" : "setup_unconfigured")],
   ];
   setupStatus.replaceChildren(...rows.flatMap(([label, value]) => {

@@ -1,5 +1,5 @@
 import { localize } from "./i18n.js";
-import { bindSetupActions, createStatusLoader } from "./setup-actions.js";
+import { accessCheckMessage, bindSetupActions, createStatusLoader } from "./setup-actions.js";
 
 localize();
 const status = document.querySelector("#status");
@@ -12,6 +12,7 @@ const loadStatus = createStatusLoader(response => {
   if (!response.connected) return setStatus("status_bridge_missing", "error");
   if (!response.bridgeVersionCompatible) return setStatus("status_version_mismatch", "error");
   if (!response.activeDocument) return setStatus("status_document_missing", "warning");
+  if (response.accessCheckError) return setStatus(accessCheckMessage(response.accessCheckError), "warning");
   if (!response.documentAuthorized) return setStatus("status_document_unauthorized", "warning");
   setStatus("status_ready", "ready");
 });

@@ -136,6 +136,70 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal((await message("kosaji.popupStatus")).documentAuthorized, true);
   });
 
+  await t.test("setup distinguishes revoked grants, disabled Docs API and temporary access failures", async () => {
+    const original = chrome.identity.removeCachedAuthToken;
+    const removed = [];
+    chrome.identity.removeCachedAuthToken = async ({ token }) => {
+      removed.push(token);
+      throw new Error("private cache details");
+    };
+    try {
+      for (const [status, reason, code, googleAuthorized] of [
+        [401, "private", "GOOGLE_AUTH_REQUIRED", false],
+        [403, "insufficientPermissions", "GOOGLE_AUTH_REQUIRED", false],
+        [403, "SERVICE_DISABLED", "DOCS_API_NOT_ENABLED", true],
+        [403, "private", undefined, true],
+        [503, "private", "DOCUMENT_CHECK_FAILED", true],
+      ]) {
+        fetchOverride = () => Response.json({ error: { message: "private data", details: [{ reason }] } }, { status });
+        const result = await message("kosaji.popupStatus");
+        assert.equal(result.googleAuthorized, googleAuthorized);
+        assert.equal(result.documentAuthorized, false);
+        assert.equal(result.accessCheckError, code);
+        assert.equal(tokenCalls.at(-1).interactive, false);
+        const action = await message("kosaji.authorizeGoogle");
+        assert.equal(action.code, status === 503 ? "DOCS_API_ERROR" : code ?? "DOCUMENT_ACCESS_DENIED");
+        assert.doesNotMatch(JSON.stringify([result, action]), /private|synthetic-token/);
+      }
+      assert.deepEqual(removed, ["synthetic-token-value", "synthetic-token-value"]);
+      const refresh = await picker();
+      assert.equal(refresh.code, "GOOGLE_AUTH_REQUIRED");
+      assert.doesNotMatch(JSON.stringify(refresh), /private|synthetic-token/);
+      fetchOverride = () => { throw new Error("private network details"); };
+      const diagnostics = await message("kosaji.diagnostics");
+      assert.match(diagnostics.report, /Active document access: unverified/);
+      assert.doesNotMatch(diagnostics.report, /private|synthetic-token/);
+    } finally {
+      chrome.identity.removeCachedAuthToken = original;
+      fetchOverride = undefined;
+    }
+  });
+
+  await t.test("identity errors and malformed tokens do not expose account details or reach Google APIs", async () => {
+    const original = chrome.identity.getAuthToken;
+    const before = calls.length;
+    try {
+      for (const getToken of [
+        async () => { throw new Error("private account details"); },
+        async () => ({ token: ["private"] }),
+        async () => "   ",
+      ]) {
+        chrome.identity.getAuthToken = getToken;
+        for (const type of ["kosaji.authorizeGoogle", "kosaji.createDocument", "kosaji.openPicker"]) {
+          const result = await message(type);
+          assert.equal(result.code, "GOOGLE_AUTH_REQUIRED");
+          assert.doesNotMatch(JSON.stringify(result), /private/);
+        }
+        const status = await message("kosaji.popupStatus");
+        assert.equal(status.googleAuthorized, false);
+        assert.equal(status.accessCheckError, "GOOGLE_AUTH_REQUIRED");
+      }
+      assert.equal(calls.length, before);
+    } finally {
+      chrome.identity.getAuthToken = original;
+    }
+  });
+
   await t.test("malformed callback identities, origins, states and mixed errors never open tabs", async () => {
     const count = created.length;
     for (const ids of [[], [first, first], [first, "../invalid"], Array.from({ length: 33 }, (_, i) => `FixtureDocument${i}`)]) {

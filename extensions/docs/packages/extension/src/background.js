@@ -710,9 +710,14 @@ async function createKosajiDocument() {
 }
 
 async function googleToken(interactive) {
-  const result = await chrome.identity.getAuthToken({ interactive });
+  let result;
+  try {
+    result = await chrome.identity.getAuthToken({ interactive });
+  } catch {
+    // Identity errors can contain account details. Report a missing grant below.
+  }
   const token = typeof result === "string" ? result : result?.token;
-  if (!token) {
+  if (typeof token !== "string" || !token.trim()) {
     throw codedError(
       "GOOGLE_AUTH_REQUIRED",
       interactive
@@ -725,7 +730,11 @@ async function googleToken(interactive) {
 
 async function freshGoogleToken() {
   const cachedToken = await googleToken(true);
-  await chrome.identity.removeCachedAuthToken({ token: cachedToken });
+  try {
+    await chrome.identity.removeCachedAuthToken({ token: cachedToken });
+  } catch {
+    throw codedError("GOOGLE_AUTH_REQUIRED", "Google authorization could not be refreshed.");
+  }
   return googleToken(true);
 }
 
@@ -763,14 +772,16 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
       },
     });
     if (!response.ok) {
-      if (response.status === 401) await chrome.identity.removeCachedAuthToken({ token });
+      if (response.status === 401) {
+        try { await chrome.identity.removeCachedAuthToken({ token }); }
+        catch { /* The rejected credential is invalid even if local cleanup fails. */ }
+      }
       const detail = api === "Docs" && response.status === 400
         ? await safeDocsBadRequestDetail(response, url.endsWith(":batchUpdate") && requestInit.method === "POST"
           ? requestInit.body : undefined)
         : undefined;
       throw codedError(
-        api === "Drive" ? await safeDriveErrorCode(response)
-          : detail?.code ?? (response.status === 403 ? "DOCUMENT_ACCESS_DENIED" : "DOCS_API_ERROR"),
+        detail?.code ?? await safeGoogleErrorCode(response, api),
         `Google ${api} API returned HTTP ${response.status}${detail ? ` (${detail.message})` : ""}.`,
       );
     }
@@ -789,7 +800,7 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
   }
 }
 
-async function safeDriveErrorCode(response) {
+async function safeGoogleErrorCode(response, api) {
   if (response.status === 401) return "GOOGLE_AUTH_REQUIRED";
   if (response.status === 403) {
     try {
@@ -798,11 +809,14 @@ async function safeDriveErrorCode(response) {
         ...(Array.isArray(payload?.error?.errors) ? payload.error.errors : []),
         ...(Array.isArray(payload?.error?.details) ? payload.error.details : []),
       ].map(entry => entry?.reason);
-      if (reasons.some(reason => ["SERVICE_DISABLED", "accessNotConfigured"].includes(reason))) return "DRIVE_API_NOT_ENABLED";
+      if (reasons.some(reason => ["SERVICE_DISABLED", "accessNotConfigured"].includes(reason))) {
+        return api === "Drive" ? "DRIVE_API_NOT_ENABLED" : "DOCS_API_NOT_ENABLED";
+      }
       if (reasons.some(reason => ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "insufficientPermissions"].includes(reason))) return "GOOGLE_AUTH_REQUIRED";
     } catch { /* Provider error bodies may contain private values; never forward them. */ }
   }
-  return "DRIVE_API_ERROR";
+  if (api === "Drive") return "DRIVE_API_ERROR";
+  return response.status === 403 ? "DOCUMENT_ACCESS_DENIED" : "DOCS_API_ERROR";
 }
 
 async function safeDocsBadRequestDetail(response, batchBody) {
@@ -929,6 +943,7 @@ async function popupStatus() {
   const context = await activeDocumentContext().catch(() => null);
   let documentAuthorized = false;
   let googleAuthorized = false;
+  let accessCheckError;
   try {
     const token = await googleToken(false);
     googleAuthorized = true;
@@ -936,8 +951,13 @@ async function popupStatus() {
       await verifyDocumentAccess(context.documentId, token);
       documentAuthorized = true;
     }
-  } catch {
-    // A missing grant is normal during setup. Never prompt for consent here.
+  } catch (error) {
+    // An issued token alone does not confirm access. Never prompt during a status check.
+    if (error.code === "GOOGLE_AUTH_REQUIRED") googleAuthorized = false;
+    if (context && error.code !== "DOCUMENT_ACCESS_DENIED") {
+      accessCheckError = ["GOOGLE_AUTH_REQUIRED", "DOCS_API_NOT_ENABLED", "DOCUMENT_MISMATCH"].includes(error.code)
+        ? error.code : "DOCUMENT_CHECK_FAILED";
+    }
   }
   if (context) await confirmActiveDocument(context);
   return {
@@ -948,6 +968,7 @@ async function popupStatus() {
     googleAuthorized,
     activeDocument: Boolean(context),
     documentAuthorized,
+    accessCheckError,
     pickerConfigured: pickerIsConfigured(),
   };
 }
@@ -1089,7 +1110,8 @@ async function collectDiagnostics() {
     `Bridge version: ${status.bridgeVersionCompatible ? "compatible" : status.connected ? "unknown or incompatible" : "unavailable"}`,
     `Google authorization: ${status.googleAuthorized ? "available" : "not granted"}`,
     `Active Google Doc: ${status.activeDocument ? "yes" : "no"}`,
-    `Active document access: ${status.documentAuthorized ? "authorized" : "not authorized"}`,
+    `Active document access: ${!status.activeDocument || status.accessCheckError
+      ? "unverified" : status.documentAuthorized ? "authorized" : "not authorized"}`,
     `Google Picker page URL: ${status.pickerConfigured ? "configured (live service not checked)" : "not configured"}`,
     "Zotero status: checked by the local MCP status tool",
     "",
