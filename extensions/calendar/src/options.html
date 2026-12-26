@@ -24,6 +24,24 @@
           <h2 id="account-heading" data-i18n="google_calendar_heading">Google Calendar</h2>
           <p id="account-status" role="status" data-i18n="status_loading">Loading Calendar…</p>
         </div>
+        <div id="oauth-setup" hidden>
+          <ol class="plain-list">
+            <li>
+              <span data-i18n="oauth_setup_project">Enable the Google Calendar API in your Google Cloud project. Configure consent for calendar.events.readonly and add your account if testing.</span>
+              <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noreferrer">Google Calendar API</a>
+            </li>
+            <li>
+              <span data-i18n="oauth_setup_client">Create a Chrome Extension OAuth client. Use the extension ID below as the Item ID.</span>
+              <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer" data-i18n="oauth_setup_clients">Open Clients</a>
+              <code id="extension-id"></code>
+            </li>
+            <li>
+              <span data-i18n="oauth_setup_build">Replace YOUR_CLIENT_ID with the new client ID and run this command from the Kosaji repository root.</span>
+              <code>KOSAJI_CALENDAR_OAUTH_CLIENT_ID='YOUR_CLIENT_ID' npm --prefix extensions/calendar run build</code>
+            </li>
+            <li data-i18n="oauth_setup_reload">Reload Kosaji Calendar at chrome://extensions, then choose Connect Google Calendar.</li>
+          </ol>
+        </div>
         <div class="button-row">
           <button id="connect" class="primary" type="button" data-i18n="connect_button" hidden>Connect Google Calendar</button>
           <button id="disconnect" class="secondary danger" type="button" data-i18n="disconnect_button" hidden>Disconnect</button>

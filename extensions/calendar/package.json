@@ -1,6 +1,6 @@
 {
   "name": "kosaji-calendar",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Local-first calendar awareness and safe meeting launch for Google Calendar.",
   "scripts": {

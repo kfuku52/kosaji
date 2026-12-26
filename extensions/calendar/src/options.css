@@ -67,6 +67,24 @@ main {
   color: var(--muted);
 }
 
+#oauth-setup ol {
+  gap: 12px;
+  color: var(--text);
+}
+
+#oauth-setup a {
+  color: var(--accent-dark);
+}
+
+#oauth-setup code {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  user-select: all;
+}
+
 main {
   display: grid;
   gap: 18px;
