@@ -3,6 +3,12 @@ importScripts("shared.js", "attachments.js", "../calendar-registration/shared.js
   "../github-reactions/shared.js", "../github-reactions/background.js");
 const draftJobs = new Map();
 let settingsWrites = Promise.resolve();
+function validReplyBody(text) {
+  // Match lone surrogates without rejecting emoji or other complete code points.
+  return typeof text === "string" && text.length <= 40000 &&
+    !/[\x00-\x08\x0b\x0c\x0e-\x1f\uD800-\uDFFF]/u.test(text) &&
+    /[^\s\p{Default_Ignorable_Code_Point}]/u.test(text);
+}
 function allowedSender(sender, settingsOnly = false) {
   if (sender.id !== chrome.runtime.id) return false;
   if (settingsOnly) {
@@ -127,7 +133,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         }
         if (polish) {
           if (result.polishProtocol !== 1) { finish({ ok: false, error: "helper_update_required" }); return; }
-          if (typeof result.body !== "string" || !result.body.trim() || result.body.length > 40000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(result.body)) {
+          if (!validReplyBody(result.body)) {
             finish({ ok: false, error: "invalid_output" }); return;
           }
           finish({ ok: true, body: result.body, polishProtocol: 1 }); return;
@@ -151,7 +157,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           return;
         }
         if (nativeRequest.signatureProtocol && result.signatureProtocol !== 1 || nativeRequest.recipientGuidance && !result.recipientPlan) { finish({ ok: false, error: "helper_update_required" }); return; }
-        if (typeof result.body !== "string" || !result.body.trim() || result.body.length > 40000) { finish({ ok: false, error: "invalid_output" }); return; }
+        if (!validReplyBody(result.body)) { finish({ ok: false, error: "invalid_output" }); return; }
         try {
           const meeting = result.zoomMeeting ? KosajiReplyDraft.zoomMeeting(result.zoomMeeting) : undefined;
           const recipientPlan = nativeRequest.recipientGuidance ? KosajiReplyDraft.recipientPlan(result.recipientPlan, nativeRequest.recipientGuidance) : undefined;

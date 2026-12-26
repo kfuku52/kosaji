@@ -327,6 +327,19 @@ test("integrated background enforces settings origin, optional permission and pr
   callback({ id: "guidance", ok: true, body: "Guided reply" }); assert.equal(response.body, "Guided reply");
   const polish = { version: 1, type: "polish", id: "polish", provider: "codex", model: "", instructions: api.DEFAULTS.instructions,
     replyInstructions: "添付してZoom会議を作成し、宛先を追加", draftBody: "Already written" };
+  for (const job of [request, polish]) {
+    const sendBody = body => {
+      response = undefined;
+      listener({ channel: status.channel, request: job }, gmail, r => { response = r; });
+      callback({ id: job.id, ok: true, body, ...(job === polish ? { polishProtocol: 1 } : {}) });
+      return response;
+    };
+    for (const body of [null, "x".repeat(40001), "\t\u200b\u2060", "before\0after", "text\u001b[0m", "\ud800!", "!\udfff"]) {
+      assert.equal(sendBody(body).error, "invalid_output", job.type);
+    }
+    const reply = "確認しました 👩‍💻\r\n\tThank you.";
+    assert.equal(sendBody(reply).body, reply);
+  }
   for (const [native, expected] of [
     [{ id: "invalid", ok: false, error: "invalid_request" }, "helper_update_required"],
     [{ id: "polish", ok: true, body: "Old response" }, "helper_update_required"],
