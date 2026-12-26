@@ -278,6 +278,42 @@ test("reply subject handles one menu transaction at a time", () => {
   assert.equal(other.control.clickCount, 0);
 });
 
+test("reply subject never activates or dismisses unrelated menus while waiting for Gmail", () => {
+  for (const variant of ["collapsed", "other-label", "quoted", "lost-id", "menu-in-editor"]) {
+    const r = runtime({ delayedMenu: true });
+    const { control, menu, editor, root, item } = r.compose;
+    control.setAttribute("id", "response");
+    if (variant === "lost-id") control.setAttribute("aria-controls", "response-menu");
+    r.controller.scan();
+    r.compose.showMenu();
+    if (variant === "collapsed") control.setAttribute("aria-expanded", "false");
+    if (variant === "other-label") menu.setAttribute("aria-labelledby", "other-button");
+    if (variant === "lost-id") control.removeAttribute("aria-controls");
+    if (variant === "menu-in-editor") editor.append(menu);
+    if (variant === "quoted") {
+      const quote = r.doc.createElement("div", { class: "gmail_quote" });
+      root.append(quote);
+      quote.append(menu);
+    }
+    r.tick();
+    r.tick(1300);
+    assert.equal(item.clickCount, 0, variant);
+    assert.equal(menu.isConnected, true, variant);
+    assert.equal(r.controller.isBusy(), false);
+  }
+});
+
+test("reply subject accepts labelled native menus without expanded state", () => {
+  const r = runtime({ delayedMenu: true });
+  r.compose.control.setAttribute("id", "response");
+  r.controller.scan();
+  r.compose.showMenu();
+  r.compose.control.removeAttribute("aria-expanded");
+  r.compose.menu.setAttribute("aria-labelledby", "heading response");
+  r.tick();
+  assert.equal(r.compose.item.clickCount, 1);
+});
+
 test("reply subject yields to CC/BCC insertion until the insertion transaction finishes", () => {
   const r = runtime();
   r.doc.documentElement.setAttribute("data-kosaji-copy-rules-pending", "true");
@@ -350,6 +386,20 @@ test("late-menu cleanup is bounded and yields to a subsequent user pointer actio
     r.tick();
     assert.equal(r.compose.menu.isConnected, true);
     assert.equal(r.compose.item.clickCount, 0);
+  }
+});
+
+test("late-menu cleanup checks its deadline and user keyboard actions before dismissing", () => {
+  for (const variant of ["timeout", "keydown", "removed"]) {
+    const r = runtime({ delayedMenu: true });
+    r.controller.scan();
+    r.controller.setEnabled(false);
+    if (variant === "keydown") r.input("keydown", r.compose.control);
+    if (variant === "removed") r.compose.control.remove();
+    r.compose.showMenu();
+    r.tick(variant === "timeout" ? 1300 : 50);
+    assert.equal(r.compose.menu.isConnected, true, variant);
+    assert.equal(r.controller.hasPendingCleanup(), false);
   }
 });
 

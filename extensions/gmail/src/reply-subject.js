@@ -175,12 +175,24 @@
       return queryAll(doc, MENU_SELECTOR, 20).filter(visible);
     }
 
+    function menuIds(control) {
+      return `${attr(control, "aria-controls")} ${attr(control, "aria-owns")}`.trim().split(/\s+/).filter(Boolean);
+    }
+
     function ownedMenu(operation) {
       const candidates = menus();
-      const ids = `${attr(operation.control, "aria-controls")} ${attr(operation.control, "aria-owns")}`.trim().split(/\s+/).filter(Boolean);
-      const matching = ids.length ? candidates.filter(menu => ids.includes(attr(menu, "id"))) : candidates;
-      // We only open a menu when none is visible. Never act on multiple menus.
-      return candidates.length === 1 && matching.length === 1 ? matching[0] : null;
+      const { control } = operation;
+      if (candidates.length !== 1 || !visible(control) || attr(control, "aria-expanded") === "false") return null;
+      const [menu] = candidates;
+      if (closest(menu, MESSAGE_CONTENT)) return null;
+      const ids = menuIds(control);
+      const id = attr(menu, "id");
+      if (operation.menuIds.length && !operation.menuIds.includes(id)) return null;
+      if (ids.length && !ids.includes(id)) return null;
+      const labelledBy = attr(menu, "aria-labelledby").trim();
+      if (!ids.length && labelledBy && attr(control, "id") &&
+          !labelledBy.split(/\s+/).includes(attr(control, "id"))) return null;
+      return menu;
     }
 
     function closeMenu(operation) {
@@ -224,10 +236,8 @@
       if (!event || !event.isTrusted) {
         return;
       }
-      // A subsequent pointer action may open a user-owned menu. Relinquish it.
-      if (event.type === "pointerdown") {
-        cancelledMenu = null;
-      }
+      // A subsequent interaction may open a user-owned menu. Relinquish it.
+      cancelledMenu = null;
       if (pending) {
         // Trusted typing (including IME), pointer input or Escape always wins.
         finish({ dismiss: event.type !== "pointerdown" });
@@ -355,13 +365,13 @@
     function scan() {
       if (cancelledMenu) {
         const operation = cancelledMenu;
-        if (closeMenu(operation)) {
+        if (now() >= operation.deadline || !visible(operation.control)) {
+          cancelledMenu = null;
+        } else if (closeMenu(operation)) {
           cancelledMenu = null;
           if (visible(operation.editor)) {
             restoreBodyFocus(operation, operation);
           }
-        } else if (now() >= operation.deadline || !visible(operation.control)) {
-          cancelledMenu = null;
         } else {
           scheduleScan(POLL_MS);
         }
@@ -397,6 +407,7 @@
           pending = {
             ...compose,
             phase: "menu",
+            menuIds: menuIds(compose.control),
             deadline: now() + STEP_TIMEOUT_MS,
             beforeEditors: new Set(queryAll(doc, EDITOR_SELECTOR, MAX_COMPOSERS)),
             restoreFocus: !active || active === doc.body || active === doc.documentElement || contains(compose.editor, active),
