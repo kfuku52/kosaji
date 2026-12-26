@@ -1,6 +1,6 @@
 # Privacy Policy for Kosaji Calendar
 
-Last updated: August 25, 2026
+Last updated: December 26, 2026
 
 Kosaji Calendar is a local-first Chrome extension that reads upcoming
 Google Calendar events to show a compact day view, warn about meeting risks, and
@@ -33,7 +33,9 @@ descriptions. They can be exported only through an explicit user action.
 
 Kosaji does not operate a developer server, transmit calendar data to Kosaji,
 sell data, use data for advertising, or include telemetry or remote code. Google
-Calendar requests are sent directly from Chrome to Google APIs.
+Calendar requests are sent directly from Chrome to Google APIs. Kosaji sends
+the authorization token without cookies, bypasses the HTTP cache and does not
+follow redirects on these requests.
 
 Opening a meeting link sends data to that meeting provider in the same way as
 opening the link manually.

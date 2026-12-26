@@ -113,7 +113,8 @@
       // Authentication and retries depend only on status and headers.
       // Discard late responses without starting another body read.
       const retry = mayRetry && RETRYABLE_STATUSES.has(response.status);
-      if (fetchOptions.signal?.aborted || response.status === 401 || retry) {
+      const redirect = response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400);
+      if (fetchOptions.signal?.aborted || redirect || response.status === 401 || retry) {
         try { response.body?.cancel().catch(() => {}); } catch (_error) { /* Best effort. */ }
         return { response, retry };
       }
@@ -177,6 +178,9 @@
         try {
           ({ response, payload, retry } = await fetchWithTimeout(`${API_ROOT}${path}`, {
             method: requestOptions.method || "GET",
+            cache: "no-store",
+            credentials: "omit",
+            redirect: "manual",
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: "application/json"

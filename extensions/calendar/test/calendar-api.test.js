@@ -65,6 +65,35 @@ test("listEvents requests the primary calendar with read-only query parameters",
   );
   assert.equal(url.searchParams.get("fields").includes("organizer,"), false);
   assert.equal(request.options.headers.Authorization, "Bearer token-1");
+  assert.equal(request.options.credentials, "omit");
+  assert.equal(request.options.cache, "no-store");
+});
+
+test("event rechecks neither follow a redirect nor read its response body", async () => {
+  const paths = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url);
+    if (request.url === "/event") {
+      response.writeHead(307, { Location: "/other" });
+      response.end(JSON.stringify({ id: "selected" }));
+    } else {
+      response.end(JSON.stringify({ id: "selected" }));
+    }
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const client = CalendarApi.createClient({
+    chromeApi: chromeMock(),
+    sleepFn: async () => {},
+    fetchFn: async (_url, options) => fetch(`http://127.0.0.1:${server.address().port}/event`, options)
+  });
+  try {
+    await assert.rejects(client.getEvent("selected"), error =>
+      error.code === "CALENDAR_REQUEST_FAILED" && error.details === undefined);
+    assert.deepEqual(paths, ["/event"]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test("listEvents follows every Calendar page token", async () => {
