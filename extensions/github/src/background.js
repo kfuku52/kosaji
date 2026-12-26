@@ -40,10 +40,11 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     try {
       chrome.permissions.contains(downloadPermission, (granted) => {
         const runtimeError = chrome.runtime.lastError;
-        callback(!runtimeError && granted === true);
+        // Failed reads must block downloads without overwriting a saved opt-in.
+        callback(!runtimeError && typeof granted === "boolean" ? granted : null);
       });
     } catch (_error) {
-      callback(false);
+      callback(null);
     }
   }
 
@@ -65,10 +66,10 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   function hasEnabledDownloadFeature(callback) {
     hasDownloadPermission((granted) => {
       if (!granted) {
-        callback(false);
+        callback(false, granted);
         return;
       }
-      readFilenamePreservationSetting(callback);
+      readFilenamePreservationSetting(enabled => callback(enabled, granted));
     });
   }
 
@@ -424,7 +425,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
             ensureFilenameListener();
             prunePendingSuggestions();
           } else {
-            setFilenamePreservationEnabled(false);
+            clearPendingSuggestions();
+            removeFilenameListener();
+            if (granted === false) setFilenamePreservationEnabled(false);
           }
         });
         return;
@@ -437,7 +440,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
   }
 
   const startupRevision = ++permissionRevision;
-  hasEnabledDownloadFeature((enabled) => {
+  hasEnabledDownloadFeature((enabled, granted) => {
     if (startupRevision !== permissionRevision) {
       return;
     }
@@ -448,10 +451,6 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     }
     clearPendingSuggestions();
     removeFilenameListener();
-    hasDownloadPermission((granted) => {
-      if (!granted && startupRevision === permissionRevision) {
-        setFilenamePreservationEnabled(false);
-      }
-    });
+    if (granted === false) setFilenamePreservationEnabled(false);
   });
 })();

@@ -298,6 +298,51 @@ test("background refuses downloads and disables stale local state without permis
   assert.equal(runtime.localState[attachmentSettingKey], false);
 });
 
+test("an inconclusive download permission check never erases the saved choice", () => {
+  for (const permissionGranted of [null, "false", 0, "true"]) {
+    const runtime = loadBackground({ permissionGranted });
+    assert.equal(runtime.localState[attachmentSettingKey], true);
+    assert.equal(runtime.listeners.determiningFilename, null);
+    assert.equal(send(runtime).response.permissionRequired, true);
+    assert.equal(runtime.downloads.length, 0);
+    runtime.setPermission(true);
+    assert.equal(send(runtime).response.ok, true);
+  }
+});
+
+test("permission service errors suspend pending filename work without recording a revocation", async () => {
+  for (const throws of [true, false]) {
+    const runtime = loadBackground();
+    send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
+    const { permissions, runtime: chromeRuntime } = runtime.context.chrome;
+    // A later storage callback has its own lastError, independent of permissions.
+    const session = runtime.context.chrome.storage.session;
+    const read = session.get;
+    session.get = (...args) => queueMicrotask(() => read(...args));
+    const contains = permissions.contains;
+    permissions.contains = (_details, callback) => {
+      if (throws) throw new Error("service unavailable");
+      chromeRuntime.lastError = { message: "unavailable" };
+      callback(false);
+      chromeRuntime.lastError = null;
+    };
+    const change = { [attachmentSettingKey]: { newValue: true } };
+    runtime.listeners.storageChanged(change, "local");
+    await Promise.resolve();
+    session.get = read;
+    assert.equal(runtime.storageWrites.local.length, 0);
+    assert.equal(runtime.listeners.determiningFilename, null);
+    assert.deepEqual(Object.keys(runtime.sessionState[suggestionStorageKey]), []);
+    permissions.contains = contains;
+    runtime.listeners.storageChanged(change, "local");
+    assert.equal(typeof runtime.listeners.determiningFilename, "function");
+    runtime.setPermission(false);
+    runtime.listeners.storageChanged(change, "local");
+    assert.equal(runtime.localState[attachmentSettingKey], false);
+    assert.equal(runtime.listeners.determiningFilename, null);
+  }
+});
+
 test("right-click suggestions override Save Link As filenames once", () => {
   const runtime = loadBackground();
   const result = send(runtime, attachmentMessage(
