@@ -50,7 +50,7 @@ export class GoogleDocsIntegration {
   }
 
   begin(context, deadlineAt, targetFieldId) {
-    if (targetFieldId !== undefined && !FIELD_ID.test(targetFieldId)) {
+    if (targetFieldId !== undefined && (typeof targetFieldId !== "string" || !FIELD_ID.test(targetFieldId))) {
       throw codedError("INVALID_FIELD_ID", "The target field ID is invalid.");
     }
     this.session.begin(context, deadlineAt);

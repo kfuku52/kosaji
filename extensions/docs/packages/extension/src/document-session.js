@@ -15,7 +15,8 @@ export class DocumentSession {
   /** @param {DocumentContext} context @param {number} deadlineAt */
   begin(context, deadlineAt) {
     if (this.current) throw new KosajiError("INTEGRATION_BUSY", "A document operation is already active.");
-    if (!context || !/^[A-Za-z0-9_-]{10,256}$/.test(context.documentId) || !Number.isInteger(context.chromeTabId)) {
+    if (!context || typeof context.documentId !== "string" || !/^[A-Za-z0-9_-]{10,256}$/.test(context.documentId) ||
+        !Number.isSafeInteger(context.chromeTabId) || context.chromeTabId < 0) {
       throw new KosajiError("NO_ACTIVE_DOCUMENT", "A valid Google Docs tab is required.");
     }
     validateDeadline(deadlineAt);
@@ -46,7 +47,7 @@ export class DocumentSession {
     }
     if (this.current !== session) throw new KosajiError("CANCELLED", "The document operation ended.");
     remainingTime(session.deadlineAt);
-    if (active.documentId !== session.context.documentId || active.chromeTabId !== session.context.chromeTabId) {
+    if (active?.documentId !== session.context.documentId || active.chromeTabId !== session.context.chromeTabId) {
       // A changed tab identity poisons the session even if it later returns.
       this.end();
       throw new KosajiError("DOCUMENT_MISMATCH", "The selected Google Docs tab changed. Restart the operation in the intended document.");

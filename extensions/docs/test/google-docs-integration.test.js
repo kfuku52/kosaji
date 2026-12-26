@@ -128,6 +128,30 @@ function integration(options = {}) {
   return { harness, adapter };
 }
 
+test("session admission rejects coercible document and field IDs and invalid tab IDs without taking the slot", async () => {
+  const { adapter } = integration();
+  adapter.end();
+  const context = { documentId, chromeTabId: 7 };
+  const deadline = Date.now() + 150_000;
+  for (const field of [123456, ["Cite01"], {}, null]) {
+    assert.throws(() => adapter.begin(context, deadline, field), { code: "INVALID_FIELD_ID" });
+  }
+  for (const patch of [{ documentId: [documentId] }, { documentId: 1234567890 },
+    { chromeTabId: -1 }, { chromeTabId: Number.MAX_SAFE_INTEGER + 1 }]) {
+    assert.throws(() => adapter.begin({ ...context, ...patch }, deadline), { code: "NO_ACTIVE_DOCUMENT" });
+  }
+  adapter.begin(context, deadline, "123456");
+  assert.deepEqual(await adapter.getContext(), context);
+});
+
+test("a missing tab invalidates the pinned session even if the tab later reappears", async () => {
+  let current = null;
+  const { adapter } = integration({ getContext: async () => current });
+  await assert.rejects(adapter.getContext(), { code: "DOCUMENT_MISMATCH" });
+  current = { documentId, chromeTabId: 7 };
+  await assert.rejects(adapter.getContext(), { code: "INTEGRATION_NOT_STARTED" });
+});
+
 test("stores first-document preferences in the initial field mutation atomically", async () => {
   const requests = [];
   const documents = [emptyDocument(), anchoredDocument()];
