@@ -147,6 +147,18 @@ async function main() {
     assert.match(displayed[1].text, /11\/6\/2026 \(all day\)/); assert.doesNotMatch(displayed[1].text, /11\/7/);
     await click(browser, options, "#calendar-refresh");
     await waitFor(() => options.evaluate("document.querySelectorAll('.calendar-event-list > li').length===3"), "settings account-wide registered event summaries");
+    await gmail.evaluate(`document.querySelector('[role="main"]').insertAdjacentHTML("beforeend",
+      '<div class="gmail_quote"><h2 data-legacy-thread-id="b2">Quoted mail</h2></div>' +
+      '<div inert><h2 data-legacy-thread-id="b2">Inactive pane</h2></div>')`);
+    for (const style of ["visibility:hidden", "opacity:0"]) {
+      await gmail.evaluate(`document.querySelector('h2[data-legacy-thread-id]').style.cssText=${JSON.stringify(style)}`);
+      await waitFor(() => gmail.evaluate("document.querySelector('#calendar-requests').childElementCount===0"), "hidden conversation cleared");
+      const prior = await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='run').length", sessionId);
+      await click(browser, gmail, "#calendar-run");
+      assert.equal(await browser.cdp.evaluate("calendarRequests.filter(r=>r.action==='run').length", sessionId), prior);
+      await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').removeAttribute('style')");
+      await waitFor(() => gmail.evaluate("document.querySelectorAll('.calendar-event-list > li').length===2"), "visible conversation restored");
+    }
     await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').setAttribute('data-legacy-thread-id','b2')");
     await waitFor(() => gmail.evaluate("document.querySelectorAll('.calendar-event-list > li').length===1 && document.querySelector('.calendar-event-list strong').textContent==='Unrelated calendar event'"), "preview-pane thread switch without a URL change");
     await gmail.evaluate("document.querySelector('h2[data-legacy-thread-id]').setAttribute('data-legacy-thread-id','c3')");

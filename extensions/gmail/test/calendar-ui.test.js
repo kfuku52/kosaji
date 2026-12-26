@@ -300,6 +300,22 @@ test("Gmail shows only the open thread, clears switched mail, and ignores late r
   f.headings()[0].excluded = false; const foreign = new Field("h2"); foreign.setAttribute("data-legacy-thread-id", "b2"); f.headings().push(foreign);
   f.get("refresh").fire("click"); assert.equal(f.calls.length, beforeExcluded); assert.equal(f.get("requests").children.length, 0);
 });
+test("hidden conversation headings cannot direct a Calendar operation or obscure the visible mail", () => {
+  const f = ui({ gmail: true });
+  const hidden = f.headings()[0];
+  hidden.checkVisibility = options => !(options.checkVisibilityCSS && options.checkOpacity);
+  for (const action of ["run", "preview", "refresh"]) f.get(action).fire("click");
+  assert.equal(f.calls.length, 0);
+  assert.match(f.get("status").textContent, /メールを開いて/);
+  const visible = new Field("h2");
+  visible.setAttribute("data-legacy-thread-id", "b2");
+  f.headings().push(visible);
+  f.get("run").fire("click");
+  assert.equal(f.calls.at(-1).request.threadId, "b2");
+  hidden.checkVisibility = () => true;
+  f.get("preview").fire("click");
+  assert.equal(f.calls.length, 1, "ambiguous visible headings block the preview");
+});
 test("manual skip and request-label failures remain visible even before a receipt exists", () => {
   const options = { gmail: true }, f = ui(options);
   for (const reason of ["not_requested", "already_registered", "authorization_revoked", "unavailable"]) {

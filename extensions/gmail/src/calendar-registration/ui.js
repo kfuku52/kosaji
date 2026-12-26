@@ -171,7 +171,8 @@
   function currentThread() {
     const ids = new Set();
     for (const heading of document.querySelectorAll("h2[data-legacy-thread-id]")) {
-      if (!heading.getClientRects().length || heading.closest(".a3s, blockquote, [contenteditable], [role=textbox], [hidden], [aria-hidden=true]")) continue;
+      if (heading.closest('.a3s, .gmail_quote, .gmail_extra, blockquote, [type="cite"], [contenteditable], [role=textbox], [hidden], [aria-hidden="true" i], [inert]')) continue;
+      if (!heading.getClientRects().length || heading.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) continue;
       const id = heading.getAttribute("data-legacy-thread-id");
       if (!/^[a-f0-9]{1,32}$/i.test(id || "")) return null;
       ids.add(id.toLowerCase());
@@ -311,7 +312,10 @@
     };
     new MutationObserver(records => {
       if (records.some(record => record.type !== "attributes" || record.target !== panel)) changed();
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-legacy-thread-id", "hidden", "aria-hidden", "style"] });
+    }).observe(document.body, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["data-legacy-thread-id", "hidden", "aria-hidden", "style", "class", "inert", "contenteditable", "role", "type"]
+    });
     window.addEventListener("hashchange", changed);
   }
   for (const [id, action] of [["refresh", "status"], ["run", "run"], ["preview", "preview"]]) get(id).addEventListener("click", event => { if (event.isTrusted) send(action); });
