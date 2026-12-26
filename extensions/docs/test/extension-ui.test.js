@@ -169,8 +169,17 @@ test("options displays companion compatibility and reports clipboard and command
   h.latestStatus()({ errorCode: "STATUS_FAILED" });
   assert.equal(h.element("#setup-status").children.length, 0);
   assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
-  h.element("#create").listeners.click(); h.callbacks.at(-1).callback(null);
-  assert.equal(h.element("#setup-action-status").textContent, translated("operation_failed"));
+  for (const [response, key] of [
+    [null, "document_create_unconfirmed"],
+    [{ ok: false, code: "DOCUMENT_CREATE_UNCONFIRMED" }, "document_create_unconfirmed"],
+    [{ ok: false, code: "DOCUMENT_OPEN_FAILED" }, "document_open_failed"],
+    [{ ok: false, code: "GOOGLE_AUTH_REQUIRED" }, "google_auth_required"],
+  ]) {
+    h.element("#create").listeners.click();
+    h.callbacks.at(-1).callback(response);
+    assert.equal(h.element("#setup-action-status").textContent, translated(key));
+    assert.equal(h.element("#create").disabled, false);
+  }
   assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
   chrome.runtime.sendMessage = () => { throw new Error("Service worker unavailable"); };
   h.element("#diagnostics").listeners.click();

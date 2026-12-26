@@ -8,6 +8,8 @@ const actionMessages = new Map([
   ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
   ["GOOGLE_AUTH_REQUIRED", "google_auth_required"],
   ["DOCS_API_NOT_ENABLED", "docs_api_disabled"],
+  ["DOCUMENT_CREATE_UNCONFIRMED", "document_create_unconfirmed"],
+  ["DOCUMENT_OPEN_FAILED", "document_open_failed"],
 ]);
 
 export function accessCheckMessage(code) {
@@ -44,7 +46,8 @@ export function bindSetupActions(actions, feedback, onSuccess) {
       sendSetupMessage(type, response => {
         for (const [button] of buttons) button.disabled = false;
         if (!response?.ok) {
-          const key = actionMessages.get(response?.code);
+          const key = !response && type === "kosaji.createDocument"
+            ? "document_create_unconfirmed" : actionMessages.get(response?.code);
           feedback.textContent = key
             ? chrome.i18n.getMessage(key)
             : response?.message || chrome.i18n.getMessage("operation_failed");

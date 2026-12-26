@@ -314,4 +314,46 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal((await request("extension.listDocuments")).error.code, "DRIVE_API_ERROR");
     fetchOverride = undefined;
   });
+
+  await t.test("overlapping Create actions share one document and recover after an uncertain result", async () => {
+    const create = () => message("kosaji.createDocument");
+    const start = calls.length;
+    const opened = created.length;
+    const pending = Promise.withResolvers();
+    fetchOverride = async () => { await pending.promise; return Response.json({ documentId: closed }); };
+    const actions = [create(), create()];
+    pending.resolve();
+    assert.deepEqual(await Promise.all(actions), [{ ok: true }, { ok: true }]);
+    assert.equal(calls.length, start + 1);
+    assert.equal(calls.at(-1).init.method, "POST");
+    assert.equal(created.length, opened + 1);
+    assert.deepEqual(created.at(-1), { url: `https://docs.google.com/document/d/${closed}/edit` });
+
+    for (const response of [
+      () => Response.json(null),
+      () => Response.json({ documentId: "private/bad" }),
+      () => { throw new Error("private network failure"); },
+    ]) {
+      fetchOverride = response;
+      const result = await create();
+      assert.equal(result.code, "DOCUMENT_CREATE_UNCONFIRMED");
+      assert.doesNotMatch(JSON.stringify(result), /private/);
+    }
+    assert.equal(calls.length, start + 4);
+    assert.equal(created.length, opened + 1);
+    fetchOverride = () => new Response(null, { status: 401 });
+    assert.equal((await create()).code, "GOOGLE_AUTH_REQUIRED");
+    fetchOverride = () => Response.json({ documentId: first });
+    const open = chrome.tabs.create;
+    chrome.tabs.create = async () => { throw new Error("private tab details"); };
+    try {
+      const result = await create();
+      assert.equal(result.code, "DOCUMENT_OPEN_FAILED");
+      assert.doesNotMatch(JSON.stringify(result), /private|1Abcdefghijklmnop/);
+      assert.equal(calls.length, start + 6);
+    } finally {
+      chrome.tabs.create = open;
+      fetchOverride = undefined;
+    }
+  });
 });

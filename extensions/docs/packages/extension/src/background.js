@@ -66,6 +66,7 @@ const DOCUMENT_FIELDS = "revisionId,tabs(tabProperties(tabId,index),documentTab(
 let nativePort;
 let bridgeInfo;
 let bridgeRequestActive;
+let pendingDocumentCreation;
 const integration = new GoogleDocsIntegration({
   chromeApi: chrome,
   getContext: (expected) => expected ? pinnedDocumentContext(expected) : activeDocumentContext(),
@@ -94,13 +95,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "kosaji.createDocument") {
-    createKosajiDocument()
+    // The popup and setup page can both be open while Google prompts for consent.
+    pendingDocumentCreation ??= createKosajiDocument().finally(() => { pendingDocumentCreation = undefined; });
+    pendingDocumentCreation
       .then(() => sendResponse({ ok: true }))
-      .catch((error) => sendResponse({
-        ok: false,
-        code: typeof error?.code === "string" ? error.code : "DOCUMENT_CREATE_FAILED",
-        message: typeof error?.message === "string" ? error.message : "Could not create the Google document.",
-      }));
+      .catch((error) => sendResponse(safeFailure(error, "DOCUMENT_CREATE_FAILED", "Could not create the Google document.")));
     return true;
   }
   if (message?.type === "kosaji.openPicker") {
@@ -698,15 +697,25 @@ async function authorizeGoogle() {
 
 async function createKosajiDocument() {
   const token = await googleToken(true);
-  const document = await docsRequest(
-    "https://docs.googleapis.com/v1/documents",
-    token,
-    { method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
-  );
-  if (typeof document.documentId !== "string" || !DOCUMENT_ID.test(document.documentId)) {
-    throw codedError("DOCUMENT_CREATE_FAILED", "Google did not return a valid document ID.");
+  let document;
+  try {
+    document = await docsRequest(
+      "https://docs.googleapis.com/v1/documents",
+      token,
+      { method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
+    );
+  } catch (error) {
+    if (["GOOGLE_AUTH_REQUIRED", "DOCS_API_NOT_ENABLED", "DOCUMENT_ACCESS_DENIED"].includes(error?.code)) throw error;
+    // Losing the response does not imply that Google rejected the write.
   }
-  await chrome.tabs.create({ url: `https://docs.google.com/document/d/${document.documentId}/edit` });
+  if (typeof document?.documentId !== "string" || !DOCUMENT_ID.test(document.documentId)) {
+    throw codedError("DOCUMENT_CREATE_UNCONFIRMED", "Check Google Drive for a new Kosaji Cite document before trying again.");
+  }
+  try {
+    await chrome.tabs.create({ url: `https://docs.google.com/document/d/${document.documentId}/edit` });
+  } catch {
+    throw codedError("DOCUMENT_OPEN_FAILED", "The document was created. Open it from Google Drive.");
+  }
 }
 
 async function googleToken(interactive) {
