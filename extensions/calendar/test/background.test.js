@@ -967,6 +967,30 @@ test("an alarm queued before a shorter lead time cannot launch at the old time",
   }
 });
 
+test("damaged synced launch controls stop a pending alarm until the user re-enables launching", async () => {
+  for (const patch of [{ meetingLaunchEnabled: "false" }, { pausedUntil: "invalid" }, { leadTimeMinutes: [] }]) {
+    const event = futureEvent();
+    const gate = deferred();
+    const h = await createHarness({ listedEvents: [event], eventById: { [event.id]: event }, getEventGate: gate });
+    const [name] = Object.keys((await h.getState()).scheduled);
+    const launching = h.fireAlarm(name);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.getEventCalls.length, 1);
+    const changed = h.changeSyncedSettings(patch);
+    h.releaseGetEventGate();
+    await Promise.all([launching, changed]);
+    assert.equal(h.tabs.length, 0);
+    assert.deepEqual(Object.keys((await h.getState()).scheduled), []);
+    const displayed = await h.send({ type: "kosaji.getSettings" });
+    assert.equal(displayed.settings.meetingLaunchEnabled, false);
+    const restored = await h.send({
+      type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: true }, expectedSettings: displayed.settings
+    });
+    assert.equal(restored.ok, true);
+    assert.deepEqual(Object.keys(restored.state.scheduled), [name]);
+  }
+});
+
 test("invalid legacy timing rejects even an already persisted alarm", async () => {
   const event = futureEvent();
   const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event }, syncSettings: { leadTimeMinutes: 0, maximumLateMinutes: 0 } });

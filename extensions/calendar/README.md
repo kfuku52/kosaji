@@ -18,6 +18,10 @@ When **Pause today** ends at local midnight, Kosaji requests a fresh schedule fo
 
 **Open tentative meetings too** applies when the event itself is provisional or you responded tentatively. Kosaji keeps unanswered and declined invitations out of automatic launches. If Calendar omits attendees and your response is missing, review the event before joining manually.
 
+If Chrome Sync returns an unreadable launch switch, pause date or timing value,
+Kosaji turns off **Meeting Launch**. Review the times in settings before turning
+it back on. You can still use **Join** for an individual meeting.
+
 Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
 
 For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (including their subdomains) with the standard HTTPS port. Kosaji accepts `/j/ID`, `/s/ID`, `/my/name`, `/wc/join/ID` and `/wc/ID/join` with an optional trailing slash and meeting parameters. Links with embedded credentials or `.` or `..` path segments are skipped.

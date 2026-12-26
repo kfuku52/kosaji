@@ -49,11 +49,13 @@
     return { connected: !authorizationDisabled && state?.connected === true, authorizationDisabled, disconnectPending };
   }
 
+  function numericValue(value) {
+    if (typeof value === "number") return value;
+    return typeof value === "string" && value.trim() ? Number(value) : NaN;
+  }
+
   function boundedInteger(value, fallback, minimum, maximum) {
-    if (value === null || value === undefined || value === "") {
-      return fallback;
-    }
-    const number = Number(value);
+    const number = numericValue(value);
     if (!Number.isFinite(number)) {
       return fallback;
     }
@@ -75,6 +77,17 @@
   }
 
   function normalizeSettings(value) {
+    const launch = read(value, "meetingLaunchEnabled");
+    const pause = read(value, "pausedUntil");
+    const lead = read(value, "leadTimeMinutes");
+    const late = read(value, "maximumLateMinutes");
+    const pausedUntil = normalizeNullableDate(pause);
+    // Missing fields use the original defaults. Never enable a launch by
+    // discarding a damaged stop flag, pause or timing control from Sync.
+    const canLaunch = (value === undefined || (value !== null && typeof value === "object" && !Array.isArray(value)))
+      && (pause == null || pausedUntil !== null)
+      && (lead === undefined || Number.isFinite(numericValue(lead)))
+      && (late === undefined || Number.isFinite(numericValue(late)));
     const settings = {
       todayDeckEnabled: booleanValue(
         read(value, "todayDeckEnabled"),
@@ -84,12 +97,9 @@
         read(value, "meetingGuardEnabled"),
         DEFAULT_SETTINGS.meetingGuardEnabled
       ),
-      meetingLaunchEnabled: booleanValue(
-        read(value, "meetingLaunchEnabled"),
-        DEFAULT_SETTINGS.meetingLaunchEnabled
-      ),
+      meetingLaunchEnabled: canLaunch && (launch === undefined ? DEFAULT_SETTINGS.meetingLaunchEnabled : launch === true),
       leadTimeMinutes: boundedInteger(
-        read(value, "leadTimeMinutes"),
+        lead,
         DEFAULT_SETTINGS.leadTimeMinutes,
         0,
         10
@@ -113,12 +123,12 @@
         120
       ),
       maximumLateMinutes: boundedInteger(
-        read(value, "maximumLateMinutes"),
+        late,
         DEFAULT_SETTINGS.maximumLateMinutes,
         0,
         10
       ),
-      pausedUntil: normalizeNullableDate(read(value, "pausedUntil"))
+      pausedUntil
     };
 
     if (!isWorkingDayValid(settings.workingDayStart, settings.workingDayEnd)) {
