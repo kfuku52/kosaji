@@ -299,6 +299,14 @@ test("an idle scan queries load buttons once and ignores unrelated mutations", (
   assert.equal(subtreeQueries, 2);
   assert.ok(childQueries > 0);
   assert.equal(timers.length, timerCount + 1);
+  timers.shift().callback();
+  // A large GitHub render can add the pagination control after many unrelated changes.
+  const pagination = { matches() { return true; } };
+  observerCallback([...Array(200).fill(record), { target: pagination }]);
+  assert.equal(timers.length, 1);
+  timers.shift().callback();
+  observerCallback([{ target: unrelated, removedNodes: [...Array(200).fill(child), pagination] }]);
+  assert.equal(timers.length, 1);
 });
 
 test("content loader pauses after the configured number of timeline items", () => {

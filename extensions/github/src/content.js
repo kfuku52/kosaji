@@ -11,6 +11,7 @@
   const HARD_LOAD_LIMIT = 200;
   const MAX_SCROLL_ATTEMPTS = 8;
   const LOAD_PROGRESS_TIMEOUT_MS = 5000;
+  const MUTATION_CHECK_LIMIT = 200;
   const settingsApi = readGlobalProperty("KosajiGithubSettings");
   const timelineApi = readGlobalProperty("KosajiGithubTimeline");
 
@@ -932,7 +933,7 @@
   }
 
   function shouldScanAfterMutations(mutations) {
-    const records = boundedMutationItems(mutations, 200);
+    const records = boundedMutationItems(mutations, MUTATION_CHECK_LIMIT + 1);
     if (!records.length) return false;
 
     try {
@@ -941,6 +942,9 @@
       return true;
     }
     if (!isEligiblePage()) return false;
+    // A truncated batch cannot prove that the timeline was untouched. Fall
+    // back to a single scheduled scan instead of ignoring the unexamined tail.
+    if (records.length > MUTATION_CHECK_LIMIT) return true;
 
     const relevantRecords = records.filter((mutation) => {
       if (!panelElements) return true;
@@ -964,10 +968,12 @@
         if (timelineApi.containsRelevantTimelineNode(target)) return true;
         checkedTargets.add(target);
       }
-      const added = boundedMutationItems(mutation.addedNodes, 200);
-      return added.some(node => (target?.nodeType !== 1 || node.parentNode !== target)
+      const added = boundedMutationItems(mutation.addedNodes, MUTATION_CHECK_LIMIT + 1);
+      const removed = boundedMutationItems(mutation.removedNodes, MUTATION_CHECK_LIMIT + 1);
+      return added.length > MUTATION_CHECK_LIMIT || removed.length > MUTATION_CHECK_LIMIT ||
+        added.some(node => (target?.nodeType !== 1 || node.parentNode !== target)
         && timelineApi.containsRelevantTimelineNode(node))
-        || boundedMutationItems(mutation.removedNodes, 200).some(timelineApi.containsRelevantTimelineNode);
+        || removed.some(timelineApi.containsRelevantTimelineNode);
     });
   }
 
