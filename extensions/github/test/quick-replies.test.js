@@ -976,6 +976,42 @@ test("Comment AI keeps oversized drafts and polish proposals available to copy w
   assert.ok(find(root(), "Apply").hidden);
 });
 
+test("Comment AI repairs controls on the same editor without losing guidance or composition state", async () => {
+  const runtime = createCommentAiRuntime();
+  const { documentObject, documentRoot, root, click, find, requests } = runtime;
+  await runtime.flush();
+  const guidance = () => documentObject.getElementById("kosaji-comment-ai-guidance");
+  const mutate = target => {
+    runtime.mutationObservers[0].callback([{ target }]);
+    runtime.runTimers();
+  };
+  guidance().value = "Keep the example";
+  const controls = root().children[0];
+  const polish = find(root(), "Polish comment");
+  polish.remove();
+  documentRoot.appendChild(polish);
+  polish.listeners.click({ isTrusted: true });
+  assert.equal(requests.length, 0);
+  runtime.compose("入力", "compositionstart");
+  mutate(controls);
+  assert.equal(guidance().value, "Keep the example");
+  assert.equal(polish.isConnected, false);
+  assert.equal(find(root(), "Polish comment").disabled, true);
+  runtime.compose("確定", "compositionend");
+  click("Polish comment");
+  assert.equal(requests[0].value.instructions, "Keep the example");
+  const previous = root();
+  previous.remove();
+  mutate(previous);
+  assert.equal(requests[0].cancelled, true);
+  assert.equal(guidance().value, "Keep the example");
+  assert.equal(find(root(), "Polish comment").disabled, false);
+  runtime.location.pathname = "/owner/repo/issues/456";
+  runtime.location.href = "https://github.com/owner/repo/issues/456";
+  mutate(root());
+  assert.equal(guidance().value, "");
+});
+
 test("Comment AI ignores superseded previews and checks the displayed proposal again after focus", async () => {
   const runtime = createCommentAiRuntime();
   const { composer, click, requests, flush, root, find } = runtime;

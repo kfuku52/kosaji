@@ -181,6 +181,11 @@ process.stdin.on("end", () => {
     await waitFor(() => issue.evaluate("!document.getElementById('kosaji-comment-ai')"), "Preview mode hides AI controls");
     await issue.evaluate(`${editor}.hidden = false`);
     await waitFor(() => issue.evaluate("!!document.getElementById('kosaji-comment-ai')"), "Write mode remounts AI controls");
+    await issue.evaluate(`${guidance}.value = "Keep identifiers";
+      document.querySelector("#kosaji-comment-ai .kosaji-comment-ai__actions").replaceChildren()`);
+    await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-comment-ai button')"), "restore missing AI controls");
+    assert.equal(await issue.evaluate(`${guidance}.value`), "Keep identifiers");
+    await issue.evaluate(`${guidance}.value = ""`);
     await issue.evaluate(`${guidance}.focus()`);
     for (const type of ["keyDown", "keyUp"]) {
       await browser.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, issue.sessionId);

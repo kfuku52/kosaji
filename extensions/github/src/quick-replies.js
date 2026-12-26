@@ -315,7 +315,7 @@
   }
 
   function shouldScanAfterMutations(mutations, issueFormSelector = "") {
-    if (toolbar && !toolbar.intact()) return true;
+    if ((toolbar && !toolbar.intact()) || commentAi?.needsRepair()) return true;
     try {
       if (location.href !== currentUrl) return true;
     } catch (_error) {

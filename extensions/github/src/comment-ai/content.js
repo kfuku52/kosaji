@@ -92,7 +92,8 @@
     return isIssueForm ? location.href.split("#")[0] : api.issuePath(location.pathname);
   }
 
-  function create(composer, page, isIssueForm, title) {
+  function create(composer, page, isIssueForm, title, saved) {
+    const anchor = composers.findToolbarAnchor(composer);
     const root = node("section");
     root.id = "kosaji-comment-ai";
     root.setAttribute("aria-label", t("title"));
@@ -105,6 +106,7 @@
       event.stopPropagation();
     });
     guide.maxLength = api.MAX_INSTRUCTIONS;
+    guide.value = saved?.guidance ?? "";
     guide.id = "kosaji-comment-ai-guidance";
     const label = node("label", "guidance");
     label.htmlFor = guide.id;
@@ -116,11 +118,13 @@
     const polish = button(isIssueForm ? "polish_issue" : "polish", () => start("polish"));
     const suggest = title && button("suggest_title", () => start("title"));
     const cancel = button("cancel", () => {
+      if (!current()) return;
       stop();
       status.textContent = t("cancelled");
       render();
     });
     const settings = button("settings", () => {
+      if (!current()) return;
       try {
         chrome.runtime.sendMessage({ type: "kosaji-open-comment-ai-settings" }, () => {
           void chrome.runtime.lastError;
@@ -132,15 +136,23 @@
     if (suggest) controls.append(suggest);
     controls.append(cancel, settings);
     root.append(controls, label, status);
+    const buttons = Array.from(controls.children);
     let revision = 0;
-    let composing = false;
+    let composing = saved?.composing ?? false;
     let titleRevision = 0;
-    let titleComposing = false;
+    let titleComposing = saved?.titleComposing ?? false;
     let running;
     let preview;
 
+    function intact() {
+      return root.isConnected && composer.isConnected && anchor.parentElement === root.parentElement &&
+        anchor.contains(composer) && controls.parentElement === root && label.parentElement === root &&
+        guide.parentElement === label && status.parentElement === root &&
+        buttons.every(button => button.parentElement === controls);
+    }
+
     function current() {
-      return root.isConnected && pageKey(isIssueForm) === page && composer === (isIssueForm
+      return mounted?.root === root && intact() && pageKey(isIssueForm) === page && composer === (isIssueForm
         ? findIssueBody(issueFormSelector()) : composers.findCommentComposer(document));
     }
 
@@ -271,8 +283,8 @@
       const response = await job.result;
       if (running !== job) return;
       running = null;
-      if (!current()) return;
       render();
+      if (!current()) { status.textContent = t("cancelled"); return; }
       if (!response.ok) { status.textContent = errorText(response.error, context); return; }
       const body = response.body;
       if (type !== "polish" && !snapshot.original.trim() && unchanged(snapshot)
@@ -301,17 +313,23 @@
       composer.addEventListener(event, edited);
       title?.addEventListener(event, edited);
     }
-    composers.findToolbarAnchor(composer).before(root);
+    anchor.before(root);
     render();
 
     return {
-      root, composer, page, isIssueForm, title,
+      root, composer, page, isIssueForm, title, intact,
+      editorState(nextTitle) {
+        return { guidance: guide.value, composing, titleComposing: title === nextTitle && titleComposing };
+      },
       refresh() { stop(); dismiss(); status.textContent = ""; render(); },
       dispose() {
         stop();
         for (const event of events) {
           composer.removeEventListener(event, edited);
           title?.removeEventListener(event, edited);
+        }
+        for (const child of [controls, label, guide, status, ...buttons]) {
+          if (!root.contains(child)) child.remove();
         }
         root.remove();
       }
@@ -321,10 +339,11 @@
   function mount(composer, isIssueForm = false) {
     const page = pageKey(isIssueForm);
     const title = isIssueForm ? findIssueTitle(composer) : null;
-    if (mounted?.root.isConnected && mounted.composer === composer && mounted.page === page &&
-        mounted.isIssueForm === isIssueForm && mounted.title === title) return;
+    const sameEditor = mounted && mounted.composer === composer && mounted.page === page && mounted.isIssueForm === isIssueForm;
+    if (sameEditor && mounted.title === title && mounted.intact()) return;
+    const saved = sameEditor ? mounted.editorState(title) : null;
     mounted?.dispose();
-    mounted = composer && page ? create(composer, page, isIssueForm, title) : null;
+    mounted = composer && page ? create(composer, page, isIssueForm, title, saved) : null;
   }
 
   function scan(composer) {
@@ -351,5 +370,5 @@
     }).catch(() => {});
   } catch { /* A reloaded extension requires a page reload. */ }
 
-  globalThis.KosajiGithubCommentAi = { mount, scan, issueFormSelector };
+  globalThis.KosajiGithubCommentAi = { mount, scan, issueFormSelector, needsRepair: () => mounted && !mounted.intact() };
 })();
