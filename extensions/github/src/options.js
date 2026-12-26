@@ -847,16 +847,16 @@
     if (hasNewerChanges) scheduleAutoSave(0);
   }
 
-  function matchesSavedSync(values) {
+  function matchesSync(values, expectedSettings, refs, replies) {
     const settings = settingsApi.settingsFromStorage(values);
-    if (settingsApi.SYNC_SETTING_NAMES.some(name => settings[name] !== lastSavedSettings[name])) return false;
+    if (settingsApi.SYNC_SETTING_NAMES.some(name => settings[name] !== expectedSettings[name])) return false;
     const snapshot = settingsApi.readQuickReplySnapshot(values, uiLanguage());
-    if (!snapshot || snapshot.references.length !== lastSavedQuickReplyRefs.length
-      || snapshot.replies.length !== lastSavedQuickReplies.length) return false;
+    if (!snapshot || snapshot.references.length !== refs.length
+      || snapshot.replies.length !== replies.length) return false;
     if (snapshot.references.some(({ id, token }, index) =>
-      id !== lastSavedQuickReplyRefs[index].id || token !== lastSavedQuickReplyRefs[index].token)) return false;
+      id !== refs[index].id || token !== refs[index].token)) return false;
     if (snapshot.replies.some(({ id, label, body }, index) => {
-      const saved = lastSavedQuickReplies[index];
+      const saved = replies[index];
       return id !== saved.id || label !== saved.label || body !== saved.body;
     })) return false;
     const active = new Set(settingsApi.storedQuickReplyStorageKeys(values));
@@ -873,7 +873,8 @@
         return;
       }
       try {
-        if (syncRevision !== beforeRead || !matchesSavedSync(values)) {
+        if (syncRevision !== beforeRead
+          || !matchesSync(values, lastSavedSettings, lastSavedQuickReplyRefs, lastSavedQuickReplies)) {
           setWriteInProgress(false);
           showSyncConflict();
           return;
@@ -882,6 +883,28 @@
       } catch (_error) {
         restoreAfterWriteFailure(failureMessage);
       }
+    });
+  }
+
+  function saveSync(settings, storageWrite, failureMessage, onSaved) {
+    storageCall(done => chrome.storage.sync.set(storageWrite.payload, done), error => {
+      if (!error) return onSaved();
+      if (error !== "timeout") return restoreAfterWriteFailure(failureMessage);
+
+      // A lost acknowledgement does not tell us whether the write committed.
+      // Confirm the exact generation before cleanup or another queued edit.
+      const beforeRead = syncRevision;
+      storageCall(done => chrome.storage.sync.get(null, done), (readError, values) => {
+        if (!readError && values && typeof values === "object" && !Array.isArray(values)
+          && beforeRead === syncRevision
+          && matchesSync(values, settings, storageWrite.nextRefs, storageWrite.storedReplies)) {
+          onSaved();
+          return;
+        }
+        setWriteInProgress(false);
+        setUnavailable(t("status_sync_write_unconfirmed",
+          "Chrome could not confirm the save. Copy any edits you want to keep, then reload this page."));
+      });
     });
   }
 
@@ -894,11 +917,7 @@
     rerenderQuickReplies = false
   ) {
     const storageWrite = createQuickReplyStorageWrite(settings, quickReplies, rerenderQuickReplies);
-    withCurrentSync(failureMessage, () => chrome.storage.sync.set(storageWrite.payload, () => {
-      if (chrome.runtime.lastError) {
-        restoreAfterWriteFailure(failureMessage);
-        return;
-      }
+    withCurrentSync(failureMessage, () => saveSync(settings, storageWrite, failureMessage, () => {
       removeStaleQuickReplies(storageWrite.staleKeys, (removeError) => {
         try {
           finishSuccessfulWrite(

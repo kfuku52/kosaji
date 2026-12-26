@@ -857,6 +857,59 @@ test("a stalled Sync read before Save or Reset cannot block editing or start a l
   }
 });
 
+test("a missing Sync write callback verifies the stored generation and preserves edits queued meanwhile", () => {
+  const runtime = runOptionsPage({ deferSetCallbacks: true });
+  const api = runtime.context.KosajiGithubSettings;
+  finishLoad(runtime);
+  const body = quickReplyInput(runtime, 0, "body");
+  const form = runtime.elements["options-form"];
+  body.value = "First draft";
+  form.listeners.input({ target: body });
+  form.listeners.submit({ preventDefault() {} });
+  const late = runtime.pendingSetCallbacks.shift();
+  const deadline = latestActiveTimer(runtime);
+  body.value = "Keep this edit";
+  form.listeners.input({ target: body });
+  deadline.callback();
+  assert.equal(runtime.elements.save.disabled, false);
+  assert.equal(body.value, "Keep this edit");
+  latestActiveTimer(runtime, 0).callback();
+  assert.equal(runtime.pendingSets.length, 2);
+  late();
+  assert.equal(runtime.elements.save.disabled, true);
+  runtime.pendingSetCallbacks.shift()();
+  assert.equal(runtime.elements.status.textContent, "Saved.");
+  assert.equal(api.readQuickReplySnapshot(runtime.syncValues).replies[0].body, "Keep this edit");
+});
+
+test("an unconfirmed Sync write never starts cleanup or overwrites a competing reply", () => {
+  for (const stage of ["changed", "unreadable", "stalled"]) {
+    const runtime = runOptionsPage({ deferSetCallbacks: true });
+    const api = runtime.context.KosajiGithubSettings;
+    finishLoad(runtime, api.DEFAULT_SETTINGS, api.quickReplyStorageEntries([
+      { id: "one", label: "One", body: "Initial" }
+    ]));
+    const body = quickReplyInput(runtime, 0, "body");
+    const form = runtime.elements["options-form"];
+    body.value = "Keep this draft";
+    form.listeners.input({ target: body });
+    form.listeners.submit({ preventDefault() {} });
+    if (stage === "changed") runtime.syncValues[api.QUICK_REPLIES_INDEX_KEY] = [];
+    if (stage === "unreadable") runtime.context.chrome.storage.sync.get = (_key, done) => done(null);
+    if (stage === "stalled") runtime.context.chrome.storage.sync.get = () => {};
+    latestActiveTimer(runtime).callback();
+    if (stage === "stalled") latestActiveTimer(runtime).callback();
+    runtime.pendingSetCallbacks.shift()();
+    form.listeners.submit({ preventDefault() {} });
+    assert.equal(runtime.pendingSets.length, 1);
+    assert.equal(runtime.pendingRemoves.length, 0);
+    assert.equal(runtime.elements.save.disabled, true);
+    assert.equal(body.readOnly, true);
+    assert.equal(body.value, "Keep this draft");
+    assert.match(runtime.elements.status.textContent, /could not confirm/i);
+  }
+});
+
 test("options reset locks fields during its write and renders defaults on success", () => {
   const runtime = runOptionsPage({ deferSetCallbacks: true });
   const api = runtime.context.KosajiGithubSettings;

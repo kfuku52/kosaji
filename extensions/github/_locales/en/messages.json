@@ -86,6 +86,9 @@
   "status_could_not_load_settings": {
     "message": "Could not load settings."
   },
+  "status_sync_write_unconfirmed": {
+    "message": "Chrome could not confirm the save. Copy any edits you want to keep, then reload this page."
+  },
   "status_could_not_save_settings": {
     "message": "Could not save settings."
   },
