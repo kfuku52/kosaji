@@ -190,12 +190,21 @@ test("popup reports each readiness state and keeps action failures visible", asy
   const superseded = h.latestStatus();
   for (const id of actions) {
     h.element(id).listeners.click();
+    const pendingAction = h.callbacks.at(-1);
     for (const action of actions) assert.equal(h.element(action).disabled, true);
-    h.callbacks.at(-1).callback({ ok: false });
+    for (const action of actions) h.element(action).listeners.click();
+    assert.equal(h.callbacks.at(-1), pendingAction, "a pending action cannot start another operation");
+    pendingAction.callback({ ok: false });
     for (const action of actions) assert.equal(h.element(action).disabled, false);
     assert.equal(h.element("#authorization").textContent, translated("operation_failed"));
     const before = h.latestStatus();
-    h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: true });
+    h.element(id).listeners.click();
+    const retry = h.callbacks.at(-1);
+    pendingAction.callback({ ok: true });
+    assert.equal(h.callbacks.at(-1), retry, "a stale completion cannot start another setup check");
+    assert.equal(h.element(id).disabled, true);
+    assert.equal(h.closed(), false);
+    retry.callback({ ok: true });
     if (id !== "#choose") {
       assert.notEqual(h.latestStatus(), before);
       superseded({ connected: false });

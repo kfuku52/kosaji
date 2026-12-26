@@ -148,7 +148,10 @@ export function bindSetupActions(actions, feedback, onSuccess, invalidateStatus)
       if (trigger.disabled) return;
       const { restore } = disableSetupControls(trigger, controls);
       feedback.textContent = chrome.i18n.getMessage("operation_working");
+      let settled = false;
       sendSetupMessage(type, response => {
+        if (settled) return;
+        settled = true;
         restore();
         if (response?.ok !== true) {
           // A previous or pending readiness result can predate a revoked grant.
