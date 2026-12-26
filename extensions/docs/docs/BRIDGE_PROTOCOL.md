@@ -4,6 +4,11 @@ Protocol 3 adds shared operation deadlines, a document-bound integration session
 and safe cursor-anchor recovery. All local connections still require the private
 capability, and extension connections must match an explicitly installed origin.
 
+Each queued request stays with the extension connection that was active when
+the bridge received it. A replacement connection cannot inherit prepared items,
+Zotero commands or session cleanup. After a connection change, check request
+status with the original key before retrying a document change.
+
 | Peer | Accepted by protocol 3 |
 | --- | --- |
 | Product `0.1.0` or a later `0.1.x` patch, protocol `3`, all required capabilities including `zotero-long-deadline-v1` | Yes |

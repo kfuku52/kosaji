@@ -156,7 +156,7 @@ export function startBridge(options = {}) {
           channel.on("message", (request) => {
             if (requested) { channel.destroy(); return; }
             requested = true;
-            enqueueClientRequest(channel, request);
+            enqueueClientRequest(channel, request, extensionChannel);
           });
         }
         channel.send({
@@ -199,7 +199,7 @@ export function startBridge(options = {}) {
       invariant(params.pageToken === undefined || (typeof params.pageToken === "string"
         && params.pageToken.length > 0 && params.pageToken.length <= 4096),
         "INVALID_REQUEST", "The document list page token is invalid.");
-      invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+      requireExtension(context);
       invariant(extensionCapabilities.has(DOCUMENT_DISCOVERY_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
         "Update the Kosaji Cite extension to list authorized documents.");
       try {
@@ -272,11 +272,10 @@ export function startBridge(options = {}) {
   }
 
   async function requireDocumentReuseExtension(context) {
-    invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+    const channel = requireExtension(context);
     invariant(extensionCapabilities.has(DOCUMENT_ITEM_REUSE_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
       "Update the Kosaji Cite extension for default document item reuse and its explicit opt-out.");
-    if (verifiedReuseChannel === extensionChannel) return;
-    const channel = extensionChannel;
+    if (verifiedReuseChannel === channel) return;
     let peer;
     try { peer = await callExtension("extension.capabilities", {}, context); }
     catch (error) {
@@ -291,11 +290,10 @@ export function startBridge(options = {}) {
   }
 
   async function requireDocumentMetadataExtension(context) {
-    invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+    const channel = requireExtension(context);
     invariant(extensionCapabilities.has(DOCUMENT_METADATA_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
       "Update the Kosaji Cite extension to inspect document metadata.");
-    if (verifiedMetadataChannel === extensionChannel) return;
-    const channel = extensionChannel;
+    if (verifiedMetadataChannel === channel) return;
     let peer;
     try { peer = await callExtension("extension.capabilities", {}, context); }
     catch (error) {
@@ -351,7 +349,7 @@ export function startBridge(options = {}) {
         prepare: async () => {
           await requireDocumentReuseExtension(context);
           const items = await prepareItems({ selections: params.selections }, context);
-          invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+          requireExtension(context);
           invariant(exactAnchorText === undefined || extensionCapabilities.has(ANCHOR_TEXT_CAPABILITY),
             "EXTENSION_UPDATE_REQUIRED", "Update the Kosaji Cite extension before using anchorText.");
           return {
@@ -450,7 +448,7 @@ export function startBridge(options = {}) {
     try {
       const result = await transaction.run({
         prepare: async () => {
-          invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+          requireExtension(context);
           if (exactAnchorText !== undefined) {
             invariant(extensionCapabilities.has(BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
               "Update the Kosaji Cite extension before inserting a bibliography at exact text.");
@@ -521,13 +519,13 @@ export function startBridge(options = {}) {
         },
         release: async () => {
           if (integrationStarted) {
-            await callExtension("extension.endIntegration", {});
+            await callExtension("extension.endIntegration", {}, cleanupContext(context));
             integrationStarted = false;
           }
         },
       });
       if (integrationStarted) {
-        await callExtension("extension.endIntegration", {});
+        await callExtension("extension.endIntegration", {}, cleanupContext(context));
         integrationStarted = false;
       }
       tryAppendAudit({
@@ -549,7 +547,7 @@ export function startBridge(options = {}) {
       }
       if (integrationStarted) {
         try {
-          await callExtension("extension.endIntegration", {});
+          await callExtension("extension.endIntegration", {}, cleanupContext(context));
         } catch {
           // Preserve the integration failure.
         }
@@ -588,10 +586,18 @@ export function startBridge(options = {}) {
     return { ...rest, reusedItems: reuseDecisions.map(entry => ({ requested: identity(entry.requested), used: identity(entry.used), reason: entry.reason })) };
   }
 
-  function callExtension(method, params, context = cleanupContext()) {
+  // Another Chrome profile can connect while a request waits in the queue,
+  // fetches items or runs Zotero. Never transfer its work to the new session.
+  function requireExtension(context) {
+    invariant(context.extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
+    invariant(context.extensionChannel === extensionChannel, "EXTENSION_DISCONNECTED",
+      "The extension connection changed during the request.");
+    return context.extensionChannel;
+  }
+
+  function callExtension(method, params, context) {
     context.remaining();
-    invariant(extensionChannel, "EXTENSION_UNAVAILABLE", "The Kosaji Cite extension is not connected.");
-    const channel = extensionChannel;
+    const channel = requireExtension(context);
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -642,9 +648,9 @@ export function startBridge(options = {}) {
     else pending.reject(new KosajiError(message.error?.code ?? "EXTENSION_ERROR", message.error?.message ?? "Extension operation failed."));
   }
 
-  function cleanupContext() {
+  function cleanupContext(context) {
     const deadlineAt = Date.now() + CLEANUP_TIMEOUT_MS;
-    return { deadlineAt, remaining: () => remainingTime(deadlineAt) };
+    return { extensionChannel: context.extensionChannel, deadlineAt, remaining: () => remainingTime(deadlineAt) };
   }
 
   function integer(value, label, minimum, maximum) {

@@ -9,7 +9,7 @@ export function createRequestDispatcher(route, options = {}) {
   const statusQueue = createBoundedSerialQueue(32);
   const now = options.now ?? Date.now;
 
-  return function dispatch(channel, request) {
+  return function dispatch(channel, request, extensionChannel) {
     let id;
     const respond = (response) => {
       if (channel.closed) return;
@@ -24,7 +24,10 @@ export function createRequestDispatcher(route, options = {}) {
       const deadlineAt = validateDeadline(request.deadlineAt, now());
       const controller = new AbortController();
       const abort = () => controller.abort();
-      const context = { deadlineAt, signal: controller.signal, remaining: () => remainingTime(deadlineAt, controller.signal, now()) };
+      const context = {
+        extensionChannel, deadlineAt, signal: controller.signal,
+        remaining: () => remainingTime(deadlineAt, controller.signal, now()),
+      };
       context.remaining();
       if (channel.closed) return Promise.resolve();
       channel.once("close", abort);

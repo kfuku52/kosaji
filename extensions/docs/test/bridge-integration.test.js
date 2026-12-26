@@ -266,19 +266,23 @@ async function bridge(t, overrides = {}, extensionCapabilities = BRIDGE_CAPABILI
     ...overrides,
   });
   await once(server.server, "listening");
-  const extension = new LineChannel(connect(socketPath));
-  await once(extension.socket, "connect");
-  const ready = once(extension, "message");
-  extension.send({ type: "hello", role: "extension", token: capability, origin,
-    productVersion: PRODUCT_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: extensionCapabilities });
-  assert.equal((await ready)[0].type, "ready");
-  extension.on("message", (message) => {
-    messages.push(message);
-    if (message.method === "extension.capabilities" && !overrides.extensionPeer) {
-      extension.send({ id: message.id, ok: true, result: { productVersion: PRODUCT_VERSION,
-        protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: extensionCapabilities } });
-    } else receiver(message, extension);
-  });
+  async function attachExtension(log) {
+    const peer = new LineChannel(connect(socketPath));
+    await once(peer.socket, "connect");
+    const ready = once(peer, "message");
+    peer.send({ type: "hello", role: "extension", token: capability, origin,
+      productVersion: PRODUCT_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: extensionCapabilities });
+    assert.equal((await ready)[0].type, "ready");
+    peer.on("message", (message) => {
+      log.push(message);
+      if (message.method === "extension.capabilities" && !overrides.extensionPeer) {
+        peer.send({ id: message.id, ok: true, result: { productVersion: PRODUCT_VERSION,
+          protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: extensionCapabilities } });
+      } else receiver(message, peer);
+    });
+    return peer;
+  }
+  const extension = await attachExtension(messages);
   t.after(async () => {
     const closed = once(server.server, "close");
     server.shutdown();
@@ -286,7 +290,7 @@ async function bridge(t, overrides = {}, extensionCapabilities = BRIDGE_CAPABILI
     rmSync(directory, { recursive: true, force: true });
   });
   return {
-    extension, messages, store,
+    extension, messages, store, attachExtension,
     receive(fn) { receiver = fn; },
     request(method, params = {}, options = {}) { return bridgeRequest(method, params, { socketPath, capability, timeoutMs: 2_000, ...options }); },
   };
@@ -570,6 +574,45 @@ test("a disconnected client can recover an operation that completed before its d
   assert.equal((await b.request("requestStatus", { idempotencyKey: params.idempotencyKey })).state, "completed");
   assert.equal((await b.request("insertCitation", params)).idempotentReplay, true);
   assert.equal(b.messages.filter((m) => m.method === "extension.insertCitation").length, 1);
+});
+
+test("a replacement extension cannot receive items prepared for another connection", async (t) => {
+  for (const method of ["previewCitation", "insertCitation"]) {
+    const fetching = Promise.withResolvers(), release = Promise.withResolvers();
+    const b = await bridge(t, { fetchExactItem: async () => {
+      fetching.resolve();
+      await release.promise;
+      return { itemKey: selections[0].itemKey };
+    } });
+    const key = { idempotencyKey: "extension-replaced-before-write" };
+    const params = method === "insertCitation" ? { selections, ...key } : { selections };
+    const request = b.request(method, params);
+    await fetching.promise;
+    const replacement = [];
+    await b.attachExtension(replacement);
+    release.resolve();
+    await assert.rejects(request, { code: method === "insertCitation" ? "OPERATION_OUTCOME_UNKNOWN" : "EXTENSION_DISCONNECTED" });
+    assert.deepEqual(replacement, []);
+    assert.deepEqual(await b.request("requestStatus", key), { state: "notStarted" });
+    await b.request(method, params);
+    assert.equal(replacement[0].method, "extension.capabilities");
+    assert.equal(replacement.length, 2);
+  }
+});
+
+test("a Zotero session cannot send commands, final reads or cleanup to a replacement extension", async (t) => {
+  for (const issueCommand of [true, false]) {
+    const replacement = [];
+    const b = await bridge(t, { async runZoteroCitingCommand(_command, _id, adapter) {
+      await b.attachExtension(replacement);
+      if (issueCommand) await adapter("Application.getActiveDocument", []);
+      return { completed: true };
+    } });
+    const key = { idempotencyKey: "zotero-extension-replacement" };
+    await assert.rejects(b.request("refreshCitations", { ...key, documentId }), { code: "OPERATION_OUTCOME_UNKNOWN" });
+    assert.deepEqual(replacement, []);
+    assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+  }
 });
 
 test("an extension disconnect preserves indeterminate state and blocks a duplicate retry", async (t) => {
