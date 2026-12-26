@@ -630,7 +630,7 @@
     );
     const shouldContinue = () => (
       isRuntimeRevisionCurrent(revision) && !guardedComposeRoots.has(stateKey) &&
-      safeReadProperty(root, "isConnected") !== false && !isSubjectTransitionPending() && !isSubjectEditing()
+      isVisible(root) && composeStateKey(root) === stateKey && !isSubjectTransitionPending() && !isSubjectEditing()
     );
     const shouldRestoreFocus = () => (
       shouldContinue() && !stopFocusGuard.userInteracted()
@@ -753,9 +753,13 @@
       return "exists";
     }
 
+    const originalAccount = accountRevision;
     const input = await openRecipientInput(root, mode, shouldContinue, () => recipientExistsForMode(root, mode, recipient));
 
-    if (!shouldContinue()) {
+    // Opening a collapsed row can span a Gmail account or draft switch.
+    // Refresh the cached account before exposing the configured address.
+    if (accountContextSignature) refreshAccountContext();
+    if (originalAccount !== accountRevision || !shouldContinue()) {
       return "cancelled";
     }
 
@@ -763,7 +767,7 @@
       return "exists";
     }
 
-    if (!input || !isVisible(input) || isDisabled(input)) {
+    if (!input || findRecipientInput(root, mode) !== input) {
       return "failed";
     }
 

@@ -180,9 +180,11 @@ vm.createContext(sandbox);
 runSource("src/gmail-compose-body.js", sandbox);
 runSource("src/copy-rules/settings.js", sandbox);
 runSource("src/copy-rules/recipient-state.js", sandbox);
-let currentAccount = "owner@example.com";
+let currentAccount;
 sandbox.KosajiGmailAccountContext = {
-  detectCurrentGmailAccount: () => ({ status: "found", email: currentAccount, routeKey: "0" })
+  detectCurrentGmailAccount: () => currentAccount
+    ? { status: "found", email: currentAccount, routeKey: "0" }
+    : { status: "unknown", email: "", routeKey: "" }
 };
 sandbox.CopyRulesForGmailContentTestMode = true;
 runSource("src/copy-rules/content.js", sandbox);
@@ -1834,7 +1836,7 @@ async function runAsyncTests() {
     enabled: true, guardBeforeSend: true, rules: [{ mode: "bcc", recipient: "copy@example.com" }]
   } } }, "sync");
   for (const change of ["none", "shortcut", "body", "format", "subject", "replaced", "closed", "hidden", "account",
-    "disabled", "different-command", "moved-control"]) {
+    "before-input", "moved-input", "disabled", "different-command", "moved-control"]) {
     currentAccount = "owner@example.com";
     const body = new FakeElement({ attributes: { g_editable: "true", role: "textbox" }, properties: { textContent: "Original" } });
     const subject = new FakeElement({ tagName: "input", attributes: { name: "subjectbox" }, properties: { value: "Original" } });
@@ -1863,7 +1865,11 @@ async function runAsyncTests() {
     const event = { target: shortcut ? body : send, key: "Enter", ctrlKey: true, preventDefault() { prevented = true; } };
     sendGuardListeners[shortcut ? 1 : 0].listener(event);
     assert.equal(prevented, true, change);
+    if (change === "before-input") currentAccount = "replacement@example.com";
+    if (change === "moved-input") row.children = [];
     await new Promise(resolve => setImmediate(resolve));
+    if (change === "before-input") assert.equal(row.children.length, 1, "do not add a chip after an account change");
+    if (change === "moved-input") assert.equal(input.value, undefined, "do not fill an input moved outside the draft");
     const expected = change === "none" || change === "shortcut";
     assert.equal(send.clickCount || 0, expected ? 1 : 0, change);
     assert.match(statusNode.textContent, expected ? /verified CC\/BCC/ : /blocked send/i, change);
