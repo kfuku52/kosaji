@@ -66,7 +66,7 @@ function loadContent({
       },
       local: {
         get(key, callback) {
-          if (readSetting) readSetting(() => callback({ [key]: enabled }));
+          if (readSetting) readSetting(() => callback({ [key]: enabled }), callback, context.chrome);
           else callback({ [key]: enabled });
         }
       }
@@ -320,6 +320,55 @@ test("late download failures leave the current GitHub conversation alone after n
   runtime.context.location.href = "https://github.com/org/repo/issues/2";
   finish({ ok: false });
   assert.deepEqual(runtime.navigations, []);
+});
+
+test("attachment settings recover once from a failed or stale read without replaying a click", () => {
+  const anchor = { href: "https://github.com/user-attachments/files/1/report.txt", textContent: "報告書report.txt" };
+  for (const failure of ["throw", "runtime", "missing", "suspended", "timeout"]) {
+    let attempts = 0, late;
+    const runtime = loadContent({ readSetting(read, reply, chrome) {
+      if (++attempts === 2) return read();
+      late = reply;
+      if (failure === "throw") throw new Error("Unavailable");
+      if (failure === "missing") reply(null);
+      if (failure === "runtime") {
+        chrome.runtime.lastError = { message: "Unavailable" };
+        read();
+        chrome.runtime.lastError = null;
+      }
+    } });
+    if (failure === "timeout") [...runtime.timers.keys()][0]();
+    if (failure === "suspended") {
+      runtime.context.Date = { now: () => Date.now() + 10000 };
+      late({ kosajiGithubAttachmentFilenamePreservationEnabled: true });
+    }
+    const click = clickEvent(anchor);
+    runtime.listeners.click(click);
+    assert.equal(click.prevented, false);
+    const [[retry, delay]] = runtime.timers;
+    assert.equal(delay, 1000);
+    runtime.timers.delete(retry);
+    retry();
+    assert.equal(attempts, 2);
+    assert.equal(runtime.messages.length, 0);
+    late({});
+    runtime.listeners.click(clickEvent(anchor));
+    assert.equal(runtime.messages.length, 1, failure);
+    assert.equal(runtime.timers.size, 0);
+  }
+});
+
+test("attachment read retries stop after a second miss or a local opt-out", () => {
+  for (const disabled of [true, false]) {
+    let reads = 0;
+    const runtime = loadContent({ readSetting(_read, reply) { reads++; reply(undefined); } });
+    const [retry] = runtime.timers.keys();
+    if (disabled) runtime.listeners.storageChanged({ kosajiGithubAttachmentFilenamePreservationEnabled: { newValue: false } }, "local");
+    else runtime.timers.delete(retry);
+    retry();
+    assert.equal(reads, disabled ? 1 : 2);
+    assert.equal(runtime.timers.size, 0);
+  }
 });
 
 test("local storage changes enable and disable filename preservation immediately", () => {

@@ -52,7 +52,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
     try {
       chrome.storage.local.get(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (result) => {
         const runtimeError = chrome.runtime.lastError;
-        if (runtimeError || !result || typeof result !== "object" || Array.isArray(result)) return callback(null);
+        if (runtimeError || !settingsApi.isStorageResult(result)) return callback(null);
         const value = result[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY];
         callback(value === undefined || typeof value === "boolean" ? value === true : null);
       });

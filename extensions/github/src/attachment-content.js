@@ -18,6 +18,7 @@
 
   let filenamePreservationEnabled = false;
   let settingChanged = false;
+  let settingsTimer;
   let downloadNotice;
 
   try {
@@ -220,21 +221,28 @@
     filenamePreservationEnabled = value === true;
   }
 
-  function loadSettings() {
+  function loadSettings(canRetry = true) {
+    if (settingChanged) return;
+    const deadline = Date.now() + 5000;
+    let settled = false;
+    function finish(result) {
+      if (settled || settingChanged) return;
+      settled = true;
+      clearTimeout(settingsTimer);
+      if (Date.now() >= deadline || !settingsApi.isStorageResult(result)) {
+        // Until Chrome confirms the opt-in, leave every gesture to GitHub.
+        if (canRetry) settingsTimer = setTimeout(() => loadSettings(false), 1000);
+        return;
+      }
+      applySettings(result[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY]);
+    }
     try {
+      settingsTimer = setTimeout(() => finish(), 5000);
       chrome.storage.local.get(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (result) => {
-        const runtimeError = chrome.runtime.lastError;
-        if (settingChanged) return;
-        if (runtimeError) {
-          filenamePreservationEnabled = false;
-          return;
-        }
-        applySettings(
-          result && result[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY]
-        );
+        finish(chrome.runtime.lastError ? undefined : result);
       });
     } catch (_error) {
-      filenamePreservationEnabled = false;
+      finish();
     }
   }
 
@@ -247,6 +255,7 @@
       return;
     }
     settingChanged = true;
+    clearTimeout(settingsTimer);
     applySettings(changes[settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY].newValue);
   }
 
