@@ -242,7 +242,7 @@ async function createHarness(options = {}) {
           Number(options.listFailureStatus)
         );
       }
-      return eventApiResponse({ items: listedEvents });
+      return eventApiResponse(options.listPage ? options.listPage(url) : { items: listedEvents });
     }
 
     const eventId = decodeURIComponent(eventMatch[1]);
@@ -472,6 +472,28 @@ test("a failed conflict-group recheck never opens an automatic meeting", async (
   await harness.fireAlarm(alarm);
   assert.equal(harness.tabs.length, 0);
   assert.equal((await harness.getState()).diagnostics.at(-1).outcome, "recheck_failed");
+});
+
+test("an incomplete page cannot replace saved events or hide a simultaneous meeting at launch", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const options = { listedEvents: [first, second], eventById: { first, second } };
+  const harness = await createHarness(options);
+  const original = await harness.getState();
+  options.listPage = url => url.searchParams.has("pageToken")
+    ? { items: "invalid" } : { items: [first], nextPageToken: "more" };
+  const refresh = await harness.send({ type: "kosaji.refresh" });
+  assert.equal(refresh.code, "CALENDAR_INVALID_RESPONSE");
+  const after = await harness.getState();
+  assert.deepEqual(after.events, original.events);
+  assert.deepEqual(after.scheduled, original.scheduled);
+  assert.equal(after.lastSyncAt, original.lastSyncAt);
+  const record = Object.values(original.scheduled).find(item => item.eventId === first.id);
+  await harness.fireAlarm(record.alarmName);
+  assert.equal(harness.tabs.length, 0);
+  const failure = (await harness.getState()).diagnostics.at(-1);
+  assert.equal(failure.outcome, "recheck_failed");
+  assert.equal(failure.code, "CALENDAR_INVALID_RESPONSE");
 });
 
 test("conflict-group network latency cannot extend the strict late deadline", async () => {

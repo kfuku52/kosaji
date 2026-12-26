@@ -228,12 +228,18 @@
         const payload = await request(`/calendars/primary/events?${query}`, {
           interactive: params.interactive
         });
-        if (Array.isArray(payload.items)) {
-          events.push(...payload.items);
+        // Empty item collections may be omitted. A malformed page must never
+        // turn a partial result into the complete set of meeting candidates.
+        const { items = [], nextPageToken = "" } = payload ?? {};
+        if (
+          !payload || typeof payload !== "object" || Array.isArray(payload) || payload.error
+          || !Array.isArray(items)
+          || items.some(event => typeof event?.id !== "string" || !event.id.trim())
+          || typeof nextPageToken !== "string"
+        ) {
+          throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned an invalid event page.");
         }
-        const nextPageToken = typeof payload.nextPageToken === "string"
-          ? payload.nextPageToken
-          : "";
+        for (const event of items) events.push(event);
         if (nextPageToken && seenPageTokens.has(nextPageToken)) {
           throw codedError(
             "CALENDAR_PAGINATION_FAILED",
@@ -256,10 +262,14 @@
       const query = new URLSearchParams({
         fields: EVENT_FIELDS
       });
-      return request(
+      const event = await request(
         `/calendars/primary/events/${encodeURIComponent(eventId)}?${query}`,
         { interactive: params.interactive }
       );
+      if (event?.id !== eventId) {
+        throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar did not return the requested event.");
+      }
+      return event;
     }
 
     function disconnect() {

@@ -109,6 +109,42 @@ test("listEvents rejects a repeated page token instead of looping", async () => 
   );
 });
 
+test("listEvents never returns a partial schedule after a malformed later page", async () => {
+  for (const page of [
+    null, "not an event page", [], { error: { code: 403 } },
+    { items: {} }, { items: null }, { items: [null] }, { items: [{ id: " " }] },
+    { items: [{ id: "second" }], nextPageToken: 42 }
+  ]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(["one", "two"]),
+      fetchFn: async url => ({
+        ok: true, status: 200,
+        json: async () => new URL(url).searchParams.has("pageToken")
+          ? page : { items: [{ id: "first" }], nextPageToken: "another" }
+      })
+    });
+    await assert.rejects(client.listEvents(), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
+});
+
+test("a page with omitted empty items can still lead to a later page", async () => {
+  const pages = [{ nextPageToken: "next" }, { items: [{ id: "only" }], nextPageToken: "last" }, {}];
+  const client = CalendarApi.createClient({
+    chromeApi: chromeMock(["one", "two", "three"]),
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => pages.shift() })
+  });
+  assert.deepEqual(await client.listEvents(), [{ id: "only" }]);
+  assert.equal(pages.length, 0);
+});
+
+test("an event lookup must return the requested event identity", async () => {
+  const client = CalendarApi.createClient({
+    chromeApi: chromeMock(),
+    fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ id: "other" }) })
+  });
+  await assert.rejects(client.getEvent("selected"), { code: "CALENDAR_INVALID_RESPONSE" });
+});
+
 test("a 401 removes the stale token and retries once", async () => {
   let calls = 0;
   let removed = 0;
