@@ -113,7 +113,8 @@
     try {
       return Boolean(element && element.isConnected !== false &&
         !element.closest?.(RENDERED_MARKDOWN_SELECTOR) &&
-        !element.closest?.('[hidden], [inert], [aria-hidden="true" i]'));
+        !element.closest?.('[hidden], [inert], [aria-hidden="true" i]') &&
+        element.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) !== false);
     } catch (_error) {
       return false;
     }

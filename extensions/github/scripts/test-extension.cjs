@@ -51,6 +51,9 @@ async function checkTimeline(browser, options) {
   const button = id => `<button id="${id}" data-testid="issue-timeline-load-more-load-top">Load more</button>`;
   const html = `<!doctype html><main>
     <div hidden>${button("hidden")}</div>
+    <div style="display:none">${button("collapsed")}<span data-testid="issue-timeline-load-more-count">999</span></div>
+    <div style="visibility:hidden">${button("invisible")}</div>
+    <div style="opacity:0">${button("transparent")}</div>
     <div class="markdown-body">${button("markdown")}<span data-testid="issue-timeline-load-more-count">999</span></div>
     <div inert>${button("inert")}</div>
     <div aria-hidden="true">${button("copy")}</div>
@@ -59,6 +62,9 @@ async function checkTimeline(browser, options) {
   const page = await browser.page(url, { [url]: html });
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'disabled'"), "initial timeline settings");
   assert.equal(await page.evaluate("!!document.querySelector('#kosaji-timeline-controls')"), false);
+  await page.evaluate("document.querySelector('#pagination').style.display = 'none'; document.querySelector('#pagination').hidden = false");
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))");
+  assert.equal(await page.evaluate("!!document.querySelector('#kosaji-timeline-controls')"), false);
   await page.evaluate(`
     window.clicks = [];
     document.addEventListener('click', event => {
@@ -66,7 +72,7 @@ async function checkTimeline(browser, options) {
       window.clicks.push(event.target.id);
       if (event.target.id === 'real') document.querySelector('#pagination').remove();
     });
-    document.querySelector('#pagination').hidden = false;
+    document.querySelector('#pagination').style.display = '';
   `);
   await waitFor(() => page.evaluate("document.querySelector('#kosaji-timeline-controls .kosaji-timeline-controls__summary')?.textContent.includes('35')"), "visible pagination count");
   await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");

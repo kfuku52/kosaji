@@ -936,6 +936,10 @@
   }
 
   function installNavigationListeners() {
+    // Responsive layouts can switch pagination copies without replacing nodes.
+    addEventListener("resize", () => {
+      if (isEligiblePage()) scheduleScan(0);
+    });
     ["hashchange", "popstate", "turbo:load", "pjax:end"].forEach((eventName) => {
       try {
         addEventListener(eventName, () => {
@@ -981,7 +985,7 @@
         }
       });
       observer.observe(document, {
-        attributeFilter: ["aria-disabled", "disabled", "hidden", "inert", "aria-hidden"],
+        attributeFilter: ["aria-disabled", "disabled", "hidden", "inert", "aria-hidden", "class", "style"],
         attributes: true,
         childList: true,
         subtree: true

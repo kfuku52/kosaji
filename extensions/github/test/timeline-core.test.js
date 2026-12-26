@@ -91,6 +91,22 @@ test("pagination ignores detached controls and controls inside Markdown or hidde
   }
 });
 
+test("CSS-hidden pagination copies and comments cannot override the visible timeline", () => {
+  const api = loadApi();
+  const hidden = button();
+  const visible = button();
+  hidden.checkVisibility = options => !(options.checkVisibilityCSS && options.checkOpacity);
+  visible.checkVisibility = () => true;
+  hidden.textContent = "310";
+  visible.textContent = "35";
+  const items = [hidden, visible];
+  assert.equal(api.findNextLoadButtonFrom(items, new WeakMap()), visible);
+  assert.equal(api.readRemainingItemCountFrom(items), 35);
+  assert.equal(api.findLatestComment({ querySelectorAll: () => [visible, hidden] }), visible);
+  hidden.checkVisibility = () => { throw new Error("detached"); };
+  assert.equal(api.hasLoadButtonIn([hidden]), false);
+});
+
 test("load controls follow disabled fieldsets and ancestors without treating them as the end of a timeline", () => {
   const api = loadApi();
   const control = button();
