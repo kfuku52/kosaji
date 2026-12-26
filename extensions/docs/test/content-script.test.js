@@ -382,8 +382,11 @@ test("EditContext expiry never native-undoes a confirmed anchor, even with no us
   assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_EXPIRED");
 });
 
-function uiHarness(fieldLink) {
+function uiHarness(fieldLink, { rejectModal = false } = {}) {
   let listener;
+  const location = { pathname: "/document/d/1Abcdefghijklmnop/edit" };
+  let now = Date.now();
+  let timeout;
   let selectedNode;
   let scrolled = false;
   class FakeElement extends EventTarget {
@@ -427,6 +430,7 @@ function uiHarness(fieldLink) {
     }
 
     showModal() {
+      if (rejectModal) throw new Error("Modal unavailable");
       this.open = true;
     }
   }
@@ -473,7 +477,8 @@ function uiHarness(fieldLink) {
     },
   };
   runSource("packages/extension/src/content-script.js", {
-    location: { pathname: "/document/d/1Abcdefghijklmnop/edit" },
+    location,
+    Date: { now: () => now },
     chrome: {
       i18n: {
         getMessage(key) {
@@ -493,10 +498,11 @@ function uiHarness(fieldLink) {
         },
       },
     },
-    clearTimeout() {},
+    clearTimeout() { timeout = undefined; },
     crypto: webcrypto,
     document,
-    setTimeout() {
+    setTimeout(callback) {
+      timeout = callback;
       return 1;
     },
   }, { newContext: true });
@@ -515,6 +521,11 @@ function uiHarness(fieldLink) {
   };
   return {
     body,
+    location,
+    expire() { now += 150_001; timeout?.(); },
+    trusted(target, type = "click") {
+      target.dispatchEvent(Object.defineProperty(new Event(type, { cancelable: true }), "isTrusted", { value: true }));
+    },
     get scrolled() {
       return scrolled;
     },
@@ -806,7 +817,7 @@ test("returns every documented Zotero alert button value", async () => {
       const actions = pending.dialog.children[2];
       const button = actions.children.find((entry) => Number(entry.dataset.choice) === expected);
       assert.ok(button);
-      button.dispatchEvent(new Event("click"));
+      ui.trusted(button);
       const response = await pending.response;
       assert.equal(response.ok, true);
       assert.equal(response.choice, expected);
@@ -833,7 +844,7 @@ test("settles a superseded alert with its cancel value", async () => {
   assert.equal(firstResponse.ok, true);
   assert.equal(firstResponse.choice, 0);
   const okay = second.dialog.children[2].children[0];
-  okay.dispatchEvent(new Event("click"));
+  ui.trusted(okay);
   const secondResponse = await second.response;
   assert.equal(secondResponse.ok, true);
   assert.equal(secondResponse.choice, 1);
@@ -847,10 +858,59 @@ test("maps Escape to No for a Yes/No alert", async () => {
     icon: 2,
     buttons: 2,
   });
-  pending.dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  ui.trusted(pending.dialog, "cancel");
   const response = await pending.response;
   assert.equal(response.ok, true);
   assert.equal(response.choice, 0);
+});
+
+test("only a user gesture on the current unmodified Zotero dialog can confirm a choice", async () => {
+  const ui = uiHarness();
+  const pending = ui.sendAsync({ type: "kosaji.displayAlert", dialogText: "Confirm?", icon: 0, buttons: 2 });
+  const yes = pending.dialog.children[2].children[1];
+  yes.dispatchEvent(new Event("click"));
+  pending.dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  assert.equal(pending.dialog.open, true);
+  ui.trusted(yes);
+  assert.equal((await pending.response).choice, 1);
+  for (const change of [
+    dialog => { dialog.children[1].textContent = "Changed"; },
+    dialog => { dialog.children[2].children[1].textContent = "No"; },
+    dialog => dialog.remove(),
+    () => { ui.location.pathname = "/document/d/1OtherDocumentXX/edit"; },
+  ]) {
+    const next = ui.sendAsync({ type: "kosaji.displayAlert", dialogText: "Confirm?", icon: 0, buttons: 2 });
+    change(next.dialog);
+    ui.trusted(next.dialog.children[2].children[1]);
+    const result = await next.response;
+    assert.equal(result.ok, false);
+    assert.equal(result.choice, undefined);
+    assert.equal(ui.body.children.length, 0);
+  }
+});
+
+test("an unavailable or dismissed one-button dialog does not acknowledge Zotero", async () => {
+  for (const action of ["rejected", "closed", "cancelled"]) {
+    const ui = uiHarness(undefined, { rejectModal: action === "rejected" });
+    const pending = ui.sendAsync({ type: "kosaji.displayAlert", dialogText: "Check", icon: 0, buttons: 0 });
+    if (action === "closed") {
+      pending.dialog.close();
+      pending.dialog.dispatchEvent(new Event("close"));
+    }
+    if (action === "cancelled") ui.send({ type: "kosaji.cancelAlert" });
+    assert.equal((await pending.response).code, "ALERT_UNAVAILABLE");
+    assert.equal(ui.body.children.length, 0);
+  }
+});
+
+test("an expired one-button dialog never fabricates an acknowledgement", async () => {
+  const ui = uiHarness();
+  const pending = ui.sendAsync({ type: "kosaji.displayAlert", dialogText: "Check", icon: 0, buttons: 0 });
+  ui.expire();
+  const result = await pending.response;
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "REQUEST_EXPIRED");
+  assert.equal(ui.body.children.length, 0);
 });
 
 test("selects an exact field link when the editing DOM exposes it", () => {

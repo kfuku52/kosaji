@@ -227,7 +227,9 @@ its window so the user can answer the confirmation. If the operating system keep
 another application frontmost or denies focus, Kosaji still displays the alert
 in the activated tab and waits until the Zotero deadline; `requestStatus` reports
 `awaitingUserConfirmation`. If the tab cannot be activated or messaged, the alert
-fails instead of waiting. Zotero Desktop can also display its own native dialogs
+fails instead of waiting. A choice requires a user gesture while the original
+prompt and button label are still present in the same document. Expiry never
+acknowledges a one-button alert. Zotero Desktop can also display its own native dialogs
 before issuing a `Document.displayAlert` command; these are outside Chrome and
 the user must answer them in Zotero. Zotero Desktop prefixes
 every `Document.*` and `Field.*` command with the document ID returned by

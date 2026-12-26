@@ -116,7 +116,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return;
     }
     showZoteroAlert(message)
-      .then((choice) => sendResponse({ ok: true, choice }))
+      .then((choice) => {
+        if (Date.now() >= message.deadlineAt) {
+          sendResponse({ ok: false, code: "REQUEST_EXPIRED", message: "The document operation expired." });
+        } else if (globalThis.location?.pathname?.match(DOCUMENT_PATH)?.[1] !== message.documentId) {
+          sendResponse({ ok: false, code: "DOCUMENT_MISMATCH", message: "The Google document changed during confirmation." });
+        } else if (choice === undefined) {
+          sendResponse({ ok: false, code: "ALERT_UNAVAILABLE", message: "The Zotero alert could not be confirmed." });
+        } else {
+          sendResponse({ ok: true, choice });
+        }
+      })
       .catch(() => sendResponse({
         ok: false,
         code: "ALERT_UNAVAILABLE",
@@ -411,32 +421,32 @@ function showZoteroAlert(message) {
       dialog.remove();
       resolve(choice);
     };
-    activeAlert = {
-      dialog,
-      finish,
-      cancelChoice: choices.find((choice) => choice.cancel)?.value
-        ?? choices[choices.length - 1].value,
-    };
-    timer = setTimeout(() => finish(choices.find((choice) => choice.cancel)?.value ?? choices[choices.length - 1].value), message.deadlineAt - Date.now());
+    const cancelChoice = choices.find((choice) => choice.cancel)?.value;
+    activeAlert = { dialog, finish, cancelChoice };
+    timer = setTimeout(() => finish(), message.deadlineAt - Date.now());
+    const intact = () => dialog.open && dialog.parentNode === document.body &&
+      text.parentNode === dialog && text.textContent === message.dialogText && actions.parentNode === dialog;
     for (const choice of choices) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = localizedButtonLabel(choice.label);
+      const label = localizedButtonLabel(choice.label);
+      button.textContent = label;
       button.dataset.choice = String(choice.value);
       if (choice.primary) button.className = "kosaji-zotero-alert-primary";
-      button.addEventListener("click", () => finish(choice.value), { once: true });
+      button.addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        finish(intact() && button.parentNode === actions && button.textContent === label ? choice.value : undefined);
+      });
       actions.append(button);
     }
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
-      finish(
-        choices.find((choice) => choice.cancel)?.value
-          ?? choices[choices.length - 1].value,
-      );
-    }, { once: true });
+      if (event.isTrusted) finish(intact() ? cancelChoice ?? choices[0].value : undefined);
+    });
+    dialog.addEventListener("close", () => finish(), { once: true });
     dialog.append(heading, text, actions);
     document.body.append(dialog);
-    dialog.showModal();
+    try { dialog.showModal(); } catch { finish(); }
   });
 }
 
