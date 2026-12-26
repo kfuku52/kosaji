@@ -253,41 +253,44 @@
     }
 
     function dismiss() {
-      preview?.root.remove();
+      preview?.remove();
       preview = null;
     }
 
-    function restorePreview(previous, message) {
-      if (previous) {
-        showPreview(previous.snapshot, previous.proposal, true);
-        status.textContent = message + " " + status.textContent;
-      } else {
-        status.textContent = message;
-        render();
-      }
+    function repairPreview() {
+      if (!preview || preview.intact()) return;
+      const { snapshot, proposal, retryMessage } = preview;
+      dismiss();
+      showPreview(snapshot, proposal, retryMessage);
     }
 
-    function showPreview(snapshot, proposal, previous = false) {
+    function restorePreview(previous, message) {
+      if (previous) return showPreview(previous.snapshot, previous.proposal, message);
+      status.textContent = message;
+      render();
+    }
+
+    function showPreview(snapshot, proposal, retryMessage = "") {
       const panel = node("div");
       panel.className = "kosaji-comment-ai__preview";
+      let original;
       if (snapshot.original) {
         panel.append(node("h4", "original"));
-        const original = node("pre");
+        original = node("pre");
         original.textContent = snapshot.original;
         panel.append(original);
       }
       const text = node("pre");
       text.textContent = proposal;
       const heading = snapshot.isTitle ? "proposed_title" : "proposal";
-      panel.append(node("h4", previous ? "previous_" + heading : heading), text);
+      panel.append(node("h4", retryMessage ? "previous_" + heading : heading), text);
       const actions = node("div");
       actions.className = "kosaji-comment-ai__actions";
-      function active(action) {
-        return preview?.root === panel && panel.parentElement === root &&
-          actions.parentElement === panel && action.parentElement === actions;
+      function active() {
+        return preview?.root === panel && preview.intact();
       }
-      function displayed(action) {
-        return active(action) && text.parentElement === panel && text.textContent === proposal;
+      function displayed() {
+        return active() && text.textContent === proposal && (!original || original.textContent === snapshot.original);
       }
       function review() {
         const tooLong = composers.exceedsFieldLimit(snapshot.isTitle ? title : composer, proposal);
@@ -298,9 +301,9 @@
         render();
       }
       const apply = button("apply", () => {
-        if (!displayed(apply) || apply.hidden || !current()) return;
-        const applied = replace(snapshot, proposal, () => displayed(apply));
-        if (!displayed(apply)) return;
+        if (!displayed() || apply.hidden || !current()) return;
+        const applied = replace(snapshot, proposal, displayed);
+        if (!displayed()) return;
         if (applied) {
           dismiss();
           status.textContent = t("applied");
@@ -308,18 +311,18 @@
         } else review();
       });
       const copy = button("copy", async () => {
-        if (copy.disabled || !displayed(copy) || !current()) return;
+        if (copy.disabled || !displayed() || !current()) return;
         copy.disabled = true;
         const previousStatus = status.textContent;
         const focus = document.activeElement;
         const result = await copyProposal(proposal);
         copy.disabled = false;
-        if (displayed(copy) && current() && status.textContent === previousStatus) {
+        if (displayed() && current() && status.textContent === previousStatus) {
           status.textContent = t(result === "copy_failed" && selectProposal(text, proposal, focus) ? "copy_selected" : result);
         }
       });
       const close = button("close", () => {
-        if (!active(close)) return;
+        if (!active()) return;
         dismiss();
         status.textContent = "";
         render();
@@ -327,8 +330,23 @@
       actions.append(apply, copy, close);
       panel.append(actions);
       root.append(panel);
-      preview = { root: panel, apply, snapshot, proposal };
+      const parts = Array.from(panel.children);
+      const buttons = [apply, copy, close];
+      preview = {
+        root: panel, apply, snapshot, proposal, retryMessage,
+        intact() {
+          return panel.parentElement === root && parts.every(part => part.parentElement === panel) &&
+            buttons.every(button => button.parentElement === actions);
+        },
+        remove() {
+          for (const child of [...parts, ...buttons]) {
+            if (!panel.contains(child)) child.remove();
+          }
+          panel.remove();
+        }
+      };
       review();
+      if (retryMessage) status.textContent = retryMessage + " " + status.textContent;
     }
 
     function canAutoFill(field) {
@@ -400,13 +418,15 @@
     render();
 
     return {
-      root, composer, page, isIssueForm, title, intact,
+      root, composer, page, isIssueForm, title, intact, repairPreview,
+      needsRepair() { return !intact() || (preview && !preview.intact()); },
       editorState(nextTitle) {
         return { guidance: beforeComposition ?? guide.value, composing, titleComposing: title === nextTitle && titleComposing };
       },
       refresh() { stop(); dismiss(); status.textContent = ""; render(); },
       dispose() {
         stop();
+        dismiss();
         for (const event of events) {
           composer.removeEventListener(event, edited);
           title?.removeEventListener(event, edited);
@@ -423,7 +443,7 @@
     const page = pageKey(isIssueForm);
     const title = isIssueForm ? findIssueTitle(composer) : null;
     const sameEditor = mounted && mounted.composer === composer && mounted.page === page && mounted.isIssueForm === isIssueForm;
-    if (sameEditor && mounted.title === title && mounted.intact()) return;
+    if (sameEditor && mounted.title === title && mounted.intact()) return mounted.repairPreview();
     const saved = sameEditor ? mounted.editorState(title) : {};
     // Focus can move to another template field and start IME composition
     // before the scheduled scan attaches that field's own listeners.
@@ -457,5 +477,5 @@
     }).catch(() => {});
   } catch { /* A reloaded extension requires a page reload. */ }
 
-  globalThis.KosajiGithubCommentAi = { mount, scan, issueFormSelector, needsRepair: () => mounted && !mounted.intact() };
+  globalThis.KosajiGithubCommentAi = { mount, scan, issueFormSelector, needsRepair: () => mounted?.needsRepair() };
 })();

@@ -1164,6 +1164,11 @@ test("Comment AI ignores superseded previews and checks the displayed proposal a
   assert.deepEqual(runtime.copies, []);
   const displayed = find(root(), "Second");
   assert.ok(displayed);
+  const original = root().children.at(-1).children[1];
+  original.textContent = "Replaced original";
+  click("Apply");
+  assert.equal(composer.value, "Original");
+  original.textContent = "Original";
   composer.focus = () => { displayed.textContent = "Different text"; };
   click("Apply");
   click("Copy");
@@ -1179,6 +1184,40 @@ test("Comment AI ignores superseded previews and checks the displayed proposal a
   requests.at(-1).respond({ ok: true, body: "Fourth" });
   await flush();
   assert.ok(find(root(), "Fourth"));
+});
+
+test("Comment AI rebuilds broken previews on the same editor and retires displaced controls", async () => {
+  for (const missing of ["panel", "Copy", "Original", "Proposed"]) {
+    const runtime = createCommentAiRuntime();
+    const { click, root, requests, flush, find, composer, documentRoot } = runtime;
+    await flush();
+    runtime.compose("Original");
+    click("Polish comment");
+    requests[0].respond({ ok: true, body: "Proposed" });
+    await flush();
+    const oldApply = find(root(), "Apply");
+    const panel = oldApply.parentElement.parentElement;
+    const moved = missing === "panel" ? panel : find(root(), missing);
+    moved.remove();
+    documentRoot.append(moved);
+    oldApply.listeners.click({ isTrusted: true });
+    assert.equal(composer.value, "Original");
+    if (missing === "panel") {
+      runtime.compose("Edited");
+      runtime.compose("Original");
+    }
+    runtime.mutationObservers[0].callback([{ target: panel }]);
+    runtime.runTimers();
+    assert.equal(moved.isConnected, false);
+    assert.equal(requests.length, 1);
+    assert.ok(find(root(), "Proposed"));
+    assert.ok(find(root(), "Copy"));
+    assert.ok(find(root(), "Apply") !== oldApply);
+    oldApply.listeners.click({ isTrusted: true });
+    assert.equal(composer.value, "Original");
+    click("Apply");
+    assert.equal(composer.value, missing === "panel" ? "Original" : "Proposed");
+  }
 });
 
 test("Comment AI restores the previous proposal after a failed or cancelled retry and rechecks it", async () => {
@@ -1205,6 +1244,11 @@ test("Comment AI restores the previous proposal after a failed or cancelled retr
       continue;
     }
     assert.match(runtime.status(), action === "cancel" ? /cancelled/ : /AI CLI failed/);
+    const notice = runtime.status();
+    find(root(), "Copy").remove();
+    runtime.mutationObservers[0].callback([{ target: root() }]);
+    runtime.runTimers();
+    assert.equal(runtime.status(), notice);
     assert.ok(find(root(), "Previous proposal"));
     assert.ok(find(root(), "Earlier proposal"));
     if (action === "edit") {

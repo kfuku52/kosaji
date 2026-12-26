@@ -232,6 +232,10 @@ process.stdin.on("end", () => {
     assert.equal(await issue.evaluate(`${editor}.value`), draft);
     const proposal = `${preview}.querySelectorAll("pre")[1]`;
     const expected = await issue.evaluate(`${proposal}.textContent`);
+    await issue.evaluate(`document.body.append(${preview}.querySelectorAll("button")[1])`);
+    await waitFor(() => issue.evaluate(`${preview}?.querySelectorAll("button").length === 3`), "restore displaced proposal buttons");
+    assert.equal(await issue.evaluate("document.querySelector('body > button') === null"), true);
+    assert.equal(await issue.evaluate(`${proposal}.textContent`), expected);
     const clipboard = await stubClipboard(browser, issue);
     await clipboard("globalThis.denyCopy = true");
     await click(browser, issue, "Copy");
