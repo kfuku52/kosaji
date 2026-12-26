@@ -115,7 +115,8 @@
     const form = composer.closest("form") || composer.closest(issueForm);
     let title = null;
     for (const field of form?.querySelectorAll?.(titleSelector) ?? []) {
-      if (!composers.isEditableTitle(field)) continue;
+      // A create pane can contain unrelated forms alongside a form-free body.
+      if (field.form !== composer.form || !composers.isEditableTitle(field)) continue;
       if (title) return null;
       title = field;
     }

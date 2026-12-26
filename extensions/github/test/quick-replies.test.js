@@ -1244,7 +1244,7 @@ test("title availability follows attribute-only changes to an existing Issue inp
   const { composer, documentObject, location, root, find, runTimers } = runtime;
   location.pathname = "/owner/repo/issues/new";
   location.href = "https://github.com" + location.pathname;
-  const title = Object.assign(new FakeElement("input"), { type: "text", value: "" });
+  const title = Object.assign(new FakeElement("input"), { type: "text", value: "", form: composer.form });
   title.matches = selector => selector === "textarea,input";
   composer.form.querySelectorAll = () => title.placeholder ? [title] : [];
   runtime.navigationListeners.popstate();
@@ -1270,7 +1270,7 @@ test("title suggestions protect both fields during editing, composition and form
   const { root, find, click, composer, requests, flush, documentObject, location } = runtime;
   assert.equal(find(root(), "Suggest title"), undefined);
   const title = Object.assign(new FakeTextarea(documentObject), {
-    tagName: "INPUT", type: "text", id: "issue-title", value: "", maxLength: 100
+    tagName: "INPUT", type: "text", id: "issue-title", value: "", maxLength: 100, form: composer.form
   });
   documentObject.defaultView.HTMLInputElement = FakeTextarea;
   let fields = [title];
@@ -1359,7 +1359,7 @@ test("changing the Issue title field preserves body polishing and the focused gu
   const runtime = createCommentAiRuntime();
   const { composer, documentObject, location, click, root, requests, flush, find } = runtime;
   await flush();
-  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "Original" });
+  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "Original", form: composer.form });
   let fields = [title];
   composer.form.querySelectorAll = () => fields;
   location.pathname = "/owner/repo/issues/new";
@@ -1409,7 +1409,7 @@ test("a title preview cannot be restored for a different title field after a fai
   location.href = "https://github.com" + location.pathname;
   composer.form.querySelectorAll = () => [title];
   const replace = () => {
-    title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "Existing" });
+    title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "Existing", form: composer.form });
     runtime.context.KosajiGithubCommentAi.scan(null);
   };
   replace();
@@ -1538,7 +1538,7 @@ test("Issue fields that start composition before the toolbar mounts stay protect
   const runtime = createCommentAiRuntime();
   const { documentObject, composer, location, navigationListeners, root, find, click, requests } = runtime;
   await runtime.flush();
-  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", id: "issue-title" });
+  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", id: "issue-title", form: composer.form });
   composer.form.querySelectorAll = () => [title];
   location.pathname = "/owner/repo/issues/new";
   location.href = "https://github.com" + location.pathname;
@@ -1554,6 +1554,32 @@ test("Issue fields that start composition before the toolbar mounts stay protect
   title.listeners.compositionend({ type: "compositionend", currentTarget: title });
   click("Suggest title");
   assert.equal(requests[0].value.body, "確定");
+});
+
+test("a form-free Issue body never pairs with a title in a neighboring form, even during focus", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { documentObject, composer, location, root, find, requests, click } = runtime;
+  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "" });
+  const pane = { querySelectorAll: () => [title] };
+  composer.form = null;
+  composer.closest = selector => selector.includes("issue-create-pane-container") ? pane : null;
+  location.pathname = "/owner/repo/issues/new";
+  location.href = "https://github.com" + location.pathname;
+  const scan = () => runtime.context.KosajiGithubCommentAi.scan(null);
+  scan();
+  assert.equal(find(root(), "Suggest title"), undefined);
+  title.form = null;
+  scan();
+  title.focus = () => { title.form = {}; };
+  click("Suggest title");
+  requests[0].respond({ ok: true, body: "Proposed" });
+  await runtime.flush();
+  assert.equal(title.value, "");
+  assert.equal(title.dispatchedEvents.length, 0);
+  scan();
+  assert.equal(find(root(), "Suggest title"), undefined);
+  assert.ok(find(root(), "Polish issue body"));
 });
 
 test("Comment AI repairs controls on the same editor without losing guidance or composition state", async () => {
