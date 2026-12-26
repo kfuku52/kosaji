@@ -89,8 +89,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === "kosaji.rollbackAnchor") {
     if (matchesAnchor(pendingAnchor, message)) {
-      const age = Date.now() - pendingAnchor.createdAt;
-      const removed = expirePendingAnchor(age >= 0 && age <= ROLLBACK_WINDOW_MS);
+      const removed = expirePendingAnchor();
       sendResponse({ ok: removed, removed });
       return;
     }
@@ -341,12 +340,15 @@ function clearPendingAnchor() {
   state.finishCapture?.("ANCHOR_EXPIRED");
 }
 
-function expirePendingAnchor(allowUndo = true) {
+function expirePendingAnchor() {
   if (!pendingAnchor) return false;
   const { anchor, documentId, editorDocument, target, localUndoSafe, dirty, remoteWriteAttempted } = pendingAnchor;
+  // A suspended tab may run its expiry timer long after the Undo window closed.
+  const age = Date.now() - pendingAnchor.createdAt;
   clearPendingAnchor();
-  if (allowUndo && localUndoSafe && !dirty && !remoteWriteAttempted &&
-      isCurrentEditor(documentId, editorDocument, target) && target.editContext == null) {
+  if (age >= 0 && age <= ROLLBACK_WINDOW_MS && localUndoSafe && !dirty && !remoteWriteAttempted &&
+      isCurrentEditor(documentId, editorDocument, target) && target.editContext == null &&
+      document.activeElement?.contentDocument === editorDocument) {
     try {
       if (editorDocument.execCommand("undo") === true) return true;
     } catch {

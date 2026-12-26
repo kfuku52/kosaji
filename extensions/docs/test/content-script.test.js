@@ -717,9 +717,23 @@ test("never undoes a later user edit while rolling back an anchor", () => {
   assert.equal(commands.some((entry) => entry.command === "undo"), false);
 });
 
+test("delayed expiry cannot undo after the rollback window or a backwards clock jump", () => {
+  for (const delay of [90_001, 3_600_000, -20_000]) {
+    const h = harness();
+    const { anchor } = h.send({ type: "kosaji.captureAnchor" });
+    h.advance(delay);
+    if (delay < 0) h.expire();
+    assert.deepEqual(h.commands.map(entry => entry.command), ["insertText"]);
+    assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_EXPIRED");
+    assert.equal(h.send({ type: "kosaji.rollbackAnchor", anchor }).removed, false);
+    assert.equal(h.timers.size, 0);
+  }
+});
+
 test("neither rollback nor expiry can undo a later input or an edit in another surface", () => {
   for (const change of [
     h => h.editorDocument.dispatchEvent(new Event("input")),
+    h => { h.context.document.activeElement = {}; },
     h => { h.editorTarget.isConnected = false; },
     h => { h.editorDocument.activeElement = { isContentEditable: true }; },
     h => { h.editorTarget.editContext = {}; },
