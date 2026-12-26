@@ -93,6 +93,19 @@ test("all-day reminder verification pages the owned calendar and stops on missin
   f.options.calendarPage = () => ({ items: [{ id: "foreign", accessRole: "owner" }] }); await assert.rejects(f.engine().verify(entry), /event_changed/);
   f.options.calendarPage = () => ({ items: [], nextPageToken: "same" }); await assert.rejects(f.engine().verify(entry), /too_large/);
 });
+test("reminder verification checks later Calendar pages before marking an all-day event done", async t => {
+  const f = fixture(t, { plan: answer([occurrence({ kind: "deadline", start: "2026-11-24", end: "2026-11-25" })]) });
+  f.options.afterPost = () => { for (const e of f.events.values()) e.reminders = { useDefault: false }; };
+  const owner = { id: config.calendarId, accessRole: "owner" };
+  f.options.calendarPage = params => params.pageToken
+    ? { items: [{ ...owner, accessRole: "reader" }] } : { items: [owner], nextPageToken: "more" };
+  assert.equal((await f.engine().run()).error, "invalid_calendar");
+  assert.equal(f.stats().labelWrites, 0);
+  f.options.calendarPage = () => ({ items: [owner] });
+  assert.equal((await f.engine().run({ retry: true })).error, null);
+  assert.equal(f.stats().posts, 1);
+  assert.equal(f.stats().labelWrites, 1);
+});
 test("adopts one exact existing event without editing its description", async t => {
   const f = fixture(t); const fields = p.extract(answer(), await new (require("../prototype/ai-reply/calendar/gmail.cjs").Mailbox)(f.google, config).thread("t1"), config, NOW).planned[0].fields;
   const description = "Existing user-owned details https://zoom.example.test/j/123?pwd=PRIVATE";

@@ -223,6 +223,23 @@ test("a rejected reauthorization preserves the previous grant and cached token",
   f.google.dependencies.fetch = async (url, options) => url.endsWith("/token") ? response({ access_token: "rejected-token", refresh_token: "refresh", expires_in: 3600, scope: "openid email" }) : fetch(url, options);
   await assert.rejects(f.google.connect("client.apps.googleusercontent.com", "client-secret"), /access_denied/); assert.deepEqual(f.google.cached, cached);
 });
+test("Mail ownership checks require one primary identity and an unambiguous Calendar list", async () => {
+  const owner = { id: config.calendarId, primary: true, accessRole: "owner" };
+  for (const page of [
+    {}, { items: [null] }, { items: [owner], error: "private" }, { items: [owner], nextPageToken: 0 },
+    { items: [{ ...owner, primary: "false" }] }, { items: [{ ...owner, deleted: true }] },
+    { items: [owner, { ...owner, id: "other@example.test" }] },
+    { items: [owner, { ...owner, accessRole: "reader" }] }
+  ]) {
+    const f = googleFixture();
+    f.google.call = async () => page;
+    await assert.rejects(f.google.identityRole("calendar"), /^Error: (invalid_calendar|account_mismatch)$/);
+  }
+  const f = googleFixture();
+  f.google.call = async (_method, _path, params) => params.pageToken
+    ? { items: [{ ...owner, accessRole: "reader" }] } : { items: [owner], nextPageToken: "more" };
+  await assert.rejects(f.google.identityRole("calendar"), /invalid_calendar/);
+});
 test("calendar-list traversal refuses a non-progressing page token", async () => {
   const f = googleFixture(), fetch = f.google.dependencies.fetch;
   f.google.dependencies.fetch = async (url, options) => url.includes("calendarList") ? response({ items: [], nextPageToken: "repeated" }) : fetch(url, options);

@@ -1,6 +1,7 @@
 "use strict";
 const { hash } = require("./store.cjs"), p = require("./plan.cjs"), { Mailbox } = require("./gmail.cjs");
 const protocol = require("../extension/calendar-shared.js");
+const { readCalendarList } = require("./google.cjs");
 const safeError = error => Object.hasOwn(protocol.REASONS, error?.message) ? error.message : "unavailable";
 async function settleReads(reads) {
   const results = await Promise.allSettled(reads);
@@ -56,15 +57,9 @@ class Engine {
       return JSON.stringify(reminders.map(r => [r.method, r.minutes]).sort((a,b) => a[0].localeCompare(b[0]) || a[1]-b[1]));
     };
     const expected = canonical(event.reminders.overrides || []);
-    const seen = new Set(); let pageToken, count = 0;
-    do {
-      const page = await this.google.call("GET", "/calendar/v3/users/me/calendarList", { maxResults: 250, ...(pageToken ? { pageToken } : {}) });
-      const calendar = (page.items || []).find(c => c.id === this.store.load().config.calendarId && c.accessRole === "owner");
-      if (calendar) return expected === canonical(calendar.defaultReminders || []);
-      count += (page.items || []).length; pageToken = page.nextPageToken;
-      p.assert(count <= 5000 && seen.size < 100 && (!pageToken || !seen.has(pageToken)), "too_large"); seen.add(pageToken);
-    } while (pageToken);
-    return false;
+    const calendars = await readCalendarList(this.google);
+    const calendar = calendars.get(this.store.load().config.calendarId);
+    return calendar?.accessRole === "owner" && expected === canonical(calendar.defaultReminders || []);
   }
   async screeningContext(threadId, threadKey, state) {
     const own = await this.eventPages({ privateExtendedProperty: `kosajiThread=${threadKey}` }), legacy = [], recorded = [];

@@ -8,6 +8,27 @@ function confirmedAccount(user, account) {
     && user.email.toLowerCase() === account && typeof user.sub === "string" && user.sub.trim().length > 0;
 }
 const retryable = (error, signal) => !signal?.aborted && (error.httpStatus === 429 || error.httpStatus >= 500 || error.message === "timeout" || error.message === "unavailable" && !error.httpStatus);
+// A later page can contradict an earlier ownership or reminder match.
+async function readCalendarList(google) {
+  const calendars = new Map(), seen = new Set();
+  let pageToken;
+  do {
+    const page = await google.call("GET", "/calendar/v3/users/me/calendarList", { maxResults: 250, ...(pageToken ? { pageToken } : {}) });
+    if (!Array.isArray(page?.items) || page.error != null) throw new Error("invalid_calendar");
+    if (calendars.size + page.items.length > 5000 || seen.size >= 100) throw new Error("too_large");
+    for (const calendar of page.items) {
+      if (typeof calendar?.id !== "string" || !calendar.id.trim() || calendars.has(calendar.id)
+        || (calendar.primary !== undefined && typeof calendar.primary !== "boolean")
+        || (calendar.deleted !== undefined && calendar.deleted !== false)) throw new Error("invalid_calendar");
+      calendars.set(calendar.id, calendar);
+    }
+    pageToken = page.nextPageToken;
+    if (pageToken !== undefined && (typeof pageToken !== "string" || !pageToken.trim())) throw new Error("invalid_calendar");
+    if (seen.has(pageToken)) throw new Error("too_large");
+    seen.add(pageToken);
+  } while (pageToken);
+  return calendars;
+}
 async function readResponse(url, options, dependencies) {
   const response = await (dependencies.fetch || fetch)(url, { ...options, redirect: "error" });
   const chunks = []; let length = 0;
@@ -124,10 +145,10 @@ class Google {
       if (!protocol.email(profile?.emailAddress) || profile.error != null || profile.emailAddress.toLowerCase() !== this.config.account) throw new Error("account_mismatch");
       return;
     }
-    const calendars = [], seen = new Set(); let pageToken;
-    do { const page = await this.call("GET", "/calendar/v3/users/me/calendarList", { maxResults: 250, ...(pageToken ? { pageToken } : {}) }); calendars.push(...(page.items || [])); pageToken = page.nextPageToken; if (calendars.length > 5000 || seen.size >= 100 || pageToken && seen.has(pageToken)) throw new Error("too_large"); seen.add(pageToken); } while (pageToken);
-    if (!calendars.some(c => c.primary && c.id?.toLowerCase() === this.account("calendar"))) throw new Error("account_mismatch");
-    if (!calendars.some(c => c.id === this.config.calendarId && c.accessRole === "owner")) throw new Error("access_denied");
+    const calendars = await readCalendarList(this);
+    const primary = [...calendars.values()].filter(calendar => calendar.primary);
+    if (primary.length !== 1 || primary[0].id.toLowerCase() !== this.account("calendar")) throw new Error("account_mismatch");
+    if (calendars.get(this.config.calendarId)?.accessRole !== "owner") throw new Error("access_denied");
   }
   async identity() {
     await this.identityRole("gmail"); await this.identityRole("calendar");
@@ -178,4 +199,4 @@ function authorize(clientId, clientSecret, account, dependencies = {}) {
     });
   });
 }
-module.exports = { Google, SCOPES, request, authorize, keychain };
+module.exports = { Google, SCOPES, request, authorize, keychain, readCalendarList };
