@@ -480,9 +480,15 @@
         topButton
       };
 
-      topButton.addEventListener("click", () => startManualOperation("top"));
-      bottomButton.addEventListener("click", () => startManualOperation("bottom"));
-      allButton.addEventListener("click", () => startManualOperation("all"));
+      for (const [button, mode] of [[topButton, "top"], [bottomButton, "bottom"], [allButton, "all"]]) {
+        button.addEventListener("click", (event) => {
+          if (!event.isTrusted || button.disabled || panelElements?.root !== root ||
+            currentUrl !== location.href || !timelineApi.isTimelineElement(root) ||
+            !timelineApi.isTimelineElement(button) || root.contains?.(button) === false) return;
+          invalidateLoadButtons();
+          startManualOperation(mode);
+        });
+      }
       return panelElements;
     } catch (_error) {
       panelElements = null;
@@ -524,7 +530,7 @@
     setTextContent(panel.summary, summaryText);
     setTextContent(panel.status, panelStatusText(statusName));
 
-    const busy = Boolean(manualOperation);
+    const busy = Boolean(manualOperation) || loadCount >= HARD_LOAD_LIMIT;
     const hasAny = hasLoadButton("any");
     setDisabled(panel.batchInput, busy);
     setDisabled(panel.allButton, busy || !hasAny);
@@ -542,7 +548,7 @@
   }
 
   function startManualOperation(mode) {
-    if (manualOperation || !hasLoadButton("any")) {
+    if (manualOperation || loadCount >= HARD_LOAD_LIMIT || !hasLoadButton("any")) {
       return;
     }
     if (mode !== "all" && !hasLoadButton(mode)) {

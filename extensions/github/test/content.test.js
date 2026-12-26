@@ -417,11 +417,11 @@ test("content loader pauses after the configured number of timeline items", () =
   assert.equal(attributes.get("data-kosaji-timeline-item-count"), "100");
 });
 
-test("disabled automatic loading keeps manual controls working across Load more replacements", () => {
+function timelineFixture({ count = 100, settings = {} } = {}) {
   let now = 1000;
   let nextTimerId = 1;
   let loadClicks = 0;
-  let remainingItems = 100;
+  let remainingItems = count;
   let insertedPanel = null;
   let observerCallback = null;
   let activeLoadButton = null;
@@ -429,6 +429,7 @@ test("disabled automatic loading keeps manual controls working across Load more 
   const createdElements = [];
   const statusHistory = [];
   const timers = [];
+  const navigation = {};
 
   function queueTimer(callback, delay) {
     const timer = {
@@ -519,14 +520,14 @@ test("disabled automatic loading keeps manual controls working across Load more 
 
       observe() {}
     },
-    addEventListener() {},
+    addEventListener(name, fn) { navigation[name] = fn; },
     chrome: {
       runtime: { lastError: null },
       storage: {
         onChanged: { addListener() {} },
         sync: {
           get(_key, callback) {
-            callback({});
+            callback({ kosajiGithubSettings: settings });
           }
         }
       }
@@ -556,13 +557,8 @@ test("disabled automatic loading keeps manual controls working across Load more 
         return null;
       },
       querySelectorAll(selector) {
-        if (selector.includes('[role="heading"]')) {
-          return remainingItems > 0 ? [remainingLabel] : [];
-        }
-        if (activeLoadButton && activeLoadButton.matches(selector)) {
-          return [activeLoadButton];
-        }
-        return [];
+        if (!selector.includes("issue-timeline-load-more")) return [];
+        return [remainingItems > 0 && remainingLabel, activeLoadButton].filter(Boolean);
       }
     },
     location: {
@@ -594,26 +590,70 @@ test("disabled automatic loading keeps manual controls working across Load more 
   runSource("src/content.js", context);
 
   assert.equal(runNextTimer(), true);
-  assert.equal(loadClicks, 0);
-  assert.ok(insertedPanel);
+  return {
+    attributes, statusHistory, runNextTimer, navigation, location: context.location,
+    get loadClicks() { return loadClicks; },
+    get remainingItems() { return remainingItems; },
+    get loadButton() { return activeLoadButton; },
+    get panel() { return insertedPanel; },
+    get all() { return createdElements.findLast(element => element.textContent === "Expand all remaining"); },
+    get status() { return createdElements.findLast(element => element.role === "status")?.textContent; },
+    drain(limit = 16) {
+      for (let i = 0; i < limit; i += 1) if (!runNextTimer()) return;
+      assert.fail("Timeline did not stop within the expected number of callbacks");
+    }
+  };
+}
+
+test("disabled automatic loading keeps manual controls working across Load more replacements", () => {
+  const ui = timelineFixture();
+  const { attributes, statusHistory, all: expandAllButton } = ui;
+  assert.equal(ui.loadClicks, 0);
+  assert.ok(ui.panel);
   assert.equal(attributes.get("data-kosaji-timeline-loader"), "disabled");
 
-  const expandAllButton = createdElements.find(
-    (element) => element.textContent === "Expand all remaining"
-  );
   assert.ok(expandAllButton);
   assert.equal(expandAllButton.disabled, false);
-
-  expandAllButton.listeners.click();
-  for (let index = 0; index < 16 && runNextTimer(); index += 1) {
-    // Run the manual expansion until GitHub has no remaining Load more control.
-  }
-
-  assert.equal(loadClicks, 2);
-  assert.equal(remainingItems, 0);
+  expandAllButton.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.remainingItems, 0);
   assert.equal(statusHistory.includes("waiting"), true);
   assert.equal(expandAllButton.disabled, true);
   assert.equal(attributes.get("data-kosaji-timeline-loader"), "disabled");
+});
+
+test("manual timeline expansion accepts only user activation on the current panel", () => {
+  const ui = timelineFixture();
+  ui.all.listeners.click({ isTrusted: false });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0);
+  const old = ui.all;
+  ui.panel.remove();
+  old.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0);
+  ui.location.href = "https://github.com/owner/repo/issues/12";
+  ui.location.pathname = "/owner/repo/issues/12";
+  ui.navigation["turbo:load"]();
+  ui.drain();
+  assert.notEqual(ui.all, old);
+  old.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+});
+
+test("the emergency timeline limit leaves no enabled expansion actions", () => {
+  const ui = timelineFixture({ count: 10100 });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(1000);
+  assert.equal(ui.loadClicks, 200);
+  assert.equal(ui.remainingItems, 100);
+  assert.match(ui.status, /safety limit/);
+  assert.equal(ui.all.disabled, true);
 });
 
 function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}) {

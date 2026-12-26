@@ -19,6 +19,7 @@ async function checkTimeline(browser, options) {
   await page.evaluate(`
     window.clicks = [];
     document.addEventListener('click', event => {
+      if (event.target.closest('#kosaji-timeline-controls')) return;
       window.clicks.push(event.target.id);
       if (event.target.id === 'real') document.querySelector('#pagination').remove();
     });
@@ -28,6 +29,24 @@ async function checkTimeline(browser, options) {
   await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "visible timeline expanded");
   assert.deepEqual(await page.evaluate("window.clicks"), ["real"]);
+  await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':false})");
+  await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'disabled'"), "automatic expansion off");
+  await page.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', '<div id="pagination">${button("real")}</div>')`);
+  const expand = "#kosaji-timeline-controls .kosaji-timeline-controls__button--accent";
+  await waitFor(() => page.evaluate(`document.querySelector('${expand}')?.disabled === false`), "manual controls available");
+  const point = await page.evaluate(`(() => {
+    const expand = document.querySelector('${expand}');
+    expand.click();
+    expand.scrollIntoView({ block: 'center' });
+    const { x, y, width, height } = expand.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2, disabled: expand.disabled };
+  })()`);
+  assert.equal(point.disabled, false, "page scripts cannot start a manual expansion");
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await browser.cdp.send("Input.dispatchMouseEvent", { type, x: point.x, y: point.y, button: "left", clickCount: 1 }, page.sessionId);
+  }
+  await waitFor(() => page.evaluate("window.clicks.length === 2"), "user-initiated expansion");
+  assert.deepEqual(await page.evaluate("window.clicks"), ["real", "real"]);
 }
 
 async function main() {
