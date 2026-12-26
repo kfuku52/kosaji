@@ -61,8 +61,10 @@
     return element.isConnected !== false && !isEffectivelyDisabled(element) &&
       !element.readOnly &&
       !element.hidden &&
-      readAttribute(element, "aria-hidden") !== "true" &&
-      !closest(element, '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert], .markdown-body, [data-testid="markdown-body"]') &&
+      !/^true$/i.test(readAttribute(element, "aria-readonly")) &&
+      !/^true$/i.test(readAttribute(element, "aria-hidden")) &&
+      !/^true$/i.test(readAttribute(element, "aria-disabled")) &&
+      !closest(element, '[hidden], [aria-hidden="true" i], [aria-disabled="true" i], [inert], .markdown-body, [data-testid="markdown-body"]') &&
       isRendered(element);
   }
 
@@ -110,7 +112,7 @@
     // address bar changes. A PR can post through the corresponding issue URL.
     const form = textarea.form || closest(textarea, "form");
     const action = form?.action || readAttribute(form, "action");
-    if (!pathname || !action) return true;
+    if (!isConversationPath(pathname) || !action) return true;
     try {
       const target = new URL(action, "https://github.com" + pathname);
       if (target.origin !== "https://github.com") return false;

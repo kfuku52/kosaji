@@ -149,6 +149,28 @@ test("disabled, readonly, hidden, and existing-comment textareas are rejected", 
   assert.equal(api.findCommentComposer({ querySelectorAll: () => candidates }), null);
 });
 
+test("ARIA state on a live comment or title is checked before focus and again before insertion", () => {
+  const api = loadApi();
+  for (const attribute of ["aria-readonly", "aria-disabled", "aria-hidden"]) {
+    for (const title of [false, true]) {
+      let state = "TRUE";
+      let calls = 0;
+      const field = {
+        tagName: title ? "INPUT" : "TEXTAREA", type: "text", value: "existing",
+        getAttribute(name) { return name === attribute ? state : null; },
+        focus() { calls++; state = "True"; }
+      };
+      const replace = title ? api.replaceIssueTitle : api.replaceCommentDraft;
+      assert.equal(replace(field, "new"), false, attribute);
+      assert.equal(calls, 0);
+      state = "false";
+      assert.equal(replace(field, "new"), false, attribute);
+      assert.equal(calls, 1);
+      assert.equal(field.value, "existing");
+    }
+  }
+});
+
 test("ambiguous composers stay inactive until there is one best visible editor", () => {
   const api = loadApi();
   const fields = [textarea({ id: "new_comment_field" }), textarea({ id: "new_comment_field" })];

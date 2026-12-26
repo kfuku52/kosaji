@@ -15,7 +15,7 @@
   let localRevision = 0;
 
   function isDisplayed(node) {
-    if (!node || node.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
+    if (!node || node.closest('[hidden], [aria-hidden="true" i], [inert]')) return false;
     return node.checkVisibility
       ? node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
       : node.getClientRects().length > 0 && getComputedStyle(node).visibility === "visible";

@@ -274,12 +274,20 @@ async function main() {
     await clickToolbarButton("button");
     assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "", "moved buttons cannot edit the composer");
     await waitFor(() => issue.evaluate("!window.movedReply.isConnected && !!document.querySelector('form > #kosaji-quick-replies button')"), "repair a partially removed toolbar");
-    for (const attribute of ["inert", "aria-disabled", "aria-hidden"]) {
-      await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', 'true')`);
+    for (const [attribute, value] of [
+      ["inert", "true"], ["aria-disabled", "true"], ["aria-hidden", "true"], ["aria-disabled", "True"], ["aria-hidden", "TRUE"]
+    ]) {
+      await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', '${value}')`);
       await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${attribute}`);
       await issue.evaluate(`document.querySelector('form').removeAttribute('${attribute}')`);
       await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), `restore toolbar after ${attribute}`);
     }
+    await issue.evaluate("document.querySelector('textarea').addEventListener('focus', event => event.target.setAttribute('aria-readonly', 'TRUE'), { once: true })");
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "");
+    await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), "read-only composer retires toolbar");
+    await issue.evaluate("document.querySelector('textarea').setAttribute('aria-readonly', 'false')");
+    await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "restored editable composer");
     await clickToolbarButton("button");
     const text = await issue.evaluate("document.querySelector('textarea').value");
     assert.ok(text.length > 0, "real extension button inserts a stored reply");
