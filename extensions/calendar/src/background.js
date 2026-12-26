@@ -427,6 +427,10 @@ function eventCacheIsExpired(state, nowMs) {
   );
 }
 
+function choiceDeadline(choice) {
+  return Math.min(timestampMs(choice.createdAt), Number(choice.startMs)) + CHOICE_RETENTION_MS;
+}
+
 function pendingChoiceIsExpired(choice, nowMs) {
   if (!choice || typeof choice !== "object") {
     return false;
@@ -436,9 +440,8 @@ function pendingChoiceIsExpired(choice, nowMs) {
   return (
     !createdAtMs
     || createdAtMs > nowMs + CACHE_FRESHNESS_MS
-    || nowMs - createdAtMs >= CHOICE_RETENTION_MS
     || !Number.isFinite(startMs)
-    || nowMs >= startMs + CHOICE_RETENTION_MS
+    || nowMs >= choiceDeadline(choice)
   );
 }
 
@@ -905,13 +908,14 @@ function checkLaunchConnection() {
   }
 }
 
-async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings } = {}) {
+async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings, choice } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
     await finishRecord(state, record, "blocked_url", false);
     throw CalendarApi.codedError("UNSAFE_MEETING_URL", "The meeting URL is not an allowed Zoom link.");
   }
   const manual = source === "manual" || source === "manual_choice";
+  if (choice && pendingChoiceIsExpired(choice, Date.now())) throw choiceNotFound();
   if (manual) checkLaunchConnection();
   else if (automaticLaunchStopped(record, settings)) return;
   for (const [key, launch] of recentManualLaunches) {
@@ -947,6 +951,7 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   }
   try {
     checkLaunchConnection();
+    if (choice && pendingChoiceIsExpired(choice, Date.now())) throw choiceNotFound();
     if (manual && Date.now() >= record.endMs) throw meetingChangedError();
     const tab = await chrome.tabs.create({ url, active: true });
     onCommitted();
@@ -1087,7 +1092,8 @@ async function routeMessage(request) {
   }
   if (type === "kosaji.getPendingChoice") {
     const state = await loadState();
-    return { pendingChoice: findChoice(state, request.choiceId) };
+    const choice = findChoice(state, request.choiceId);
+    return { pendingChoice: choice && { ...choice, expiresAtMs: choiceDeadline(choice) } };
   }
   if (type === "kosaji.openChoice") {
     await openChoice(request);
@@ -1349,6 +1355,12 @@ async function openChoicePage(choiceId) {
   }
 }
 
+function choiceNotFound() {
+  return CalendarApi.codedError("CHOICE_NOT_FOUND", message(
+    "choice_no_longer_available", "That meeting choice is no longer available."
+  ));
+}
+
 async function openChoice(request) {
   const { key, choiceId } = request;
   const state = await loadState();
@@ -1360,9 +1372,7 @@ async function openChoice(request) {
   const record = choice && Array.isArray(choice.records)
     ? choice.records.find((candidate) => candidate.key === key)
     : null;
-  if (!record) {
-    throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
-  }
+  if (!record) throw choiceNotFound();
   const freshRecord = await recheckManualRecord(state, record, settings, true, request);
   await openSelectedMeeting(state, freshRecord, "manual_choice");
 }
@@ -1389,7 +1399,10 @@ async function openSelectedMeeting(state, record, source) {
   if (choice) removeChoice(state, choice.id);
   let committed = false;
   try {
-    await openMeetingRecord(state, record, source, { onCommitted: () => { committed = true; } });
+    await openMeetingRecord(state, record, source, {
+      choice: source === "manual_choice" ? choice : null,
+      onCommitted: () => { committed = true; }
+    });
   } catch (error) {
     // A committed launch or unresolved claim must survive completion failures.
     if (committed || state.launchClaims[key]) throw error;
@@ -1475,7 +1488,7 @@ async function skipPendingChoice(choiceId, expectedKeys, expectedRecords) {
   const state = await loadState();
   requireConnection(state);
   const choice = findChoice(state, choiceId);
-  if (!choice) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
+  if (!choice) throw choiceNotFound();
   const records = choice.records;
   if (!matchesDisplayedChoices(records, expectedKeys, expectedRecords)) {
     throw CalendarApi.codedError("CHOICE_CHANGED", message(

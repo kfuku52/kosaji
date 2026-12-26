@@ -1637,6 +1637,35 @@ async function checkPromptExpiration(stage) {
   assert.equal((await harness.getState()).pendingChoice, null);
 }
 
+test("a chooser expiring during Calendar or claim storage never opens or suppresses a sibling", async () => {
+  for (const stage of ["recheck", "claim"]) {
+    const now = Date.now();
+    const first = futureEvent({ end: { dateTime: new Date(now + 4 * 60 * 60_000).toISOString() } });
+    const second = { ...first, id: "second" };
+    const options = { nowMs: now, listedEvents: [first, second], eventById: { [first.id]: first } };
+    const harness = await createHarness(options);
+    await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+    const { pendingChoice } = await harness.send({ type: "kosaji.getPendingChoice" });
+    const deadline = now + 2 * 60 * 60_000;
+    options.nowMs = deadline - 1;
+    if (stage === "recheck") options.getToken = (_details, callback) => {
+      options.nowMs = deadline;
+      callback("fixture");
+    };
+    if (stage === "claim") options.onClaimSave = () => { options.nowMs = deadline; };
+    const result = await harness.send({ type: "kosaji.openChoice", choiceId: pendingChoice.id, key: pendingChoice.records[0].key });
+    assert.equal(result.code, "CHOICE_NOT_FOUND", stage);
+    assert.equal(harness.tabs.length, 0);
+    assert.equal(harness.notifications.size, 0);
+    const after = await harness.getState();
+    assert.equal(after.pendingChoice, null);
+    assert.equal(after.openedKeys.length + after.skippedKeys.length + Object.keys(after.launchClaims).length, 0);
+    assert.equal(pendingChoice.expiresAtMs, deadline);
+    assert.equal((await harness.send({ type: "kosaji.openNow", eventId: first.id, startMs: pendingChoice.startMs })).ok, true);
+    assert.equal(harness.tabs.length, 1);
+  }
+});
+
 test("an updated conflict group cannot resurrect a prompt that expired during sync", async () => {
   await checkPromptExpiration("onListRequest");
   await checkPromptExpiration("onStateSave");
