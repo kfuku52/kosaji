@@ -1,12 +1,31 @@
+const actionMessages = new Map([
+  ["PICKER_NOT_CONFIGURED", "picker_not_configured"],
+  ["PICKER_CANCELLED", "picker_cancelled"],
+  ["PICKER_OPEN_FAILED", "picker_failed"],
+  ["PICKER_FAILED", "picker_failed"],
+  ["NO_ACTIVE_DOCUMENT", "status_document_missing"],
+  ["DOCUMENT_MISMATCH", "document_changed"],
+  ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
+  ["GOOGLE_AUTH_REQUIRED", "google_auth_required"],
+]);
+
+export function sendSetupMessage(type, callback) {
+  try {
+    chrome.runtime.sendMessage({ type }, response => callback(chrome.runtime.lastError ? null : response));
+  } catch {
+    // Chrome may reject the dispatch before registering a callback.
+    callback(null);
+  }
+}
+
 // Consent and document creation can finish after the initial status request.
 // A slow earlier check must never replace a more recent result.
 export function createStatusLoader(render) {
   let revision = 0;
   return () => {
     const request = ++revision;
-    chrome.runtime.sendMessage({ type: "kosaji.popupStatus" }, response => {
-      const failed = chrome.runtime.lastError || response?.errorCode;
-      if (request === revision) render(failed ? null : response);
+    sendSetupMessage("kosaji.popupStatus", response => {
+      if (request === revision) render(response?.errorCode ? null : response);
     });
   };
 }
@@ -17,11 +36,12 @@ export function bindSetupActions(actions, feedback, onSuccess) {
     trigger.addEventListener("click", () => {
       for (const [button] of buttons) button.disabled = true;
       feedback.textContent = chrome.i18n.getMessage("operation_working");
-      chrome.runtime.sendMessage({ type }, response => {
+      sendSetupMessage(type, response => {
         for (const [button] of buttons) button.disabled = false;
-        if (chrome.runtime.lastError || !response?.ok) {
-          feedback.textContent = response?.code === "PICKER_NOT_CONFIGURED"
-            ? chrome.i18n.getMessage("picker_not_configured")
+        if (!response?.ok) {
+          const key = actionMessages.get(response?.code);
+          feedback.textContent = key
+            ? chrome.i18n.getMessage(key)
             : response?.message || chrome.i18n.getMessage("operation_failed");
           return;
         }

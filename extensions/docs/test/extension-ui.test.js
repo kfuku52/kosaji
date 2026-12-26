@@ -42,6 +42,13 @@ async function ui(file, options = {}) {
 test("popup reports each readiness state and keeps action failures visible", async () => {
   const h = await ui("popup");
   const initial = h.latestStatus();
+  const openOptionsPage = chrome.runtime.openOptionsPage;
+  chrome.runtime.openOptionsPage = async () => { throw new Error("Cannot open tab"); };
+  await h.element("#settings").listeners.click();
+  assert.equal(h.closed(), false);
+  assert.equal(h.element("#settings").disabled, false);
+  assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
+  chrome.runtime.openOptionsPage = openOptionsPage;
   for (const [response, expected] of [
     [null, "status_unavailable"], [{ connected: false, errorCode: "STATUS_FAILED" }, "status_unavailable"],
     [{ connected: false }, "status_bridge_missing"],
@@ -68,7 +75,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
     }
   }
   assert.equal(h.closed(), true);
-  h.element("#settings").listeners.click();
+  await h.element("#settings").listeners.click();
   assert.equal(h.element("options").opened, true);
   h.latestStatus()({ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true });
   initial({ connected: false });
@@ -79,6 +86,29 @@ test("popup reports each readiness state and keeps action failures visible", asy
   h.element("#authorize").listeners.click();
   h.callbacks.at(-1).callback({ ok: false, message: "Synthetic failure" });
   assert.equal(h.element("#authorization").textContent, "Synthetic failure");
+  for (const [code, key] of [
+    ["PICKER_CANCELLED", "picker_cancelled"], ["PICKER_FAILED", "picker_failed"],
+    ["PICKER_OPEN_FAILED", "picker_failed"], ["DOCUMENT_MISMATCH", "document_changed"],
+    ["NO_ACTIVE_DOCUMENT", "status_document_missing"], ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],
+    ["GOOGLE_AUTH_REQUIRED", "google_auth_required"],
+  ]) {
+    h.element("#choose").listeners.click();
+    h.callbacks.at(-1).callback({ ok: false, code, message: "Provider error" });
+    assert.equal(h.element("#authorization").textContent, translated(key));
+  }
+  h.element("#authorize").listeners.click();
+  chrome.runtime.lastError = { message: "Closed port" };
+  h.callbacks.at(-1).callback({ ok: true });
+  chrome.runtime.lastError = null;
+  assert.equal(h.element("#authorization").textContent, translated("operation_failed"));
+  assert.equal(h.element("#authorize").disabled, false);
+  h.element("#authorize").listeners.click();
+  chrome.runtime.sendMessage = () => { throw new Error("Service worker unavailable"); };
+  h.callbacks.at(-1).callback({ ok: true });
+  assert.equal(h.element("#status").textContent, translated("status_unavailable"));
+  h.element("#authorize").listeners.click();
+  assert.equal(h.element("#authorize").disabled, false);
+  assert.equal(h.element("#authorization").textContent, translated("operation_failed"));
 });
 
 test("options displays companion compatibility and reports clipboard and command failures", async () => {
@@ -137,4 +167,8 @@ test("options displays companion compatibility and reports clipboard and command
   h.element("#create").listeners.click(); h.callbacks.at(-1).callback(null);
   assert.equal(h.element("#setup-action-status").textContent, translated("operation_failed"));
   assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
+  chrome.runtime.sendMessage = () => { throw new Error("Service worker unavailable"); };
+  h.element("#diagnostics").listeners.click();
+  assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
+  assert.equal(h.element("#diagnostics").disabled, false);
 });

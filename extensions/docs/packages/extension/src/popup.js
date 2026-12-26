@@ -33,9 +33,15 @@ bindSetupActions({
   loadStatus();
 });
 
-settings.addEventListener("click", () => {
-  chrome.runtime.openOptionsPage();
-  window.close();
+settings.addEventListener("click", async () => {
+  settings.disabled = true;
+  try {
+    await chrome.runtime.openOptionsPage();
+    window.close();
+  } catch {
+    settings.disabled = false;
+    authorization.textContent = chrome.i18n.getMessage("settings_open_failed");
+  }
 });
 
 function setStatus(key, state) {

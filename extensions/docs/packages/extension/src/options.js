@@ -1,5 +1,5 @@
 import { localize } from "./i18n.js";
-import { bindSetupActions, createStatusLoader } from "./setup-actions.js";
+import { bindSetupActions, createStatusLoader, sendSetupMessage } from "./setup-actions.js";
 
 localize();
 const setupStatus = document.querySelector("#setup-status");
@@ -45,9 +45,9 @@ diagnostics.addEventListener("click", () => {
   diagnosticsStatus.textContent = message("operation_working");
   diagnosticsOutput.hidden = true;
   diagnosticsOutput.value = "";
-  chrome.runtime.sendMessage({ type: "kosaji.diagnostics" }, async response => {
+  sendSetupMessage("kosaji.diagnostics", async response => {
     try {
-      if (chrome.runtime.lastError || !response?.ok || !response.report) {
+      if (!response?.ok || !response.report) {
         diagnosticsStatus.textContent = message("diagnostics_unavailable");
         return;
       }
