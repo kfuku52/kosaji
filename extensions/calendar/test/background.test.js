@@ -295,6 +295,7 @@ async function createHarness(options = {}) {
     KosajiCalendarApi: CalendarApi,
     KosajiCalendarCore: Core,
     KosajiCalendarSettings: Settings,
+    clearTimeout,
     setTimeout
   });
   vm.runInContext(
@@ -313,6 +314,7 @@ globalThis.__kosajiTest = {
 
   return {
     alarms,
+    chrome,
     get badgeText() { return badgeText; },
     failNextStateSave() { failStateSave = true; },
     setCalendarEvents(events) {
@@ -2444,6 +2446,65 @@ test("a damaged cached alarm cannot replace the sync timer, skip another meeting
   assert.equal(harness.alarms.get("kosaji.calendar.sync"), timer);
   assert.equal(harness.alarms.has(valid.alarmName), true);
   assert.equal(harness.alarms.has(record.alarmName), false);
+});
+
+test("lost alarm callbacks release the Calendar queue and restore the last confirmed schedule", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const method of ["getAll", "clear", "create"]) {
+    const first = futureEvent();
+    const harness = await createHarness({ listedEvents: [first] });
+    const previous = await harness.getState();
+    const [oldName] = Object.keys(previous.scheduled);
+    const alarms = harness.chrome.alarms;
+    const original = alarms[method];
+    const started = deferred(), late = deferred();
+    alarms[method] = (...args) => {
+      if (method === "clear" && args[0] !== oldName) return original(...args);
+      alarms[method] = original;
+      started.resolve();
+      if (method === "create") {
+        original(...args);
+        return late.promise;
+      }
+      const reply = args.pop();
+      original(...args, value => late.promise.then(() => reply(value)));
+    };
+    harness.setCalendarEvents([{ ...first, id: "new-meeting" }]);
+    const refresh = harness.send({ type: "kosaji.refresh" });
+    await started.promise;
+    const settings = harness.send({ type: "kosaji.getSettings" });
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([refresh, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.code, "CHROME_RESPONSE_TIMEOUT", method);
+    assert.deepEqual((await settings).state.scheduled, previous.scheduled);
+    assert.deepEqual([...harness.alarms.keys()], ["kosaji.calendar.sync", oldName]);
+    assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+    late.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(harness.alarms.has(oldName), false);
+    assert.equal(harness.alarms.size, 2);
+  }
+});
+
+test("suspension cannot turn an overdue alarm listing into a new schedule", async () => {
+  const options = { nowMs: Date.now(), listedEvents: [futureEvent()] };
+  const harness = await createHarness(options);
+  const before = await harness.getState();
+  harness.setCalendarEvents([]);
+  const { getAll } = harness.chrome.alarms;
+  harness.chrome.alarms.getAll = callback => {
+    harness.chrome.alarms.getAll = getAll;
+    queueMicrotask(() => {
+      options.nowMs += 8_000;
+      getAll(callback);
+    });
+  };
+  const result = await harness.send({ type: "kosaji.refresh" });
+  assert.equal(result.code, "CHROME_RESPONSE_TIMEOUT");
+  const after = await harness.getState();
+  assert.equal(after.lastSyncError, result.message);
+  assert.deepEqual(after.scheduled, before.scheduled);
+  assert.ok(harness.alarms.has(Object.keys(before.scheduled)[0]));
 });
 
 test("a failed schedule replacement restores the last successful events, sync time and alarms", async () => {
