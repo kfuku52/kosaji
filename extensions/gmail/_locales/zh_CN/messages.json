@@ -1406,6 +1406,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "已选中文本。按 ⌘C 或 Ctrl+C 即可复制。"
   },
+  "reply_draft_copy_failed": {
+    "message": "无法复制。请选择文本并手动复制。"
+  },
   "reply_draft_insert_failed": {
     "message": "无法插入回复。"
   },

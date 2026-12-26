@@ -1406,6 +1406,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "Tekst geselecteerd. Druk op ⌘C of Ctrl+C om te kopiëren."
   },
+  "reply_draft_copy_failed": {
+    "message": "Kopiëren is mislukt. Selecteer de tekst en kopieer deze handmatig."
+  },
   "reply_draft_insert_failed": {
     "message": "Het antwoord kon niet worden ingevoegd."
   },

@@ -1406,6 +1406,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "Text selected. Press ⌘C or Ctrl+C to copy it."
   },
+  "reply_draft_copy_failed": {
+    "message": "Could not copy. Select the text and copy it manually."
+  },
   "reply_draft_insert_failed": {
     "message": "Could not insert the reply."
   },

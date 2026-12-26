@@ -547,6 +547,34 @@
       if (!op.cancelled) feedback.textContent = draftError(error.message) || t("reply_draft_insert_failed");
     } finally { finishOperation(op); }
   }
+  let latestCopy = 0;
+  async function copyPreview(area, text, feedback, current, copied, selected) {
+    const attempt = ++latestCopy, focus = document.activeElement;
+    const valid = () => latestCopy === attempt && current();
+    feedback.textContent = "";
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      if (!valid()) return;
+      // A permission prompt may finish after the user has resumed editing.
+      const value = text.replace(/\r\n?/g, "\n");
+      let ready = false;
+      if (document.activeElement === focus && visible(area)) {
+        try {
+          area.value = value;
+          area.focus();
+          if (valid() && document.activeElement === area && area.value === value) {
+            area.select();
+            ready = document.activeElement === area && area.value === value &&
+              area.selectionStart === 0 && area.selectionEnd === value.length;
+          }
+        } catch { /* The preview can disappear during focus or selection. */ }
+      }
+      if (valid()) feedback.textContent = ready ? selected : t("reply_draft_copy_failed");
+      return;
+    }
+    if (valid()) feedback.textContent = copied;
+  }
   function showReply(source, ui, entry) {
     const shown = ui.shownReply;
     if (shown?.entry === entry && (!entry.body || previewAttached(ui, shown))) return;
@@ -565,19 +593,11 @@
     apply.className = "kosaji-draft-insert"; apply.textContent = t("reply_draft_insert_into_reply");
     feedback.setAttribute("role", "status");
     Object.assign(preview, { root, area, feedback, copy, apply });
-    copy.addEventListener("click", async event => {
+    copy.addEventListener("click", event => {
       if (!event.isTrusted || operation || !currentPreview(source, ui, preview)) return;
       event.preventDefault(); event.stopPropagation();
-      feedback.textContent = "";
-      try {
-        await navigator.clipboard.writeText(entry.body);
-        if (!operation && currentPreview(source, ui, preview)) feedback.textContent = t("reply_draft_copied");
-      } catch {
-        if (operation || !currentPreview(source, ui, preview)) return;
-        area.value = entry.body;
-        area.focus(); area.select();
-        feedback.textContent = t("reply_draft_selected_copy_manually");
-      }
+      void copyPreview(area, entry.body, feedback, () => !operation && currentPreview(source, ui, preview),
+        t("reply_draft_copied"), t("reply_draft_selected_copy_manually"));
     });
     apply.addEventListener("click", event => { void insertPreview(source, ui, preview, event); });
     root.append(area, copy, apply, feedback); ui.root.append(root);
@@ -823,18 +843,10 @@
         (ui.identity ? polishPreviews.get(ui.identity) : ui.polishEntry) === entry &&
         currentPolishSource(body, ui, entry, ownAccount());
       apply.addEventListener("click", event => { if (event.isTrusted) applyPolish(body, ui, entry, isCurrent); });
-      copy.addEventListener("click", async event => {
+      copy.addEventListener("click", event => {
         if (!event.isTrusted || !isCurrent()) return;
-        copyStatus.textContent = "";
-        try {
-          await navigator.clipboard.writeText(entry.proposal);
-          if (isCurrent()) copyStatus.textContent = t("reply_draft_polish_copied");
-        } catch {
-          if (!isCurrent()) return;
-          proposal.focus();
-          proposal.select();
-          copyStatus.textContent = t("reply_draft_suggestion_selected_press_or_ctrl_to");
-        }
+        void copyPreview(proposal, entry.proposal, copyStatus, isCurrent,
+          t("reply_draft_polish_copied"), t("reply_draft_suggestion_selected_press_or_ctrl_to"));
       });
       dismiss.addEventListener("click", event => { if (event.isTrusted && isCurrent()) closePolishPreview(ui, entry); });
       actions.append(apply, copy, dismiss, copyStatus);

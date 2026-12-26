@@ -1406,6 +1406,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "Текст выделен. Нажмите ⌘C или Ctrl+C, чтобы скопировать его."
   },
+  "reply_draft_copy_failed": {
+    "message": "Не удалось скопировать текст. Выделите и скопируйте его вручную."
+  },
   "reply_draft_insert_failed": {
     "message": "Не удалось вставить ответ."
   },

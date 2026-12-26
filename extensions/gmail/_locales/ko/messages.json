@@ -1406,6 +1406,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "텍스트를 선택했습니다. ⌘C 또는 Ctrl+C를 눌러 복사하세요."
   },
+  "reply_draft_copy_failed": {
+    "message": "복사하지 못했습니다. 텍스트를 선택한 후 직접 복사하세요."
+  },
   "reply_draft_insert_failed": {
     "message": "답장을 삽입할 수 없습니다."
   },

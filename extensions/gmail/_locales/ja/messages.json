@@ -1403,6 +1403,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "返信文を選択しました。⌘C / Ctrl+C でコピーしてください。"
   },
+  "reply_draft_copy_failed": {
+    "message": "コピーできませんでした。テキストを選択して手動でコピーしてください。"
+  },
   "reply_draft_insert_failed": {
     "message": "返信文を挿入できませんでした。"
   },

@@ -1406,6 +1406,9 @@
   "reply_draft_selected_copy_manually": {
     "message": "Texte sélectionné. Appuyez sur ⌘C ou Ctrl+C pour le copier."
   },
+  "reply_draft_copy_failed": {
+    "message": "Impossible de copier le texte. Sélectionnez-le et copiez-le manuellement."
+  },
   "reply_draft_insert_failed": {
     "message": "Impossible d’insérer la réponse."
   },

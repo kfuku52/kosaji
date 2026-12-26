@@ -769,7 +769,7 @@ test("trusted preview actions use the exact saved body, preserve recipient warni
   assert.deepEqual(writes, [text]); assert.equal(ui.feedback.textContent, "Reply copied.");
   clipboard.writeText = async () => { throw new Error("denied"); };
   let selected = false;
-  ui.area.select = () => { selected = true; };
+  ui.area.select = () => { selected = true; ui.area.selectionStart = 0; ui.area.selectionEnd = ui.area.value.length; };
   clickDraft(ui.copy); await flush();
   assert.equal(ui.doc.activeElement, ui.area);
   assert.equal(selected, true); assert.equal(ui.area.value, text);
@@ -1006,6 +1006,52 @@ async function polishPreview({ original = "Please review", revised = "Please tak
   return { ...ui, preview, apply, copy, dismiss, proposal, original, revised };
 }
 
+test("denied clipboard writes select only the saved preview text and verify the selection", async () => {
+  for (const polish of [false, true]) {
+    const clipboard = { async writeText() { throw new Error("denied"); } };
+    const ui = await (polish ? polishPreview({ clipboard }) : replyPreview({ clipboard }));
+    const area = polish ? ui.proposal : ui.area;
+    const text = polish ? ui.revised : "Generated text";
+    const status = ui.preview.querySelector('[role="status"]');
+    area.value = "Replaced on the page";
+    area.select = () => { area.selectionStart = 0; area.selectionEnd = area.value.length; };
+    clickDraft(ui.copy); await flush();
+    assert.equal(area.value, text);
+    assert.match(status.textContent, /Ctrl\+C/);
+    area.select = () => { area.selectionStart = 1; };
+    clickDraft(ui.copy); await flush();
+    assert.match(status.textContent, /Could not copy/);
+    area.focus = () => ui.editor.focus();
+    area.select = () => { throw new Error("must not select after focus moved"); };
+    clickDraft(ui.copy); await flush();
+    assert.equal(ui.doc.activeElement, ui.editor);
+    assert.match(status.textContent, /Could not copy/);
+  }
+});
+
+test("a delayed copy denial cannot interrupt editing or replace newer copy feedback", async () => {
+  for (const polish of [false, true]) {
+    for (const edit of [false, true]) {
+      const older = Promise.withResolvers();
+      const clipboard = { writeText: () => older.promise };
+      const ui = await (polish ? polishPreview({ clipboard }) : replyPreview({ clipboard }));
+      const area = polish ? ui.proposal : ui.area;
+      const status = ui.preview.querySelector('[role="status"]');
+      area.select = () => {};
+      ui.copy.focus();
+      clickDraft(ui.copy);
+      if (edit) ui.editor.focus();
+      else {
+        clipboard.writeText = async () => {};
+        clickDraft(ui.copy); await flush();
+      }
+      older.reject(new Error("denied")); await flush();
+      assert.equal(ui.doc.activeElement === (edit ? ui.editor : ui.copy), true);
+      assert.match(status.textContent, edit ? /Could not copy/ : /copied\./);
+    }
+  }
+});
+
 test("a partial Polish redraw restores one complete suggestion and retires replaced actions", async () => {
   for (const missing of ["proposal", "apply", "preview"]) {
     const copies = [];
@@ -1095,7 +1141,7 @@ test("polishing previews the original text, allows copying after edits and requi
   assert.equal(apply().disabled, true);
 
   let selected = false;
-  proposal.select = () => { selected = true; };
+  proposal.select = () => { selected = true; proposal.selectionStart = 0; proposal.selectionEnd = proposal.value.length; };
   clipboard.writeText = async () => { throw new Error("Clipboard blocked"); };
   dispatch(copy); await flush();
   assert.equal(ui.doc.activeElement, proposal);
