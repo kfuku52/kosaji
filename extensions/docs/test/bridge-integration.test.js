@@ -16,7 +16,7 @@ const capability = "synthetic-bridge-capability";
 const origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/";
 const selections = [{ libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8" }];
 const documentId = "1Abcdefghijklmnop";
-const document = { source: "activeGoogleDocsTab", idHash: "a".repeat(64) };
+const document = { source: "activeGoogleDocsTab", idHash: stableHash(documentId) };
 const reusedItems = [{ requested: selections[0], used: selections[0], reason: "noDoi" }];
 const inserted = {
   document, anchor: { source: "currentCursor", shortLived: true }, renderedCitation: "1", activeFieldId: "Ab3xY9",
@@ -120,7 +120,7 @@ test("simultaneous refresh requests for different documents serialize independen
       result = { documentId: sessionDocument };
     } else if (m.method === "extension.listCitations") {
       assert.equal(m.params.documentId, sessionDocument);
-      result = { document: { ...document, idHash: (sessionDocument === documentId ? "a" : "b").repeat(64) }, citations: [], bibliographies: [] };
+      result = { document: { ...document, idHash: stableHash(sessionDocument) }, citations: [], bibliographies: [] };
     } else if (m.method === "extension.endIntegration") {
       sessionDocument = undefined;
       result = { ended: true };
@@ -133,7 +133,7 @@ test("simultaneous refresh requests for different documents serialize independen
   release.resolve();
   const results = await Promise.all([first, second]);
   assert.deepEqual(cited, [documentId, secondId]);
-  assert.deepEqual(results.map(r => r.document.idHash), ["a".repeat(64), "b".repeat(64)]);
+  assert.deepEqual(results.map(r => r.document.idHash), [stableHash(documentId), stableHash(secondId)]);
   assert.equal(Object.keys(b.store).length, 2);
   assert.equal(sessionDocument, undefined);
 });
@@ -622,6 +622,48 @@ test("an extension disconnect preserves indeterminate state and blocks a duplica
   await assert.rejects(b.request("insertCitation", params), { code: "OPERATION_OUTCOME_UNKNOWN" });
   assert.equal((await b.request("requestStatus", { idempotencyKey: params.idempotencyKey })).state, "indeterminate");
   await assert.rejects(b.request("insertCitation", params), { code: "IDEMPOTENCY_INDETERMINATE" });
+});
+
+test("bad session acknowledgements release only a successfully opened integration before any write", async (t) => {
+  const b = await bridge(t, { runZoteroCitingCommand: async () => assert.fail("unexpected command") });
+  const key = { idempotencyKey: "invalid-integration-reply" };
+  for (const [response, expected] of [
+    [{ ok: true, result: { documentId: "OtherDocumentId" } }, "DOCUMENT_MISMATCH"],
+    [{ ok: true, result: { documentId: "bad" } }, "INVALID_DOCUMENT_ID"],
+    [{ ok: true, result: { documentId, unexpected: true } }, "UNEXPECTED_PROPERTY"],
+    [{ ok: false, error: { code: "INTEGRATION_BUSY", message: "Busy" } }, "INTEGRATION_BUSY"],
+  ]) {
+    const start = b.messages.length;
+    b.receive((m, c) => c.send({ id: m.id, ...(m.method === "extension.beginIntegration"
+      ? response : { ok: true, result: { ended: true } }) }));
+    await assert.rejects(b.request("refreshCitations", { ...key, documentId }), { code: expected });
+    assert.deepEqual(b.messages.slice(start).map(m => m.method), response.ok
+      ? ["extension.beginIntegration", "extension.endIntegration"] : ["extension.beginIntegration"]);
+    assert.deepEqual(await b.request("requestStatus", key), { state: "notStarted" });
+  }
+});
+
+test("document mismatches cannot return another document's fields or confirm a mutation", async (t) => {
+  const b = await bridge(t, { runZoteroCitingCommand: async () => ({ completed: true }) });
+  const wrong = { ...document, idHash: stableHash("OtherDocumentId") };
+  const results = {
+    "extension.beginIntegration": { documentId },
+    "extension.listCitations": { document: wrong, citations: [], bibliographies: [] },
+    "extension.auditDuplicateItems": { document: wrong, duplicateGroups: [] },
+    "extension.insertCitation": { ...inserted, document: wrong },
+    "extension.endIntegration": { ended: true },
+  };
+  b.receive((m, c) => c.send({ id: m.id, ok: true, result: results[m.method] }));
+  for (const method of ["listCitations", "auditDuplicateItems"]) {
+    await assert.rejects(b.request(method, { documentId }), { code: "DOCUMENT_MISMATCH" });
+  }
+  for (const method of ["insertCitation", "refreshCitations"]) {
+    const key = { idempotencyKey: "wrong-document-" + method };
+    const params = method === "insertCitation" ? { ...key, documentId, selections } : key;
+    await assert.rejects(b.request(method, params), { code: "DOCUMENT_MISMATCH" });
+    assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+    await assert.rejects(b.request(method, params), { code: "IDEMPOTENCY_INDETERMINATE" });
+  }
 });
 
 test("Zotero integration shares the client deadline and final listing stays bound to its document", async (t) => {

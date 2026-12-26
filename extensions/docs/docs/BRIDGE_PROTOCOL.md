@@ -183,6 +183,12 @@ requests default to five seconds and use a separate bounded queue. The MCP
 server can handle a status call while another call waits for Zotero. Requests that
 are disconnected or expired before their turn never start a write.
 
+For an explicit `documentId`, the bridge compares the returned document hash
+with the requested ID on citation lists, duplicate audits and insertions.
+The final citation list for a Zotero command must match the document opened
+at the start of the session. A mismatch after dispatch leaves the operation
+indeterminate. Inspect the document before retrying.
+
 Each Zotero session freezes `documentId` and Chrome tab ID. With an explicit
 document ID, the extension discovers loaded Docs tabs by messaging their declared
 content scripts. When multiple tabs show the same document, it chooses the

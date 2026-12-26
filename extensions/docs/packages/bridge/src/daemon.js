@@ -240,16 +240,18 @@ export function startBridge(options = {}) {
     }
     if (method === "listCitations") {
       exactObject(params, ["documentId"], "listCitations params");
-      return sanitizeCitationList(await callExtension("extension.listCitations", {
+      const fields = sanitizeCitationList(await callExtension("extension.listCitations", {
         ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
       }, context));
+      return checkResultDocument(fields, params.documentId);
     }
     if (method === "auditDuplicateItems") {
       exactObject(params, ["documentId"], "auditDuplicateItems params");
       await requireDocumentReuseExtension(context);
-      return sanitizeDuplicateAudit(await callExtension("extension.auditDuplicateItems", {
+      const audit = sanitizeDuplicateAudit(await callExtension("extension.auditDuplicateItems", {
         ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
       }, context));
+      return checkResultDocument(audit, params.documentId);
     }
     if (method === "insertCitation") return insertCitation(params, context);
     if (method === "refreshCitations") {
@@ -259,6 +261,12 @@ export function startBridge(options = {}) {
       return integrationMutation("addEditBibliography", "insertBibliography", params, context);
     }
     throw new KosajiError("UNKNOWN_METHOD", "The bridge method is not allowed.");
+  }
+
+  function checkResultDocument(result, expectedId) {
+    invariant(expectedId === undefined || result.document.idHash === stableHash(expectedId),
+      "DOCUMENT_MISMATCH", "The extension reported a different document. Check the intended document before retrying.");
+    return result;
   }
 
   async function prepareItems(params, context) {
@@ -369,10 +377,13 @@ export function startBridge(options = {}) {
           activeRequests.set(keyHash, undefined);
           persistReceipt(keyHash, pendingIdempotency(requestHash));
         },
-        execute: async (prepared) => sanitizeInsertionResult(
-          await callExtension("extension.insertCitation", prepared, context),
-          prepared.items.length,
-        ),
+        execute: async (prepared) => {
+          const inserted = sanitizeInsertionResult(
+            await callExtension("extension.insertCitation", prepared, context),
+            prepared.items.length,
+          );
+          return checkResultDocument(inserted, prepared.documentId);
+        },
         commit: async (result) => {
           persistReceipt(keyHash, completedIdempotency(requestHash, {
             document: result.document,
@@ -467,6 +478,9 @@ export function startBridge(options = {}) {
             ...(targetFieldId ? { targetFieldId } : {}),
             ...(exactAnchorText === undefined ? {} : { anchorText: exactAnchorText }),
           }, context);
+          // A successful reply opens a session even if its identity is invalid.
+          // A refusal such as INTEGRATION_BUSY must not close another session.
+          integrationStarted = true;
           exactObject(opened, ["documentId"], "integration document");
           const activeId = documentId(opened.documentId);
           invariant(
@@ -474,7 +488,6 @@ export function startBridge(options = {}) {
             "DOCUMENT_MISMATCH",
             "The selected Google Doc is not the requested document.",
           );
-          integrationStarted = true;
           return { documentId: activeId };
         },
         beforeExecute: async () => {
@@ -506,6 +519,7 @@ export function startBridge(options = {}) {
             { signal: context.signal, timeoutMs: citingContext.remaining() },
           );
           const fields = sanitizeCitationList(await callExtension("extension.listCitations", { documentId: activeId }, context));
+          checkResultDocument(fields, activeId);
           return {
             document: fields.document,
             citationCount: fields.citations.length,
