@@ -68,6 +68,24 @@ test("finds anchors in nested document tabs", () => {
   );
 });
 
+test("an anchor cannot manufacture a tab identity or fall back from a damaged child to the first tab", () => {
+  const parent = documentWith("other\n").tabs[0];
+  const child = documentWith("marker\n").tabs[0];
+  const document = { tabs: [{ ...parent, childTabs: [child] }] };
+  for (const tabId of [undefined, "", "t.0", null, ["child"], "child/child"]) {
+    child.tabProperties = { tabId };
+    assert.throws(() => locateUniqueText(document, "marker"), { code: "INVALID_DOCUMENT_TAB_ID" });
+  }
+  child.tabProperties = { tabId: "t.1" };
+  for (const tabId of ["", null, false, ["t.1"]]) {
+    assert.throws(() => locateUniqueText(document, "marker", tabId), { code: "INVALID_DOCUMENT_TAB_ID" });
+  }
+  const legacy = child.documentTab;
+  assert.equal(locateUniqueText(legacy, "marker").startIndex, 1);
+  assert.throws(() => locateUniqueText(legacy, "marker", "t.1"), { code: "INVALID_DOCUMENT_TAB_ID" });
+  assert.throws(() => locateUniqueText({ ...legacy, tabs: {} }, "marker"), { code: "INVALID_DOCUMENT_TAB_ID" });
+});
+
 test("finds an anchor split across contiguous Google Docs text runs", () => {
   const document = {
     tabs: [{

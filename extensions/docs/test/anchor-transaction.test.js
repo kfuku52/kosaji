@@ -33,6 +33,27 @@ test("reconciles a committed deletion after response loss without local Undo", a
   assert.ok(messages.every((message) => message.documentId === context.documentId));
 });
 
+test("a child tab without an identity cannot authorize removing the same offsets from the first tab", async () => {
+  for (const remoteWriteAttempted of [false, true]) {
+    const actions = [];
+    const document = { revisionId: "snapshot", tabs: [
+      { tabProperties: { tabId: "first" }, documentTab: snapshot("unrelated text"),
+        childTabs: [{ documentTab: snapshot(anchor) }] },
+    ] };
+    const removed = await rollbackAnchor({
+      context, token: "synthetic", anchor, remoteWriteAttempted,
+      chromeApi: { tabs: { async sendMessage(_id, message) {
+        actions.push(message.type);
+        return { ok: true, removed: true };
+      } } },
+      getDocument: async () => document,
+      batchUpdate: async () => actions.push("delete"),
+    });
+    assert.deepEqual(actions, remoteWriteAttempted ? [] : ["kosaji.rollbackAnchor"]);
+    assert.equal(removed, !remoteWriteAttempted);
+  }
+});
+
 test("failed or unreadable remote cleanup remains incomplete and never calls Undo", async () => {
   for (const readFailure of [false, true]) {
     const messages = [];

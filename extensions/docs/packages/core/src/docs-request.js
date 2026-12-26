@@ -14,7 +14,7 @@
  * @typedef {{deleteContentRange: {range: DocsRange}} | {insertText: {location: {index: number, tabId?: string, segmentId?: string}, text: string}} | {updateTextStyle: {range: DocsRange, textStyle: DocsTextStyle, fields: string}} | {createNamedRange: {name: string, range: DocsRange}}} DocsWriteRequest
  */
 import { invariant } from "./errors.js";
-import { isUnicodeText, validateDocsInsertText } from "./validate.js";
+import { documentTabId, isUnicodeText, validateDocsInsertText } from "./validate.js";
 
 /** @type {Array<keyof DocsTextStyle>} */
 const PRESERVED_LINK_STYLE_FIELDS = [
@@ -63,24 +63,30 @@ export function locateUniqueText(document, needle, requestedTabId) {
 /** @param {DocsDocument} document @param {string} needle @param {string} [requestedTabId] */
 export function findTextRanges(document, needle, requestedTabId) {
   invariant(isUnicodeText(needle) && needle.length > 0, "INVALID_ANCHOR", "A valid cursor anchor is required.");
+  if (requestedTabId !== undefined) documentTabId(requestedTabId);
   /** @type {DocsRange[]} */
   const matches = [];
   if (Array.isArray(document.tabs)) {
-    walkTabs(document.tabs, requestedTabId, needle, matches);
+    walkTabs(document.tabs, requestedTabId, needle, matches, new Set());
   } else {
-    walkDocumentSegments(document, requestedTabId, needle, matches);
+    invariant(document.tabs === undefined && requestedTabId === undefined,
+      "INVALID_DOCUMENT_TAB_ID", "The document does not identify the requested tab.");
+    walkDocumentSegments(document, undefined, needle, matches);
   }
   return matches;
 }
 
-/** @param {DocumentTab[]} tabs @param {string | undefined} requestedTabId @param {string} needle @param {DocsRange[]} matches */
-function walkTabs(tabs, requestedTabId, needle, matches) {
+/** @param {DocumentTab[]} tabs @param {string | undefined} requestedTabId @param {string} needle @param {DocsRange[]} matches @param {Set<string>} seen */
+function walkTabs(tabs, requestedTabId, needle, matches, seen) {
   for (const tab of tabs) {
-    const tabId = tab.tabProperties?.tabId;
-    if (!requestedTabId || tabId === requestedTabId) {
+    // An omitted ID in a write targets the first tab, even for a child match.
+    const tabId = documentTabId(tab?.tabProperties?.tabId);
+    invariant(!seen.has(tabId), "INVALID_DOCUMENT_TAB_ID", "Document tab identities are ambiguous.");
+    seen.add(tabId);
+    if (requestedTabId === undefined || tabId === requestedTabId) {
       walkDocumentSegments(tab.documentTab ?? {}, tabId, needle, matches);
     }
-    walkTabs(tab.childTabs ?? [], requestedTabId, needle, matches);
+    walkTabs(tab.childTabs ?? [], requestedTabId, needle, matches, seen);
   }
 }
 

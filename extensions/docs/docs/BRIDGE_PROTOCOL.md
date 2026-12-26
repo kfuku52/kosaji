@@ -332,6 +332,8 @@ For `insertCitation` with `anchorText`, an exact `documentId` permits an API-onl
 operation without a Chrome tab or cursor. The text must be 1–1024 UTF-16 code
 units, nonblank, on one paragraph, and occur exactly once in the selected
 document tab (or once in the whole document if `documentTabId` is omitted).
+Anchor lookup and cursor cleanup require distinct tab IDs, including for
+nested tabs. Legacy snapshots without tabs support only unqualified lookup.
 `anchorText` and `replaceFieldId` are mutually exclusive. Kosaji reads the
 document, locates the text, and atomically deletes it, inserts the active
 citation, applies its link, and creates named ranges in one `batchUpdate` with
