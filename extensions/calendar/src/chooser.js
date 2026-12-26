@@ -63,7 +63,18 @@
     if (!choice) {
       // Another tab may have resolved this group. An in-progress launch
       // temporarily removes its own group and can still roll it back.
-      if (records.some(record => Object.hasOwn(state.launchClaims ?? {}, record.key))) return;
+      if (records.some(record => Object.hasOwn(state.launchClaims ?? {}, record.key))) {
+        // A second chooser must not queue a competing Open or Skip while
+        // the first waits for Chrome. Retain the snapshot only for rollback.
+        choicePanel.hidden = true;
+        displayed = new WeakMap();
+        choiceList.replaceChildren();
+        showError(t("chooser_opening_elsewhere",
+          "Another tab requested a meeting from this list. Check your tabs before trying again."));
+        retryLoad.textContent = t("retry_button", "Retry");
+        retryLoad.hidden = false;
+        return;
+      }
       render(null);
       error.hidden = true;
       return;
@@ -75,7 +86,13 @@
       return next && next.title === record.title && next.meetingUrl === record.meetingUrl
         && next.start === record.start && next.endMs === record.endMs;
     });
-    if (unchanged) return;
+    if (unchanged) {
+      if (choicePanel.hidden) {
+        render({ id: choiceId, records, expiresAtMs });
+        error.hidden = true;
+      }
+      return;
+    }
     // Replacing the list under a pointer could redirect a click to a new meeting.
     offerReview();
   }
@@ -193,6 +210,7 @@
 
   function render(choice) {
     loading.hidden = true;
+    retryLoad.hidden = true;
     displayed = new WeakMap();
     if (choice) choiceId = choice.id;
     expiresAtMs = choice?.expiresAtMs;
@@ -259,7 +277,7 @@
   }
 
   async function skip() {
-    if (busy || !records.length || expireChoice()) {
+    if (busy || choicePanel.hidden || !records.length || expireChoice()) {
       return;
     }
     setBusy(true);

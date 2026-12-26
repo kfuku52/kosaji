@@ -149,6 +149,7 @@
   "choice_changed_retry": { "message": "会議の候補が変わりました。新しい候補を確認してからスキップしてください。" },
   "choice_no_longer_available": { "message": "この会議の候補は現在選択できません。" },
   "chooser_updated": { "message": "会議の候補が変わりました。最新の候補を確認してから選択してください。" },
+  "chooser_opening_elsewhere": { "message": "別のタブでこの一覧の会議を開く操作が行われました。もう一度試す前にブラウザのタブを確認してください。" },
   "review_meetings_button": { "message": "最新の候補を確認" },
   "notification_changed_body": { "message": "時刻、リンク、回答状態が変わったため、Kosajiは会議を開きませんでした。" },
   "notification_conflict_title": { "message": "会議を選択してください" },

@@ -683,17 +683,48 @@ test("a chooser retires changed records until the user reviews the same group", 
 test("a second chooser keeps its choices if another tab fails to finish a launch", async () => {
   const records = ["a", "b"].map(key => ({ key, title: key, start: "2026-01-02T12:00:00Z" }));
   const pendingChoice = { id: "group", records };
-  const { nodes, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const page = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const { nodes, storageChanged, requests } = page;
   const update = (pendingChoices, launchClaims) => storageChanged({
     kosajiCalendarState: { newValue: { connected: true, pendingChoices, launchClaims } }
   }, "local");
   const list = nodes.get("choice-list");
+  const original = list.children[0].children.at(-1);
+  original.focus();
   update({}, { a: 123 });
+  assert.equal(nodes.get("choice-panel").hidden, true);
+  assert.match(nodes.get("error").textContent, /another tab/i);
+  assert.equal(page.activeElement, nodes.get("retry-load"));
+  await list.trigger("click", { closest: () => original });
+  await nodes.get("skip-all").trigger("click");
+  assert.equal(requests.length, 1);
   update({ group: pendingChoice }, {});
   assert.equal(list.children.length, 2);
+  assert.equal(nodes.get("choice-panel").hidden, false);
+  assert.equal(nodes.get("retry-load").hidden, true);
+  assert.equal(nodes.get("error").hidden, true);
+  assert.equal(page.activeElement, list);
+  await list.trigger("click", { closest: () => original });
+  assert.equal(requests.length, 1);
   update({}, { b: 456 });
   update({}, { unrelated: 789 });
   assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("retry-load").hidden, true);
+  assert.equal(page.activeElement, nodes.get("empty"));
+});
+
+test("a rollback cannot replace a chooser's suspended list with different meeting details", async () => {
+  const original = { key: "a", title: "Original", start: "2026-01-02T12:00:00Z" };
+  const group = { id: "group", records: [original] };
+  const page = await pageHarness("chooser", () => ({ ok: true, pendingChoice: group }));
+  const update = state => page.storageChanged({ kosajiCalendarState: { newValue: { connected: true, ...state } } }, "local");
+  update({ launchClaims: { a: 42 } });
+  assert.equal(page.nodes.get("choice-list").children.length, 0);
+  update({ pendingChoices: { group: { ...group, records: [{ ...original, title: "Changed" }] } } });
+  assert.equal(page.nodes.get("choice-list").children.length, 0);
+  assert.equal(page.nodes.get("retry-load").textContent, "Review meetings");
+  await page.nodes.get("skip-all").trigger("click");
+  assert.equal(page.requests.length, 1);
 });
 
 test("chooser changes during an initial read or a failed action supersede the older response", async () => {

@@ -149,6 +149,7 @@
   "choice_changed_retry": { "message": "The meeting list changed. Review the updated meetings before skipping them." },
   "choice_no_longer_available": { "message": "That meeting choice is no longer available." },
   "chooser_updated": { "message": "The meeting list changed. Review the current meetings before choosing." },
+  "chooser_opening_elsewhere": { "message": "Another tab requested a meeting from this list. Check your tabs before trying again." },
   "review_meetings_button": { "message": "Review meetings" },
   "notification_changed_body": { "message": "Kosaji did not open it because the time, link, or response state changed." },
   "notification_conflict_title": { "message": "Choose a meeting" },
