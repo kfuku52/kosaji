@@ -133,12 +133,25 @@ process.stdin.on("end", () => {
 
     const url = "https://github.com/kosaji-synthetic/comment-ai/issues/42";
     const html = `<!doctype html><html><body>
+      <section hidden>
+        <h1 data-testid="issue-title">Other Issue</h1>
+        <div data-testid="issue-body-viewer"><p class="markdown-body">Old description</p></div>
+        <ol data-testid="issue-timeline-container"></ol>
+      </section>
+      <div class="markdown-body">
+        <span data-testid="issue-title">Quoted title</span>
+        <div data-testid="issue-body-viewer"><p class="markdown-body">Quoted text</p></div>
+        <div data-testid="issue-timeline-container"></div>
+      </div>
       <h1><bdi data-testid="issue-title">Export settings</bdi></h1>
       <div data-testid="issue-body-viewer"><div data-testid="markdown-body">Description fixture</div></div>
-      <div data-testid="issue-viewer-comments-container">
+      <div data-testid="issue-viewer-comments-container" id="issue-timeline">
         <button id="more" data-testid="issue-timeline-load-more-older">Load more</button>
         <div id="older-loading" aria-busy="true">Loading older comments</div>
         <ol data-testid="issue-timeline-container"><li>
+          <div class="markdown-body">
+            <div data-testid="comment-viewer-outer-box-IC_quoted"><p class="markdown-body">Quoted example</p></div>
+          </div>
           <div data-testid="comment-viewer-outer-box-IC_unmounted">
             <p>Collapsed comment</p>
           </div>
@@ -191,6 +204,10 @@ process.stdin.on("end", () => {
       await browser.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, issue.sessionId);
     }
     assert.equal(await issue.evaluate("window.posted"), 0, "Enter in guidance does not submit the Issue form");
+    await issue.evaluate("const duplicateTitle = document.querySelector('h1').cloneNode(true); document.body.append(duplicateTitle)");
+    await click(browser, issue, "Draft reply");
+    assert.match(await issue.evaluate(status), /could not be read/);
+    await issue.evaluate("duplicateTitle.remove()");
     await issue.evaluate(`${editor}.maxLength = 5`);
     await click(browser, issue, "Draft reply");
     await waitFor(() => issue.evaluate(`Boolean(${preview})`), "oversized draft available for copying");

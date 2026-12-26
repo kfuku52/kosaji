@@ -14,24 +14,41 @@
   let provider = "";
   let localRevision = 0;
 
-  function readDisplayedText(node) {
-    if (!node || node.closest('[hidden], [aria-hidden="true"]')) return "";
-    const visible = node.checkVisibility
+  function isDisplayed(node) {
+    if (!node || node.closest('[hidden], [aria-hidden="true"], [inert]')) return false;
+    return node.checkVisibility
       ? node.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
       : node.getClientRects().length > 0 && getComputedStyle(node).visibility === "visible";
-    return visible ? (node.innerText ?? node.textContent ?? "").trim() : "";
+  }
+
+  function readDisplayedText(node) {
+    return isDisplayed(node) ? (node.innerText ?? node.textContent ?? "").trim() : "";
+  }
+
+  function displayedRoots(selector) {
+    const roots = [];
+    for (const node of document.querySelectorAll(selector)) {
+      if (node.closest(markdown) || !isDisplayed(node) || roots[0]?.contains(node)) continue;
+      roots.push(node);
+      if (roots.length > 1) break;
+    }
+    return roots;
   }
 
   function issueContext() {
-    const title = readDisplayedText(document.querySelector('[data-testid="issue-title"]'));
-    const viewer = document.querySelector('[data-testid="issue-body-viewer"]');
-    if (!title || !viewer) return { error: "history_unavailable" };
+    // During navigation, two Issues can briefly be present on the same page.
+    const [heading, otherHeading] = displayedRoots('[data-testid="issue-title"]');
+    const [viewer, otherViewer] = displayedRoots('[data-testid="issue-body-viewer"]');
+    const [list, otherList] = displayedRoots('[data-testid="issue-timeline-container"], #issue-timeline');
+    if (!viewer || otherHeading || otherViewer || otherList) return { error: "history_unavailable" };
+    const title = readDisplayedText(heading);
+    if (!title) return { error: "history_unavailable" };
     const body = readDisplayedText(viewer.querySelector(markdown));
     if (body.length > api.MAX_TEXT) return { error: "too_large" };
-    const list = document.querySelector('[data-testid="issue-timeline-container"], #issue-timeline');
     const comments = [];
     let units = title.length + body.length;
     for (const comment of list?.querySelectorAll('[data-testid^="comment-viewer-outer-box-"]') ?? []) {
+      if (comment.closest(markdown)) continue;
       const text = readDisplayedText(comment.querySelector(markdown));
       if (!text) continue;
       if (comments.length === api.MAX_COMMENTS || text.length > api.MAX_TEXT) return { error: "too_large" };

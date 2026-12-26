@@ -690,9 +690,10 @@ function createCommentAiRuntime({ provider = "codex" } = {}) {
     };
   };
   context.navigator = { clipboard: { writeText: async value => { copies.push(value); } } };
-  const displayed = { closest: () => null, getClientRects: () => [{}] };
+  const displayed = { closest: () => null, contains: () => false, getClientRects: () => [{}] };
   const body = { ...displayed, innerText: "Issue background", getClientRects: () => hiddenBody ? [] : [{}] };
   const item = {
+    ...displayed,
     querySelector(selector) {
       if (selector.startsWith('[data-testid="comment-header')) return { ...displayed, innerText: "Robin" };
       return {
@@ -702,16 +703,18 @@ function createCommentAiRuntime({ provider = "codex" } = {}) {
       };
     }
   };
-  const hiddenComment = { querySelector: () => ({
+  const hiddenComment = { ...displayed, querySelector: () => ({
     ...displayed,
     checkVisibility: () => false,
     get innerText() { assert.fail("Hidden comment text was read"); }
   }) };
-  const list = { querySelectorAll: () => [...Array(hiddenComments).fill(hiddenComment), ...Array(historyCount).fill(item)] };
-  documentObject.querySelector = selector => {
-    if (selector.startsWith('[data-testid="issue-title')) return missingTitle ? null : { ...displayed, innerText: "Export" };
-    if (selector.startsWith('[data-testid="issue-body-viewer')) return { querySelector: () => body };
-    return missingTimeline ? null : list;
+  const list = { ...displayed, querySelectorAll: () => [...Array(hiddenComments).fill(hiddenComment), ...Array(historyCount).fill(item)] };
+  const select = documentObject.querySelectorAll;
+  documentObject.querySelectorAll = selector => {
+    if (selector.startsWith('[data-testid="issue-title')) return missingTitle ? [] : [{ ...displayed, innerText: "Export" }];
+    if (selector.startsWith('[data-testid="issue-body-viewer')) return [{ ...displayed, querySelector: () => body }];
+    if (selector.startsWith('[data-testid="issue-timeline-container')) return missingTimeline ? [] : [list];
+    return select(selector);
   };
   Object.assign(context, { TextEncoder, getComputedStyle: () => ({ visibility: "visible" }) });
   runSource("src/comment-ai/shared.js", context);
@@ -805,6 +808,23 @@ test("Comment AI drafts from visible Issue content and retains request size limi
   assert.equal(titleOnly.body, "");
   assert.equal(titleOnly.comments.length, 0);
   runtime.click("Cancel");
+});
+
+test("Comment AI refuses mixed Issue contexts during overlapping page transitions", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  runtime.compose("");
+  const select = runtime.documentObject.querySelectorAll;
+  for (const part of ["issue-title", "issue-body-viewer", "issue-timeline-container"]) {
+    runtime.documentObject.querySelectorAll = selector => {
+      const fields = select(selector);
+      return selector.includes(part) ? [...fields, { ...fields[0] }] : fields;
+    };
+    runtime.click("Draft reply");
+    assert.equal(runtime.requests.length, 0, part);
+    assert.match(runtime.status(), /could not be read/);
+    assert.equal(runtime.historyReads(), 0);
+  }
 });
 
 test("title suggestions protect both fields during editing, composition and form replacement", async () => {

@@ -25,6 +25,8 @@ If the helper cannot find a CLI, append an override such as `claude=/absolute/pa
 
 Drafting uses the visible Issue title, description, comments, and author names. It skips unloaded and collapsed comments and works while GitHub is loading the rest of the timeline. Polishing uses the current draft and guidance. Title suggestions send only the selected body and guidance. The current title stays in the editor. Content goes through the Mac helper and selected CLI to its AI service when you click an action. The [privacy policy](../PRIVACY.md) covers which data is handled and stored.
 
+If GitHub briefly shows two Issues during navigation, **Draft reply** stops before sending content. Wait for the target Issue to finish opening and try again.
+
 The helper is installed separately from the extension with its own native messaging registration. Gmail and GitHub share the CLI runner and can use the same signed-in CLI accounts. Each product has its own connection and settings.
 
 In Comment AI settings, select a CLI, enter a model ID or alias, and choose **Save model**. The setting applies to reply drafting, comment polishing, new Issue body polishing, and title suggestions for that CLI. The CLI chooses its default model when you save the field blank. If you installed the helper before model selection was added, run the displayed install command again to use a specified model.
