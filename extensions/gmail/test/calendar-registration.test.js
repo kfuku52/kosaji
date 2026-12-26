@@ -106,6 +106,26 @@ test("reminder verification checks later Calendar pages before marking an all-da
   assert.equal(f.stats().posts, 1);
   assert.equal(f.stats().labelWrites, 1);
 });
+test("all-day reminder verification never treats malformed arrays as no reminders", async t => {
+  const f = fixture(t, { plan: answer([occurrence({ start: "2026-11-24", end: "2026-11-25" })]) });
+  f.options.afterPost = () => { for (const e of f.events.values()) e.reminders = { useDefault: false, overrides: false }; };
+  assert.equal((await f.engine().run()).error, "verification_failed");
+  const event = [...f.events.values()][0];
+  const entry = Object.values(f.store.load().requests)[0].entries[0];
+  for (const bad of [false, null, 0, ""]) {
+    event.reminders = bad;
+    await assert.rejects(f.engine().verify(entry), /verification_failed/);
+    event.reminders = { useDefault: false, overrides: bad };
+    await assert.rejects(f.engine().verify(entry), /verification_failed/);
+    event.reminders = { useDefault: false };
+    f.options.calendarPage = () => ({ items: [{ id: config.calendarId, accessRole: "owner", defaultReminders: bad }] });
+    await assert.rejects(f.engine().verify(entry), /verification_failed/);
+  }
+  assert.equal(f.stats().labelWrites, 0);
+  f.options.calendarPage = undefined;
+  assert.equal((await f.engine().run({ retry: true })).error, null);
+  assert.equal(f.stats().posts, 1);
+});
 test("adopts one exact existing event without editing its description", async t => {
   const f = fixture(t); const fields = p.extract(answer(), await new (require("../prototype/ai-reply/calendar/gmail.cjs").Mailbox)(f.google, config).thread("t1"), config, NOW).planned[0].fields;
   const description = "Existing user-owned details https://zoom.example.test/j/123?pwd=PRIVATE";

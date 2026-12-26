@@ -53,19 +53,23 @@ class Engine {
     return result;
   }
   async matchesPayload(entry, event) {
+    if (event.reminders !== undefined) {
+      p.assert(event.reminders && typeof event.reminders === "object" && !Array.isArray(event.reminders)
+        && (event.reminders.overrides === undefined || Array.isArray(event.reminders.overrides)), "verification_failed");
+    }
     if (p.payloadHash(event) === entry.payloadHash) return true;
     // Google can expand default reminders into explicit overrides for all-day
     // inserts. Accept only equal effective reminders; keep every other field
     // and adopted-event receipt strict. Do not rewrite events or old receipts.
     if (entry.adopted || entry.start?.length !== 10 || event.reminders?.useDefault !== false || p.payloadHash({ ...event, reminders: { useDefault: true } }) !== entry.payloadHash) return false;
-    const canonical = reminders => {
+    const canonical = (reminders = []) => {
       p.assert(Array.isArray(reminders) && reminders.length <= 5 && reminders.every(r => r && ["email", "popup"].includes(r.method) && Number.isInteger(r.minutes) && r.minutes >= 0 && r.minutes <= 40320), "verification_failed");
       return JSON.stringify(reminders.map(r => [r.method, r.minutes]).sort((a,b) => a[0].localeCompare(b[0]) || a[1]-b[1]));
     };
-    const expected = canonical(event.reminders.overrides || []);
+    const expected = canonical(event.reminders.overrides);
     const calendars = await readCalendarList(this.google);
     const calendar = calendars.get(this.store.load().config.calendarId);
-    return calendar?.accessRole === "owner" && expected === canonical(calendar.defaultReminders || []);
+    return calendar?.accessRole === "owner" && expected === canonical(calendar.defaultReminders);
   }
   async screeningContext(threadId, threadKey, state) {
     const own = await this.eventPages({ privateExtendedProperty: `kosajiThread=${threadKey}` }), legacy = [], recorded = [];
