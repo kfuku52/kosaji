@@ -2,11 +2,13 @@
   "use strict";
 
   const api = readGlobalProperty("Kosaji") || readGlobalProperty("KosajiInboxGuard");
-  const guardStorage = readGlobalProperty("KosajiSenderRulesStorage");
+  const readStoredGuard = readObjectProperty(readGlobalProperty("KosajiSenderRulesStorage"), "readStoredOptions");
+  const hasSenderStorage = typeof readStoredGuard === "function";
   const storageKey = readObjectProperty(api, "STORAGE_KEY");
   const copyRulesApi = readGlobalProperty("KosajiCopyRules") || readGlobalProperty("CopyRulesForGmail");
   const copyRulesStorageKey = readObjectProperty(copyRulesApi, "SETTINGS_KEY");
   const openOptionsButton = safeGetElementById("open-options");
+  const optionsStatus = safeGetElementById("options-status");
   const enabledCheckbox = safeGetElementById("enabled");
   const status = safeGetElementById("status");
   const replyViewCheckbox = safeGetElementById("reply-view-enabled");
@@ -82,10 +84,6 @@
     } catch (_error) {
       return false;
     }
-  }
-
-  function setStatus(message) {
-    setStatusText(status, message);
   }
 
   function setControlDisabled(control, disabled) {
@@ -198,18 +196,8 @@
     return copyRulesApi.normalizeSettings(value);
   }
 
-  function loadShardedGuardOptions(callback) {
-    const load = readObjectProperty(guardStorage, "load");
-    if (typeof load !== "function") return false;
-    load.call(guardStorage, chrome.storage.sync, chrome.runtime, callback);
-    return true;
-  }
-
-  function saveShardedGuardOptions(options, callback) {
-    const save = readObjectProperty(guardStorage, "save");
-    if (typeof save !== "function") return false;
-    save.call(guardStorage, chrome.storage.sync, chrome.runtime, options, callback);
-    return true;
+  function guardOptionsFromSnapshot(result) {
+    return mergeStoredOptions(hasSenderStorage ? readStoredGuard(result) : result && result[storageKey]);
   }
 
   function applyGuardOptions(options) {
@@ -250,44 +238,25 @@
       return;
     }
 
-    if (loadShardedGuardOptions((error, storedOptions) => {
-      if (error) {
-        showInitialLoadFailure();
-        return;
-      }
-      try {
-        chrome.storage.sync.get(copyRulesStorageKey, (result) => {
-          if (hasRuntimeLastError()) {
-            showInitialLoadFailure();
-            return;
-          }
-          const options = mergeStoredOptions(storedOptions);
-          const copyRulesSettings = normalizeCopyRulesSettings(result && result[copyRulesStorageKey]);
-          if (!applyGuardOptions(options) || !applyCopyRulesSettings(copyRulesSettings)) {
-            showInitialLoadFailure();
-          }
-        });
-      } catch (_error) {
-        showInitialLoadFailure();
-      }
-    })) return;
-
     try {
-      chrome.storage.sync.get([storageKey, copyRulesStorageKey], (result) => {
-        try {
-          if (hasRuntimeLastError()) {
-            showInitialLoadFailure();
-            return;
-          }
-
-          const options = mergeStoredOptions(result && result[storageKey]);
-          const copyRulesSettings = normalizeCopyRulesSettings(result && result[copyRulesStorageKey]);
-
-          if (!applyGuardOptions(options) || !applyCopyRulesSettings(copyRulesSettings)) {
-            showInitialLoadFailure();
-          }
-        } catch (_error) {
+      chrome.storage.sync.get(hasSenderStorage ? null : [storageKey, copyRulesStorageKey], (result) => {
+        if (hasRuntimeLastError()) {
           showInitialLoadFailure();
+          return;
+        }
+        // A sender-rule generation may be incomplete while Chrome Sync is
+        // delivering its chunks. Copy Rules use an independent storage key.
+        const failure = t("status_could_not_load_settings_short", "Could not load settings");
+        try {
+          if (!applyGuardOptions(guardOptionsFromSnapshot(result))) disableGuardControls(failure);
+        } catch (_error) {
+          disableGuardControls(failure);
+        }
+        try {
+          const copyRulesSettings = normalizeCopyRulesSettings(result && result[copyRulesStorageKey]);
+          if (!applyCopyRulesSettings(copyRulesSettings)) disableCopyRulesControl(failure);
+        } catch (_error) {
+          disableCopyRulesControl(failure);
         }
       });
     } catch (_error) {
@@ -345,40 +314,23 @@
     }
     setStatusText(targetStatus, t("status_saving", "Saving..."));
 
-    if (loadShardedGuardOptions((loadError, storedOptions) => {
-      if (loadError) {
-        restoreGuardAfterFailure(targetStatus, t("status_could_not_load_settings_short", "Could not load settings"));
-        return;
-      }
-      const options = mergeStoredOptions(storedOptions);
-      options[optionName] = enabled;
-      if (!saveShardedGuardOptions(options, (saveError) => {
-        guardWriteInProgress = false;
-        if (saveError) {
-          restoreGuardAfterFailure(targetStatus, t("status_could_not_save_settings_short", "Could not save settings"));
-          return;
-        }
-        if (!applyGuardOptions(options)) {
-          disableGuardControls(t("status_settings_unavailable_short", "Settings unavailable"));
-        }
-      })) {
-        restoreGuardAfterFailure(targetStatus, t("status_could_not_save_settings_short", "Could not save settings"));
-      }
-    })) return;
-
     try {
-      chrome.storage.sync.get(storageKey, (result) => {
+      chrome.storage.sync.get(hasSenderStorage ? null : storageKey, (result) => {
         try {
           if (hasRuntimeLastError()) {
             restoreGuardAfterFailure(targetStatus, t("status_could_not_load_settings_short", "Could not load settings"));
             return;
           }
 
-          const options = mergeStoredOptions(result && result[storageKey]);
+          const base = result && result[storageKey];
+          const options = guardOptionsFromSnapshot(result);
           options[optionName] = enabled;
 
           try {
-            chrome.storage.sync.set({ [storageKey]: options }, () => {
+            // Validate the complete snapshot above, but leave the index and
+            // sender chunks to the settings page that actually edits them.
+            const nextBase = hasSenderStorage ? { ...base, [optionName]: enabled } : options;
+            chrome.storage.sync.set({ [storageKey]: nextBase }, () => {
               try {
                 guardWriteInProgress = false;
 
@@ -482,19 +434,18 @@
     }
   }
 
-  function openOptions() {
+  async function openOptions() {
+    setControlDisabled(openOptionsButton, true);
+    setStatusText(optionsStatus, "");
     try {
-      if (!globalThis.chrome || !chrome.runtime || typeof chrome.runtime.openOptionsPage !== "function") {
-        return;
-      }
-
-      chrome.runtime.openOptionsPage();
-
+      await chrome.runtime.openOptionsPage();
       if (globalThis.window && typeof window.close === "function") {
         window.close();
       }
     } catch (_error) {
-      setStatus(t("popup_could_not_open_options", "Could not open options"));
+      setStatusText(optionsStatus, t("popup_could_not_open_options", "Could not open options"));
+    } finally {
+      setControlDisabled(openOptionsButton, false);
     }
   }
 
