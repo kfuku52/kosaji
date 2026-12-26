@@ -78,14 +78,10 @@ export async function commitAnchor(chromeApi, context, anchor, options = { deadl
 /** Reconcile remote deletion before reporting cleanup; never Undo an API write. */
 export async function rollbackAnchor({ chromeApi, context, token, anchor, getDocument, batchUpdate, remoteWriteAttempted, deadlineAt = Date.now() + CLEANUP_TIMEOUT_MS }) {
   const bounded = async (action) => {
-    let timer;
-    try {
-      const milliseconds = remainingTime(deadlineAt);
-      return await Promise.race([
-        action(),
-        new Promise((_, reject) => { timer = setTimeout(() => reject(new KosajiError("CLEANUP_EXPIRED", "Cursor cleanup could not be confirmed in time.")), milliseconds); }),
-      ]);
-    } finally { clearTimeout(timer); }
+    const result = await withinDeadline(action, { deadlineAt });
+    // After suspension, a browser response can run ahead of the timeout.
+    remainingTime(deadlineAt);
+    return result;
   };
   const read = () => bounded(() => getDocument(context.documentId, token, { deadlineAt }));
   let document;

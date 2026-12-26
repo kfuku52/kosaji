@@ -161,6 +161,40 @@ test("cleanup has one total deadline and a late read cannot start another mutati
   assert.equal(messages.length, 0);
 });
 
+test("suspended cleanup cannot accept a late read, deletion or Undo before the timeout callback runs", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const phase of ["read", "delete", "reconcile", "undo"]) {
+    let reads = 0, writes = 0;
+    const messages = [];
+    const success = await rollbackAnchor({
+      context, token: "synthetic", anchor, remoteWriteAttempted: phase !== "undo", deadlineAt: Date.now() + 1000,
+      chromeApi: { tabs: { async sendMessage(_id, message) {
+        messages.push(message.type);
+        if (phase === "undo") t.mock.timers.tick(1000);
+        return { ok: true, removed: true };
+      } } },
+      getDocument: async () => {
+        reads++;
+        if (phase === "undo") return snapshot("");
+        if (phase === "read" || reads > 1) {
+          t.mock.timers.tick(1000);
+          return snapshot("");
+        }
+        return snapshot(anchor);
+      },
+      batchUpdate: async () => {
+        writes++;
+        if (phase === "reconcile") throw new Error("response lost");
+        t.mock.timers.tick(1000);
+      },
+    });
+    assert.equal(success, false, phase);
+    assert.equal(reads, phase === "reconcile" ? 2 : 1);
+    assert.equal(writes, ["delete", "reconcile"].includes(phase) ? 1 : 0);
+    assert.deepEqual(messages, phase === "read" ? [] : [phase === "undo" ? "kosaji.rollbackAnchor" : "kosaji.anchorWriteStarted"]);
+  }
+});
+
 test("contradictory editor replies neither authorize writes nor confirm local Undo", async () => {
   for (const response of [{ ok: true, code: "ANCHOR_EXPIRED" }, { ok: true, error: "failed" }, { ok: "true" }]) {
     const chromeApi = { tabs: { sendMessage: async () => ({ ...response, removed: true }) } };
