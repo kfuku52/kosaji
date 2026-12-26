@@ -1181,23 +1181,29 @@ async function resume() {
 
 async function updateSettings(patch, expectedSettings) {
   const current = await loadSettings();
+  const updated = { ...current, ...patch };
+  const settings = Settings.normalizeSettings(updated);
+  const validHours = Settings.isWorkingDayValid(updated.workingDayStart, updated.workingDayEnd);
+  const validTiming = Settings.isLaunchTimingValid(settings);
+  const draft = expectedSettings && { ...expectedSettings, ...patch };
   // A previous save can have persisted even if its schedule refresh failed.
   // Treat an identical retry as safe, but never overwrite a competing edit.
-  if (expectedSettings && Object.keys(patch).some(key =>
-    current[key] !== expectedSettings[key] && current[key] !== patch[key]
+  // Two individually valid edits can also invalidate a pair of fields.
+  if (draft && (
+    Object.keys(patch).some(key => current[key] !== expectedSettings[key] && current[key] !== patch[key])
+    || (!validHours && Settings.isWorkingDayValid(draft.workingDayStart, draft.workingDayEnd))
+    || (!validTiming && Settings.isLaunchTimingValid(draft))
   )) {
     throw CalendarApi.codedError("SETTINGS_CHANGED", message(
       "settings_changed", "Another tab or device changed these settings. Your edits are still here. Reload to review the saved values."
     ));
   }
-  const updated = { ...current, ...patch };
-  if (!Settings.isWorkingDayValid(updated.workingDayStart, updated.workingDayEnd)) {
+  if (!validHours) {
     throw CalendarApi.codedError("INVALID_WORKING_HOURS", message(
       "invalid_working_hours", "Enter a start time and a later end time."
     ));
   }
-  const settings = Settings.normalizeSettings(updated);
-  if (!Settings.isLaunchTimingValid(settings)) {
+  if (!validTiming) {
     throw CalendarApi.codedError("INVALID_LAUNCH_TIMING", message(
       "invalid_launch_timing",
       "When Meeting Launch is enabled, the lead time and late allowance cannot both be zero."

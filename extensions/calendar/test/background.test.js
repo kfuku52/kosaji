@@ -861,6 +861,25 @@ test("simultaneous settings edits preserve independent changes and reject stale 
   assert.equal((await save({ leadTimeMinutes: 4 })).ok, true, "a retry of a persisted value is safe");
 });
 
+test("Calendar offers a reload when independent edits conflict only after merging", async () => {
+  for (const [remote, local, invalid, invalidCode] of [
+    [{ workingDayStart: "14:00" }, { workingDayEnd: "12:00" }, { workingDayEnd: "08:00" }, "INVALID_WORKING_HOURS"],
+    [{ maximumLateMinutes: 0 }, { leadTimeMinutes: 0 }, { leadTimeMinutes: 0, maximumLateMinutes: 0 }, "INVALID_LAUNCH_TIMING"]
+  ]) {
+    const harness = await createHarness();
+    const original = (await harness.send({ type: "kosaji.getSettings" })).settings;
+    const save = settings => harness.send({ type: "kosaji.updateSettings", settings, expectedSettings: original });
+    assert.equal((await save(remote)).ok, true);
+    const before = harness.listRequestCount;
+    const result = await save(local);
+    assert.equal(result.code, "SETTINGS_CHANGED");
+    assert.equal((await save(invalid)).code, invalidCode);
+    assert.equal(harness.listRequestCount, before);
+    const { settings } = await harness.send({ type: "kosaji.getSettings" });
+    assert.deepEqual({ ...settings }, { ...original, ...remote });
+  }
+});
+
 test("invalid zero-zero launch settings are rejected before persistence but can be disabled", async () => {
   const harness = await createHarness();
   const response = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 0, maximumLateMinutes: 0 } });
