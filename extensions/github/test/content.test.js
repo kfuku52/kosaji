@@ -620,6 +620,24 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
       Object.assign(settings, values);
       storageChanged({ kosajiGithubSettings: { newValue: settings } }, "sync");
     },
+    interruptSettings(mode) {
+      const sync = context.chrome.storage.sync;
+      const get = sync.get;
+      let finish;
+      sync.get = (_key, callback) => {
+        if (mode === "throw") throw new Error("storage failed");
+        if (mode === "error") {
+          context.chrome.runtime.lastError = { message: "storage failed" };
+          callback();
+          context.chrome.runtime.lastError = null;
+        } else {
+          finish = values => callback({ kosajiGithubSettings: values });
+        }
+      };
+      this.updateSettings({});
+      sync.get = get;
+      return finish;
+    },
     editBatch(value) {
       this.batch.value = value;
       this.batch.listeners.input?.({ isTrusted: true });
@@ -844,6 +862,47 @@ test("a stop before the first manual load prevents a queued click even after the
   ui.navigation.popstate();
   ui.drain(48);
   assert.equal(ui.remainingItems, 0);
+});
+
+test("pending or failed Timeline Loader settings cannot keep automatic expansion running", () => {
+  for (const mode of ["error", "throw", "timeout"]) {
+    const ui = timelineFixture({ count: 450, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 200 } });
+    assert.equal(ui.loadClicks, 1);
+    const lateRead = ui.interruptSettings(mode);
+    ui.drain(40);
+    assert.equal(ui.loadClicks, 1, mode);
+    assert.match(ui.status, /settings.*unavailable/i);
+    if (lateRead) {
+      assert.equal(ui.elapsed, 5000);
+      lateRead({ timelineLoaderEnabled: true, autoExpandItemLimit: 1000 });
+      ui.drain();
+      assert.equal(ui.loadClicks, 1, "a delayed read cannot resume an expired request");
+    }
+    assert.equal(ui.top.disabled, false);
+    ui.top.listeners.click({ isTrusted: true });
+    ui.drain(32);
+    assert.equal(ui.loadClicks, 2, mode);
+    const superseded = ui.interruptSettings("delay");
+    ui.updateSettings({ timelineLoaderEnabled: false });
+    superseded({ timelineLoaderEnabled: true, autoExpandItemLimit: 1000 });
+    ui.drain(32);
+    assert.equal(ui.loadClicks, 2);
+    ui.updateSettings({ timelineLoaderEnabled: true });
+    ui.drain(32);
+    assert.equal(ui.loadClicks, 4, mode);
+  }
+});
+
+test("latest settings can stop pending timeline loads before another click", () => {
+  const ui = timelineFixture({ count: 350, settings: { timelineLoaderEnabled: true } });
+  const finish = ui.interruptSettings("delay");
+  while (!ui.loadButton) assert.equal(ui.runNextTimer(), true);
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  finish({ timelineLoaderEnabled: false });
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.attributes.get("data-kosaji-timeline-loader"), "disabled");
 });
 
 test("the emergency timeline limit leaves no enabled expansion actions", () => {

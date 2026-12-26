@@ -325,6 +325,9 @@
   "timeline_control_status_disabled": {
     "message": "Automatic expansion is off. Manual controls remain available."
   },
+  "timeline_control_settings_unavailable": {
+    "message": "Settings unavailable. Expand manually or reload the page to try again."
+  },
   "timeline_control_status_limit": {
     "message": "Automatic expansion limit reached."
   },

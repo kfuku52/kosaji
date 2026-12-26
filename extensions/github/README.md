@@ -12,6 +12,8 @@ Scroll with the mouse wheel, touch or keyboard while the timeline is loading to 
 
 If GitHub's remaining count stops decreasing or its Load more control stays disabled for five seconds, Kosaji pauses expansion. Check the timeline and use the manual controls to retry when GitHub is ready.
 
+If Chrome cannot load the timeline settings, Kosaji pauses automatic expansion and scrolling. You can still expand items manually. Reload the page to retry the settings check.
+
 Finish composing text with your input method before choosing a Quick Reply. If GitHub restores a draft or moves the selection when the editor regains focus, Kosaji skips the insertion. Check the cursor position and choose the reply again.
 
 In settings, choose **Add reply** to focus the new button label. Kosaji waits for text composition to finish before saving. If a label or comment needs attention, **Save** takes you to the field and shows the reply number. Automatic checks leave the cursor where you are typing.

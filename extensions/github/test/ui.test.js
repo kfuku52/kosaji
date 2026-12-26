@@ -79,7 +79,8 @@ test("English and Japanese locale files are valid and complete for the manifest"
     "timeline_control_from_bottom",
     "timeline_control_all",
     "timeline_control_stop",
-    "timeline_control_status_stopped"
+    "timeline_control_status_stopped",
+    "timeline_control_settings_unavailable"
   ]) {
     assert.equal(typeof english[key].message, "string");
     assert.equal(typeof japanese[key].message, "string");

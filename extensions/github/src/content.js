@@ -44,6 +44,7 @@
   }
 
   let settingsRead = 0;
+  let settingsState = "loading";
   let activeSettings = settingsApi.normalizeSettings(null);
   let anchorAttemptCount = 0;
   let anchorFollowActive = false;
@@ -272,7 +273,7 @@
   }
 
   function maybeScrollToLatest(forceAlignment = false) {
-    if (!activeSettings.autoScrollToLatestEnabled) {
+    if (settingsState !== "ready" || !activeSettings.autoScrollToLatestEnabled) {
       setScrollStatus("disabled");
       return false;
     }
@@ -545,6 +546,7 @@
       "loading-top": ["timeline_control_status_loading_top", "Expanding a batch from the top..."],
       "load-paused": ["timeline_control_status_paused", "Expansion paused. Check GitHub's Load more control and try again."],
       stopped: ["timeline_control_status_stopped", "Expansion stopped. A batch already requested may still appear."],
+      "settings-unavailable": ["timeline_control_settings_unavailable", "Settings unavailable. Expand manually or reload the page to try again."],
       disabled: ["timeline_control_status_disabled", "Automatic expansion is off. Manual controls remain available."],
       limit: ["timeline_control_status_limit", "Automatic expansion limit reached."]
     };
@@ -564,7 +566,7 @@
     const remainingText = remainingItems === null
       ? t("timeline_control_remaining_unknown", "Remaining count unavailable")
       : `${remainingLabel}: ${remainingItems.toLocaleString()}`;
-    const summaryText = activeSettings.timelineLoaderEnabled
+    const summaryText = settingsState === "ready" && activeSettings.timelineLoaderEnabled
       ? `${limitLabel}: ${activeSettings.autoExpandItemLimit.toLocaleString()} · ${remainingText}`
       : remainingText;
     setTextContent(panel.summary, summaryText);
@@ -712,6 +714,16 @@
       }
       pauseReason = null;
     }
+    // A sync change may have disabled expansion or lowered the item limit.
+    // Don't let the previous preference trigger another automatic click.
+    if (!manualOperation && settingsState !== "ready") {
+      if (settingsState === "unavailable") {
+        setStatus("limited");
+        if (hasAnyLoadButton) showControlPanel("settings-unavailable", remainingItems);
+        else removeControlPanel();
+      }
+      return;
+    }
     if (!activeSettings.timelineLoaderEnabled && !manualOperation) {
       anchorFollowActive = false;
       scrollFollowActive = false;
@@ -857,15 +869,22 @@
 
   function loadSettings() {
     const read = ++settingsRead;
+    settingsState = "loading";
+    let deadline;
+    const failed = () => {
+      if (read !== settingsRead || settingsState !== "loading") return;
+      settingsState = "unavailable";
+      scrollFollowActive = false;
+      setStatus("limited");
+      scheduleScan(0);
+    };
     try {
       chrome.storage.sync.get(settingsApi.syncStorageGetKeys(), (result) => {
         try {
           const error = chrome.runtime && chrome.runtime.lastError;
-          if (read !== settingsRead) return;
-          if (error) {
-            setStatus("limited");
-            return;
-          }
+          if (deadline !== undefined) clearTimeout(deadline);
+          if (read !== settingsRead || settingsState !== "loading") return;
+          if (error) return failed();
 
           const wasAutoScrollEnabled = activeSettings.autoScrollToLatestEnabled;
           const wasLoadingEnabled = activeSettings.timelineLoaderEnabled;
@@ -885,14 +904,16 @@
           if (panelElements && manualBatchOverride === null) {
             panelElements.batchInput.value = String(activeSettings.manualBatchSize);
           }
+          settingsState = "ready";
           clearScheduledScan();
           scheduleScan(0);
         } catch (_error) {
-          setStatus("limited");
+          failed();
         }
       });
+      if (settingsState === "loading") deadline = setTimeout(failed, 5000);
     } catch (_error) {
-      setStatus("limited");
+      failed();
     }
   }
 

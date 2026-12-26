@@ -325,6 +325,9 @@
   "timeline_control_status_disabled": {
     "message": "自動展開はオフです。手動の展開操作は引き続き利用できます。"
   },
+  "timeline_control_settings_unavailable": {
+    "message": "設定を読み込めませんでした。手動で展開するか、ページを再読み込みしてください。"
+  },
   "timeline_control_status_limit": {
     "message": "自動展開の上限に達しました。"
   },
