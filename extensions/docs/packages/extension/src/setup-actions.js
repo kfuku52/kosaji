@@ -85,11 +85,11 @@ export function bindSetupActions(actions, feedback, onSuccess, invalidateStatus)
       feedback.textContent = chrome.i18n.getMessage("operation_working");
       sendSetupMessage(type, response => {
         for (const [button] of buttons) button.disabled = false;
-        if (!response?.ok) {
+        if (response?.ok !== true) {
           // A previous or pending readiness result can predate a revoked grant.
           if (type === "kosaji.authorizeGoogle" || response?.code === "GOOGLE_AUTH_REQUIRED" ||
               response?.code === "DOCS_API_NOT_ENABLED") invalidateStatus();
-          const key = !response && type === "kosaji.createDocument"
+          const key = response?.ok !== false && type === "kosaji.createDocument"
             ? "document_create_unconfirmed" : actionMessages.get(response?.code);
           feedback.textContent = key
             ? chrome.i18n.getMessage(key)

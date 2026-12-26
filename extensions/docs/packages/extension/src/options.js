@@ -43,7 +43,10 @@ loadStatus();
 bindSetupActions({
   "#choose": "kosaji.openPicker",
   "#create": "kosaji.createDocument",
-}, actionStatus, loadStatus, loadStatus.invalidate);
+}, actionStatus, type => {
+  actionStatus.textContent = message(type === "kosaji.createDocument" ? "document_created" : "documents_verified");
+  loadStatus();
+}, loadStatus.invalidate);
 
 diagnostics.addEventListener("click", () => {
   diagnostics.disabled = true;

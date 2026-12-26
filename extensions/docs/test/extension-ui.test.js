@@ -247,9 +247,14 @@ test("options displays companion compatibility and reports clipboard and command
       assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
       h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: true });
       assert.equal(h.element(id).disabled, false);
-      assert.equal(h.element("#setup-action-status").textContent, "");
+      const confirmation = translated(id === "#choose" ? "documents_verified" : "document_created");
+      assert.equal(h.element("#setup-action-status").textContent, confirmation);
+      h.latestStatus()({ errorCode: "STATUS_FAILED" });
+      assert.equal(h.element("#setup-action-status").textContent, confirmation);
+      assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
     }
   }
+  refresh.listeners.click();
   h.latestStatus()({ productVersion: "test", connected: false, activeDocument: false });
   initial({ errorCode: "STATUS_FAILED" });
   assert.equal(h.element("#setup-status").children[3].textContent, translated("setup_disconnected"));
@@ -266,6 +271,8 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
   for (const [response, key] of [
     [null, "document_create_unconfirmed"],
+    [{}, "document_create_unconfirmed"],
+    [{ ok: "true" }, "document_create_unconfirmed"],
     [{ ok: false, code: "DOCUMENT_CREATE_UNCONFIRMED" }, "document_create_unconfirmed"],
     [{ ok: false, code: "DOCUMENT_OPEN_FAILED" }, "document_open_failed"],
     [{ ok: false, code: "GOOGLE_AUTH_REQUIRED" }, "google_auth_required"],
