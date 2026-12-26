@@ -252,7 +252,7 @@
     const state = unused
       ? t("status_download_permission_remaining", "Off. Chrome still allows download access.")
       : stateText(attachmentFilenamePreservation.checked);
-    setAttachmentStatus(attachmentWarning ? state + " " + attachmentWarning : state, unused || !!attachmentWarning);
+    setAttachmentStatus(attachmentWarning ? state + "\n" + attachmentWarning : state, unused || !!attachmentWarning);
   }
 
   function render(settings, quickReplies = quickRepliesDraft) {

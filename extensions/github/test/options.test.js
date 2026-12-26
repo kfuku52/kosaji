@@ -679,7 +679,7 @@ test("lost attachment write replies release settings without revoking access or 
     assert.equal(elements.save.disabled, false);
     assert.equal(toggle.checked, mode !== "reset");
     assert.equal(elements["remove-download-permission"].hidden, mode !== "reset");
-    assert.match(elements["attachment-permission-status"].textContent, /confirm/);
+    assert.match(elements["attachment-permission-status"].textContent, /\nChrome could not confirm/);
     context.chrome.runtime.lastError = mode === "enable" ? { message: "late" } : null;
     reply();
     context.chrome.runtime.lastError = null;

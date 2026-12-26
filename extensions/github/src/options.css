@@ -2,6 +2,10 @@
   margin: 0;
 }
 
+#attachment-permission-status {
+  white-space: pre-line;
+}
+
 #remove-download-permission,
 #retry-attachment-load {
   margin-top: 10px;
