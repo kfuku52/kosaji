@@ -102,6 +102,9 @@ All original messages' unquoted active text is passed chronologically to AI once
 repeated quoted history is excluded from its input. Full bodies still participate
 in source fingerprints. Decoded MIME is bounded to 2 MiB per thread, individual
 bodies to 60,000 characters and AI input to the existing native transport limit.
+If a thread has conflicting message IDs, damaged text data, invalid UTF-8 or a
+byte count that disagrees with Gmail, Kosaji holds the request. Check the
+original conversation and retry after Gmail can return a complete copy.
 The bounded AI extraction returns the complete occurrence set with source evidence.
 Claude Code uses its JSON Schema structured-output channel; presentation text is
 not parsed as a plan. Other CLI providers must return a complete JSON plan.

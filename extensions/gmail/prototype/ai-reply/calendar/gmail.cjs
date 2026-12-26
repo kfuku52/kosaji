@@ -1,5 +1,22 @@
 "use strict";
 const protocol = require("../extension/calendar-shared.js"), p = require("./plan.cjs");
+const MAX_THREAD_BYTES = 2 * 1024 * 1024;
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function decodePart(data, declaredSize, remaining) {
+  p.assert(typeof data === "string", "invalid_source");
+  p.assert(data.length <= Math.ceil(remaining / 3) * 4, "too_large");
+  const bytes = Buffer.from(data, "base64url");
+  p.assert(bytes.length <= remaining, "too_large");
+  p.assert(declaredSize === undefined || declaredSize === bytes.length, "invalid_source");
+  // Node tolerates truncated groups, stray characters and nonzero padding
+  // bits. Only accept complete Gmail data, with or without its padding.
+  const canonical = bytes.toString("base64url");
+  p.assert(data === canonical || data === canonical.padEnd(Math.ceil(bytes.length / 3) * 4, "="), "invalid_source");
+  try { return { text: utf8.decode(bytes), size: bytes.length }; }
+  catch { throw new Error("invalid_source"); }
+}
+
 class Mailbox {
   constructor(google, config) { this.google = google; this.config = config; this.root = `/gmail/v1/users/${encodeURIComponent(config.account)}`; }
   async labels() {
@@ -44,14 +61,22 @@ class Mailbox {
         if (!part) return;
         p.assert(depth <= 20, "too_large");
         if (!part.filename && ["text/plain", "text/html"].includes(part.mimeType)) {
-          let encoded = part.body?.data;
-          if (part.body?.attachmentId) { p.assert(/^[a-zA-Z0-9_-]{1,2048}$/.test(part.body.attachmentId)); encoded = (await this.google.call("GET", `${this.root}/messages/${message.id}/attachments/${part.body.attachmentId}`)).data; }
-          p.assert(typeof encoded === "string" && /^[a-zA-Z0-9_=-]*$/.test(encoded));
-          // Bound decoded MIME separately from the AI input. Multipart
-          // alternatives and accumulated quotes are reread for fingerprints,
-          // but are not repeated in the extraction prompt.
-          const body = Buffer.from(encoded, "base64url").toString("utf8"); total += Buffer.byteLength(body); p.assert(total <= 2 * 1024 * 1024, "too_large");
-          (part.mimeType === "text/plain" ? plain : html).push(body);
+          const { size, attachmentId } = part.body || {};
+          const remaining = MAX_THREAD_BYTES - total;
+          if (size !== undefined) {
+            p.assert(Number.isSafeInteger(size) && size >= 0, "invalid_source");
+            p.assert(size <= remaining, "too_large");
+          }
+          let source = part.body;
+          if (attachmentId !== undefined) {
+            p.assert(typeof attachmentId === "string" && /^[a-zA-Z0-9_-]{1,2048}$/.test(attachmentId)
+              && (source.data === undefined || source.data === ""), "invalid_source");
+            source = await this.google.call("GET", `${this.root}/messages/${message.id}/attachments/${attachmentId}`);
+          }
+          const body = decodePart(source?.data, source?.size, remaining);
+          p.assert(size === undefined || size === body.size, "invalid_source");
+          total += body.size;
+          (part.mimeType === "text/plain" ? plain : html).push(body.text);
         }
         for (const child of part.parts || []) await visit(child, depth + 1);
       };

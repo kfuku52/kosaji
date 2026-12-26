@@ -403,6 +403,50 @@ test("ambiguous Gmail message identities, labels or chronology block registratio
   assert.match(protocol.REASONS.invalid_source, /Gmail/);
 });
 
+test("corrupt or conflicting Gmail MIME bodies cannot supply Calendar evidence", async t => {
+  const data = Buffer.from(body).toString("base64url");
+  for (const bad of [
+    { data: data + "===" }, { data: "eB" }, { data: "eA=" }, { data: "eA==QQ" },
+    { data: Buffer.concat([Buffer.from(body), Buffer.from([0xff])]).toString("base64url") },
+    { data, size: Buffer.byteLength(body) - 1 }, { data, size: String(Buffer.byteLength(body)) },
+    { data, attachmentId: "remote" }, { attachmentId: ["remote"] }
+  ]) {
+    const f = fixture(t);
+    changeThreadResponse(f, messages => { messages[0].payload.body = bad; });
+    assert.equal((await f.engine().run()).error, "invalid_source");
+    assert.equal(f.stats().aiCalls + f.stats().posts + f.stats().labelWrites, 0);
+  }
+});
+
+test("Gmail text part sizes are byte counts checked both before and after external reads", async () => {
+  const { Mailbox } = require("../prototype/ai-reply/calendar/gmail.cjs");
+  const value = "日本語a", bytes = Buffer.from(value), size = bytes.length;
+  const info = { attachmentId: "remote", data: "", size };
+  let response = { size, data: bytes.toString("base64url") }, fetches = 0;
+  const box = new Mailbox({ async call(_method, path) {
+    if (path.endsWith("/attachments/remote")) { fetches++; return response; }
+    return { id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: "1", payload: {
+      mimeType: "text/plain", body: info
+    } }] };
+  } }, config);
+  const read = async () => (await box.thread("t1")).messages[0].body;
+  assert.equal(await read(), value);
+  response.data += "==";
+  assert.equal(await read(), value);
+  response.size++;
+  await assert.rejects(read(), /invalid_source/);
+  response.size = size;
+  info.size--;
+  await assert.rejects(read(), /invalid_source/);
+  info.size = 2 * 1024 * 1024 + 1;
+  await assert.rejects(read(), /too_large/);
+  assert.equal(fetches, 4);
+  delete info.attachmentId;
+  info.data = "A".repeat(3 * 1024 * 1024);
+  delete info.size;
+  await assert.rejects(read(), /too_large/);
+});
+
 test("a conflicting message identity on the pre-write reread cannot advance a registration", async t => {
   const f = fixture(t);
   changeThreadResponse(f, (messages, reads) => {
