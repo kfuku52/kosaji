@@ -99,6 +99,20 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.element("#authorization").textContent, translated("document_authorized"));
   h.latestStatus()(null);
   assert.equal(h.element("#authorization").textContent, "");
+  const ready = { connected: true, bridgeVersionCompatible: true, googleAuthorized: true,
+    activeDocument: true, documentAuthorized: true, pickerConfigured: true };
+  for (const response of [
+    [], {}, "ready", { ...ready, errorCode: "" }, { ...ready, accessCheckError: false },
+    { ...ready, googleAuthorized: false }, { ...ready, activeDocument: false },
+    { ...ready, connected: false }, { ...ready, accessCheckError: "DOCUMENT_CHECK_FAILED" },
+    ...Object.keys(ready).map(key => ({ ...ready, [key]: "false" })),
+  ]) {
+    refresh.listeners.click();
+    h.latestStatus()(response);
+    assert.equal(h.element("#status").textContent, translated("status_unavailable"), JSON.stringify(response));
+    assert.equal(h.element("#status-dot").dataset.state, "error");
+    assert.equal(refresh.disabled, false);
+  }
   for (const [response, expected] of [
     [null, "status_unavailable"], [{ connected: false, errorCode: "STATUS_FAILED" }, "status_unavailable"],
     [{ connected: false }, "status_bridge_missing"],
@@ -217,6 +231,14 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
   const refresh = h.element("#refresh");
   assert.equal(refresh.disabled, false);
+  for (const bad of [{ productVersion: ["private"] }, { pickerConfigured: "false" },
+    { googleAuthorized: 1 }, { accessCheckError: {} }, { googleAuthorized: true, accessCheckError: "GOOGLE_AUTH_REQUIRED" },
+    { documentAuthorized: true, activeDocument: false }]) {
+    refresh.listeners.click();
+    h.latestStatus()({ connected: true, activeDocument: true, ...bad });
+    assert.equal(h.element("#setup-status").children.length, 0);
+    assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
+  }
   refresh.listeners.click();
   assert.equal(refresh.disabled, true);
   assert.equal(h.element("#setup-progress").textContent, translated("status_checking"));

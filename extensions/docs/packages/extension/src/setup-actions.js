@@ -53,6 +53,22 @@ export function sendSetupQuery(type, callback) {
   sendSetupMessage(type, finish);
 }
 
+function validStatus(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.errorCode !== undefined) return false;
+  // A missing flag cannot confirm readiness. A string such as "false" must
+  // never light the ready indicator or confirm a grant.
+  const flags = ["connected", "bridgeVersionCompatible", "googleAuthorized", "activeDocument", "documentAuthorized", "pickerConfigured"];
+  if (value.connected === undefined && value.activeDocument === undefined) return false;
+  if (flags.some(key => value[key] !== undefined && typeof value[key] !== "boolean")) return false;
+  if (value.productVersion !== undefined && (typeof value.productVersion !== "string" || !value.productVersion.trim())) return false;
+  if (value.bridgeVersionCompatible && !value.connected) return false;
+  if (value.googleAuthorized && value.accessCheckError === "GOOGLE_AUTH_REQUIRED") return false;
+  if (value.documentAuthorized && (!value.activeDocument || value.googleAuthorized === false || value.accessCheckError)) return false;
+  if (value.accessCheckError !== undefined && (!value.activeDocument ||
+      typeof value.accessCheckError !== "string" || !value.accessCheckError.trim())) return false;
+  return true;
+}
+
 // Consent and document creation can finish after the initial status request.
 // A slow earlier check must never replace a more recent result.
 export function createStatusLoader(render, checking) {
@@ -65,7 +81,7 @@ export function createStatusLoader(render, checking) {
     sendSetupQuery("kosaji.popupStatus", response => {
       if (request !== revision) return;
       refresh.disabled = false;
-      render(response?.errorCode ? null : response);
+      render(validStatus(response) ? response : null);
     });
   }
   load.invalidate = () => {
