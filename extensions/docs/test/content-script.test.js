@@ -254,9 +254,11 @@ test("EditContext refuses a focus-induced text, cursor, or context change withou
 });
 
 test("EditContext rejects unavailable clipboard/observer support rather than trying legacy insertion", () => {
-  for (const feature of ["DataTransfer", "ClipboardEvent", "MutationObserver"]) {
+  for (const feature of ["DataTransfer", "ClipboardEvent", "MutationObserver", "dispatchEvent"]) {
     const h = editContextHarness();
-    h.editorDocument.defaultView[feature] = undefined;
+    const owner = feature === "dispatchEvent" ? h.editorTarget : h.editorDocument.defaultView;
+    owner[feature] = undefined;
+    assert.equal(h.send({ type: "kosaji.canInsertField" }).canInsert, false);
     assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "CURSOR_UNAVAILABLE");
     assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "CURSOR_UNAVAILABLE");
     assert.equal(h.pastes.length, 0);
@@ -293,6 +295,7 @@ test("EditContext unknown acknowledgement retains a fence for late paste and is 
   assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_PENDING");
   h.project(anchor); // A late acknowledgement cannot turn failure into success.
   h.expire();
+  assert.equal(h.send({ type: "kosaji.canInsertField" }).canInsert, false);
   assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_EXPIRED");
   assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_EXPIRED");
   assert.equal(h.send({ type: "kosaji.rollbackAnchor", anchor }).removed, false);
@@ -302,6 +305,7 @@ test("EditContext unknown acknowledgement retains a fence for late paste and is 
   assert.equal(h.pastes.length, 1);
   assert.equal(h.commands.length, 0);
   h.send({ type: "kosaji.commitAnchor", anchor }); // Revision-guarded API cleanup owns reconciliation.
+  assert.equal(h.send({ type: "kosaji.canInsertField" }).canInsert, true);
   assert.equal(h.sendAsync({ type: "kosaji.captureAnchor" }).keepAlive, true);
   assert.equal(h.pastes.length, 2);
 });
@@ -574,6 +578,15 @@ test("inserts and safely undoes an untouched short-lived cursor anchor", () => {
   assert.equal(rolledBack.ok, true);
   assert.equal(rolledBack.removed, true);
   assert.equal(commands[1].command, "undo");
+});
+
+test("legacy insertion reports missing editor commands before moving focus", () => {
+  const h = harness(undefined, { bodyActive: true });
+  h.editorDocument.execCommand = undefined;
+  assert.equal(h.send({ type: "kosaji.canInsertField" }).canInsert, false);
+  assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "CURSOR_UNAVAILABLE");
+  assert.equal(h.editorDocument.activeElement, h.editorDocument.body);
+  assert.equal(h.timers.size, 0);
 });
 
 test("focuses the real Docs textbox when BODY is active and preserves the exact cursor or selection", () => {

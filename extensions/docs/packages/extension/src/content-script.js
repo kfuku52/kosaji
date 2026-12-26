@@ -102,11 +102,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const frame = editorFrame();
       const editorDocument = frame.contentDocument;
       const target = editorInsertionTarget(editorDocument);
-      if (target.editContext != null) editContextCursor(target.editContext);
+      if (target.editContext != null) editContextAdapter(editorDocument, target);
       else legacyCursor(editorDocument, target);
       sendResponse({
         ok: true,
-        canInsert: document.activeElement === frame && !pendingAnchor,
+        canInsert: document.activeElement === frame && !pendingAnchor && !expiredAnchor?.requiresCleanup,
       });
     } catch {
       sendResponse({ ok: true, canInsert: false });
@@ -173,6 +173,9 @@ function focusCursorTarget(editorDocument, target, message) {
 }
 
 function legacyCursor(editorDocument, target) {
+  if (typeof editorDocument.execCommand !== "function") {
+    throw new Error("The Google Docs editor insertion command is unavailable.");
+  }
   const selection = editorDocument.getSelection();
   if (!selection || selection.rangeCount !== 1) {
     throw new Error("The Google Docs cursor selection is unavailable.");
@@ -230,14 +233,18 @@ function registerPendingAnchor(anchor, editorDocument, target, { documentId, dea
   return state;
 }
 
-function captureEditContextAnchor(editorDocument, target, anchor, message, sendResponse) {
+function editContextAdapter(editorDocument, target) {
   const context = target.editContext;
-  const before = editContextCursor(context);
   const realm = editorDocument.defaultView;
   if (typeof realm?.DataTransfer !== "function" || typeof realm?.ClipboardEvent !== "function"
     || typeof realm?.MutationObserver !== "function" || typeof target.dispatchEvent !== "function") {
     throw new Error("The Google Docs EditContext paste adapter is unavailable.");
   }
+  return { context, realm, before: editContextCursor(context) };
+}
+
+function captureEditContextAnchor(editorDocument, target, anchor, message, sendResponse) {
+  const { context, realm, before } = editContextAdapter(editorDocument, target);
   if (String(target.textContent ?? "").includes(anchor)) {
     throw new Error("The generated cursor anchor is already present.");
   }

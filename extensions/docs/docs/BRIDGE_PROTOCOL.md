@@ -365,6 +365,10 @@ handling nor the content script's expiry timer may invoke local Undo. A failed
 deletion response is considered reconciled only when a fresh read proves the
 anchor is absent; otherwise cleanup is explicitly incomplete.
 
+`Document.canInsertField` checks the active frame, cursor and required browser
+APIs without moving focus. It reports false while a capture is pending or an
+uncertain EditContext insertion still needs cleanup.
+
 For an EditContext-backed Docs textbox, cursor capture preserves its collapsed
 EditContext selection and dispatches a plain-text, in-memory clipboard event.
 It waits for the unique owned anchor in that textbox's document projection;
