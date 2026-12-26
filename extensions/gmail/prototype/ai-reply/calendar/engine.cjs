@@ -3,6 +3,12 @@ const { hash } = require("./store.cjs"), p = require("./plan.cjs"), { Mailbox } 
 const protocol = require("../extension/calendar-shared.js");
 const { readCalendarList } = require("./google.cjs");
 const safeError = error => Object.hasOwn(protocol.REASONS, error?.message) ? error.message : "unavailable";
+function checkSnapshot(known, event) {
+  if (!known) return;
+  const a = known.extendedProperties?.private, b = event.extendedProperties?.private;
+  p.assert(known.status === event.status && a?.kosajiThread === b?.kosajiThread
+    && a?.kosajiOccurrence === b?.kosajiOccurrence && p.payloadHash(known) === p.payloadHash(event), "invalid_calendar");
+}
 async function settleReads(reads) {
   const results = await Promise.allSettled(reads);
   const failed = results.find(result => result.status === "rejected");
@@ -85,10 +91,17 @@ class Engine {
       context || this.screeningContext(threadId, threadKey, state)
     ]);
     const { own, legacy, recorded } = currentContext;
-    const events = new Map([...near, ...own, ...recorded].map(event => [event.id, event]));
+    // Calendar can change between the time-window search, the source search
+    // and receipt verification. Never let a later result mask a conflict.
+    const events = new Map(near.map(event => [event.id, event]));
+    for (const event of [...own, ...recorded]) {
+      checkSnapshot(events.get(event.id), event);
+      events.set(event.id, event);
+    }
     const legacyMatches = require("./migration.cjs").legacyMatches;
     const adopted = [];
     for (const { receipt, event } of legacy) {
+      checkSnapshot(events.get(event.id), event);
       if (receipt.kind === occurrence.kind && legacyMatches(event, occurrence)) adopted.push(event);
     }
     const relevant = [...events.values()].filter(event => !(completePlan || []).some(other => other !== occurrence && p.sameRange(event, other) && p.normalized(event.summary) === p.normalized(other.fields.summary) && p.normalized(event.location) === p.normalized(other.fields.location)));

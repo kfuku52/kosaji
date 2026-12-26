@@ -681,6 +681,29 @@ test("incomplete Calendar screening pages cannot authorize a new event, includin
   }
 });
 
+test("contradictory Calendar views of one event cannot hide a duplicate before insertion", async t => {
+  for (const [phase, change] of [[1, { status: "cancelled" }], [2, { status: "cancelled" }],
+    [2, { summary: "Unrelated" }], [1, { extendedProperties: { private: { kosajiThread: "other" } } }]]) {
+    const f = fixture(t);
+    const existing = {
+      id: "same-event", summary: "AGT2 Zoom", status: "confirmed",
+      start: { dateTime: "2026-11-05T02:00:00Z" }, end: { dateTime: "2026-11-05T03:00:00Z" }
+    };
+    const call = f.google.call;
+    const scans = { near: 0, own: 0 };
+    f.google.call = async (method, resource, params, data) => {
+      if (method === "GET" && resource.endsWith("/events")) {
+        const view = params.timeMin ? "near" : "own";
+        if (++scans[view] === phase) return { items: [params.timeMin ? existing : { ...existing, ...change }] };
+      }
+      return call(method, resource, params, data);
+    };
+    assert.equal((await f.engine().run()).error, "invalid_calendar");
+    assert.equal(f.stats().posts + f.stats().labelWrites, 0);
+    assert.deepEqual(f.stats().labels, ["request"]);
+  }
+});
+
 test("Calendar event pagination keeps distinct matches and rejects repeated IDs on later pages", async t => {
   const engine = fixture(t).engine();
   let second = "two";
