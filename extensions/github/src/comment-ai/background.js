@@ -3,10 +3,12 @@
 
   const api = globalThis.KosajiGithubCommentAiProtocol;
   const jobs = new Map();
+  const connectionChecks = new Set();
 
   chrome.permissions?.onRemoved?.addListener(removed => {
     if (!removed.permissions?.includes("nativeMessaging")) return;
     for (const job of jobs.values()) job.cancel();
+    for (const cancel of connectionChecks) cancel();
     void chrome.storage.local.remove(api.KEY).catch(() => {});
   });
 
@@ -52,6 +54,7 @@
       live = false;
       clearTimeout(timer);
       if (owned) jobs.delete(tab);
+      connectionChecks.delete(cancel);
       try { native?.disconnect(); }
       catch { /* The native port may already be gone. */ }
     }
@@ -66,6 +69,7 @@
     }
 
     const fail = error => finish({ ok: false, error });
+    const cancel = () => fail("connect_required");
     function armTimeout(ms) {
       clearTimeout(timer);
       deadline = Date.now() + ms;
@@ -89,9 +93,11 @@
             Object.hasOwn(request, "model")) { fail("invalid_request"); return; }
         let nativeRequest = request;
         armTimeout(request.type === "status" ? 8000 : 15000);
-        if (context !== "options") {
+        if (context === "options") {
+          connectionChecks.add(cancel);
+        } else {
           if (jobs.has(tab) || jobs.size >= 2) { fail("busy"); return; }
-          jobs.set(tab, { provider: request.provider, cancel: () => fail("connect_required") });
+          jobs.set(tab, { provider: request.provider, cancel });
           owned = true;
           const modelKey = api.MODEL_KEYS[request.provider];
           const stored = await chrome.storage.local.get([api.KEY, modelKey]);

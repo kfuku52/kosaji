@@ -540,6 +540,34 @@ test("native responses, timeout, disconnected ports and permission revocation se
   assert.equal(instance.removed(), api.KEY);
 });
 
+test("revoking native messaging cancels pending and running CLI checks without occupying draft slots", async () => {
+  const instance = worker();
+  const check = instance.connect(options);
+  await check.onMessage.send(status);
+  const pending = instance.connect(options);
+  const waiting = pending.onMessage.send(status);
+  const draftJob = instance.connect();
+  await draftJob.onMessage.send(request);
+  assert.equal(instance.native.length, 3);
+  instance.hooks.onRemoved.send({ permissions: ["nativeMessaging"] });
+  await waiting;
+  for (const connection of [check, pending, draftJob]) {
+    assert.equal(connection.messages[0].error, "connect_required");
+    assert.equal(connection.disconnected, true);
+  }
+  assert.ok(instance.native.every(connection => connection.disconnected));
+  instance.native[0].onMessage.send({ version: 1, ok: true });
+  assert.equal(check.messages.length, 1);
+  assert.equal(instance.timers.size, 0);
+
+  const late = instance.connect(options);
+  const read = late.onMessage.send(status);
+  instance.hooks.onRemoved.send({ permissions: ["nativeMessaging"] });
+  await read;
+  assert.equal(late.messages[0].error, "connect_required");
+  assert.equal(instance.native.length, 3);
+});
+
 test("removing or switching the local CLI cancels running jobs and pending reads even if permission remains", async () => {
   const instance = worker();
   const running = instance.connect();
@@ -698,6 +726,17 @@ test("Comment AI options save only a connected provider and revoke the optional 
   assert.equal(nodes["comment-ai-disconnect"].disabled, false);
 
   installs = true;
+  const probe = transport.postMessage;
+  transport.postMessage = () => {
+    granted = false;
+    transport.onMessage.send({ ok: true });
+  };
+  await nodes["comment-ai-connect"].click();
+  assert.equal(nodes["comment-ai-settings-status"].textContent, "comment_ai_permission_denied");
+  assert.equal(stored[api.KEY], undefined);
+  assert.equal(nodes["comment-ai-disconnect"].disabled, true);
+  granted = true;
+  transport.postMessage = probe;
   await nodes["comment-ai-connect"].click();
   assert.equal(stored[api.KEY], "codex");
   installs = false;

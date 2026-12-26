@@ -74,7 +74,7 @@
 
   connect.addEventListener("click", () => update(async () => {
     const selected = provider.value;
-    granted = await chrome.permissions.request(api.PERMISSION);
+    granted = await chrome.permissions.request(api.PERMISSION) === true;
     if (!granted) {
       status.textContent = client.errorText("permission_denied");
       return;
@@ -86,6 +86,13 @@
         showModel();
       }
       status.textContent = client.errorText(result.error, { provider: selected });
+      return;
+    }
+    // Another tab may have disconnected while the helper was starting.
+    granted = await chrome.permissions.contains(api.PERMISSION) === true;
+    if (!granted) {
+      connected = "";
+      status.textContent = client.errorText("permission_denied");
       return;
     }
     await chrome.storage.local.set({ [api.KEY]: selected });
