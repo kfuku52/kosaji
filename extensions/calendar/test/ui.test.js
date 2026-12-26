@@ -651,14 +651,19 @@ test("a failed manual refresh also marks the displayed cache as stale", async ()
   assert.equal(nodes.get("action-error").textContent, "Refresh failed");
 });
 
-test("countdown skips unchanged minutes, switches to seconds, and stops on refresh or start", async () => {
-  let now = Date.parse("2026-10-23T01:00:00Z");
+function popupClock(readTime) {
   const pending = new Map();
   const clock = {
-    Date: class extends Date { static now() { return now; } },
+    Date: class extends Date { static now() { return readTime(); } },
     setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
     clearTimeout(callback) { pending.delete(callback); }
   };
+  return { clock, pending };
+}
+
+test("countdown skips unchanged minutes, switches to seconds, and stops on refresh or start", async () => {
+  let now = Date.parse("2026-10-23T01:00:00Z");
+  const { clock, pending } = popupClock(() => now);
   const startMs = now + 3_600_000;
   const nextEvent = {
     startMs, start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
@@ -724,12 +729,7 @@ test("overnight meetings show the other date and an ongoing status on both sides
 
 test("the popup drops free blocks only after the remaining time falls below the minimum", async () => {
   let now = new Date(2026, 9, 23, 9).getTime();
-  const pending = new Map();
-  const clock = {
-    Date: class extends Date { static now() { return now; } },
-    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
-    clearTimeout(callback) { pending.delete(callback); }
-  };
+  const { clock, pending } = popupClock(() => now);
   const settings = { ...Settings.DEFAULT_SETTINGS, minimumFreeBlockMinutes: 25, workingDayEnd: "09:30" };
   const { nodes, requests, storageChanged } = await pageHarness("popup", () => dashboard({
     settings, lastSyncAt: null, deck: Core.buildTodayDeck([], new Date(now), settings)
@@ -753,12 +753,7 @@ test("the popup drops free blocks only after the remaining time falls below the 
 
 test("the popup updates the sync age locally on whole minutes and catches up after sleep", async () => {
   let now = new Date(2026, 9, 23, 10, 0, 50).getTime();
-  const pending = new Map();
-  const clock = {
-    Date: class extends Date { static now() { return now; } },
-    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
-    clearTimeout(callback) { pending.delete(callback); }
-  };
+  const { clock, pending } = popupClock(() => now);
   const lastSyncAt = new Date(now - 50_000).toISOString();
   const { nodes, requests, storageChanged } = await pageHarness("popup", () => dashboard({
     lastSyncAt, deck: Core.buildTodayDeck([], new Date(now))
@@ -782,12 +777,7 @@ test("the popup updates the sync age locally on whole minutes and catches up aft
 
 test("an open popup updates at each meeting end and at local midnight without polling", async () => {
   let now = new Date(2026, 9, 23, 23, 55).getTime();
-  const pending = new Map();
-  const clock = {
-    Date: class extends Date { static now() { return now; } },
-    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
-    clearTimeout(callback) { pending.delete(callback); }
-  };
+  const { clock, pending } = popupClock(() => now);
   const event = (id, from, until) => Core.normalizeEvent({
     id, summary: id,
     start: { dateTime: new Date(now + from * 60_000).toISOString() },
