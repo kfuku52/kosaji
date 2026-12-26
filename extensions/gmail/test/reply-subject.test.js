@@ -223,6 +223,58 @@ test("reply subject times out, releases coordination and does not retry the same
   assert.equal(r.doc.documentElement.hasAttribute(subjectApi.PENDING_ATTRIBUTE), false);
 });
 
+test("reply subject yields when focus leaves the reply while its menu loads", () => {
+  for (const inside of [false, true]) {
+    const r = runtime({ delayedMenu: true });
+    r.controller.scan();
+    const field = r.doc.createElement("input", { name: inside ? "to" : "q" });
+    (inside ? r.compose.root : r.doc.body).append(field);
+    field.focus();
+    r.compose.showMenu();
+    r.tick();
+    assert.equal(r.compose.item.clickCount, 0);
+    assert.equal(r.controller.isBusy(), false);
+    assert.equal(r.doc.activeElement, field);
+  }
+});
+
+test("reply subject preserves recipient focus after Gmail exposes the subject", () => {
+  const r = runtime();
+  const recipient = r.doc.createElement("input", { name: "cc" });
+  r.compose.root.append(recipient);
+  r.compose.item.addEventListener("click", () => recipient.focus());
+  r.controller.scan();
+  assert.equal(r.compose.item.clickCount, 1);
+  assert.equal(r.doc.activeElement, recipient);
+});
+
+test("reply subject verifies the draft again before activating a delayed menu item", () => {
+  for (const variant of ["moved", "disabled", "subject", "editor", "new-control"]) {
+    const r = runtime({ delayedMenu: true });
+    r.controller.scan();
+    const { editor, control, subject, item, root } = r.compose;
+    if (variant === "moved") r.doc.body.append(control);
+    if (variant === "disabled") control.setAttribute("aria-disabled", "true");
+    if (variant === "subject") subject.removeAttribute("hidden");
+    if (variant === "editor") editor.removeAttribute("contenteditable");
+    if (variant === "new-control") root.append(addCompose(r.doc).control);
+    r.compose.showMenu();
+    r.tick();
+    assert.equal(item.clickCount, 0, variant);
+    assert.equal(r.controller.isBusy(), false, variant);
+  }
+});
+
+test("reply subject accepts focus on a native menu item while the menu loads", () => {
+  const r = runtime({ delayedMenu: true });
+  r.controller.scan();
+  r.compose.showMenu();
+  r.compose.item.focus();
+  r.tick();
+  assert.equal(r.compose.item.clickCount, 1);
+  assert.equal(r.doc.activeElement, r.compose.editor);
+});
+
 test("reply subject cancels pending menu actions when disabled or when user input arrives", () => {
   for (const type of ["disable", "beforeinput", "compositionstart", "keydown", "pointerdown"]) {
     const r = runtime({ delayedMenu: true });

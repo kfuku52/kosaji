@@ -295,13 +295,15 @@
       report();
     }
 
-    function restoreBodyFocus(operation, compose) {
-      if (!operation.restoreFocus) {
-        return;
-      }
+    function ownsFocus(operation, compose, menu) {
       const active = read(doc, "activeElement");
-      if (active && active !== doc.body && active !== doc.documentElement &&
-          active !== operation.control && !contains(operation.dismissedMenu, active) && !contains(compose.root, active)) {
+      return !active || active === doc.body || active === doc.documentElement ||
+        contains(operation.control, active) || contains(menu, active) ||
+        contains(compose.editor, active) || active === compose.subject;
+    }
+
+    function restoreBodyFocus(operation, compose) {
+      if (!ownsFocus(operation, compose, operation.dismissedMenu)) {
         return;
       }
       try {
@@ -326,11 +328,17 @@
         return;
       }
       if (operation.phase === "menu") {
-        if (!visible(operation.editor) || !visible(operation.control) || !isReplyControl(operation.control)) {
-          finish({ dismiss: true });
+        const compose = visible(operation.editor) && findCompose(operation.editor);
+        if (!compose || compose.root !== operation.root || compose.control !== operation.control ||
+            compose.subject || !isReplyControl(operation.control)) {
+          finish({ dismiss: contains(operation.root, operation.control) });
           return;
         }
         const menu = ownedMenu(operation);
+        if (!ownsFocus(operation, compose, menu)) {
+          finish({ dismiss: true });
+          return;
+        }
         const items = queryAll(menu, ITEM_SELECTOR).filter(item => visible(item) &&
           attr(item, "aria-disabled") !== "true" && EDIT_SUBJECT_LABEL.test(label(attr(item, "aria-label") || read(item, "textContent"))));
         if (menu && items.length === 1) {
@@ -410,7 +418,6 @@
             menuIds: menuIds(compose.control),
             deadline: now() + STEP_TIMEOUT_MS,
             beforeEditors: new Set(queryAll(doc, EDITOR_SELECTOR, MAX_COMPOSERS)),
-            restoreFocus: !active || active === doc.body || active === doc.documentElement || contains(compose.editor, active),
             selection: null
           };
           try {
