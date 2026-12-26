@@ -129,8 +129,9 @@ function connectBridge() {
     nativePort = port;
     let resolve;
     const promise = new Promise(done => { resolve = done; });
-    const timer = setTimeout(() => disconnectBridge(port, true), 5000);
-    bridgeHandshake = { promise, resolve, timer };
+    const timeout = 5000;
+    const timer = setTimeout(() => disconnectBridge(port, true), timeout);
+    bridgeHandshake = { promise, resolve, timer, deadlineAt: Date.now() + timeout };
     port.onMessage.addListener((message) => nativePort === port ? handleBridgeMessage(message) : undefined);
     port.onDisconnect.addListener(() => {
       // Chrome reports an unchecked error unless lastError is read in this callback.
@@ -167,6 +168,10 @@ function disconnectBridge(port, closePort) {
 }
 
 async function handleBridgeMessage(message) {
+  if (bridgeHandshake && Date.now() >= bridgeHandshake.deadlineAt) {
+    disconnectBridge(nativePort, true);
+    return;
+  }
   if (message?.type === "kosaji.bridgeReady") {
     finishHandshake();
     bridgeInfo = undefined;
