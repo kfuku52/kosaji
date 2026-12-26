@@ -293,6 +293,7 @@ function runContentScript(document, options = {}) {
     },
     KosajiInboxGuard: {
       STORAGE_KEY: "kosajiInboxGuardOptions",
+      getRowSignature: options.getRowSignature,
       migrateStoredOptions(value) {
         return typeof options.migrateStoredOptions === "function"
           ? options.migrateStoredOptions(value)
@@ -983,6 +984,46 @@ test("content observer watches Gmail row identity attributes", () => {
   assert.equal(runtime.rowChanges.length, 1);
   assert.equal(runtime.rowChanges[0].nodes.length, 1);
   assert.equal(runtime.rowChanges[0].nodes[0], identityNode);
+});
+
+const heldAttribute = "data-kosaji-inbox-guard-held-new-row";
+const barSelector = '[data-kosaji-inbox-guard-new-row-bar="true"]';
+const countSelector = '[data-kosaji-inbox-guard-new-row-count="true"]';
+const loadSelector = '[data-kosaji-inbox-guard-load-new-rows="true"]';
+
+function createInboxWithHold() {
+  const document = createDocument();
+  const list = document.body.appendChild(new FakeElement("tbody"));
+  list.appendChild(createMessageRow("existing"));
+  const runtime = runContentScript(document, {
+    withChrome: true,
+    getRowSignature: row => row.getAttribute("data-legacy-thread-id")
+  });
+  runtime.storageGets[0].callback({
+    kosajiInboxGuardOptions: { enabled: true, holdNewRowsUntilLoaded: true }
+  });
+  const observe = mutation => runtime.observers[0].callback([mutation]);
+  const insert = id => {
+    const row = list.prependChild(createMessageRow(id));
+    observe({ addedNodes: [row] });
+    return row;
+  };
+  return { document, list, runtime, insert, observe };
+}
+
+test("removing held rows while Gmail replenishes the bottom keeps the Load count accurate", () => {
+  const { document, list, insert, observe } = createInboxWithHold();
+  const rows = [insert("first"), insert("second")];
+  assert.equal(document.querySelector(countSelector).textContent, "2 new messages hidden");
+  const replace = row => observe({
+    removedNodes: [list.removeChild(row)],
+    addedNodes: [list.appendChild(createMessageRow("bottom-" + row.getAttribute("data-legacy-thread-id")))]
+  });
+  replace(rows[0]);
+  assert.equal(rows[0].getAttribute(heldAttribute), null);
+  assert.equal(document.querySelector(countSelector).textContent, "1 new message hidden");
+  replace(rows[1]);
+  assert.equal(document.querySelector(barSelector), null);
 });
 
 test("content holds newly inserted top inbox rows until load is clicked", () => {

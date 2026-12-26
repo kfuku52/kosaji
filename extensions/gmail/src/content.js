@@ -783,12 +783,12 @@
       return;
     }
 
-    if (!addedRows.length) {
-      updateNewRowHoldBar();
-      return;
-    }
-
     holdInsertedTopRows(topInsertedRows);
+    // A removal can share a batch with a bottom-row replacement. Update
+    // the count even when none of the additions should be held.
+    if (!updateNewRowHoldBar()) {
+      releaseHeldNewRows();
+    }
   }
 
   function holdInsertedTopRows(candidates) {
@@ -807,25 +807,11 @@
       return;
     }
 
-    const newlyHeld = [];
-
     for (const row of candidates) {
       if (markNewRowHeld(row)) {
-        newlyHeld.push(row);
+        heldNewRows.push(row);
       }
     }
-
-    if (!newlyHeld.length) {
-      return;
-    }
-
-    heldNewRows = heldNewRows.concat(newlyHeld);
-
-    if (!updateNewRowHoldBar()) {
-      releaseHeldNewRows();
-      return;
-    }
-
   }
 
   function collectInsertedTopRowCandidates(addedRows) {
@@ -1272,9 +1258,10 @@
 
       if (countNode) {
         const count = heldNewRows.length;
-        countNode.textContent = count === 1
+        const label = count === 1
           ? t("inbox_one_new_message_hidden", "1 new message hidden")
           : t("inbox_new_messages_hidden", `${count} new messages hidden`, [String(count)]);
+        if (countNode.textContent !== label) countNode.textContent = label;
       }
 
       return true;
