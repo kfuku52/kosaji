@@ -22,6 +22,8 @@ For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (includi
 
 While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Use **Refresh** to check for schedule edits sooner.
 
+If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the last successful schedule until it expires. A failed check for simultaneous meetings blocks automatic opening. Choose **Refresh** to try again or check Google Calendar directly.
+
 Set **Minimum free block** to any whole number of minutes from 15 to 120. For example, choose 25 to count gaps long enough for a 25-minute work session.
 
 If a meeting title or link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining or skipping it. When you select **Skip all** in the chooser and the list has changed, Kosaji reloads the choices and waits for you to review them before skipping anything.

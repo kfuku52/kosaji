@@ -139,6 +139,23 @@ test("listEvents rejects a repeated page token instead of looping", async () => 
   );
 });
 
+test("pagination can finish at the page limit but must not follow an endless sequence of new tokens", async () => {
+  for (const finish of [true, false]) {
+    let pages = 0;
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(Array(21).fill("token")),
+      fetchFn: async () => {
+        pages++;
+        if (finish && pages === 20) return Response.json({ items: [{ id: "last" }] });
+        return Response.json({ nextPageToken: String(pages) });
+      }
+    });
+    if (finish) assert.deepEqual(await client.listEvents(), [{ id: "last" }]);
+    else await assert.rejects(client.listEvents(), { code: "CALENDAR_PAGINATION_FAILED" });
+    assert.equal(pages, 20);
+  }
+});
+
 test("listEvents never returns a partial schedule after a malformed later page", async () => {
   for (const page of [
     null, "not an event page", [], { error: { code: 403 } },

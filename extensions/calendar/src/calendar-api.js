@@ -14,6 +14,9 @@
   "use strict";
 
   const API_ROOT = "https://www.googleapis.com/calendar/v3";
+  // A sync covers at most today plus 36 hours. Even a stream of unique
+  // cursors must release the queue for pause, disconnect and later refreshes.
+  const MAX_EVENT_PAGES = 20;
   const EVENT_FIELDS = [
     "id",
     "status",
@@ -290,6 +293,9 @@
         }
         if (nextPageToken) {
           seenPageTokens.add(nextPageToken);
+          if (seenPageTokens.size >= MAX_EVENT_PAGES) {
+            throw codedError("CALENDAR_PAGINATION_FAILED", "Google Calendar exceeded the event page limit.");
+          }
         }
         pageToken = nextPageToken;
       } while (pageToken);
