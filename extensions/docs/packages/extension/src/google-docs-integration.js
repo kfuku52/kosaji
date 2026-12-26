@@ -24,6 +24,7 @@ import {
   sameRangeContainer,
   textStyleAt,
   validateDocumentDataString,
+  verifiedDocumentTabs,
   withinDeadline,
 } from "./lib/core.js";
 import { DocumentSession } from "./document-session.js";
@@ -734,6 +735,7 @@ class DocumentSnapshot {
   #byId;
 
   constructor(document) {
+    verifiedDocumentTabs(document);
     this.document = document;
   }
 

@@ -1035,6 +1035,20 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
         snapshot.tabs[0].documentTab.namedRanges[name].namedRanges[0].ranges;
     }
   });
+  await t.test("replacement preview and writing reject a tab without an identity", async () => {
+    const tab = documentOverride.tabs[0];
+    const properties = tab.tabProperties;
+    const before = postCount;
+    try {
+      delete tab.tabProperties;
+      for (const method of ["extension.preview", "extension.insertCitation"]) {
+        const id = "missing-tab-" + method;
+        await bridgeListener({ id, method, params: { documentId, items: [localItem], replaceFieldId: "Reuse1" }, deadlineAt: Date.now() + 150_000 });
+        assert.equal(bridgeMessages.find(m => m.id === id).error?.code, "INVALID_DOCUMENT_TAB_ID");
+      }
+      assert.equal(postCount, before);
+    } finally { tab.tabProperties = properties; }
+  });
   await t.test("overlapping active fields prevent both replacement preview and writing", async () => {
     const name = "Z_FOther1000BIBL fixture";
     const startIndex = body.indexOf("old");

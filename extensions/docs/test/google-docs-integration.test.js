@@ -1282,6 +1282,33 @@ test("requires Zotero's leading document identity before any document access", a
   assert.equal(harness.focusCalls.length, 0);
 });
 
+test("field writes never substitute the first tab for a damaged child and can retry a corrected snapshot", async () => {
+  for (const [command, args] of [
+    ["Field.setText", ["Ab3xY9", "<b>New</b>", true]], ["Field.delete", ["Ab3xY9"]],
+    ["Field.removeCode", ["Ab3xY9"]], ["Field.setCode", ["Ab3xY9", "BIBL {}"]],
+  ]) {
+    const child = activeFieldDocument().tabs[0];
+    const document = { revisionId: "test", tabs: [{ tabProperties: { tabId: "first" }, childTabs: [child] }] };
+    const writes = [];
+    const { adapter } = integration({
+      getDocument: async () => structuredClone(document),
+      request: async (_url, _token, init) => { writes.push(JSON.parse(init.body)); return {}; },
+    });
+    for (const tabId of [undefined, "first"]) {
+      child.tabProperties = { tabId };
+      await assert.rejects(adapter.execute(command, [documentId, ...args]), { code: "INVALID_DOCUMENT_TAB_ID" });
+    }
+    assert.equal(writes.length, 0);
+    child.tabProperties.tabId = "second";
+    await adapter.execute(command, [documentId, ...args]);
+    assert.equal(writes.length, 1);
+    for (const entry of writes[0].requests) {
+      const { range, location } = Object.values(entry)[0];
+      if (range || location) assert.equal((range ?? location).tabId, "second");
+    }
+  }
+});
+
 test("routes the field identity that follows the document identity", async () => {
   const requests = [];
   const { adapter } = integration({

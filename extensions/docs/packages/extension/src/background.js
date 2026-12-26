@@ -30,6 +30,7 @@ import {
   remainingTime,
   requireDocsRevisionId,
   validateDeadline,
+  verifiedDocumentTabs,
   withinDeadline,
   compatibleBridgePeer,
 } from "./lib/core.js";
@@ -416,6 +417,7 @@ function preserveInsertionPreferences(document, target, field, batch) {
 }
 
 function replacementTarget(document, fieldId) {
+  verifiedDocumentTabs(document);
   const fields = listActiveFields(document);
   const current = fields.find(field => field.fieldId === fieldId);
   if (!current || current.kind !== "citation") {

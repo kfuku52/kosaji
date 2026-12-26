@@ -66,28 +66,39 @@ export function findTextRanges(document, needle, requestedTabId) {
   if (requestedTabId !== undefined) documentTabId(requestedTabId);
   /** @type {DocsRange[]} */
   const matches = [];
-  if (Array.isArray(document.tabs)) {
-    walkTabs(document.tabs, requestedTabId, needle, matches, new Set());
+  if (document.tabs !== undefined) {
+    for (const { tabId, content } of verifiedDocumentTabs(document)) {
+      if (requestedTabId === undefined || tabId === requestedTabId) {
+        walkDocumentSegments(content, tabId, needle, matches);
+      }
+    }
   } else {
-    invariant(document.tabs === undefined && requestedTabId === undefined,
+    invariant(requestedTabId === undefined,
       "INVALID_DOCUMENT_TAB_ID", "The document does not identify the requested tab.");
     walkDocumentSegments(document, undefined, needle, matches);
   }
   return matches;
 }
 
-/** @param {DocumentTab[]} tabs @param {string | undefined} requestedTabId @param {string} needle @param {DocsRange[]} matches @param {Set<string>} seen */
-function walkTabs(tabs, requestedTabId, needle, matches, seen) {
-  for (const tab of tabs) {
-    // An omitted ID in a write targets the first tab, even for a child match.
-    const tabId = documentTabId(tab?.tabProperties?.tabId);
-    invariant(!seen.has(tabId), "INVALID_DOCUMENT_TAB_ID", "Document tab identities are ambiguous.");
-    seen.add(tabId);
-    if (requestedTabId === undefined || tabId === requestedTabId) {
-      walkDocumentSegments(tab.documentTab ?? {}, tabId, needle, matches);
+/** @param {DocsDocument} document */
+export function verifiedDocumentTabs(document) {
+  const seen = new Set();
+  /** @type {Array<{tabId: string, content: DocumentBody}>} */
+  const result = [];
+  /** @param {DocumentTab[]} tabs */
+  function visit(tabs) {
+    invariant(Array.isArray(tabs), "INVALID_DOCUMENT_TAB_ID", "Document tabs are invalid.");
+    for (const tab of tabs) {
+      // An omitted ID in a write targets the first tab, even for a child match.
+      const tabId = documentTabId(tab?.tabProperties?.tabId);
+      invariant(!seen.has(tabId), "INVALID_DOCUMENT_TAB_ID", "Document tab identities are ambiguous.");
+      seen.add(tabId);
+      result.push({ tabId, content: tab.documentTab ?? {} });
+      if (tab.childTabs !== undefined) visit(tab.childTabs);
     }
-    walkTabs(tab.childTabs ?? [], requestedTabId, needle, matches, seen);
   }
+  if (document.tabs !== undefined) visit(document.tabs);
+  return result;
 }
 
 /** @param {DocumentBody} documentTab @param {string | undefined} tabId @param {string} needle @param {DocsRange[]} matches */
