@@ -94,8 +94,7 @@ function automaticLaunchStopped(record) {
   for (const stop of pendingLaunchStops) {
     if (stop.type !== "kosaji.skipOnce") return true;
     if (stop.eventId === record.eventId && Number(stop.startMs) === record.startMs
-      && (stop.expectedTitle === undefined || stop.expectedTitle === record.title)
-      && (stop.expectedMeetingUrl === undefined || stop.expectedMeetingUrl === record.meetingUrl)) return true;
+      && matchesDisplayedMeeting(record, stop)) return true;
   }
   return false;
 }
@@ -997,7 +996,7 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.openNow") {
-    await openNow(request.eventId, request.startMs, request.expectedMeetingUrl);
+    await openNow(request);
     return getDashboard();
   }
   if (type === "kosaji.skipOnce") {
@@ -1030,7 +1029,7 @@ async function routeMessage(request) {
     return { pendingChoice: findChoice(state, request.choiceId) };
   }
   if (type === "kosaji.openChoice") {
-    await openChoice(request.key, request.choiceId, request.expectedMeetingUrl);
+    await openChoice(request);
     return {};
   }
   if (type === "kosaji.skipPendingChoice") {
@@ -1077,7 +1076,8 @@ function requireConnection(state) {
   }
 }
 
-async function openNow(eventId, startMs, expectedMeetingUrl) {
+async function openNow(request) {
+  const { eventId, startMs } = request;
   const state = await loadState();
   requireConnection(state);
   const settings = await loadSettings();
@@ -1091,11 +1091,17 @@ async function openNow(eventId, startMs, expectedMeetingUrl) {
   if (!record) {
     throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
   }
-  const freshRecord = await recheckManualRecord(state, record, settings, false, expectedMeetingUrl);
+  const freshRecord = await recheckManualRecord(state, record, settings, false, request);
   await openSelectedMeeting(state, freshRecord, "manual");
 }
 
-async function skipOnce({ eventId, startMs, expectedTitle, expectedMeetingUrl }) {
+function matchesDisplayedMeeting(event, { expectedTitle, expectedMeetingUrl }) {
+  return (expectedTitle === undefined || expectedTitle === event.title)
+    && (expectedMeetingUrl === undefined || expectedMeetingUrl === event.meetingUrl);
+}
+
+async function skipOnce(request) {
+  const { eventId, startMs } = request;
   const state = await loadState();
   requireConnection(state);
   const event = state.events.find(
@@ -1104,8 +1110,7 @@ async function skipOnce({ eventId, startMs, expectedTitle, expectedMeetingUrl })
   if (!event) {
     throw CalendarApi.codedError("EVENT_NOT_FOUND", "The event was not found.");
   }
-  if ((expectedTitle !== undefined && expectedTitle !== event.title)
-    || (expectedMeetingUrl !== undefined && expectedMeetingUrl !== event.meetingUrl)) {
+  if (!matchesDisplayedMeeting(event, request)) {
     throw meetingChangedError();
   }
   const key = Core.meetingKey(event);
@@ -1263,7 +1268,8 @@ async function openChoicePage(choiceId) {
   }
 }
 
-async function openChoice(key, choiceId, expectedMeetingUrl) {
+async function openChoice(request) {
+  const { key, choiceId } = request;
   const state = await loadState();
   requireConnection(state);
   const settings = await loadSettings();
@@ -1276,7 +1282,7 @@ async function openChoice(key, choiceId, expectedMeetingUrl) {
   if (!record) {
     throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
   }
-  const freshRecord = await recheckManualRecord(state, record, settings, true, expectedMeetingUrl);
+  const freshRecord = await recheckManualRecord(state, record, settings, true, request);
   await openSelectedMeeting(state, freshRecord, "manual_choice");
 }
 
@@ -1331,11 +1337,11 @@ function meetingChangedError() {
   ));
 }
 
-async function recheckManualRecord(state, record, settings, requireAutoOpenEligibility, expectedMeetingUrl) {
+async function recheckManualRecord(state, record, settings, requireAutoOpenEligibility, request) {
   checkLaunchConnection();
-  // A sync may have replaced the cached URL since the user saw the meeting.
+  // A sync may have replaced the cached title or URL since the user saw the meeting.
   // Only the rechecked Calendar record can supply the URL to open.
-  if (expectedMeetingUrl !== undefined && expectedMeetingUrl !== record.meetingUrl) {
+  if (!matchesDisplayedMeeting(record, request)) {
     throw meetingChangedError();
   }
   let currentEvent;
@@ -1358,6 +1364,7 @@ async function recheckManualRecord(state, record, settings, requireAutoOpenEligi
   const now = new Date();
   if (
     !Core.sameManualMeetingState(record, currentEvent, now)
+    || !matchesDisplayedMeeting(currentEvent, request)
     || (requireAutoOpenEligibility && !currentEvent.autoOpenEligible)
   ) {
     throw meetingChangedError();

@@ -78,6 +78,7 @@
     runAction("kosaji.openNow", {
       eventId: event.id,
       startMs: event.startMs,
+      expectedTitle: event.title,
       expectedMeetingUrl: event.meetingUrl
     });
   }

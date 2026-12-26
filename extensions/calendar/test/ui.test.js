@@ -87,6 +87,7 @@ test("Join and chooser actions identify their displayed meetings without putting
   value.deck.nextEvent = event;
   const popup = await pageHarness("popup", () => value);
   await popup.nodes.get("join-next").trigger("click");
+  assert.equal(popup.requests.at(-1).expectedTitle, event.title);
   assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
   const list = popup.nodes.get("upcoming-list");
   const join = list.children[0].children.at(-1);
@@ -94,6 +95,7 @@ test("Join and chooser actions identify their displayed meetings without putting
   await list.trigger("click", { closest: () => join });
   assert.equal(popup.requests.length, 3);
   assert.equal(popup.requests.at(-1).type, "kosaji.openNow");
+  assert.equal(popup.requests.at(-1).expectedTitle, event.title);
   assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
   await popup.nodes.get("skip-next").trigger("click");
   assert.equal(popup.requests.at(-1).type, "kosaji.skipOnce");
@@ -106,6 +108,7 @@ test("Join and chooser actions identify their displayed meetings without putting
   const button = choices.children[1].children.at(-1);
   assert.deepEqual(button.dataset, { choiceKey: "b" });
   await choices.trigger("click", { closest: () => button });
+  assert.equal(chooser.requests.at(-1).expectedTitle, event.title);
   assert.equal(chooser.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
   assert.equal(chooser.requests.at(-1).key, "b");
   const skip = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));

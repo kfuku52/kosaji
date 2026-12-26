@@ -149,7 +149,9 @@
     setBusy(true);
     const version = accessVersion;
     try {
-      await send("kosaji.openChoice", { key: record.key, expectedMeetingUrl: record.meetingUrl });
+      await send("kosaji.openChoice", {
+        key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl
+      });
       window.close();
     } catch (caught) {
       setBusy(false);

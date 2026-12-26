@@ -688,6 +688,30 @@ test("a refreshed calendar cannot redirect a Join click from an older popup", as
   assert.equal(harness.tabs[0].url, changed.description);
 });
 
+test("manual joins require review when a meeting is renamed but keeps the same time and Zoom room", async () => {
+  for (const choose of [false, true]) {
+    const first = futureEvent({ summary: "Original" });
+    const sibling = { ...first, id: "event-2", summary: "Sibling" };
+    const harness = await createHarness({ listedEvents: [first, sibling], eventById: { [first.id]: first } });
+    const record = Object.values((await harness.getState()).scheduled).find(item => item.eventId === first.id);
+    if (choose) await harness.fireAlarm(record.alarmName);
+    const action = choose
+      ? { type: "kosaji.openChoice", choiceId: String(record.startMs), key: record.key }
+      : { type: "kosaji.openNow", eventId: first.id, startMs: record.startMs };
+    const displayed = { ...action, expectedTitle: first.summary, expectedMeetingUrl: record.meetingUrl };
+    harness.setCalendarEvents([{ ...first, summary: "Replacement" }, sibling]);
+    assert.equal((await harness.send(displayed)).code, "MEETING_CHANGED");
+    const checks = harness.getEventCalls.length;
+    await harness.fireAlarm("kosaji.calendar.sync");
+    assert.equal((await harness.send(displayed)).code, "MEETING_CHANGED");
+    assert.equal(harness.getEventCalls.length, checks);
+    assert.equal(harness.tabs.length, 0);
+    assert.deepEqual((await harness.getState()).skippedKeys, []);
+    assert.equal((await harness.send({ ...displayed, expectedTitle: "Replacement" })).ok, true);
+    assert.equal(harness.tabs.length, 1);
+  }
+});
+
 test("Skip once leaves a renamed or relinked meeting scheduled until reviewed", async () => {
   const event = futureEvent();
   const harness = await createHarness({ listedEvents: [event] });
