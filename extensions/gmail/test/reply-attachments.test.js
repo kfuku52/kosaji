@@ -226,6 +226,19 @@ async function temporary(run) {
   try { return await run(directory); } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 }
 function executable(directory, source) { const filename = path.join(directory, "cli"); fs.writeFileSync(filename, `#!${process.execPath}\n${source}`, { mode: 0o700 }); return filename; }
+test("gws checks UTF-8 before trusting JSON filenames and counts the raw bytes across chunks", async () => temporary(async directory => {
+  const value = { filename: "募集要項.pdf" }, data = Buffer.from(JSON.stringify(value));
+  const cut = data.indexOf(Buffer.from("募")) + 1;
+  const split = executable(directory, `process.stdout.write(Buffer.from([${[...data.subarray(0, cut)]}]));
+    setTimeout(() => process.stdout.write(Buffer.from([${[...data.subarray(cut)]}])), 10);`);
+  assert.deepEqual(await gmail.runGws(split, [], undefined, { maxBytes: data.length }), value);
+  await assert.rejects(gmail.runGws(split, [], undefined, { maxBytes: data.length - 1 }), /attachment_too_large/);
+  const truncated = executable(directory, `process.stdout.write(Buffer.from([${[...data]}, 0xe3]));`);
+  await assert.rejects(gmail.runGws(truncated, []), /^Error: invalid_output$/);
+  data[cut] = 0xff;
+  const corrupt = executable(directory, `process.stdout.write(Buffer.from([${[...data]}]));`);
+  await assert.rejects(gmail.runGws(corrupt, []), /^Error: invalid_output$/);
+}));
 test("gws subprocess errors and cancellation expose no credentials or diagnostics and terminate owned children", async () => temporary(async directory => {
   const good = executable(directory, "process.stdout.write(JSON.stringify({emailAddress:'owner@example.test'}))"); assert.equal((await gmail.runGws(good, [], undefined, { cwd: directory })).emailAddress, "owner@example.test");
   for (const [code, error] of [[401, "gmail_auth_required"], [403, "gmail_access_denied"], [404, "attachment_missing"], [500, "gmail_unavailable"]]) {

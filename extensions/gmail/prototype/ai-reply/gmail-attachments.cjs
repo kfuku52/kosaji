@@ -29,9 +29,13 @@ function runGws(binary, args, signal, options = {}) {
     } catch { reject(new Error("gmail_unavailable")); return; }
     timer = setTimeout(() => stop("timeout"), options.timeoutMs || 30000);
     signal?.addEventListener("abort", cancel, { once: true }); if (signal?.aborted) cancel();
-    child.stdout.setEncoding("utf8"); child.stdout.on("data", chunk => {
-      size += Buffer.byteLength(chunk);
-      if (size > (options.maxBytes || 2 * 1024 * 1024)) stop("attachment_too_large"); else output += chunk;
+    // Replacement characters would silently change a filename before selection.
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    child.stdout.on("data", chunk => {
+      if (failure) return;
+      size += chunk.length;
+      if (size > (options.maxBytes || 2 * 1024 * 1024)) { stop("attachment_too_large"); return; }
+      try { output += decoder.decode(chunk, { stream: true }); } catch { stop("invalid_output"); }
     });
     child.stderr.resume();
     child.on("error", () => stop("gmail_unavailable"));
@@ -39,7 +43,7 @@ function runGws(binary, args, signal, options = {}) {
       if (failure && child.pid) { try { process.kill(-child.pid, "SIGKILL"); } catch { /* Owned group ended. */ } }
       clearTimeout(timer); clearTimeout(killer); signal?.removeEventListener("abort", cancel);
       if (failure) { reject(new Error(failure)); return; }
-      let value; try { value = parseJson(output); } catch { reject(new Error(code === 0 ? "invalid_output" : "gmail_auth_required")); return; }
+      let value; try { value = parseJson(output + decoder.decode()); } catch { reject(new Error(code === 0 ? "invalid_output" : "gmail_auth_required")); return; }
       if (code !== 0 || value?.error) {
         const status = Number(value?.error?.code);
         reject(new Error(status === 403 ? "gmail_access_denied" : status === 404 ? "attachment_missing" : status >= 429 ? "gmail_unavailable" : status === 401 || code !== 0 ? "gmail_auth_required" : "gmail_unavailable")); return;
