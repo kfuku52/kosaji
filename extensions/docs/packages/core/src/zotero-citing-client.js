@@ -109,12 +109,14 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       }
       if (deadline.expired()) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
       if (parsed.command === "Document.complete") {
+        if (adapterFailure && adapterFailureCommand !== "Document.complete") {
+          // Name the first failing Zotero command; command names carry no document content.
+          const failure = adapterCommandFailure(adapterFailure, adapterFailureCommand);
+          if (result?.error) markLocalCleanupIncomplete(failure);
+          throw failure;
+        }
         if (result?.error) {
           throw new KosajiError(result.error, result.message ?? "Kosaji document adapter failed.");
-        }
-        if (adapterFailure) {
-          // Name the first failing Zotero command; command names carry no document content.
-          throw adapterCommandFailure(adapterFailure, adapterFailureCommand);
         }
         // Native preferences cancellation has no explicit wire outcome. Report
         // only the fact we can establish, never label an unchanged refresh Cancel.
@@ -171,8 +173,7 @@ async function drainTransaction(respond, adapter, failure, pendingCommand, docum
           // The native transaction is released even if the expired browser
           // session cannot acknowledge local resource cleanup.
         }
-        failure.details = { ...failure.details, zoteroLocalCleanupIncomplete: true };
-        failure.message += " Local document-session cleanup could not be confirmed.";
+        markLocalCleanupIncomplete(failure);
         return;
       }
       // Completion is local and requires no additional HTTP response.
@@ -196,6 +197,11 @@ async function drainTransaction(respond, adapter, failure, pendingCommand, docum
   } catch { /* Preserve the first failure; the bridge also releases its session. */ }
   finally { deadline.clear(); }
   markCleanupIncomplete(failure);
+}
+
+function markLocalCleanupIncomplete(failure) {
+  failure.details = { ...failure.details, zoteroLocalCleanupIncomplete: true };
+  failure.message += " Local document-session cleanup could not be confirmed.";
 }
 
 function markCleanupIncomplete(failure) {

@@ -133,6 +133,25 @@ test("preserves the first mutation failure when fallback alert display also fail
   );
 });
 
+test("local completion failure preserves an earlier mutation error and marks only local cleanup incomplete", async () => {
+  for (const mode of ["throw", "reply"]) {
+    const commands = [{ command: "Field.setCode", arguments: [documentId, "Ab3xY9", "{}"] },
+      { command: "Document.complete", arguments: [documentId] }];
+    let requests = 0;
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      if (command === "Field.setCode") throw Object.assign(new Error("Synthetic write failure"), { code: "WRITE_FAILED" });
+      if (mode === "throw") throw Object.assign(new Error("Synthetic cleanup error"), { code: "CLEANUP_FAILED" });
+      return { error: "CLEANUP_FAILED", message: "Synthetic cleanup error" };
+    }, { fetch: async () => { requests++; return response(commands.shift()); } }), error => {
+      assert.equal(error.code, "WRITE_FAILED");
+      assert.match(error.message, /^Field\.setCode: Synthetic write failure/);
+      assert.deepEqual(error.details, { zoteroLocalCleanupIncomplete: true });
+      return true;
+    });
+    assert.equal(requests, 2);
+  }
+});
+
 test("a failed STOP-dialog display sends No instead of trapping native recovery in another alert", async () => {
   let phase = 0, requests = 0, busy = false;
   const calls = [];
