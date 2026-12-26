@@ -785,22 +785,28 @@
     };
   }
 
-  function removeStaleQuickReplies(staleKeys, callback) {
-    if (!staleKeys.length) {
-      callback(null, staleKeys);
-      return;
-    }
-    if (!chrome.storage.sync.remove) {
-      callback(new Error("Chrome storage cleanup is unavailable."), staleKeys);
-      return;
+  function storageCall(start, callback) {
+    let timer = setTimeout(() => finish("timeout"), 5000);
+    function finish(error, value) {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      callback(error, value);
     }
     try {
-      chrome.storage.sync.remove(staleKeys, () => {
-        callback(chrome.runtime.lastError || null, staleKeys);
-      });
-    } catch (error) {
-      callback(error, staleKeys);
+      // Chrome requires reading lastError even on an expired callback.
+      start(value => finish(chrome.runtime.lastError ? "failed" : null, value));
+    } catch (_error) {
+      finish("failed");
     }
+  }
+
+  function removeStaleQuickReplies(staleKeys, callback) {
+    if (!staleKeys.length) {
+      callback(null);
+      return;
+    }
+    storageCall(done => chrome.storage.sync.remove(staleKeys, done), callback);
   }
 
   function finishSuccessfulWrite(
@@ -859,26 +865,22 @@
   // change while the read is pending, before the first write or stale cleanup.
   function withCurrentSync(failureMessage, write) {
     const beforeRead = syncRevision;
-    try {
-      chrome.storage.sync.get(null, values => {
-        if (chrome.runtime.lastError || !values || typeof values !== "object" || Array.isArray(values)) {
-          restoreAfterWriteFailure(failureMessage);
+    storageCall(done => chrome.storage.sync.get(null, done), (error, values) => {
+      if (error || !values || typeof values !== "object" || Array.isArray(values)) {
+        restoreAfterWriteFailure(failureMessage);
+        return;
+      }
+      try {
+        if (syncRevision !== beforeRead || !matchesSavedSync(values)) {
+          setWriteInProgress(false);
+          showSyncConflict();
           return;
         }
-        try {
-          if (syncRevision !== beforeRead || !matchesSavedSync(values)) {
-            setWriteInProgress(false);
-            showSyncConflict();
-            return;
-          }
-          write();
-        } catch (_error) {
-          restoreAfterWriteFailure(failureMessage);
-        }
-      });
-    } catch (_error) {
-      restoreAfterWriteFailure(failureMessage);
-    }
+        write();
+      } catch (_error) {
+        restoreAfterWriteFailure(failureMessage);
+      }
+    });
   }
 
   function writeSettings(

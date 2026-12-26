@@ -807,6 +807,36 @@ test("storage read failures leave the draft editable for retry without attemptin
   assert.equal(runtime.elements.status.textContent, "Saved.");
 });
 
+test("a stalled Sync read before Save or Reset cannot block editing or start a late write", () => {
+  for (const stage of ["save", "reset", "reset-after-permission"]) {
+    const runtime = runOptionsPage({ deferReads: true, permissionGranted: true, attachmentEnabled: true });
+    finishLoad(runtime);
+    const body = quickReplyInput(runtime, 0, "body");
+    body.value = "My draft";
+    const form = runtime.elements["options-form"];
+    form.listeners.input({ target: body });
+    if (stage === "save") form.listeners.submit({ preventDefault() {} });
+    else runtime.elements.reset.listeners.click();
+    if (stage === "reset-after-permission") finishLoad(runtime);
+    const late = runtime.pendingGets.shift();
+    const expired = latestActiveTimer(runtime, 5000);
+    assert.ok(expired);
+    expired.callback();
+    assert.equal(body.disabled, false);
+    assert.equal(body.value, "My draft");
+    assert.equal(runtime.elements.save.disabled, false);
+    assert.match(runtime.elements.status.textContent, /Could not (save|reset)/);
+    form.listeners.submit({ preventDefault() {} });
+    late.callback({ ...runtime.syncValues });
+    assert.equal(runtime.pendingSets.length, 0);
+    assert.equal(runtime.localSets.length, stage === "reset-after-permission" ? 1 : 0);
+    assert.equal(runtime.elements.save.disabled, true);
+    finishLoad(runtime);
+    assert.equal(runtime.pendingSets.length, 1);
+    assert.equal(runtime.elements.status.textContent, "Saved.");
+  }
+});
+
 test("options reset locks fields during its write and renders defaults on success", () => {
   const runtime = runOptionsPage({ deferSetCallbacks: true });
   const api = runtime.context.KosajiGithubSettings;
@@ -1162,6 +1192,38 @@ test("deleting the final reply persists an empty index and hides the configured 
   assert.equal(runtime.elements["quick-replies-count"].textContent, "0 / 10");
   assert.equal(runtime.elements["quick-replies-list"].children[0].className, "quick-replies-empty");
   assert.deepEqual(Array.from(runtime.pendingRemoves[0]), [api.quickReplyStorageKey("only")]);
+});
+
+test("a missing cleanup callback preserves saved replies and a retry ignores the late result", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  const key = api.quickReplyStorageKey("legacy");
+  finishLoad(runtime, api.DEFAULT_SETTINGS, api.quickReplyStorageEntries([
+    { id: "legacy", label: "Old", body: "Old body" }
+  ]));
+  let late;
+  const sync = runtime.context.chrome.storage.sync;
+  const remove = sync.remove;
+  sync.remove = (_keys, callback) => { late = callback; };
+  const body = quickReplyInput(runtime, 0, "body");
+  const form = runtime.elements["options-form"];
+  body.value = "First edit";
+  form.listeners.input({ target: body });
+  form.listeners.submit({ preventDefault() {} });
+  assert.equal(runtime.syncValues[key], null);
+  latestActiveTimer(runtime, 5000).callback();
+  assert.match(runtime.elements.status.textContent, /Saved, but/);
+  assert.equal(runtime.elements.save.disabled, false);
+  sync.remove = remove;
+  body.value = "New edit";
+  form.listeners.input({ target: body });
+  form.listeners.submit({ preventDefault() {} });
+  late();
+  assert.equal(runtime.syncValues[key], undefined);
+  assert.equal(runtime.elements.status.textContent, "Saved.");
+  assert.equal(api.readQuickReplySnapshot(runtime.syncValues).replies[0].body, "New edit");
+  form.listeners.submit({ preventDefault() {} });
+  assert.equal(runtime.elements.status.textContent, "Saved.");
 });
 
 test("a stale-entry removal failure keeps the saved value and reports pending cleanup", () => {
