@@ -447,7 +447,8 @@ export class GoogleDocsIntegration {
     if (tabStops.length > 0) {
       throw codedError("UNSUPPORTED_BIBLIOGRAPHY_STYLE", "Google Docs API cannot set custom bibliography tab stops.");
     }
-    this.bibliographyStyle = {
+    const session = this.session.current;
+    const style = {
       firstLineIndent: values[0],
       indent: values[1],
       lineSpacing: values[2],
@@ -461,8 +462,10 @@ export class GoogleDocsIntegration {
     const { document, fields } = await this.readDocumentSnapshot(documentId, token);
     const requests = fields
       .filter(field => field.kind === "bibliography")
-      .flatMap(field => bibliographyParagraphStyleRequests(field.range, this.bibliographyStyle));
+      .flatMap(field => bibliographyParagraphStyleRequests(field.range, style));
     if (requests.length > 0) await this.batchUpdate(documentId, token, requests, document.revisionId);
+    // A later setText may reuse only a style accepted in this operation.
+    if (this.session.current === session) this.bibliographyStyle = style;
     return null;
   }
 

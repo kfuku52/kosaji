@@ -1185,6 +1185,35 @@ test("writes bibliography text and supported paragraph formatting atomically", a
   assert.doesNotMatch(paragraph.fields, /tabStops/);
 });
 
+test("a rejected style change cannot silently reformat the next bibliography update", async () => {
+  const writes = [];
+  const { adapter } = integration({
+    getDocument: async () => activeFieldDocument("Ab3xY9", "BIBL {}"),
+    request: async (_url, _token, init) => {
+      writes.push(JSON.parse(init.body));
+      if (writes.length === 2) throw new Error("revision changed");
+    },
+  });
+  await adapter.execute("Document.setBibliographyStyle", [documentId, -720, 720, 240, 0, [], 0]);
+  await assert.rejects(adapter.execute("Document.setBibliographyStyle", [documentId, 0, 0, 480, 240, [], 0]), /revision changed/);
+  await adapter.execute("Field.setText", [documentId, "Ab3xY9", "Entry", true]);
+  const style = writes[2].requests.at(-1).updateParagraphStyle.paragraphStyle;
+  assert.deepEqual(style, writes[0].requests[0].updateParagraphStyle.paragraphStyle);
+  assert.notDeepEqual(style, writes[1].requests[0].updateParagraphStyle.paragraphStyle);
+});
+
+test("a late bibliography acknowledgement cannot prime a reopened session", async () => {
+  const { adapter } = integration({
+    getDocument: async () => activeFieldDocument("Ab3xY9", "BIBL {}"),
+    request: async () => {
+      adapter.end();
+      adapter.begin({ documentId, chromeTabId: 7 }, Date.now() + 150_000);
+    },
+  });
+  await adapter.execute("Document.setBibliographyStyle", [documentId, -720, 720, 240, 0, [], 0]);
+  assert.equal(adapter.bibliographyStyle, undefined);
+});
+
 test("bibliography styling is applied even after text or in a style-only workflow", async () => {
   const writes = [];
   const { adapter } = integration({
