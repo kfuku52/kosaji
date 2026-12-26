@@ -537,6 +537,40 @@ test("disconnect keeps a cleanup retry for unconfirmed Chrome listings and remov
   }
 });
 
+test("missing notification replies cannot strand a saved choice or block a disconnect retry", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = futureEvent(), second = { ...first, id: "second" };
+  const h = await createHarness({ listedEvents: [first, second], eventById: { [first.id]: first } });
+  const [name] = Object.keys((await h.getState()).scheduled);
+  const api = h.chrome.notifications;
+  for (const method of ["create", "getAll", "clear"]) {
+    const original = api[method], started = deferred();
+    api[method] = (...args) => {
+      started.resolve();
+      if (method === "create") return original(args[0], args[1], () => {});
+      return new Promise(() => {});
+    };
+    const prompt = method === "create";
+    const pending = prompt ? h.fireAlarm(name) : h.send({ type: "kosaji.disconnect" });
+    await started.promise;
+    const settings = h.send({ type: "kosaji.getSettings" });
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([settings, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.ok, true, method);
+    if (prompt) {
+      assert.equal(result.state.pendingChoice.records.length, 2);
+      assert.equal(h.notifications.size, 1);
+    } else {
+      assert.equal((await pending).code, "DISCONNECT_CLEANUP_PENDING");
+      assert.equal(result.state.disconnectPending, true);
+    }
+    api[method] = original;
+  }
+  assert.equal((await h.send({ type: "kosaji.disconnect" })).ok, true);
+  assert.equal(h.notifications.size, 0);
+  assert.equal(h.tabs.length, 0);
+});
+
 test("initial disconnect storage failure never reports that background access was stopped", async () => {
   const harness = await createHarness({ listedEvents: [futureEvent()] });
   harness.failNextStateSave();

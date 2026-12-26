@@ -1176,7 +1176,9 @@ async function notifyPendingChoice(choice) {
 }
 
 function notify(id, title, body, buttons, requireInteraction = false) {
-  return new Promise((resolve) => {
+  // The choice is already saved. Losing the notification acknowledgement
+  // must not make the worker repeat the prompt or discard the choice.
+  return waitForChrome(new Promise((resolve) => {
     chrome.notifications.create(id, {
       type: "basic",
       iconUrl: chrome.runtime.getURL("assets/icon-128.png"),
@@ -1188,7 +1190,7 @@ function notify(id, title, body, buttons, requireInteraction = false) {
       void chrome.runtime.lastError;
       resolve(notificationId);
     });
-  });
+  })).catch(() => undefined);
 }
 
 function message(key, fallback, substitutions) {
@@ -1461,7 +1463,7 @@ async function finishCleanup(tasks) {
 }
 
 async function clearMeetingNotifications() {
-  const notifications = await chrome.notifications.getAll();
+  const notifications = await waitForChrome(chrome.notifications.getAll());
   if (!notifications || typeof notifications !== "object" || Array.isArray(notifications)) {
     throw new Error("Could not confirm the Calendar notification list.");
   }
@@ -1718,14 +1720,15 @@ async function skipPendingChoice(choiceId, expectedKeys, expectedRecords) {
 }
 
 function clearNotification(id, requireSuccess = false) {
-  return new Promise((resolve, reject) => {
+  const pending = waitForChrome(new Promise((resolve, reject) => {
     chrome.notifications.clear(id, (cleared) => {
       const error = chrome.runtime.lastError;
-      if (requireSuccess && (error || typeof cleared !== "boolean")) {
+      if (error || typeof cleared !== "boolean") {
         reject(new Error("Could not clear a Calendar notification."));
         return;
       }
       resolve(cleared);
     });
-  });
+  }));
+  return requireSuccess ? pending : pending.catch(() => false);
 }
