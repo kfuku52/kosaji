@@ -114,6 +114,24 @@ test("a comment form targeting an outgoing conversation cannot outrank the curre
   assert.equal(api.findCommentComposer(page), outgoing);
 });
 
+test("explicit comment edit and review targets cannot borrow the new comment field ID", () => {
+  const api = loadApi();
+  const form = { action: "" };
+  const field = textarea({ form, id: "new_comment_field" });
+  const page = { location: { pathname: "/org/repo/issues/10" }, querySelectorAll: () => [field] };
+  for (const action of [
+    "/org/repo/issues/10/comments/123", "/org/repo/issues/11/comments/123/edit",
+    "/org/repo/pull/10/reviews", "/org/repo/issues/comments/123", "/org/repo/pulls/10/comments"
+  ]) {
+    form.action = action;
+    assert.equal(api.findCommentComposer(page), null, action);
+  }
+  for (const action of ["/org/repo/issues/10/comments", "/org/repo/pull/10/comment/", "/_graphql"]) {
+    form.action = action;
+    assert.equal(api.findCommentComposer(page), field, action);
+  }
+});
+
 test("the current React comment composer is detected and mounts outside its fieldset", () => {
   const api = loadApi();
   const reactComposer = {};

@@ -123,7 +123,9 @@
       const target = new URL(action, "https://github.com" + pathname);
       if (target.origin !== "https://github.com") return false;
       const match = /^\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)(?:\/comments?)?\/?$/i.exec(target.pathname);
-      if (!match) return true;
+      // GitHub also uses generic handlers such as /_graphql. An explicit
+      // edit or review endpoint, however, is not the main conversation form.
+      if (!match) return !/^\/[^/]+\/[^/]+\/(?:issues|pulls?)\/(?:\d+|comments?)(?:\/|$)/i.test(target.pathname);
       const page = /^\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)\/?$/i.exec(pathname);
       return Boolean(page && page[1].toLowerCase() === match[1].toLowerCase() && page[2] === match[2]);
     } catch (_error) {
