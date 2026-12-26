@@ -626,6 +626,8 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
       let finish;
       sync.get = (_key, callback) => {
         if (mode === "throw") throw new Error("storage failed");
+        if (mode === "empty") return callback(null);
+        if (mode === "array") return callback([]);
         if (mode === "error") {
           context.chrome.runtime.lastError = { message: "storage failed" };
           callback();
@@ -865,7 +867,7 @@ test("a stop before the first manual load prevents a queued click even after the
 });
 
 test("pending or failed Timeline Loader settings cannot keep automatic expansion running", () => {
-  for (const mode of ["error", "throw", "timeout"]) {
+  for (const mode of ["error", "throw", "timeout", "empty", "array"]) {
     const ui = timelineFixture({ count: 450, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 200 } });
     assert.equal(ui.loadClicks, 1);
     const lateRead = ui.interruptSettings(mode);

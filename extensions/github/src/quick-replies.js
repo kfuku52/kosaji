@@ -245,7 +245,7 @@
       chrome.storage.sync.get(null, (result) => {
         if (chrome.runtime?.lastError || read !== settingsRead) return;
         try {
-          const snapshot = settingsApi.readQuickReplySnapshot(result || {}, uiLanguage());
+          const snapshot = settingsApi.readQuickReplySnapshot(result, uiLanguage());
           if (!snapshot) return;
           const nextReplies = snapshot.replies;
           if (

@@ -391,7 +391,7 @@
       chrome.storage.sync.get(null, (result) => {
         const failed = chrome.runtime.lastError;
         if (loadId !== settingsLoadId || unavailable) return;
-        if (failed || !result || typeof result !== "object" || Array.isArray(result)) {
+        if (failed || !settingsApi.isStorageResult(result)) {
           failLoad();
           return;
         }
@@ -923,7 +923,7 @@
   function withCurrentSync(failureMessage, write) {
     const beforeRead = syncRevision;
     storageCall(done => chrome.storage.sync.get(null, done), (error, values) => {
-      if (error || !values || typeof values !== "object" || Array.isArray(values)) {
+      if (error || !settingsApi.isStorageResult(values)) {
         restoreAfterWriteFailure(failureMessage);
         return;
       }
@@ -950,7 +950,7 @@
       // Confirm the exact generation before cleanup or another queued edit.
       const beforeRead = syncRevision;
       storageCall(done => chrome.storage.sync.get(null, done), (readError, values) => {
-        if (!readError && values && typeof values === "object" && !Array.isArray(values)
+        if (!readError && settingsApi.isStorageResult(values)
           && beforeRead === syncRevision
           && matchesSync(values, settings, storageWrite.nextRefs, storageWrite.storedReplies)) {
           onSaved();

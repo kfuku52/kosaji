@@ -428,6 +428,22 @@ test("the toolbar waits for a complete list and keeps its last valid version dur
   assert.equal(toolbar(), null);
 });
 
+test("missing or malformed Sync results cannot replace an empty or customized toolbar with defaults", () => {
+  const index = "kosajiGithubQuickReplyIndex";
+  for (const values of [{ [index]: [] }, { [index]: ["one"], "kosajiGithubQuickReply:one": { label: "One", body: "First" } }]) {
+    const runtime = createRuntime(values);
+    runtime.runTimers();
+    const toolbar = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+    const original = toolbar();
+    for (const result of [undefined, null, false, 1, "bad", []]) {
+      runtime.context.chrome.storage.sync.get = (_, done) => done(result);
+      runtime.storageListeners[0]({ [index]: { newValue: values[index] } }, "sync");
+      runtime.runTimers();
+      assert.equal(toolbar() === original, true, String(result));
+    }
+  }
+});
+
 test("a stale storage read cannot restore replies after disabling the toolbar", () => {
   const runtime = createRuntime({}, "en", false);
   const reads = [];

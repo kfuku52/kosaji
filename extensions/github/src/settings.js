@@ -364,11 +364,17 @@
     return normalizeQuickReplies(replies, languageTag, false);
   }
 
+  // A successful read with no stored preferences returns an empty object.
+  function isStorageResult(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
   // Chrome Sync can deliver the index and individual bodies in either order.
   // Never turn a partially received list into a deletion or a truncated draft.
   function readQuickReplySnapshot(storageValues, languageTag = "en") {
+    if (!isStorageResult(storageValues)) return null;
     if (!hasOwn(storageValues, QUICK_REPLIES_INDEX_KEY)) {
-      if (Object.keys(storageValues || {}).some(key =>
+      if (Object.keys(storageValues).some(key =>
         key.startsWith(QUICK_REPLY_STORAGE_PREFIX) && storageValues[key] != null)) return null;
       return { references: [], replies: defaultQuickReplies(languageTag) };
     }
@@ -508,6 +514,7 @@
     defaultQuickReplies,
     hasSyncSettingChange,
     isQuickReplyStorageKey,
+    isStorageResult,
     localStorageEntries,
     normalizeQuickReplies,
     normalizeSettings,

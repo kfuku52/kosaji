@@ -136,7 +136,7 @@
     try {
       loadTimer = setTimeout(() => failLoad(), 5000);
       chrome.storage.sync.get(settingsApi.syncStorageGetKeys(), (result) => {
-        if (chrome.runtime.lastError || !result || typeof result !== "object" || Array.isArray(result)) {
+        if (chrome.runtime.lastError || !settingsApi.isStorageResult(result)) {
           failLoad();
           return;
         }

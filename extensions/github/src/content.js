@@ -884,7 +884,7 @@
           const error = chrome.runtime && chrome.runtime.lastError;
           if (deadline !== undefined) clearTimeout(deadline);
           if (read !== settingsRead || settingsState !== "loading") return;
-          if (error) return failed();
+          if (error || !settingsApi.isStorageResult(result)) return failed();
 
           const wasAutoScrollEnabled = activeSettings.autoScrollToLatestEnabled;
           const wasLoadingEnabled = activeSettings.timelineLoaderEnabled;

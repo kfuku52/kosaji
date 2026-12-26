@@ -122,6 +122,9 @@ test("editable reply snapshots distinguish absent, empty, partial and invalid sy
   const reply = { label: "Label", body: "Body" };
   const refs = { version: 2, replies: [{ id: "one", token: "current" }] };
   const read = data => api.readQuickReplySnapshot(data, "ja");
+  for (const invalid of [undefined, null, false, 1, "bad", []]) {
+    assert.equal(read(invalid) === null, true, String(invalid));
+  }
   assert.equal(read({}).replies.length, 4);
   assert.equal(read({ [index]: [] }).replies.length, 0);
   assert.equal(read({ [index]: { version: 2, replies: [] } }).replies.length, 0);
