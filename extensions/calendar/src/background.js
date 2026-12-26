@@ -195,12 +195,11 @@ function emptyState() {
 }
 
 function normalizeState(value) {
-  const base = emptyState();
-  if (!value || typeof value !== "object") {
-    return base;
+  const access = Settings.accountAccess(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ...emptyState(), ...access };
   }
   const choices = normalizeChoices(value);
-  const access = Settings.accountAccess(value);
   return {
     ...access,
     connected: !setupRequired && access.connected,
@@ -325,6 +324,7 @@ async function storageGet(area, key) {
     }));
     // Chrome returns an empty object for a missing key on first run.
     if (result && typeof result === "object" && !Array.isArray(result)
+      && (Object.hasOwn(result, key) || Object.keys(result).length === 0)
       && (!pending || storageSnapshot(result[key]) === pending.snapshot)) {
       if (pending) unconfirmedWrites.delete(key);
       return result[key];

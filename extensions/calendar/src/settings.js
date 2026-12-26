@@ -45,7 +45,7 @@
     const disconnectPending = state?.disconnectPending !== undefined && state.disconnectPending !== false;
     const authorizationDisabled = disconnectPending
       || (state?.authorizationDisabled !== undefined && state.authorizationDisabled !== false)
-      || (state?.connected !== undefined && typeof state.connected !== "boolean");
+      || (state !== undefined && typeof state?.connected !== "boolean");
     return { connected: !authorizationDisabled && state?.connected === true, authorizationDisabled, disconnectPending };
   }
 

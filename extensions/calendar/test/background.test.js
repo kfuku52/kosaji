@@ -1290,6 +1290,24 @@ test("invalid zero-zero launch settings are rejected before persistence but can 
   assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false, leadTimeMinutes: 0, maximumLateMinutes: 0 } })).ok, true);
 });
 
+test("an unreadable saved account cannot trigger silent Google access on startup or periodic sync", async () => {
+  for (const localState of [null, false, "connected", [], {}, { lastSyncAt: new Date().toISOString() }]) {
+    let tokens = 0;
+    const h = await createHarness({
+      localState, listedEvents: [futureEvent()],
+      getToken(_details, callback) { tokens++; callback("test-token"); }
+    });
+    await h.fireAlarm("kosaji.calendar.sync");
+    const displayed = await h.send({ type: "kosaji.getDashboard" });
+    assert.equal(displayed.connected, false);
+    assert.equal(displayed.deck.events.length, 0);
+    assert.equal(tokens, 0);
+    assert.equal(h.listRequestCount, 0);
+    assert.equal((await h.send({ type: "kosaji.authorize" })).connected, true);
+    assert.equal(tokens, 1);
+  }
+});
+
 test("conflicting account flags never expose the cached deck or resume sync before explicit sign-in", async () => {
   const nowMs = new Date(2026, 5, 15, 9).getTime();
   const event = futureEvent({
@@ -1424,7 +1442,7 @@ test("unreadable Chrome storage responses cannot replace Calendar state or setti
     const before = await h.send({ type: "kosaji.getSettings" });
     const count = h.listRequestCount;
     const api = h.chrome.storage[area], { get } = api;
-    for (const result of [undefined, null, [], 1, "error", "throw"]) {
+    for (const result of [undefined, null, [], 1, { unrelated: true }, "error", "throw"]) {
       api.get = (key, callback) => {
         if (result === "throw") throw new Error("private storage details");
         if (result === "error") h.chrome.runtime.lastError = { message: "private storage details" };
