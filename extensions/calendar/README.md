@@ -20,7 +20,7 @@ When **Pause today** ends at local midnight, Kosaji requests a fresh schedule fo
 
 Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
 
-For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (including their subdomains) with the standard HTTPS port. Kosaji accepts `/j/ID`, `/s/ID`, `/my/name`, `/wc/join/ID` and `/wc/ID/join` with an optional trailing slash and meeting parameters.
+For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (including their subdomains) with the standard HTTPS port. Kosaji accepts `/j/ID`, `/s/ID`, `/my/name`, `/wc/join/ID` and `/wc/ID/join` with an optional trailing slash and meeting parameters. Links with embedded credentials or `.` or `..` path segments are skipped.
 
 While the popup stays open, Today Deck follows background syncs, changes made in other windows, meeting ends and local date changes. Daily totals include finished events. Meeting Guard shows overlaps only for the remaining part of today. Use **Refresh** to check for schedule edits sooner.
 

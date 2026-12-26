@@ -1442,6 +1442,20 @@ test("turning launch off clears existing alarms even when Calendar listing fails
   assert.equal(Object.keys((await harness.getState()).scheduled).length, 0);
 });
 
+test("a repaired route to the same Zoom ID cannot pass the manual Join recheck", async () => {
+  const listed = futureEvent();
+  const changed = { ...listed, conferenceData: { entryPoints: [
+    { entryPointType: "video", uri: "https://zoom.us/profile/../j/123456789" }
+  ] } };
+  const harness = await createHarness({ listedEvents: [listed], eventById: { [listed.id]: changed } });
+  const response = await harness.send({
+    type: "kosaji.openNow", eventId: listed.id, startMs: Date.parse(listed.start.dateTime)
+  });
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "MEETING_CHANGED");
+  assert.equal(harness.tabs.length, 0);
+});
+
 test("manual Join re-checks Calendar and blocks a changed Zoom URL", async () => {
   const listed = futureEvent();
   const changed = {

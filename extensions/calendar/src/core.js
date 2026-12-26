@@ -46,22 +46,25 @@
     return ZOOM_HOSTS.some((host) => normalized === host || normalized.endsWith(`.${host}`));
   }
 
-  function normalizeZoomUrl(value) {
-    const candidate = safeString(value).trim().replace(TRAILING_PUNCTUATION, "");
-    // Reject malformed links before URL repairs missing slashes or strips line breaks.
-    if (!/^https:\/\/[^/]/iu.test(candidate) || /[\\\r\n\t]/u.test(candidate)) {
-      return null;
-    }
-
-    let url;
+  function directVideoUrl(value) {
+    const raw = safeString(value).trim();
+    // URL repairs dot segments and empty credentials. Check the original
+    // authority and path without interpreting meeting parameters as a path.
+    const parts = /^https:\/\/([^/?#]+)(\/[^?#]*)/iu.exec(raw);
+    if (!parts || /[\\\s\x00-\x1f\x7f]/u.test(raw) || parts[1].includes("@") || parts[1].endsWith(":")
+      || /\/(?:\.|%2e){1,2}(?:\/|$)/iu.test(parts[2])) return null;
     try {
-      url = new URL(candidate);
+      return new URL(raw.replace(TRAILING_PUNCTUATION, ""));
     } catch (_error) {
       return null;
     }
+  }
 
+  function normalizeZoomUrl(value) {
+    const url = directVideoUrl(value);
     if (
-      url.protocol !== "https:"
+      !url
+      || url.protocol !== "https:"
       || url.port
       || url.username
       || url.password
