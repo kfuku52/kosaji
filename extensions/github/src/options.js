@@ -266,6 +266,20 @@
     }
   }
 
+  function quickReplyControl(index, name) {
+    return quickReplyControls().find(control =>
+      Number(control.dataset.quickReplyIndex) === index &&
+      (control.dataset.quickReplyField === name || control.dataset.quickReplyAction === name));
+  }
+
+  function focusReply(index, action) {
+    // Keep repeated keyboard moves possible, but never focus Delete on
+    // the next reply when the previous one disappears.
+    const move = action && quickReplyControl(index, action);
+    const target = move && !move.disabled ? move : quickReplyControl(index, "label");
+    (target || addQuickReplyButton).focus();
+  }
+
   function syncControlStates() {
     const fieldsDisabled = unavailable || formControlsLocked || !lastSavedSettings;
     staticManagedFields.forEach((field) => {
@@ -926,6 +940,7 @@
     formRevision += 1;
     renderQuickReplies();
     setStatus(t("status_quick_reply_complete_new", "Enter a button label and comment text."), true);
+    focusReply(quickRepliesDraft.length - 1);
   }
 
   function actionTarget(value) {
@@ -963,6 +978,8 @@
     formRevision += 1;
     renderQuickReplies();
     scheduleAutoSave(0);
+    if (action === "delete") focusReply(Math.min(index, quickRepliesDraft.length - 1));
+    else focusReply(index + (action === "up" ? -1 : 1), action);
   }
 
   function handleReset() {

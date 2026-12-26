@@ -81,6 +81,7 @@ function runOptionsPage(options = {}) {
   const timers = [];
   const windowListeners = {};
   const storageChangeListeners = [];
+  const focusHistory = [];
   let nextTimerId = 1;
   let permissionGranted = options.permissionGranted === true;
   const elements = {
@@ -102,11 +103,15 @@ function runOptionsPage(options = {}) {
     status: createElement(),
     version: createElement()
   };
+  elements["add-quick-reply"].focus = function () { focusHistory.push(this); };
   const context = {
     console,
     document: {
       createElement(tagName) {
-        return createElement({ tagName: String(tagName).toUpperCase() });
+        return createElement({
+          tagName: String(tagName).toUpperCase(),
+          focus() { focusHistory.push(this); }
+        });
       },
       getElementById(id) {
         return elements[id] || null;
@@ -228,6 +233,7 @@ function runOptionsPage(options = {}) {
   return {
     context,
     createdTabs,
+    focusHistory,
     elements,
     localSets,
     pendingGets,
@@ -857,6 +863,27 @@ test("options render localized starter replies and expose the configured button 
   assert.equal(quickReplyAction(runtime, 3, 1).disabled, true);
   assert.equal(quickReplyCard(runtime, 0).attributes["aria-labelledby"], "quick-reply-heading-0");
   assert.equal(quickReplyAction(runtime, 0, 2).attributes["aria-label"], "Delete: Reply 1: 確認します");
+});
+
+test("keyboard focus follows Quick Reply edits without landing on the next delete action", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const add = runtime.elements["add-quick-reply"];
+  const list = runtime.elements["quick-replies-list"];
+  const act = (index, button) => list.listeners.click({ target: quickReplyAction(runtime, index, button) });
+  assert.equal(runtime.focusHistory.length, 0);
+  add.listeners.click();
+  assert.equal(runtime.focusHistory.at(-1), quickReplyInput(runtime, 4, "label"));
+  act(4, 0);
+  assert.equal(runtime.focusHistory.at(-1), quickReplyAction(runtime, 3, 0));
+  act(3, 1);
+  assert.equal(runtime.focusHistory.at(-1), quickReplyInput(runtime, 4, "label"));
+  act(4, 2);
+  assert.equal(runtime.focusHistory.at(-1), quickReplyInput(runtime, 3, "label"));
+  act(0, 2);
+  assert.equal(runtime.focusHistory.at(-1), quickReplyInput(runtime, 0, "label"));
+  for (let i = 0; i < 3; i++) act(0, 2);
+  assert.equal(runtime.focusHistory.at(-1), add);
 });
 
 test("action names follow live Quick Reply label edits without replacing the input", () => {
