@@ -510,8 +510,10 @@ export function parseSafeHtml(value) {
   const runs = [];
   const stack = [];
   let position = 0;
-  const tokens = value.match(/<[^>]*>|[^<]+/g) ?? [];
-  const isBlockBoundary = (token) => /^<\s*\/?\s*(?:div|p|li)(?:\s[^>]*)?>$/i.test(token ?? "");
+  // Consume comments and quoted attributes whole. A literal less-than sign
+  // in a comparison such as p<0.05 must not swallow the next formatting tag.
+  const tokens = value.match(/<!--[\s\S]*?(?:-->|$)|<(?:\/?[a-z]|[!?])(?:[^"'<>]|"[^"]*"|'[^']*')*>|[^<]+|</gi) ?? [];
+  const isBlockBoundary = (token) => /^<\/?(?:div|p|li)(?=[\s/>])/i.test(token ?? "");
   const appendText = (raw) => {
     const decoded = decodeEntities(raw).replace(/\r\n?/g, "\n");
     if (!decoded) return;
@@ -531,7 +533,7 @@ export function parseSafeHtml(value) {
     if (explicit) lastExplicitBreak = position;
   };
   for (const [index, token] of tokens.entries()) {
-    if (!token.startsWith("<")) {
+    if (token === "<" || !token.startsWith("<")) {
       // Pretty-printed block HTML must not create extra bibliography paragraphs.
       // Keep inline whitespace, nonbreaking spaces and literal text newlines.
       if (/^[\t\n\f\r ]+$/.test(token)
@@ -550,7 +552,7 @@ export function parseSafeHtml(value) {
       if (["div", "p", "li"].includes(tag)) appendBreak();
       continue;
     }
-    const opening = token.match(/^<\s*([a-zA-Z0-9]+)(?:\s[^>]*)?\s*\/?>$/);
+    const opening = token.match(/^<([a-z][a-z0-9]*)(?=[\s/>])/i);
     if (!opening) continue;
     const tag = opening[1].toLowerCase();
     if (["br", "hr"].includes(tag)) {
@@ -907,7 +909,8 @@ function decodeEntities(value) {
   return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity) => {
     if (/^#x/i.test(entity)) return safeCodePoint(Number.parseInt(entity.slice(2), 16), match);
     if (entity.startsWith("#")) return safeCodePoint(Number.parseInt(entity.slice(1), 10), match);
-    return named[entity.toLowerCase()] ?? match;
+    const key = entity.toLowerCase();
+    return Object.hasOwn(named, key) ? named[key] : match;
   });
 }
 

@@ -245,6 +245,27 @@ test("HTML carriage returns and uppercase hexadecimal entities retain correct UT
   assert.deepEqual(rich.runs, [{ start: 2, end: 6, italic: true }]);
 });
 
+test("scientific comparisons survive rich text with quoted angle brackets and comments", () => {
+  const html = '<p title="a > b">p<0.05 and x < y > 2. <i title="x < y > z">🧪</i><!-- > <b>note</b> --></p>'
+    + "\n<p>n &lt; 10, p <</p>";
+  const text = "p<0.05 and x < y > 2. 🧪\nn < 10, p <";
+  const start = text.indexOf("🧪");
+  assert.deepEqual(parseSafeHtml(html), { text, runs: [{ start, end: start + 2, italic: true }] });
+  assert.equal(parseSafeHtml("<0.01").text, "<0.01");
+  const field = fixtureField();
+  for (const batch of [buildReplaceFieldTextRequests(field, html), buildInsertRichTextRequests(field.range, html)]) {
+    assert.equal(batch.text, text);
+    const italics = batch.requests.find(request => request.updateTextStyle?.textStyle.italic)?.updateTextStyle;
+    assert.equal(italics.range.startIndex, field.range.startIndex + start);
+    assert.equal(italics.range.endIndex, field.range.startIndex + start + 2);
+    assert.equal(batch.range.endIndex, field.range.startIndex + text.length);
+  }
+});
+
+test("unknown HTML entities are preserved literally without resolving object properties", () => {
+  assert.equal(parseSafeHtml("&constructor; &unknown; &amp; &quot;").text, '&constructor; &unknown; & "');
+});
+
 test("HTML void-element slash forms retain explicit line breaks and rich-text offsets", () => {
   for (const html of ["A<br/><i>🧪</i><br/>", "A<br /><i>🧪</i><br />", "A<BR/><i>🧪</i><hr/>"]) {
     const rich = parseSafeHtml(html);
