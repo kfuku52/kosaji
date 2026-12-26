@@ -2,7 +2,9 @@
 
 Connect a Google Calendar account using a Chrome extension OAuth client you control. The extension requests read-only event access. Check calendar selection, meeting links and timing before enabling automatic opening.
 
-Follow the [Google setup guide](../../docs/google-setup.md), then [load the build](INSTALL.md) from `dist/extension`. A default `npm run build` without OAuth credentials produces a test build that cannot sign in.
+Follow the [Google setup guide](../../docs/google-setup.md), then [load the build](INSTALL.md) from `dist/extension`. On a first build without an OAuth client ID, choose **View setup steps** in the popup. Settings shows the extension ID to register in Google Cloud and the build command. Reload the same extension in Chrome after rebuilding.
+
+If `dist/extension` is already configured, building or validating without the client ID writes a test build to `dist/preview` and leaves the installed copy unchanged. To update the installed copy, supply `KOSAJI_CALENDAR_OAUTH_CLIENT_ID` again, along with the matching public key and extension ID if you use a stable key.
 
 Use **Disconnect** in settings to stop background access and clear local calendar data, meeting alarms and notifications. If Chrome cannot finish cleanup, settings keep a reminder to choose **Disconnect** again. You can retry without signing in. If reconnecting fails, background access stays off until you successfully connect again.
 

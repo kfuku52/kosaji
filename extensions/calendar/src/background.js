@@ -6,6 +6,8 @@ const Settings = globalThis.KosajiCalendarSettings;
 const Core = globalThis.KosajiCalendarCore;
 const CalendarApi = globalThis.KosajiCalendarApi;
 const calendar = CalendarApi.createClient({ chromeApi: chrome, fetchFn: fetch });
+const clientId = chrome.runtime.getManifest().oauth2?.client_id;
+const setupRequired = !clientId || clientId.includes("development-only");
 
 const STATE_KEY = "kosajiCalendarState";
 const SYNC_ALARM = "kosaji.calendar.sync";
@@ -154,7 +156,7 @@ function normalizeState(value) {
   }
   const choices = normalizeChoices(value);
   return {
-    connected: Boolean(value.connected),
+    connected: !setupRequired && Boolean(value.connected),
     authorizationDisabled: Boolean(value.authorizationDisabled),
     disconnectPending: Boolean(value.authorizationDisabled && value.disconnectPending),
     lastSyncAt: typeof value.lastSyncAt === "string" ? value.lastSyncAt : null,
@@ -547,10 +549,21 @@ function normalizeSchedule(rawEvents, settings) {
 }
 
 async function refreshSchedule(interactive) {
+  if (setupRequired && interactive) {
+    throw CalendarApi.codedError("OAUTH_NOT_CONFIGURED", message(
+      "oauth_setup_required", "This build needs a Google OAuth client ID before it can connect."
+    ));
+  }
   const startedAt = new Date();
   const settings = await loadSettings();
   let state = await loadState();
   const wasConnected = state.connected;
+
+  // Keep the periodic retention pass, even when the build cannot sign in.
+  if (setupRequired) {
+    await updateBadge(state, settings);
+    return state;
+  }
 
   if (state.authorizationDisabled && !interactive) {
     state.connected = false;
@@ -1116,7 +1129,7 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.getSettings") {
-    return { settings: await loadSettings(), state: await loadState() };
+    return { settings: await loadSettings(), state: await loadState(), setupRequired };
   }
   if (type === "kosaji.updateSettings") {
     return updateSettings(request.settings, request.expectedSettings);
@@ -1156,7 +1169,7 @@ async function getDashboard({ cachedOnly = false } = {}) {
   const retryIsDue = !lastAttemptMs
     || lastAttemptMs > nowMs + CACHE_FRESHNESS_MS
     || nowMs - lastAttemptMs > CACHE_FRESHNESS_MS;
-  if (!cachedOnly && cacheIsStale && retryIsDue) {
+  if (!setupRequired && !cachedOnly && cacheIsStale && retryIsDue) {
     try {
       state = await refreshSchedule(false);
     } catch (error) {
@@ -1175,6 +1188,7 @@ async function getDashboard({ cachedOnly = false } = {}) {
   }
   return {
     connected: state.connected,
+    setupRequired,
     lastSyncAt: state.lastSyncAt,
     lastSyncError: state.lastSyncError,
     paused: Settings.isPaused(settings, new Date()),

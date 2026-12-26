@@ -37,6 +37,9 @@ Calendar requests are sent directly from Chrome to Google APIs. Kosaji sends
 the authorization token without cookies, bypasses the HTTP cache and does not
 follow redirects on these requests.
 
+The optional setup links open Google Cloud Console in a new tab. They do
+not include your extension ID or calendar data.
+
 Opening a meeting link sends data to that meeting provider in the same way as
 opening the link manually.
 

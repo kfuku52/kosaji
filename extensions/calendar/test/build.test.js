@@ -78,6 +78,31 @@ test("build creates a loadable extension without development files", () => {
   }
 });
 
+test("a development rebuild cannot replace the OAuth setup of the unpacked extension", () => {
+  const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "kosaji-calendar-rebuild-"));
+  try {
+    for (const entry of ["_locales", "assets", "src", "LICENSE", "PRIVACY.md", "INSTALL.md", "manifest.template.json", "package.json"]) {
+      fs.cpSync(path.join(root, entry), path.join(projectRoot, entry), { recursive: true });
+    }
+    const build = environment => buildExtension({ projectRoot, environment });
+    const initial = build({});
+    const configured = build({ KOSAJI_CALENDAR_OAUTH_CLIENT_ID: "123456789012-abcdefghijklmnop.apps.googleusercontent.com" });
+    assert.equal(configured.destination, initial.destination);
+    const preview = build({});
+    assert.equal(preview.destination, path.join(projectRoot, "dist", "preview"));
+    const manifest = folder => JSON.parse(fs.readFileSync(path.join(folder, "manifest.json"), "utf8"));
+    assert.equal(manifest(preview.destination).oauth2.client_id, placeholderClientId);
+    assert.deepEqual(manifest(configured.destination), configured.manifest);
+    const client = { KOSAJI_CALENDAR_OAUTH_CLIENT_ID: configured.manifest.oauth2.client_id };
+    const stable = build({ ...client, KOSAJI_CALENDAR_EXTENSION_KEY: "A".repeat(128) });
+    assert.equal(build({}).destination, preview.destination);
+    assert.throws(() => build(client), /KOSAJI_CALENDAR_EXTENSION_KEY/);
+    assert.deepEqual(manifest(stable.destination), stable.manifest);
+  } finally {
+    fs.rmSync(projectRoot, { recursive: true, force: true });
+  }
+});
+
 test("production build requires and embeds a stable extension identity", () => {
   const extensionKey = "A".repeat(128);
   const extensionId = deriveExtensionId(extensionKey);

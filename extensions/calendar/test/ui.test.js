@@ -40,6 +40,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
     nodes.set(match[2], node);
   }
   const requests = [];
+  let optionsOpened = 0;
   let storageChanged;
   const context = vm.createContext({
     Date, Intl, URLSearchParams, window: { location: { search: "" }, close() {} },
@@ -55,6 +56,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
         : [...nodes.values()].filter(node => node.tag === "button" || node.tag === "input")
     },
     chrome: { i18n, storage: { onChanged: { addListener(listener) { storageChanged = listener; } } }, runtime: {
+      id: "a".repeat(32),
       lastError: null,
       sendMessage(request, callback) {
         requests.push(request);
@@ -62,7 +64,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
         if (result instanceof Promise) result.then(callback);
         else callback(result);
       },
-      openOptionsPage() {}
+      openOptionsPage() { optionsOpened++; }
     } }
   });
   if (nodes.has("settings-form")) {
@@ -71,7 +73,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   if (i18n) vm.runInContext(read("src/i18n.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { nodes, requests, storageChanged };
+  return { nodes, requests, storageChanged, get optionsOpened() { return optionsOpened; } };
 }
 
 function dashboard(overrides = {}) {
@@ -82,6 +84,31 @@ function dashboard(overrides = {}) {
     ...overrides
   };
 }
+
+test("unconfigured Calendar builds show localized setup instead of trying to sign in", async () => {
+  for (const language of ["en", "ja"]) {
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
+    const value = dashboard({ connected: false, setupRequired: true, lastSyncError: "Stale error" });
+    const popup = await pageHarness("popup", () => value, i18n);
+    assert.equal(popup.nodes.get("connect-description").textContent, messages.oauth_setup_required.message);
+    assert.equal(popup.nodes.get("connect").textContent, messages.oauth_setup_button.message);
+    assert.equal(popup.nodes.get("connection-error").hidden, true);
+    await popup.nodes.get("connect").trigger("click");
+    assert.equal(popup.optionsOpened, 1);
+    assert.deepEqual(popup.requests.map(request => request.type), ["kosaji.getDashboard"]);
+
+    const options = await pageHarness("options", () => ({ ...value, state: { connected: false } }), i18n);
+    assert.equal(options.nodes.get("account-status").textContent, messages.oauth_setup_required.message);
+    assert.equal(options.nodes.get("oauth-setup").hidden, false);
+    assert.equal(options.nodes.get("extension-id").textContent, "a".repeat(32));
+    assert.equal(options.nodes.get("connect").hidden, true);
+    options.storageChanged({ kosajiCalendarState: { newValue: { connected: false, disconnectPending: true } } }, "local");
+    assert.equal(options.nodes.get("disconnect").hidden, false);
+    assert.equal(options.nodes.get("connect").hidden, true);
+    assert.equal(options.nodes.get("account-status").textContent, messages.calendar_disconnect_pending.message);
+  }
+});
 
 test("Join and chooser actions identify their displayed meetings without putting URLs in the DOM", async () => {
   const startMs = Date.now() + 60_000;

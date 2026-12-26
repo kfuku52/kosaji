@@ -6,7 +6,6 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const root = path.resolve(__dirname, "..");
-const output = path.join(root, "dist", "extension");
 const placeholderClientId = "000000000000-development-only.apps.googleusercontent.com";
 
 function resolveExtensionKey(environment = process.env) {
@@ -44,10 +43,14 @@ function resolveExtensionId(environment = process.env) {
   return extensionId;
 }
 
+function isConfigured(clientId) {
+  return typeof clientId === "string" && clientId.length > 0 && !clientId.includes("development-only");
+}
+
 function resolveOAuthClientId(environment = process.env) {
   const clientId = environment.KOSAJI_CALENDAR_OAUTH_CLIENT_ID || placeholderClientId;
   const requireProduction = environment.KOSAJI_CALENDAR_REQUIRE_PRODUCTION_CONFIG === "1";
-  if (requireProduction && clientId.includes("development-only")) {
+  if (requireProduction && !isConfigured(clientId)) {
     throw new Error("A production Kosaji Calendar OAuth client ID is required.");
   }
   if (!/^[A-Za-z0-9._-]{16,256}\.apps\.googleusercontent\.com$/.test(clientId)) {
@@ -56,9 +59,26 @@ function resolveOAuthClientId(environment = process.env) {
   return clientId;
 }
 
+function defaultDestination(projectRoot, clientId, extensionKey) {
+  const output = path.join(projectRoot, "dist", "extension");
+  const file = path.join(output, "manifest.json");
+  if ((isConfigured(clientId) && extensionKey) || !fs.existsSync(file)) return output;
+
+  // Root validation also runs the build. Never downgrade a configured
+  // unpacked extension to a preview or silently drop its stable identity.
+  const previous = JSON.parse(fs.readFileSync(file, "utf8"));
+  const droppingKey = previous.key && !extensionKey;
+  if (!isConfigured(clientId) && (droppingKey || isConfigured(previous.oauth2?.client_id))) {
+    return path.join(projectRoot, "dist", "preview");
+  }
+  if (droppingKey) {
+    throw new Error("Set KOSAJI_CALENDAR_EXTENSION_KEY to keep the existing extension ID.");
+  }
+  return output;
+}
+
 function buildExtension(options = {}) {
   const projectRoot = options.projectRoot || root;
-  const destination = options.destination || path.join(projectRoot, "dist", "extension");
   const environment = options.environment || process.env;
   const clientId = resolveOAuthClientId(environment);
   const extensionKey = resolveExtensionKey(environment);
@@ -66,6 +86,7 @@ function buildExtension(options = {}) {
   if (extensionKey && extensionId && deriveExtensionId(extensionKey) !== extensionId) {
     throw new Error("The extension public key does not match KOSAJI_CALENDAR_EXTENSION_ID.");
   }
+  const destination = options.destination || defaultDestination(projectRoot, clientId, extensionKey);
   const manifestTemplate = fs.readFileSync(
     path.join(projectRoot, "manifest.template.json"),
     "utf8"
@@ -99,7 +120,7 @@ function buildExtension(options = {}) {
   );
 
   return {
-    clientConfigured: clientId !== placeholderClientId,
+    clientConfigured: isConfigured(clientId),
     destination,
     extensionId,
     extensionKeyConfigured: Boolean(extensionKey),
@@ -108,10 +129,17 @@ function buildExtension(options = {}) {
 }
 
 function main() {
-  const result = buildExtension({ destination: output });
+  const result = buildExtension();
+  const output = path.relative(root, result.destination);
   process.stdout.write(
-    `Built dist/extension with ${result.clientConfigured ? "configured" : "development-placeholder"} OAuth and ${result.extensionKeyConfigured ? "stable" : "temporary"} extension identity.\n`
+    `Built ${output} with ${result.clientConfigured ? "configured" : "development-placeholder"} OAuth and ${result.extensionKeyConfigured ? "stable" : "temporary"} extension identity.\n`
   );
+  if (output === path.join("dist", "preview")) {
+    process.stdout.write("Kept the configured dist/extension unchanged. Supply its build settings to update it.\n");
+  }
+  if (!result.clientConfigured) {
+    process.stdout.write("Sign-in is unavailable in this build. Set KOSAJI_CALENDAR_OAUTH_CLIENT_ID and rebuild to connect.\n");
+  }
 }
 
 if (require.main === module) {

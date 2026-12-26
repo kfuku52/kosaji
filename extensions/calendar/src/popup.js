@@ -41,6 +41,7 @@
   let eventLimit = batchSize;
   let alertLimit = batchSize;
   let dashboard = null;
+  let setupRequired = false;
   let accessVersion = 0;
   let pendingSettings = null;
   let pendingLocalRead = false;
@@ -55,7 +56,9 @@
   const formattedTimes = new Map();
   const labels = new Map();
 
-  elements.connect.addEventListener("click", () => runAction("kosaji.authorize"));
+  elements.connect.addEventListener("click", () => setupRequired
+    ? chrome.runtime.openOptionsPage()
+    : runAction("kosaji.authorize"));
   elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
   elements.retryLoad.addEventListener("click", () => load());
   elements.pause.addEventListener("click", () => {
@@ -101,6 +104,7 @@
   }
 
   chrome.storage?.onChanged.addListener((changes, area) => {
+    if (setupRequired) return;
     if (area === "sync" && changes[KosajiCalendarSettings.STORAGE_KEY]) {
       if (busy) pendingSettings = KosajiCalendarSettings.normalizeSettings(changes[KosajiCalendarSettings.STORAGE_KEY].newValue);
       else if (dashboard) load(true);
@@ -251,6 +255,16 @@
   }
 
   function render(value) {
+    if (value.setupRequired) {
+      setupRequired = true;
+      showDisconnected();
+      document.getElementById("connect-title").textContent = t("oauth_setup_title", "Set up Google Calendar");
+      document.getElementById("connect-description").textContent = t(
+        "oauth_setup_required", "This build needs a Google OAuth client ID before it can connect."
+      );
+      elements.connect.textContent = t("oauth_setup_button", "View setup steps");
+      return;
+    }
     if (!value.connected) {
       showDisconnected(value.lastSyncError);
       return;

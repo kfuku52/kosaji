@@ -13,6 +13,7 @@
     leadTime: document.getElementById("lead-time"),
     meetingGuardEnabled: document.getElementById("meeting-guard-enabled"),
     meetingLaunchEnabled: document.getElementById("meeting-launch-enabled"),
+    oauthSetup: document.getElementById("oauth-setup"),
     reloadSettings: document.getElementById("reload-settings"),
     retrySettings: document.getElementById("retry-settings"),
     saveStatus: document.getElementById("save-status"),
@@ -99,6 +100,11 @@
     try {
       const response = await send("kosaji.getSettings");
       applySettings(response.settings);
+      if (response.setupRequired) {
+        controls.oauthSetup.hidden = false;
+        document.getElementById("extension-id").textContent = chrome.runtime.id;
+        controls.connect.hidden = true;
+      }
       if (version === accountVersion) renderAccount(response.state);
       showStatus("");
     } catch (error) {
@@ -181,13 +187,17 @@
   function renderAccount(state) {
     displayedAccount = accountMode(state);
     const lostConnection = displayedAccount === "expired";
-    controls.connect.hidden = Boolean(state.connected);
+    controls.connect.hidden = !controls.oauthSetup.hidden || Boolean(state.connected);
     controls.disconnect.hidden = !state.connected && !state.disconnectPending && !lostConnection;
     if (state.disconnectPending) {
       showAccountStatus(t(
         "calendar_disconnect_pending",
         "Calendar stopped syncing. Choose Disconnect again to finish removing Calendar data from Chrome."
       ), true);
+      return;
+    }
+    if (!controls.oauthSetup.hidden) {
+      showAccountStatus(t("oauth_setup_required", "This build needs a Google OAuth client ID before it can connect."));
       return;
     }
     if (lostConnection) {

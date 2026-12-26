@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const CalendarApi = require("../src/calendar-api.js");
 const Core = require("../src/core.js");
 const Settings = require("../src/settings.js");
+const { placeholderClientId } = require("../scripts/build-extension.js");
 
 const root = path.resolve(__dirname, "..");
 const backgroundSource = fs.readFileSync(path.join(root, "src/background.js"), "utf8");
@@ -168,7 +169,9 @@ async function createHarness(options = {}) {
     runtime: {
       lastError: null,
       getManifest() {
-        return { version: "0.1.5" };
+        return { version: "0.1.5", oauth2: {
+          client_id: options.clientId ?? "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
+        } };
       },
       getURL(value) {
         return `chrome-extension://test/${value}`;
@@ -371,6 +374,36 @@ globalThis.__kosajiTest = {
     }
   };
 }
+
+test("a build without OAuth shows setup and never requests a token, even with a connected cache", async () => {
+  const configured = await createHarness({ listedEvents: [futureEvent()] });
+  const cache = await configured.getState();
+  assert.equal(cache.connected, true);
+  for (const clientId of [placeholderClientId, ""]) {
+    let calls = 0;
+    const harness = await createHarness({
+      clientId, localState: cache,
+      getToken(_details, callback) { calls++; callback("test-token"); }
+    });
+    await harness.fireAlarm("kosaji.calendar.sync");
+    const dashboard = await harness.send({ type: "kosaji.getDashboard" });
+    assert.equal(dashboard.setupRequired, true);
+    assert.equal(dashboard.connected, false);
+    assert.equal(dashboard.deck.events.length, 0);
+    const options = await harness.send({ type: "kosaji.getSettings" });
+    assert.equal(options.setupRequired, true);
+    assert.equal(options.state.connected, false);
+    const result = await harness.send({ type: "kosaji.authorize" });
+    assert.equal(result.code, "OAUTH_NOT_CONFIGURED");
+    assert.match(result.message, /OAuth/);
+    assert.equal(calls, 0);
+    assert.equal(harness.listRequestCount, 0);
+    const rebuilt = await createHarness({ localState: await harness.getState() });
+    const connected = await rebuilt.send({ type: "kosaji.authorize" });
+    assert.equal(connected.setupRequired, false);
+    assert.equal(connected.connected, true);
+  }
+});
 
 test("manual selection suppresses simultaneous automatic launches across refresh and restart", async () => {
   const first = futureEvent({ id: "manual-a" });
