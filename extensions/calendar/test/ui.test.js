@@ -53,7 +53,12 @@ async function pageHarness(page, responder, i18n, clock = {}) {
     },
     chrome: { i18n, storage: { onChanged: { addListener(listener) { storageChanged = listener; } } }, runtime: {
       lastError: null,
-      sendMessage(request, callback) { requests.push(request); callback(responder(request)); },
+      sendMessage(request, callback) {
+        requests.push(request);
+        const result = responder(request);
+        if (result instanceof Promise) result.then(callback);
+        else callback(result);
+      },
       openOptionsPage() {}
     } }
   });
@@ -735,6 +740,47 @@ test("account actions update the Calendar account panel and preserve pending set
   assert.equal(nodes.get("reload-settings").hidden, false);
   assert.equal(nodes.get("work-end").value, "19:30");
   assert.equal(requests.filter(request => request.type === "kosaji.getSettings").length, 1);
+});
+
+test("Calendar settings follow account changes without replacing edits or accepting a stale save response", async () => {
+  let finishSave;
+  const initial = Settings.DEFAULT_SETTINGS;
+  const { nodes, requests, storageChanged } = await pageHarness("options", request => request.type === "kosaji.getSettings"
+    ? { ok: true, settings: initial, state: { connected: true } }
+    : new Promise(resolve => { finishSave = resolve; }));
+  const stateChanged = (newValue, area = "local") => storageChanged({ kosajiCalendarState: { newValue } }, area);
+  nodes.get("work-end").value = "19:30";
+  stateChanged({ connected: false }, "sync");
+  assert.equal(nodes.get("connect").hidden, true);
+  stateChanged({ connected: false, lastSyncAt: "2026-01-01" });
+  assert.match(nodes.get("account-status").textContent, /Reconnect/);
+  assert.equal(nodes.get("disconnect").hidden, false);
+  assert.equal(nodes.get("connect").hidden, false);
+  assert.equal(nodes.get("work-end").value, "19:30");
+  stateChanged({ connected: true });
+  assert.equal(nodes.get("connect").hidden, true);
+  const saving = nodes.get("settings-form").trigger("submit");
+  assert.equal(nodes.get("work-end").disabled, true);
+  stateChanged({ connected: false, authorizationDisabled: true, disconnectPending: true });
+  finishSave({ ok: true, settings: { ...initial, workingDayEnd: "19:30" }, state: { connected: true } });
+  await saving;
+  assert.equal(nodes.get("save-status").textContent, "Saved.");
+  assert.match(nodes.get("account-status").textContent, /Disconnect again/);
+  assert.equal(nodes.get("work-end").value, "19:30");
+  stateChanged(undefined);
+  assert.equal(nodes.get("disconnect").hidden, true);
+  assert.equal(nodes.get("connect").hidden, false);
+  assert.equal(requests.length, 2);
+});
+
+test("a failed Calendar connection stays visible through unrelated local storage writes", async () => {
+  const { nodes, storageChanged } = await pageHarness("options", request => request.type === "kosaji.getSettings"
+    ? { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false } }
+    : { ok: false, message: "Connection failed", code: "AUTH_FAILED" });
+  await nodes.get("connect").trigger("click");
+  storageChanged({ kosajiCalendarState: { oldValue: { connected: false },
+    newValue: { connected: false, lastSyncAttemptAt: "later" } } }, "local");
+  assert.equal(nodes.get("account-status").textContent, "Connection failed");
 });
 
 test("Calendar settings keep incomplete disconnect cleanup visible and retryable after reload", async () => {

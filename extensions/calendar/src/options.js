@@ -25,6 +25,16 @@
 
   let busy = false;
   let savedSettings = null;
+  let accountVersion = 0;
+  let displayedAccount = null;
+
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.kosajiCalendarState) return;
+    const state = changes.kosajiCalendarState.newValue ?? { connected: false };
+    if (displayedAccount === accountMode(state)) return;
+    accountVersion++;
+    renderAccount(state);
+  });
 
   controls.settingsForm.addEventListener("submit", save);
   controls.retrySettings.addEventListener("click", load);
@@ -67,11 +77,12 @@
 
   async function load() {
     if (busy) return;
+    const version = accountVersion;
     setBusy(true);
     try {
       const response = await send("kosaji.getSettings");
       applySettings(response.settings);
-      renderAccount(response.state);
+      if (version === accountVersion) renderAccount(response.state);
       showStatus("");
     } catch (error) {
       if (savedSettings) showStatus(error.message, true);
@@ -122,8 +133,15 @@
     controls.accountStatus.classList.toggle("error", error);
   }
 
+  function accountMode(state) {
+    if (state.disconnectPending) return "cleanup";
+    if (state.connected) return "connected";
+    return !state.authorizationDisabled && state.lastSyncAt ? "expired" : "disconnected";
+  }
+
   function renderAccount(state) {
-    const lostConnection = !state.connected && !state.authorizationDisabled && Boolean(state.lastSyncAt);
+    displayedAccount = accountMode(state);
+    const lostConnection = displayedAccount === "expired";
     controls.connect.hidden = Boolean(state.connected);
     controls.disconnect.hidden = !state.connected && !state.disconnectPending && !lostConnection;
     if (state.disconnectPending) {
@@ -149,6 +167,7 @@
     }
     validateSettings();
     if (!controls.settingsForm.reportValidity()) return;
+    const version = accountVersion;
     setBusy(true);
     showStatus(t("status_saving", "Saving…"));
     try {
@@ -166,7 +185,7 @@
       const settings = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== savedSettings[key]));
       const response = await send("kosaji.updateSettings", { settings, expectedSettings: savedSettings });
       applySettings(response.settings);
-      if (response.state) renderAccount(response.state);
+      if (response.state && version === accountVersion) renderAccount(response.state);
       showStatus(t("status_saved", "Saved."));
     } catch (error) {
       if (error.savedSettings) {
@@ -186,10 +205,13 @@
     if (busy) {
       return;
     }
+    const version = accountVersion;
     setBusy(true);
     try {
-      renderAccount(await send(type));
+      const response = await send(type);
+      if (version === accountVersion) renderAccount(response);
     } catch (error) {
+      if (version !== accountVersion) return;
       if (error.code === "DISCONNECT_CLEANUP_PENDING") renderAccount({ connected: false, disconnectPending: true });
       else showAccountStatus(error.message, true);
     } finally {
