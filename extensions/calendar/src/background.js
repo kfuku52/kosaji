@@ -19,6 +19,19 @@ const CACHE_RETENTION_MS = 24 * 60 * 60_000;
 const CHOICE_RETENTION_MS = 2 * 60 * 60_000;
 const DIAGNOSTIC_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const HISTORY_LIMIT = 100;
+const DIAGNOSTIC_CODES = new Set([
+  "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_INVALID_RESPONSE",
+  "CALENDAR_PAGINATION_FAILED", "CALENDAR_REQUEST_FAILED", "CALENDAR_REQUEST_TIMEOUT", "EVENT_ID_REQUIRED",
+  "EVENT_NOT_FOUND", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
+]);
+const DIAGNOSTIC_OUTCOMES = {
+  alarm: new Set(["failed", "cleanup_failed", "restore_failed"]),
+  sync: new Set(["success", "failed"]),
+  meeting_launch: new Set([
+    "automatic", "manual", "manual_choice", "disabled", "paused", "skipped_once", "stale", "stale_after_recheck",
+    "recheck_failed", "changed", "ended", "blocked_url", "duplicate", "recovered_claim", "choice_required", "choice_skipped"
+  ])
+};
 const CHOICE_PAGE_DEBOUNCE_MS = 2_000;
 let operationQueue = Promise.resolve();
 let choicePageOpening = null;
@@ -519,7 +532,7 @@ function pruneStateForRetention(state, nowMs) {
   const diagnosticCutoff = nowMs - DIAGNOSTIC_RETENTION_MS;
   const diagnostics = state.diagnostics
     .filter((entry) => {
-      const atMs = entry && timestampMs(entry.at);
+      const atMs = typeof entry?.at === "string" && timestampMs(entry.at);
       return atMs > diagnosticCutoff && atMs <= nowMs + CACHE_FRESHNESS_MS;
     })
     .slice(-HISTORY_LIMIT);
@@ -719,12 +732,13 @@ function diagnosticEntry(action, outcome, event, detail) {
   };
   if (event && event.id) {
     entry.eventHash = Core.stableHash(event.id);
-    entry.start = event.start || new Date(event.startMs).toISOString();
+    const start = diagnosticTime(event.start) ?? diagnosticTimeFromMs(event.startMs);
+    if (start) entry.start = start;
   }
   if (detail && typeof detail.eventCount === "number") {
     entry.eventCount = detail.eventCount;
   }
-  if (detail && typeof detail.code === "string") {
+  if (DIAGNOSTIC_CODES.has(detail?.code)) {
     entry.code = detail.code;
   }
   if (detail && typeof detail.timingDeltaSeconds === "number") {
@@ -1345,6 +1359,42 @@ async function clearMeetingNotifications() {
     .map(id => clearNotification(id, true)));
 }
 
+function diagnosticTime(value) {
+  if (typeof value !== "string") return null;
+  return diagnosticTimeFromMs(Date.parse(value)) === value ? value : null;
+}
+
+function diagnosticTimeFromMs(value) {
+  if (!Number.isSafeInteger(value)) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+// Local history can predate this version. Rebuild the public report instead
+// of forwarding arbitrary properties or free-form errors from storage.
+function exportedDiagnostic(entry) {
+  const { at, action, outcome } = entry;
+  if (!diagnosticTime(at) || typeof action !== "string" || !Object.hasOwn(DIAGNOSTIC_OUTCOMES, action)
+    || !DIAGNOSTIC_OUTCOMES[action].has(outcome)) return null;
+  const result = { at, action, outcome };
+  if (typeof entry.eventHash === "string" && /^[0-9a-z]{1,7}$/.test(entry.eventHash)) result.eventHash = entry.eventHash;
+  if (diagnosticTime(entry.start)) result.start = entry.start;
+  if (Number.isSafeInteger(entry.eventCount) && entry.eventCount >= 0) result.eventCount = entry.eventCount;
+  if (Number.isSafeInteger(entry.timingDeltaSeconds)) result.timingDeltaSeconds = entry.timingDeltaSeconds;
+  if (DIAGNOSTIC_CODES.has(entry.code)) result.code = entry.code;
+  return result;
+}
+
+function exportedSyncError(value) {
+  if (!value) return null;
+  const known = [
+    message("calendar_not_connected", "Google Calendar is not connected."),
+    failure({ code: "AUTH_REQUIRED" }).message,
+    failure({ code: "CALENDAR_REQUEST_TIMEOUT" }).message
+  ];
+  return known.includes(value) ? value : message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
+}
+
 async function exportDiagnostics() {
   const state = await loadState();
   const settings = await loadSettings();
@@ -1354,8 +1404,8 @@ async function exportDiagnostics() {
       version: chrome.runtime.getManifest().version,
       generatedAt: new Date().toISOString(),
       connected: state.connected,
-      lastSyncAt: state.lastSyncAt,
-      lastSyncError: state.lastSyncError,
+      lastSyncAt: diagnosticTime(state.lastSyncAt),
+      lastSyncError: exportedSyncError(state.lastSyncError),
       settings: {
         todayDeckEnabled: settings.todayDeckEnabled,
         meetingGuardEnabled: settings.meetingGuardEnabled,
@@ -1365,7 +1415,7 @@ async function exportDiagnostics() {
         maximumLateMinutes: settings.maximumLateMinutes,
         paused: Settings.isPaused(settings, new Date())
       },
-      diagnostics: state.diagnostics
+      diagnostics: state.diagnostics.map(exportedDiagnostic).filter(Boolean)
     }
   };
 }

@@ -338,6 +338,9 @@ globalThis.__kosajiTest = {
     async getState() {
       return context.__kosajiTest.loadState();
     },
+    replaceStoredState(value) {
+      localState = structuredClone(value);
+    },
     async probeAlarmCreation() {
       alarmCreateFailures += 1;
       return context.__kosajiTest.createAlarm("kosaji.test.failure", { when: Date.now() });
@@ -1847,6 +1850,55 @@ test("a chooser expiring during Calendar or claim storage never opens or suppres
 test("an updated conflict group cannot resurrect a prompt that expired during sync", async () => {
   await checkPromptExpiration("onListRequest");
   await checkPromptExpiration("onStateSave");
+});
+
+test("Calendar exports only recognized diagnostic fields even with legacy local data", async () => {
+  const nowMs = Date.now();
+  const harness = await createHarness({ nowMs });
+  const at = new Date(nowMs).toISOString();
+  const privateText = "Private title with https://zoom.us/j/123456789 and person@example.test";
+  const valid = { at, action: "meeting_launch", outcome: "manual_choice", start: at,
+    eventHash: Core.stableHash("fixture"), timingDeltaSeconds: -57 };
+  harness.replaceStoredState({
+    connected: true, lastSyncAt: privateText, lastSyncError: privateText,
+    diagnostics: [
+      { ...valid, eventId: privateText, description: privateText, metadata: { title: privateText } },
+      { at, action: "sync", outcome: "failed", code: "CALENDAR_REQUEST_TIMEOUT", message: privateText },
+      { at, action: "alarm", outcome: "failed", start: privateText, eventHash: privateText,
+        eventCount: -1, timingDeltaSeconds: [privateText], code: "PRIVATE_TITLE" },
+      { at, action: privateText, outcome: "success" },
+      { at, action: "sync", outcome: privateText },
+      { at: [at], action: "sync", outcome: "success" },
+      { at, action: "sync", outcome: "success", eventCount: 0 },
+    ]
+  });
+  const response = await harness.send({ type: "kosaji.exportDiagnostics" });
+  assert.equal(response.ok, true);
+  const report = structuredClone(response.report);
+  assert.doesNotMatch(JSON.stringify(report), /Private|PRIVATE_TITLE|zoom\.us|example\.test/);
+  assert.equal(report.lastSyncAt, null);
+  assert.match(report.lastSyncError, /Could not refresh/);
+  assert.deepEqual(report.diagnostics, [
+    valid, { at, action: "sync", outcome: "failed", code: "CALENDAR_REQUEST_TIMEOUT" },
+    { at, action: "alarm", outcome: "failed" }, { at, action: "sync", outcome: "success", eventCount: 0 }
+  ]);
+});
+
+test("a current Calendar diagnostics export retains useful counts and sanitized failure details", async () => {
+  const event = futureEvent();
+  const options = { listedEvents: [event] };
+  const harness = await createHarness(options);
+  const before = await harness.send({ type: "kosaji.exportDiagnostics" });
+  assert.equal(before.report.diagnostics.at(-1).eventCount, 1);
+  assert.equal(before.report.lastSyncError, null);
+  assert.equal(before.report.lastSyncAt, (await harness.getState()).lastSyncAt);
+  options.listFailureStatus = 401;
+  await harness.send({ type: "kosaji.refresh" });
+  const { report } = await harness.send({ type: "kosaji.exportDiagnostics" });
+  assert.match(report.lastSyncError, /Reconnect/);
+  assert.equal(report.diagnostics.at(-1).code, "AUTH_REQUIRED");
+  assert.ok(!JSON.stringify(report).includes(event.summary));
+  assert.doesNotMatch(JSON.stringify(report), /zoom\.us/);
 });
 
 test("diagnostic retention removes expired and implausibly future records", async () => {

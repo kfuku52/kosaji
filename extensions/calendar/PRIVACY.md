@@ -28,6 +28,11 @@ bounded to the latest 100 entries.
 
 Diagnostics do not include event titles, attendee details, meeting URLs, or event
 descriptions. They can be exported only through an explicit user action.
+The exported JSON includes the extension version, connection and sync status,
+launch settings, and recent sync, alarm and launch outcomes. Entries may include
+timestamps, a hashed event identifier, counts, launch timing and an error code.
+The export omits unrecognized fields and replaces unknown sync error messages
+with a general failure notice. Review the file before sharing it.
 
 ## Data sharing
 
