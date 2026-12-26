@@ -81,6 +81,46 @@ test("the reported Japanese attachment with decomposed dakuten is preserved exac
   );
 });
 
+test("the attachment path must decode to one filename and messages use absolute GitHub URLs", () => {
+  const api = loadApi();
+  const prefix = "/user-attachments/files/1/";
+  for (const tail of ["a%2Fb.pdf", "a%5Cb.pdf", "a%00b.pdf", "a%0Ab.pdf", "a%FEb.pdf", "a%b.pdf"]) {
+    const href = "https://github.com" + prefix + tail;
+    assert.equal(api.parseAttachmentUrl(href), null, tail);
+    assert.equal(api.downloadRequestForLink(link("日本語ab.pdf", href)), null);
+  }
+  for (const [create, normalize] of [
+    [api.downloadRequestForLink, api.normalizeDownloadMessage],
+    [api.filenameSuggestionForLink, api.normalizeSuggestionMessage]
+  ]) {
+    const relative = prefix + "100%25_.pdf";
+    const request = create(link("100%資料.pdf", relative));
+    assert.equal(request.url, "https://github.com" + relative);
+    assert.equal(normalize(request).filename, "100%資料.pdf");
+    assert.equal(normalize({ ...request, url: relative }), null);
+    assert.equal(create(link("100%資料\ud800.pdf", relative)), null);
+    assert.equal(normalize({ ...request, filename: "100%\udfff.pdf", originalFilename: undefined }), null);
+  }
+});
+
+test("Unicode extension case folding never shortens the original attachment stem", () => {
+  const api = loadApi();
+  assert.equal(api.asciiAlphanumericStem("資料report.İ"), "report");
+  assert.equal(api.filenamesPlausiblyMatch("資料report.İ", "reporx.İ"), false);
+  assert.equal(api.filenamesPlausiblyMatch("資料report.İ", "report.i\u0307"), true);
+});
+
+test("a long filename cannot lose its extension when truncated", () => {
+  const api = loadApi();
+  const extension = "." + "a".repeat(92);
+  const name = "会".repeat(85) + extension;
+  const url = "https://github.com/user-attachments/files/1/_" + extension;
+  assert.equal(api.downloadRequestForLink(link(name, url)), null);
+  assert.equal(api.filenameSuggestionForLink(link(name, url)), null);
+  assert.equal(api.normalizeDownloadMessage({ filename: name, type: api.ATTACHMENT_MESSAGE_TYPE, url }), null);
+  assert.equal(api.sanitizeFilename("会" + extension), "会" + extension);
+});
+
 test("filenames with no surviving ASCII basename are preserved", () => {
   const api = loadApi();
   const cases = [

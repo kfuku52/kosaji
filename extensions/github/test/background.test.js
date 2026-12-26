@@ -671,6 +671,16 @@ test("unrelated downloads are ignored synchronously", () => {
   assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
 });
 
+test("a relative download URL never consumes a GitHub context-menu hint", () => {
+  const runtime = loadBackground();
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  send(runtime, message);
+  const invalid = determine(runtime, new URL(message.url).pathname);
+  assert.equal(invalid.keepAlive, false);
+  assert.equal(invalid.suggestion, undefined);
+  assert.equal(determine(runtime).suggestion.filename, message.filename);
+});
+
 test("direct Chrome download failures are reported without consuming context hints", () => {
   const runtime = loadBackground();
   send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename", "2026_メニュー.txt"));

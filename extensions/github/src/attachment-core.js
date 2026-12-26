@@ -43,12 +43,22 @@
     return parseGithubUrl(value) !== null;
   }
 
-  function parseAttachmentUrl(value) {
-    const url = parseGithubUrl(value, GITHUB_ORIGIN);
+  function readAttachment(value, base) {
+    const url = parseGithubUrl(value, base);
     if (!url || !USER_ATTACHMENT_PATH_RE.test(url.pathname)) {
       return null;
     }
-    return url;
+    try {
+      const filename = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1));
+      if (/[/\\\u0000-\u001f\u007f-\u009f]/.test(filename)) return null;
+      return { url, filename };
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  function parseAttachmentUrl(value) {
+    return readAttachment(value, GITHUB_ORIGIN)?.url ?? null;
   }
 
   function utf8ByteLength(value) {
@@ -118,7 +128,8 @@
   }
 
   function originalFilename(value) {
-    if (typeof value !== "string" || utf8ByteLength(value) > MAX_ORIGINAL_FILENAME_UTF8_BYTES) {
+    if (typeof value !== "string" || /[\ud800-\udfff]/u.test(value) ||
+        utf8ByteLength(value) > MAX_ORIGINAL_FILENAME_UTF8_BYTES) {
       return null;
     }
     const filename = String(value || "")
@@ -136,15 +147,8 @@
     const filename = originalFilename(value);
     if (!filename) return null;
     const truncated = truncateFilename(filename).replace(TRAILING_DOT_OR_SPACE_RE, "");
+    if (truncated !== filename && fileExtension(truncated) !== fileExtension(filename)) return null;
     return truncated && truncated !== "." && truncated !== ".." ? truncated : null;
-  }
-
-  function decodePathSegment(value) {
-    try {
-      return decodeURIComponent(value);
-    } catch (_error) {
-      return value;
-    }
   }
 
   function fileExtension(value) {
@@ -158,8 +162,9 @@
 
   function fileStem(value) {
     const filename = String(value || "");
-    const extension = fileExtension(filename);
-    return extension ? filename.slice(0, -extension.length) : filename;
+    // Lowercasing an extension can change its length, for example with İ.
+    const dot = filename.lastIndexOf(".");
+    return dot < 0 || dot === filename.length - 1 ? filename : filename.slice(0, dot);
   }
 
   function asciiAlphanumericStem(value) {
@@ -201,22 +206,23 @@
   }
 
   function filenameRequestForLink(link, messageType) {
-    const attachmentUrl = parseAttachmentUrl(readLinkHref(link));
-    if (!attachmentUrl) {
+    const attachment = readAttachment(readLinkHref(link), GITHUB_ORIGIN);
+    if (!attachment) {
       return null;
     }
 
     const original = originalFilename(readLinkText(link));
-    const urlFilename = decodePathSegment(attachmentUrl.pathname.split("/").pop() || "");
-    if (!original || !filenamesPlausiblyMatch(original, urlFilename)) {
+    if (!original || !filenamesPlausiblyMatch(original, attachment.filename)) {
       return null;
     }
+    const filename = sanitizeFilename(original);
+    if (!filename) return null;
 
     return Object.freeze({
-      filename: sanitizeFilename(original),
+      filename,
       originalFilename: original,
       type: messageType,
-      url: attachmentUrl.href
+      url: attachment.url.href
     });
   }
 
@@ -233,22 +239,21 @@
       return null;
     }
 
-    const attachmentUrl = parseAttachmentUrl(message.url);
+    const attachment = readAttachment(message.url);
     const original = originalFilename(message.originalFilename ?? message.filename);
     const filename = sanitizeFilename(original);
-    if (!attachmentUrl || !original || !filename) {
+    if (!attachment || !original || !filename) {
       return null;
     }
     // The original name proves correspondence with the URL. The bounded save
     // name is derived from it, never accepted as a second, unrelated filename.
     if (message.originalFilename !== undefined && message.filename !== filename) return null;
 
-    const urlFilename = decodePathSegment(attachmentUrl.pathname.split("/").pop() || "");
-    if (!filenamesPlausiblyMatch(original, urlFilename)) {
+    if (!filenamesPlausiblyMatch(original, attachment.filename)) {
       return null;
     }
 
-    return Object.freeze({ filename, originalFilename: original, url: attachmentUrl.href });
+    return Object.freeze({ filename, originalFilename: original, url: attachment.url.href });
   }
 
   function normalizeDownloadMessage(message) {

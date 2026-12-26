@@ -229,7 +229,7 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       return false;
     }
     const attachmentUrl = attachmentApi.parseAttachmentUrl(downloadItem && downloadItem.url);
-    if (!attachmentUrl) {
+    if (!attachmentUrl || attachmentUrl.href !== downloadItem.url) {
       suggest();
       return false;
     }
