@@ -38,6 +38,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
     nodes.set(match[2], node);
   }
   const requests = [];
+  let storageChanged;
   const context = vm.createContext({
     Date, Intl, URLSearchParams, window: { location: { search: "" }, close() {} },
     setTimeout: () => 1, clearTimeout() {}, ...clock,
@@ -50,7 +51,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
         ? []
         : [...nodes.values()].filter(node => node.tag === "button" || node.tag === "input")
     },
-    chrome: { i18n, runtime: {
+    chrome: { i18n, storage: { onChanged: { addListener(listener) { storageChanged = listener; } } }, runtime: {
       lastError: null,
       sendMessage(request, callback) { requests.push(request); callback(responder(request)); },
       openOptionsPage() {}
@@ -62,7 +63,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   if (i18n) vm.runInContext(read("src/i18n.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { nodes, requests };
+  return { nodes, requests, storageChanged };
 }
 
 function dashboard(overrides = {}) {
@@ -227,6 +228,39 @@ test("a changed meeting list is reloaded for review without retrying Skip all", 
   assert.equal(nodes.get("error").hidden, true);
   assert.equal(nodes.get("choice-panel").hidden, true);
   assert.equal(nodes.get("empty").hidden, false);
+});
+
+test("open chooser tabs discard private titles when access is lost or the group ends elsewhere", async () => {
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
+  for (const newValue of [undefined, { connected: false }, { connected: true, authorizationDisabled: true },
+    { connected: true, pendingChoices: {} }]) {
+    const { nodes, requests, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+    const list = nodes.get("choice-list");
+    const button = list.children[0].children.at(-1);
+    const change = { kosajiCalendarState: { newValue } };
+    storageChanged(change, "sync");
+    storageChanged({ otherKey: { newValue: false } }, "local");
+    storageChanged({ kosajiCalendarState: { newValue: { connected: true, pendingChoices: { group: pendingChoice } } } }, "local");
+    assert.equal(list.children.length, 1);
+    storageChanged(change, "local");
+    assert.equal(list.children.length, 0);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    await list.trigger("click", { closest: () => button });
+    await nodes.get("skip-all").trigger("click");
+    assert.equal(requests.length, 1);
+  }
+});
+
+test("a chooser read that finishes after disconnect cannot restore private titles", async () => {
+  let finish;
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
+  const { nodes, storageChanged } = await pageHarness("chooser", () => new Promise(resolve => { finish = resolve; }));
+  storageChanged({ kosajiCalendarState: { newValue: { connected: false, lastSyncAt: "2026-01-02" } } }, "local");
+  finish({ ok: true, pendingChoice });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("choice-list").children.length, 0);
+  assert.match(nodes.get("error").textContent, /Reconnect/);
+  assert.equal(nodes.get("retry-load").hidden, false);
 });
 
 test("an expired choice or authorization leaves no stale meeting buttons", async () => {
