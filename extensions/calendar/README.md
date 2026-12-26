@@ -10,6 +10,8 @@ If Calendar authorization expires, cached meetings cannot open until a successfu
 
 Choosing **Disconnect** also stops pending meeting launches until you reconnect. Tabs that Chrome has already opened stay open.
 
+**Pause today** and turning off **Meeting Launch** stop automatic openings even during the final calendar check. **Skip once** applies only to the selected meeting. You can still join manually while automatic opening is paused.
+
 Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
 
 While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Use **Refresh** to check for schedule edits sooner.

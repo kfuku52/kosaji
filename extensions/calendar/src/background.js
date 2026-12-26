@@ -24,7 +24,7 @@ let choicePageOpening = null;
 let lastChoicePageOpenedAt = 0;
 let lastChoicePageId = null;
 const recentManualLaunches = new Map();
-let pendingDisconnects = 0;
+const pendingLaunchStops = new Set();
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   runSerialized(() => {
@@ -50,19 +50,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "sync" && changes[Settings.STORAGE_KEY]) {
-    runSerialized(() => refreshSchedule(false)).catch(() => undefined);
+    const settings = changes[Settings.STORAGE_KEY].newValue;
+    runSerialized(() => refreshSchedule(false), launchStop({ type: "kosaji.updateSettings", settings }))
+      .catch(() => undefined);
   }
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  // The state change must stay serialized, but an in-flight check should see
-  // the user's stop request before it opens a tab.
-  const disconnecting = message?.type === "kosaji.disconnect";
-  if (disconnecting) pendingDisconnects++;
-  runSerialized(() => {
-    if (disconnecting) pendingDisconnects--;
-    return routeMessage(message);
-  })
+  runSerialized(() => routeMessage(message), launchStop(message))
     .then((result) => sendResponse({ ok: true, ...result }))
     .catch((error) => sendResponse(failure(error)));
   return true;
@@ -87,8 +82,33 @@ chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) =
 
 runSerialized(initialize).catch(() => undefined);
 
-function runSerialized(task) {
-  const operation = operationQueue.then(task, task);
+function launchStop(request) {
+  if (request?.type === "kosaji.disconnect" || request?.type === "kosaji.pauseToday"
+    || request?.type === "kosaji.skipOnce") return request;
+  if (request?.type === "kosaji.updateSettings"
+    && (request.settings?.meetingLaunchEnabled === false || Settings.isPaused(request.settings))) return request;
+  return null;
+}
+
+function automaticLaunchStopped(record) {
+  for (const stop of pendingLaunchStops) {
+    if (stop.type !== "kosaji.skipOnce") return true;
+    if (stop.eventId === record.eventId && Number(stop.startMs) === record.startMs
+      && (stop.expectedTitle === undefined || stop.expectedTitle === record.title)
+      && (stop.expectedMeetingUrl === undefined || stop.expectedMeetingUrl === record.meetingUrl)) return true;
+  }
+  return false;
+}
+
+function runSerialized(task, stop) {
+  // Let in-flight launches see queued stop requests immediately. State writes
+  // still run in order and a failed request cannot block a later launch.
+  if (stop) pendingLaunchStops.add(stop);
+  const run = () => {
+    if (stop) pendingLaunchStops.delete(stop);
+    return task();
+  };
+  const operation = operationQueue.then(run, run);
   operationQueue = operation.catch(() => undefined);
   return operation;
 }
@@ -671,7 +691,7 @@ async function handleAlarm(alarm) {
   const state = await loadState();
   const settings = await loadSettings();
   const record = state.scheduled[alarm.name];
-  if (!record || pendingDisconnects) {
+  if (!record || automaticLaunchStopped(record)) {
     return;
   }
 
@@ -710,7 +730,7 @@ async function handleAlarm(alarm) {
     return failAlarmRecheck(state, settings, record, error);
   }
 
-  if (pendingDisconnects) return;
+  if (automaticLaunchStopped(record)) return;
   const recheckedAt = Date.now();
   if (recheckedAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -748,7 +768,7 @@ async function handleAlarm(alarm) {
   } catch (error) {
     return failAlarmRecheck(state, settings, record, error);
   }
-  if (pendingDisconnects) return;
+  if (automaticLaunchStopped(record)) return;
   const decisionAt = Date.now();
   if (decisionAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -818,7 +838,7 @@ async function finishRecord(state, record, outcome, opened, detail) {
 }
 
 function checkLaunchConnection() {
-  if (pendingDisconnects) {
+  if ([...pendingLaunchStops].some(stop => stop.type === "kosaji.disconnect")) {
     throw CalendarApi.codedError("LAUNCH_CANCELLED", message(
       "meeting_disconnecting", "Calendar is disconnecting. The meeting did not open."
     ));
@@ -833,7 +853,7 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   }
   const manual = source === "manual" || source === "manual_choice";
   if (manual) checkLaunchConnection();
-  else if (pendingDisconnects) return;
+  else if (automaticLaunchStopped(record)) return;
   for (const [key, launch] of recentManualLaunches) {
     if (Date.now() - launch.at >= CHOICE_PAGE_DEBOUNCE_MS) recentManualLaunches.delete(key);
   }
@@ -854,7 +874,7 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     delete state.launchClaims[record.key];
     throw error;
   }
-  if (!manual && pendingDisconnects) {
+  if (!manual && automaticLaunchStopped(record)) {
     delete state.launchClaims[record.key];
     await saveState(state);
     return;

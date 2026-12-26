@@ -303,6 +303,11 @@ globalThis.__kosajiTest = {
       eventById.clear();
       for (const event of events) eventById.set(event.id, event);
     },
+    changeSyncedSettings(patch) {
+      syncSettings = { ...syncSettings, ...patch };
+      listeners.storage({ [Settings.STORAGE_KEY]: { newValue: structuredClone(syncSettings) } }, "sync");
+      return context.__kosajiTest.waitForIdle();
+    },
     async clickNotificationButton(id, index) { listeners.notificationButton(id, index); await context.__kosajiTest.waitForIdle(); },
     failNextAlarmRead() { alarmGetFailures += 1; },
     failNextAlarmCreation() { alarmCreateFailures += 1; },
@@ -1061,6 +1066,41 @@ test("Disconnect stops automatic and manual launches still checking Calendar or 
       assert.equal((await harness.send({ type: "kosaji.authorize" })).ok, true);
       assert.equal((await harness.send(request)).ok, true);
       assert.equal(harness.tabs.length, 1);
+    }
+  }
+});
+
+test("pause, disable, synced switches and Skip once can stop an automatic launch during its final save", async () => {
+  for (const action of ["pause", "disable", "sync", "skip", "different"]) {
+    const first = futureEvent();
+    const second = { ...first, id: "event-2", start: { dateTime: new Date(Date.parse(first.start.dateTime) + 60_000).toISOString() } };
+    const options = { listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } };
+    const harness = await createHarness(options);
+    const [record, other] = Object.values((await harness.getState()).scheduled);
+    let change;
+    options.onClaimSave = () => {
+      options.onClaimSave = undefined;
+      const target = action === "different" ? other : record;
+      if (action === "sync") change = harness.changeSyncedSettings({ meetingLaunchEnabled: false });
+      else if (action === "pause") change = harness.send({ type: "kosaji.pauseToday" });
+      else if (action === "disable") change = harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false } });
+      else change = harness.send({
+        type: "kosaji.skipOnce", eventId: target.eventId, startMs: target.startMs,
+        expectedTitle: target.title, expectedMeetingUrl: target.meetingUrl
+      });
+    };
+    await harness.fireAlarm(record.alarmName);
+    assert.ok(change);
+    const result = await change;
+    if (action !== "sync") assert.equal(result.ok, true);
+    assert.equal(harness.tabs.length, action === "different" ? 1 : 0, action);
+    const state = await harness.getState();
+    assert.deepEqual(Object.keys(state.launchClaims), []);
+    assert.equal(state.openedKeys.includes(record.key), action === "different");
+    assert.equal(state.skippedKeys.includes(record.key), action === "skip");
+    if (action === "pause") {
+      assert.equal((await harness.send({ type: "kosaji.resume" })).ok, true);
+      assert.equal(harness.alarms.has(record.alarmName), true);
     }
   }
 });
