@@ -445,8 +445,10 @@ function uiHarness(fieldLink, { rejectModal = false } = {}) {
   const selection = {
     addRange(value) {
       assert.equal(value, range);
+      this.rangeCount = 1;
     },
-    removeAllRanges() {},
+    getRangeAt() { return range; },
+    removeAllRanges() { this.rangeCount = 0; },
   };
   const editorDocument = {
     activeElement: {},
@@ -508,7 +510,7 @@ function uiHarness(fieldLink, { rejectModal = false } = {}) {
   }, { newContext: true });
   const send = (message) => {
     let response;
-    listener({ documentId: "1Abcdefghijklmnop", deadlineAt: Date.now() + 150_000, ...message }, {}, (value) => { response = value; });
+    listener({ documentId: "1Abcdefghijklmnop", deadlineAt: now + 150_000, ...message }, {}, (value) => { response = value; });
     return response;
   };
   const sendAsync = (message) => {
@@ -516,13 +518,14 @@ function uiHarness(fieldLink, { rejectModal = false } = {}) {
     const response = new Promise((resolve) => {
       resolveResponse = resolve;
     });
-    listener({ documentId: "1Abcdefghijklmnop", deadlineAt: Date.now() + 150_000, ...message }, {}, resolveResponse);
+    listener({ documentId: "1Abcdefghijklmnop", deadlineAt: now + 150_000, ...message }, {}, resolveResponse);
     return { dialog: body.children.at(-1), response };
   };
   return {
     body,
+    link, document, selection, editorDocument,
     location,
-    expire() { now += 150_001; timeout?.(); },
+    expire() { now += 150_000; timeout?.(); },
     trusted(target, type = "click") {
       target.dispatchEvent(Object.defineProperty(new Event(type, { cancelable: true }), "isTrusted", { value: true }));
     },
@@ -922,4 +925,28 @@ test("selects an exact field link when the editing DOM exposes it", () => {
   assert.equal(ui.selectedNode?.href, linkUrl);
   assert.equal(ui.selectedNode?.focused, true);
   assert.equal(ui.scrolled, true);
+});
+
+test("selecting a Zotero field requires a unique visible link and a confirmed selection", () => {
+  const linkUrl = "https://www.zotero.org/google-docs/?Ab3xY9";
+  for (const change of [
+    ui => { ui.link.checkVisibility = () => false; },
+    ui => { ui.link.closest = () => ({}); },
+    ui => { ui.link.focus = () => { ui.editorDocument.querySelectorAll = () => [{ href: linkUrl }]; }; },
+    ui => { ui.editorDocument.querySelectorAll = () => [{ href: linkUrl }]; },
+    ui => { ui.document.getSelection = () => null; },
+    ui => { ui.link.focus = () => { ui.link.href = "https://www.zotero.org/google-docs/?Other1"; }; },
+    ui => { ui.link.focus = () => { ui.location.pathname = "/document/d/1OtherDocumentXX/edit"; }; },
+    ui => { ui.selection.addRange = () => {}; },
+    ui => { ui.selection.addRange = () => { throw new Error("detached"); }; },
+    ui => { ui.selection.getRangeAt = () => ({}); },
+    ui => { ui.selection.isCollapsed = true; },
+  ]) {
+    const ui = uiHarness(linkUrl);
+    change(ui);
+    const response = ui.send({ type: "kosaji.selectField", linkUrl });
+    assert.equal(response.selected, false);
+    assert.equal(response.code, "FIELD_SELECTION_UNAVAILABLE");
+    assert.equal(ui.scrolled, false);
+  }
 });

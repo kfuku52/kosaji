@@ -135,7 +135,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === "kosaji.selectField") {
-    const selected = selectFieldLink(message.linkUrl);
+    const selected = selectFieldLink(message.linkUrl, message.documentId);
     sendResponse({
       ok: selected,
       selected,
@@ -350,30 +350,49 @@ function expirePendingAnchor(allowUndo = true) {
   return false;
 }
 
-function selectFieldLink(linkUrl) {
+function selectFieldLink(linkUrl, documentId) {
   if (
     typeof linkUrl !== "string"
     || !/^https:\/\/www\.zotero\.org\/google-docs\/\?[A-Za-z0-9]{6}$/.test(linkUrl)
   ) {
     return false;
   }
-  for (const root of [document, safeEditorDocument()]) {
-    if (!root) continue;
-    for (const link of root.querySelectorAll?.("a[href]") ?? []) {
-      if (link.href !== linkUrl) continue;
-      link.focus?.();
-      const selection = root.getSelection?.() ?? root.defaultView?.getSelection?.();
-      const range = root.createRange?.();
-      if (selection && range) {
-        range.selectNodeContents(link);
-        selection.removeAllRanges();
-        selection.addRange(range);
+  const matches = link => link.href === linkUrl && link.isConnected !== false &&
+    !link.closest?.('[hidden], [inert], [aria-hidden="true" i]') &&
+    link.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) !== false;
+  function uniqueLink() {
+    let candidate;
+    for (const root of [document, safeEditorDocument()]) {
+      if (!root) continue;
+      for (const link of root.querySelectorAll("a[href]")) {
+        if (!matches(link)) continue;
+        if (candidate) return null;
+        candidate = { root, link };
       }
-      link.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-      return true;
     }
+    return candidate;
   }
-  return false;
+  try {
+    const candidate = uniqueLink();
+    if (!candidate) return false;
+    const { root, link } = candidate;
+    link.focus();
+    const focused = uniqueLink();
+    if (focused?.link !== link || focused.root !== root ||
+        globalThis.location?.pathname?.match(DOCUMENT_PATH)?.[1] !== documentId) return false;
+    const selection = root.getSelection();
+    if (!selection) return false;
+    const range = root.createRange();
+    range.selectNodeContents(link);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    if (selection.rangeCount !== 1 || selection.isCollapsed || selection.getRangeAt(0) !== range) return false;
+    link.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return true;
+  } catch {
+    // Docs can replace the editing frame while the link receives focus.
+    return false;
+  }
 }
 
 function safeEditorDocument() {
