@@ -98,6 +98,7 @@
     clearLengthWarning();
     if (toolbar) {
       try {
+        toolbar.observer?.disconnect?.();
         toolbar.root.remove();
         for (const child of toolbar.children) {
           if (child.parentElement !== toolbar.root) child.remove();
@@ -125,6 +126,7 @@
   function createToolbar(composer) {
     const root = document.createElement("div");
     root.id = TOOLBAR_ID;
+    root.setAttribute("translate", "no");
     root.setAttribute("role", "group");
     root.setAttribute("aria-label", t("quick_replies_toolbar_aria_label", "Kosaji quick replies"));
 
@@ -140,18 +142,18 @@
       quickRepliesApi.findCommentComposer(document) === composer;
 
     const canInsert = () => !composing.has(composer) && isCurrent();
-    const buttons = activeReplies.map((reply) => {
+    const insertLabel = t("quick_reply_insert_aria_label", "Insert quick reply");
+    const replies = activeReplies;
+    const buttons = replies.map((reply) => {
       const button = document.createElement("button");
       button.type = "button";
       button.disabled = composing.has(composer);
       button.className = "kosaji-quick-replies__button";
       button.textContent = reply.label;
       button.title = reply.label;
-      button.setAttribute(
-        "aria-label",
-        `${t("quick_reply_insert_aria_label", "Insert quick reply")}: ${reply.label}`
-      );
+      button.setAttribute("aria-label", `${insertLabel}: ${reply.label}`);
       button.addEventListener("click", (event) => {
+        event.preventDefault?.();
         if (!event.isTrusted || !canInsert()) return;
         // Focusing an editor can synchronously replace or disable it.
         clearLengthWarning();
@@ -169,8 +171,10 @@
     const settingsButton = document.createElement("button");
     settingsButton.type = "button";
     settingsButton.className = "kosaji-quick-replies__button";
-    settingsButton.textContent = t("quick_replies_settings_button", "Reply settings");
+    const settingsLabel = t("quick_replies_settings_button", "Reply settings");
+    settingsButton.textContent = settingsLabel;
     settingsButton.addEventListener("click", (event) => {
+      event.preventDefault?.();
       if (!event.isTrusted || !isCurrent()) return;
       try {
         chrome.runtime.sendMessage({ type: "kosaji-open-quick-reply-settings" }, () => {
@@ -197,11 +201,33 @@
       return null;
     }
     const children = Array.from(root.children);
-    function intact() {
+    function attached() {
       return root.isConnected && composer.isConnected && anchor.parentElement === root.parentElement && anchor.contains(composer) &&
         root.children.length === children.length && children.every((child, index) => root.children[index] === child);
     }
-    return { root, children, buttons, composer, intact };
+    function matchesButton(button, label, ariaLabel, title, disabled) {
+      return button.type === "button" && Boolean(button.disabled) === disabled && !button.hidden &&
+        !button.children.length && button.textContent === label && (button.title || "") === title &&
+        !button.getAttribute("aria-labelledby") && button.getAttribute("aria-label") === ariaLabel;
+    }
+    function intact() {
+      return attached() && matchesButton(settingsButton, settingsLabel, null, "", false) &&
+        buttons.every((button, index) => {
+          const { label } = replies[index];
+          return matchesButton(button, label, `${insertLabel}: ${label}`, label, composing.has(composer));
+        });
+    }
+    // Text node edits and accessible name changes only need watching within the toolbar.
+    let observer;
+    try {
+      observer = new MutationObserver(() => {
+        if (!intact()) scheduleScan();
+      });
+      observer.observe(root, { attributes: true, characterData: true, childList: true, subtree: true });
+    } catch (_error) {
+      // Clicks still validate all labels before acting.
+    }
+    return { root, children, buttons, composer, attached, intact, observer };
   }
 
   function scan() {
@@ -315,7 +341,7 @@
   }
 
   function shouldScanAfterMutations(mutations, issueFormSelector = "") {
-    if ((toolbar && !toolbar.intact()) || commentAi?.needsRepair()) return true;
+    if ((toolbar && !toolbar.attached()) || commentAi?.needsRepair()) return true;
     try {
       if (location.href !== currentUrl) return true;
     } catch (_error) {

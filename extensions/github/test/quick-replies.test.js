@@ -555,6 +555,42 @@ test("moved or partially replaced quick reply controls are inert until a complet
   }
 });
 
+test("a relabeled reply or settings button cannot trigger the original action before repair", () => {
+  for (const damage of [
+    button => { button.textContent = "Other"; },
+    button => { button.type = "submit"; },
+    button => { button.title = "Other"; },
+    button => { button.disabled = true; },
+    button => button.setAttribute("aria-label", "Other"),
+    button => button.setAttribute("aria-labelledby", "other"),
+    button => button.appendChild(new FakeElement("span")),
+    (_, settings) => { settings.textContent = "Other"; },
+    (_, settings) => settings.setAttribute("aria-label", "Other")
+  ]) {
+    const runtime = createRuntime();
+    const messages = [];
+    runtime.context.chrome.runtime.sendMessage = message => messages.push(message.type);
+    runtime.runTimers();
+    const find = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+    const original = find(), reply = original.children[1], settings = original.children.at(-1);
+    const expected = reply.textContent;
+    assert.equal(original.getAttribute("translate"), "no");
+    damage(reply, settings);
+    let prevented = 0;
+    const event = { isTrusted: true, preventDefault() { prevented++; } };
+    reply.listeners.click(event);
+    settings.listeners.click(event);
+    assert.equal(runtime.composer.value, "draft");
+    assert.deepEqual(messages, []);
+    assert.equal(prevented, 2);
+    runtime.mutationObservers.at(-1).callback([{ target: reply }]);
+    runtime.runTimers();
+    assert.notEqual(find(), original);
+    assert.equal(find().children[1].textContent, expected);
+    assert.equal(find().children.at(-1).textContent, "Reply settings");
+  }
+});
+
 test("a quick reply ID collision never removes an element belonging to the page", () => {
   const runtime = createRuntime();
   const existing = new FakeElement("div");
