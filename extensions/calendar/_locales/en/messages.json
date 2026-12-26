@@ -125,6 +125,8 @@
   "meeting_disconnecting": { "message": "Calendar is disconnecting. The meeting did not open." },
   "choice_changed_retry": { "message": "The meeting list changed. Review the updated meetings before skipping them." },
   "choice_no_longer_available": { "message": "That meeting choice is no longer available." },
+  "chooser_updated": { "message": "The meeting list changed. Review the current meetings before choosing." },
+  "review_meetings_button": { "message": "Review meetings" },
   "notification_changed_body": { "message": "Kosaji did not open it because the time, link, or response state changed." },
   "notification_conflict_title": { "message": "Choose a meeting" },
   "notification_conflict_body": { "message": "$1 meetings start at the same time. Kosaji did not open any of them." },

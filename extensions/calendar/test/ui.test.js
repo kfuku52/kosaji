@@ -403,6 +403,40 @@ test("open chooser tabs discard private titles when access is lost or the group 
   }
 });
 
+test("a chooser retires changed records until the user reviews the same group", async () => {
+  for (const change of ["title", "meetingUrl", "endMs", "membership"]) {
+    let choice = { id: "group", records: ["a", "b"].map(key => ({
+      key, title: key, start: "2026-01-02T12:00:00Z", meetingUrl: "https://zoom.us/j/123456789"
+    })) };
+    const { nodes, requests, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice: choice }));
+    const list = nodes.get("choice-list");
+    const original = list.children[0].children.at(-1);
+    const update = () => storageChanged({ kosajiCalendarState: {
+      newValue: { connected: true, pendingChoices: { group: choice } }
+    } }, "local");
+    choice = structuredClone(choice);
+    choice.records.reverse();
+    update();
+    assert.equal(list.children[0].children.at(-1), original);
+    if (change === "membership") choice.records.pop();
+    else choice.records[0][change] = change === "endMs" ? Date.now() + 60_000 : "changed";
+    update();
+    assert.equal(list.children.length, 0, change);
+    assert.equal(nodes.get("retry-load").textContent, "Review meetings");
+    assert.equal(nodes.get("retry-load").hidden, false);
+    await list.trigger("click", { closest: () => original });
+    await nodes.get("skip-all").trigger("click");
+    assert.equal(requests.length, 1);
+    await nodes.get("retry-load").trigger("click");
+    assert.deepEqual(requests.map(item => item.type), ["kosaji.getPendingChoice", "kosaji.getPendingChoice"]);
+    assert.equal(requests.at(-1).choiceId, "group");
+    assert.equal(list.children.length, choice.records.length);
+    assert.equal(nodes.get("error").hidden, true);
+    await list.trigger("click", { closest: () => original });
+    assert.equal(requests.length, 2);
+  }
+});
+
 test("a second chooser keeps its choices if another tab fails to finish a launch", async () => {
   const records = ["a", "b"].map(key => ({ key, title: key, start: "2026-01-02T12:00:00Z" }));
   const pendingChoice = { id: "group", records };

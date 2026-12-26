@@ -40,15 +40,34 @@
       offerReload(state?.lastSyncAt && !state.authorizationDisabled
         ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
         : t("calendar_not_connected", "Google Calendar is not connected."));
-    } else if (!busy && records.length && !state.pendingChoices?.[choiceId]) {
+    } else if (!busy) {
+      reconcileChoice(state);
+    }
+  });
+  load();
+
+  function reconcileChoice(state) {
+    if (!records.length || expireChoice()) return;
+    const choice = state.pendingChoices?.[choiceId];
+    if (!choice) {
       // Another tab may have resolved this group. An in-progress launch
       // temporarily removes its own group and can still roll it back.
       if (records.some(record => Object.hasOwn(state.launchClaims ?? {}, record.key))) return;
       render(null);
       error.hidden = true;
+      return;
     }
-  });
-  load();
+    const current = new Map(Array.isArray(choice.records) ? choice.records.map(item => [item?.key, item]) : []);
+    const unchanged = current.size === records.length && records.every(record => {
+      const next = current.get(record.key);
+      return next && next.title === record.title && next.meetingUrl === record.meetingUrl
+        && next.start === record.start && next.endMs === record.endMs;
+    });
+    if (unchanged) return;
+    // Replacing the list under a pointer could redirect a click to a new meeting.
+    offerReload(t("chooser_updated", "The meeting list changed. Review the current meetings before choosing."));
+    retryLoad.textContent = t("review_meetings_button", "Review meetings");
+  }
 
   function t(key, fallback) {
     return globalThis.KosajiI18n ? KosajiI18n.t(key, undefined, fallback) : fallback;
