@@ -30,11 +30,16 @@
     return result;
   }
   function zoomMeeting(value) {
-    if (!value || !/^\d{9,11}$/.test(String(value.id)) || typeof value.join_url !== "string" || value.join_url.length > 2000) throw new Error("invalid_output");
+    if (!value || (typeof value.id !== "string" && !Number.isSafeInteger(value.id)) || !/^\d{9,11}$/.test(String(value.id)) ||
+        typeof value.join_url !== "string" || value.join_url.length > 2000 || /[\s\x00-\x1f\x7f\\#]/.test(value.join_url) ||
+        !/^https:\/\/[^/?@]+\/j\/\d{9,11}(?:\?|$)/i.test(value.join_url)) throw new Error("invalid_output");
     let url; try { url = new URL(value.join_url); } catch { throw new Error("invalid_output"); }
     if (url.protocol !== "https:" || !/^(?:[a-z0-9-]+\.)*zoom\.us$/.test(url.hostname) || url.port || url.username || url.password || url.hash || url.pathname !== `/j/${value.id}`) throw new Error("invalid_output");
+    const passwords = url.searchParams.getAll("pwd");
+    if (passwords.length > 1 || passwords.some(password => !password.trim() || /[\x00-\x1f\x7f\ufffd]/.test(password)) ||
+        [...url.searchParams.keys()].some(key => key !== "pwd" && /^(?:pwd|zak|access_token|refresh_token|start_url|host_key)$/i.test(key))) throw new Error("invalid_output");
     const result = { ...zoomPlan(value), id: String(value.id), join_url: url.href };
-    if (!url.searchParams.get("pwd")) {
+    if (!passwords.length) {
       const passcode = value.passcode ?? value.password;
       if (typeof passcode !== "string" || !/^[a-zA-Z0-9!@#$%^&*()_+\-=.?]{1,10}$/.test(passcode)) throw new Error("invalid_output");
       result.passcode = passcode;

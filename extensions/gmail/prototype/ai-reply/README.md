@@ -209,7 +209,9 @@ The helper permits only GET `/users/me`, POST `/users/me/meetings`, and GET
 body. The helper uses a random passcode, a waiting room, no join-before-host
 and no personal meeting ID. Participant passcodes are included when the join URL
 does not embed them. No attendee/invitation API is used. Host start URLs
-and raw API errors never leave the helper. Zoom receives meeting facts only.
+and raw API errors never leave the helper. The helper and extension reject
+participant URLs with conflicting passwords or host credential parameters.
+Zoom receives meeting facts only.
 
 An encrypted journal associates an operation hash and normalized plan with the
 created meeting. A retry checks the meeting ID, schedule and returned host

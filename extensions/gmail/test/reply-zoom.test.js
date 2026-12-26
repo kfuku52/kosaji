@@ -45,6 +45,19 @@ test("Zoom intent is authorized only by user preferences and validates its trans
   assert.equal(api.zoomMeeting(plainLink).passcode, "Ab12!Cd34");
   assert.throws(() => api.zoomMeeting({ ...plainLink, password: "bad\ncode" }));
 });
+test("Zoom participant links reject ambiguous IDs, host credentials and duplicate passwords", () => {
+  for (const id of [[meeting.id], null, {}, 1.25]) assert.throws(() => api.zoomMeeting({ ...meeting, id }), /invalid_output/);
+  const base = "https://example.zoom.us/j/" + meeting.id;
+  for (const join_url of [
+    meeting.join_url + "&pwd=second", meeting.join_url + "&%7Aak=HOST_PRIVATE", meeting.join_url + "&ACCESS_TOKEN=PRIVATE",
+    meeting.join_url + "&PWD=second", meeting.join_url.replace("https://", "https://@"),
+    meeting.join_url + "#", base + "?pwd=%00", base + "?pwd=", base + "?pwd=%20", base + "?pwd=%ff",
+    meeting.join_url.replace("/j/", "/s/../j/"), meeting.join_url.replace("zoom", "zo\nom"),
+    meeting.join_url.replace("/j/", "\\j\\")
+  ]) assert.throws(() => api.zoomMeeting({ ...meeting, join_url, password: "Fixture1" }), /invalid_output/);
+  const valid = { ...meeting, join_url: base + "?pwd=part%2Btoken&omn=123456" };
+  assert.deepEqual(api.zoomMeeting(valid), valid);
+});
 test("Zoom plans respect negative instructions and missing dates without touching APIs; scheduled plans must be in the future", async () => {
   const dep = fixture();
   assert.deepEqual(await zoom.prepare(request("Zoomを作成しない"), planner({ requested: false }), null, dep), {});
