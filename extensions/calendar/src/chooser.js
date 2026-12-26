@@ -40,6 +40,7 @@
     } else if (!busy && records.length && !state.pendingChoices?.[choiceId]) {
       // Another tab may have resolved this group. An in-progress launch
       // temporarily removes its own group and can still roll it back.
+      if (records.some(record => Object.hasOwn(state.launchClaims ?? {}, record.key))) return;
       render(null);
       error.hidden = true;
     }

@@ -298,6 +298,22 @@ test("open chooser tabs discard private titles when access is lost or the group 
   }
 });
 
+test("a second chooser keeps its choices if another tab fails to finish a launch", async () => {
+  const records = ["a", "b"].map(key => ({ key, title: key, start: "2026-01-02T12:00:00Z" }));
+  const pendingChoice = { id: "group", records };
+  const { nodes, storageChanged } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const update = (pendingChoices, launchClaims) => storageChanged({
+    kosajiCalendarState: { newValue: { connected: true, pendingChoices, launchClaims } }
+  }, "local");
+  const list = nodes.get("choice-list");
+  update({}, { a: 123 });
+  update({ group: pendingChoice }, {});
+  assert.equal(list.children.length, 2);
+  update({}, { b: 456 });
+  update({}, { unrelated: 789 });
+  assert.equal(list.children.length, 0);
+});
+
 test("a chooser read that finishes after disconnect cannot restore private titles", async () => {
   let finish;
   const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
