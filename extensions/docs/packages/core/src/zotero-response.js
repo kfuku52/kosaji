@@ -33,17 +33,20 @@ export async function readZoteroJson(response, signal, { code, oversized, invali
   const reader = response.body?.getReader?.();
   let text = "";
   if (reader) {
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
     let bytes = 0;
     try {
       while (true) {
         const { done, value } = await withZoteroSignal(() => reader.read(), signal);
-        if (done) break;
-        bytes += value.byteLength;
+        if (!done) bytes += value.byteLength;
         invariant(bytes <= MAX_RESPONSE_BYTES, code, oversized);
-        text += decoder.decode(value, { stream: true });
+        try {
+          text += decoder.decode(value, { stream: !done });
+        } catch {
+          throw new KosajiError(code, invalidJson);
+        }
+        if (done) break;
       }
-      text += decoder.decode();
     } catch (error) {
       cancelBody(reader);
       throw error;

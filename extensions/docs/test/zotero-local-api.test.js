@@ -146,6 +146,16 @@ test("an oversized streamed item releases its reader even if cancellation stalls
   assert.equal(body.locked, false);
 });
 
+test("corrupt UTF-8 in a citation title cannot silently change the item text", async () => {
+  const bytes = new TextEncoder().encode(JSON.stringify({
+    key: selection.itemKey, library: { id: 123456 }, csljson: [{ id: "item", title: "文献" }],
+  }));
+  bytes[bytes.findIndex(byte => byte > 127)] = 0xff;
+  await assert.rejects(fetchExactItem(selection, {
+    fetch: async () => new Response(bytes, { headers: { "x-zotero-version": "9.0.6" } }),
+  }), { code: "INVALID_ITEM_DATA" });
+});
+
 test("group lookups decode UTF-8 split across response chunks", async () => {
   const library = { uri: "http://zotero.org/groups/42", type: "groups", id: "42" };
   const data = { key: selection.itemKey, library: { id: 42 }, csljson: [{ id: "item", title: "文献" }] };

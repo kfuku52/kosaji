@@ -280,6 +280,29 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("Drive titles preserve split UTF-8 characters and reject corrupted byte sequences", async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      files: [{ id: first, name: "文献", capabilities: { canEdit: true } }],
+    }));
+    const split = bytes.findIndex(byte => byte > 127) + 1;
+    fetchOverride = () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, split));
+        controller.enqueue(bytes.slice(split));
+        controller.close();
+      },
+    }));
+    try {
+      assert.equal((await request("extension.listDocuments")).result.documents[0].title, "文献");
+      bytes[split] = 0xff;
+      const result = await request("extension.listDocuments");
+      assert.equal(result.error?.code, "DOCS_API_ERROR");
+      assert.doesNotMatch(JSON.stringify(result), /文献|�|1Abcdefghijklmnop/);
+    } finally {
+      fetchOverride = undefined;
+    }
+  });
+
   await t.test("oversized metadata and cancellation during a hung request do not block subsequent reads", async () => {
     page = { files: [] };
     fetchOverride = () => new Response("{}", { headers: { "content-length": String(1024 * 1024 + 1) } });

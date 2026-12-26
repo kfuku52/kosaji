@@ -923,24 +923,28 @@ async function readBoundedJson(response, limit = DOCS_RESPONSE_LIMIT) {
   }
   const reader = response.body?.getReader();
   if (!reader) return response.json();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let text = "";
   let bytes = 0;
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
+      if (!done) bytes += value.byteLength;
       if (bytes > limit) {
         discardBody(reader);
         throw codedError("DOCS_RESPONSE_TOO_LARGE", "Google Docs API returned an oversized response.");
       }
-      text += decoder.decode(value, { stream: true });
+      try {
+        text += decoder.decode(value, { stream: !done });
+      } catch {
+        discardBody(reader);
+        throw codedError("DOCS_API_ERROR", "Google returned invalid UTF-8.");
+      }
+      if (done) break;
     }
   } finally {
     reader.releaseLock();
   }
-  text += decoder.decode();
   try {
     return JSON.parse(text);
   } catch {
