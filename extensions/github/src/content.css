@@ -108,6 +108,17 @@
   font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+#kosaji-quick-replies [role="status"] {
+  order: 1;
+  width: 100%;
+  color: var(--fgColor-danger, #cf222e);
+}
+
+#kosaji-quick-replies [role="status"]:empty {
+  position: absolute;
+  width: 0;
+}
+
 #kosaji-quick-replies .kosaji-quick-replies__brand {
   margin-right: 2px;
   color: var(--fgColor-muted, #59636e);

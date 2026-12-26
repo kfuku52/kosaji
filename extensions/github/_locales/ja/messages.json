@@ -224,6 +224,9 @@
   "quick_reply_insert_aria_label": {
     "message": "定型コメントを挿入"
   },
+  "quick_reply_too_long": {
+    "message": "定型コメントを挿入すると入力欄の上限を超えます。下書きを短くしてからやり直してください。"
+  },
   "quick_replies_settings_button": {
     "message": "定型コメントの設定"
   },
@@ -393,6 +396,9 @@
   },
   "comment_ai_title_ready": {
     "message": "タイトルを入力しました。Issue を作成する前に確認してください。"
+  },
+  "comment_ai_body_too_long": {
+    "message": "提案が入力欄の上限を超えています。コピーして編集するか、方針に「短く」と指定してください。"
   },
   "comment_ai_title_too_long": {
     "message": "タイトル案が入力欄の上限を超えています。方針に「短く」と指定してください。"

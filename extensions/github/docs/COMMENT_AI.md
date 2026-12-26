@@ -7,6 +7,8 @@
 5. On a new Issue form, use **Polish issue body** in the Markdown editor’s Write mode. In a template with several text areas, focus the field you want to polish. Review the proposal and choose **Apply** to update that field.
 6. Choose **Suggest title** to summarize the selected body field in a single line. If the title is empty, the suggestion fills it in. If a title already exists, review the suggestion and choose **Apply** to replace it. Editing either field while the request runs keeps your changes and leaves the suggestion available to copy. GitHub’s **Create** button stays under your control.
 
+If a proposal exceeds the field’s character limit, Kosaji leaves the field unchanged. Choose **Copy** to edit the proposal elsewhere or ask for a shorter version in **Guidance**.
+
 To keep the original draft and add a translation, enter `英語版もつけて。`, `Add an English version`, or `Add a Japanese version` on its own in **Guidance**. Choose **Polish comment** or **Polish issue body**. The helper appends the translation below a divider in the preview. Plain link text can be translated. Link destinations, code, mentions, Issue references and confirmation markers must be preserved in order.
 
 The command uses `npm --prefix` to locate the checkout’s `package.json`. For example, after replacing the folder path and extension ID:

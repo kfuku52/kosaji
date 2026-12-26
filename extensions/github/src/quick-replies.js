@@ -27,6 +27,7 @@
   let currentUrl = "";
   let mountedComposer = null;
   let toolbar = null;
+  let lengthWarning = null;
   let scanTimer = null;
 
   function readGlobalProperty(propertyName) {
@@ -86,7 +87,15 @@
     }
   }
 
+  function clearLengthWarning() {
+    if (!lengthWarning) return;
+    lengthWarning.textContent = "";
+    lengthWarning = null;
+    mountedComposer.removeEventListener("input", clearLengthWarning);
+  }
+
   function removeToolbar() {
+    clearLengthWarning();
     if (toolbar) {
       try {
         toolbar.remove();
@@ -123,6 +132,8 @@
     root.appendChild(brand);
 
     const path = location.pathname;
+    const feedback = document.createElement("span");
+    feedback.setAttribute("role", "status");
     const isCurrent = () => toolbar === root && root.isConnected && location.pathname === path &&
       quickRepliesApi.findCommentComposer(document) === composer;
 
@@ -139,11 +150,17 @@
       button.addEventListener("click", (event) => {
         if (!event.isTrusted || !isCurrent()) return;
         // Focusing an editor can synchronously replace or disable it.
-        quickRepliesApi.insertQuickReply(composer, reply.body, isCurrent);
+        clearLengthWarning();
+        quickRepliesApi.insertQuickReply(composer, reply.body, isCurrent, () => {
+          lengthWarning = feedback;
+          composer.addEventListener("input", clearLengthWarning);
+          feedback.textContent = t("quick_reply_too_long", "This reply would exceed the field limit. Shorten your draft and try again.");
+        });
       });
       root.appendChild(button);
     });
 
+    root.appendChild(feedback);
     const settingsButton = document.createElement("button");
     settingsButton.type = "button";
     settingsButton.className = "kosaji-quick-replies__button";

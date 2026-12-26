@@ -184,6 +184,26 @@ test("insertion replaces the selection, preserves surrounding draft text, and em
   assert.equal(events[2].data, field.value);
 });
 
+test("field limits apply after focus, selection replacement and native newline conversion", () => {
+  const api = loadApi();
+  const field = Object.assign(textarea(), {
+    value: "abXY", selectionStart: 2, selectionEnd: 4,
+    maxLength: 20, focus() { this.maxLength = 5; }
+  });
+  assert.equal(api.insertQuickReply(field, "abc🙂"), false);
+  assert.equal(field.value, "abXY");
+  assert.equal(field.selectionStart, 2);
+  assert.equal(field.selectionEnd, 4);
+  assert.equal(api.insertQuickReply(field, "🙂\r\n"), true);
+  assert.equal(field.value, "ab🙂\n");
+  assert.equal(api.replaceCommentDraft(field, "123456"), false);
+  assert.equal(field.value, "ab🙂\n");
+  assert.equal(api.replaceCommentDraft(field, "12345"), true);
+  const title = { tagName: "INPUT", type: "text", value: "old", maxLength: 0 };
+  assert.equal(api.replaceIssueTitle(title, "A"), false);
+  assert.equal(title.value, "old");
+});
+
 test("title writes use the native text input setter and recheck the draft after focus", () => {
   const api = loadApi();
   class Input {

@@ -78,6 +78,14 @@ async function main() {
     await clickToolbarButton("button");
     const text = await issue.evaluate("document.querySelector('textarea').value");
     assert.ok(text.length > 0, "real extension button inserts a stored reply");
+    await issue.evaluate(`document.querySelector('textarea').maxLength = ${text.length}`);
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
+    assert.match(await issue.evaluate("document.querySelector('#kosaji-quick-replies [role=status]').textContent"), /field limit/);
+    await issue.evaluate("document.querySelector('textarea').select()");
+    await clickToolbarButton("button");
+    assert.equal(await issue.evaluate("document.querySelector('textarea').value"), text);
+    assert.equal(await issue.evaluate("document.querySelector('#kosaji-quick-replies [role=status]').textContent"), "");
     await issue.evaluate(`window.previousToolbar = document.querySelector('#kosaji-quick-replies');
       document.querySelector('textarea').replaceWith(Object.assign(document.createElement('textarea'), { id: 'new_comment_field', name: 'comment[body]' }))`);
     await waitFor(() => issue.evaluate("!window.previousToolbar.isConnected && document.querySelectorAll('#kosaji-quick-replies').length === 1"), "composer remount");

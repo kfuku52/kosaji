@@ -245,7 +245,8 @@ test("the content runtime mounts localized default buttons and inserts without s
   const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
 
   assert.ok(toolbar);
-  assert.equal(toolbar.children.length, 6);
+  assert.equal(toolbar.children.length, 7);
+  assert.equal(toolbar.children.at(-2).getAttribute("role"), "status");
   assert.equal(toolbar.children[1].textContent, "確認します");
   assert.equal(runtime.composer.value, "draft");
 
@@ -254,6 +255,27 @@ test("the content runtime mounts localized default buttons and inserts without s
   assert.equal(runtime.composer.dispatchedEvents.length, 1);
   assert.equal(runtime.composer.dispatchedEvents[0].type, "input");
   assert.equal(runtime.composer.focusCalls, 1);
+});
+
+test("a quick reply exceeding the field limit leaves the draft intact and explains how to retry", () => {
+  const runtime = createRuntime({}, "ja-JP");
+  runtime.runTimers();
+  const toolbar = runtime.documentObject.getElementById("kosaji-quick-replies");
+  const insert = () => toolbar.children[1].listeners.click({ isTrusted: true });
+  runtime.composer.maxLength = 5;
+  insert();
+  assert.equal(runtime.composer.value, "draft");
+  assert.equal(runtime.composer.dispatchedEvents.length, 0);
+  const feedback = toolbar.children.find(child => child.getAttribute("role") === "status");
+  assert.match(feedback.textContent, /上限/);
+  runtime.composer.listeners.input();
+  assert.equal(feedback.textContent, "");
+  insert();
+  assert.match(feedback.textContent, /上限/);
+  runtime.composer.maxLength = -1;
+  insert();
+  assert.equal(feedback.textContent, "");
+  assert.equal(runtime.composer.dispatchedEvents.length, 1);
 });
 
 test("only user activation on the current conversation may insert a stored reply", () => {
@@ -823,6 +845,36 @@ test("Issue creation follows the focused field and invalidates a result when the
   observer.callback([{ target: second }]);
   runtime.runTimers();
   assert.equal(runtime.root(), null);
+});
+
+test("Comment AI keeps oversized drafts and polish proposals available to copy without applying", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { composer, click, requests, flush, root, find } = runtime;
+  composer.maxLength = 4;
+  runtime.compose("");
+  click("Draft reply");
+  requests[0].respond({ ok: true, body: "Long reply" });
+  await flush();
+  assert.equal(composer.value, "");
+  assert.match(runtime.status(), /too long/);
+  assert.ok(find(root(), "Apply").hidden);
+  click("Copy");
+  await flush();
+  assert.deepEqual(runtime.copies, ["Long reply"]);
+  click("Close");
+
+  runtime.compose("old");
+  click("Polish comment");
+  requests[1].respond({ ok: true, body: "abcd" });
+  await flush();
+  assert.equal(find(root(), "Apply").hidden, false);
+  composer.focus = () => { composer.maxLength = 3; };
+  click("Apply");
+  assert.equal(composer.value, "old");
+  assert.match(runtime.status(), /too long/);
+  assert.equal(composer.dispatchedEvents.length, 0);
+  assert.ok(find(root(), "Apply").hidden);
 });
 
 test("Comment AI previews the polish, protects edits and composition, and cancels on detach", async () => {

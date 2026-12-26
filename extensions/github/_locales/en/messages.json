@@ -224,6 +224,9 @@
   "quick_reply_insert_aria_label": {
     "message": "Insert quick reply"
   },
+  "quick_reply_too_long": {
+    "message": "This reply would exceed the field limit. Shorten your draft and try again."
+  },
   "quick_replies_settings_button": {
     "message": "Reply settings"
   },
@@ -393,6 +396,9 @@
   },
   "comment_ai_title_ready": {
     "message": "Title filled in. Review it before creating the Issue."
+  },
+  "comment_ai_body_too_long": {
+    "message": "The proposal is too long for this field. Copy it to shorten it or ask for a shorter version in Guidance."
   },
   "comment_ai_title_too_long": {
     "message": "The suggested title is too long for this form. Ask for a shorter title in Guidance."

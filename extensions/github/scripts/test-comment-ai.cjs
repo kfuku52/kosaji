@@ -177,6 +177,14 @@ process.stdin.on("end", () => {
       await browser.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, issue.sessionId);
     }
     assert.equal(await issue.evaluate("window.posted"), 0, "Enter in guidance does not submit the Issue form");
+    await issue.evaluate(`${editor}.maxLength = 5`);
+    await click(browser, issue, "Draft reply");
+    await waitFor(() => issue.evaluate(`Boolean(${preview})`), "oversized draft available for copying");
+    assert.equal(await issue.evaluate(`${editor}.value`), "");
+    assert.match(await issue.evaluate(status), /too long/);
+    assert.equal(await issue.evaluate(`${preview}.querySelector('button').hidden`), true);
+    await click(browser, issue, "Close");
+    await issue.evaluate(`${editor}.removeAttribute("maxlength")`);
     await click(browser, issue, "Draft reply");
     await waitFor(() => issue.evaluate(`${editor}.value.includes('［要確認：形式］')`), "draft from visible timeline content");
     assert.match(await issue.evaluate(status), /visible Issue content/);

@@ -207,8 +207,8 @@
     }
   }
 
-  function insertQuickReply(textarea, replyText, canInsert) {
-    return isEditableTextarea(textarea) && writeDraft(textarea, replyText, false, canInsert);
+  function insertQuickReply(textarea, replyText, canInsert, onTooLong) {
+    return isEditableTextarea(textarea) && writeDraft(textarea, replyText, false, canInsert, onTooLong);
   }
 
   function replaceCommentDraft(textarea, body, canReplace) {
@@ -219,10 +219,17 @@
     return isEditableTitle(input) && writeDraft(input, title, true, canReplace);
   }
 
-  function writeDraft(field, replyText, replace, canReplace = () => true) {
+  function normalizeFieldText(field, text) {
+    return field.tagName === "INPUT" ? text.replace(/[\r\n]/g, "") : text.replace(/\r\n?/g, "\n");
+  }
+
+  function exceedsFieldLimit(field, text) {
+    return field.maxLength >= 0 && text.length > field.maxLength && normalizeFieldText(field, text).length > field.maxLength;
+  }
+
+  function writeDraft(field, replyText, replace, canReplace = () => true, onTooLong = undefined) {
     // Match the native field's newline handling before computing the caret and input data.
-    const text = String(replyText ?? "");
-    const insertedText = field.tagName === "INPUT" ? text.replace(/[\r\n]/g, "") : text.replace(/\r\n?/g, "\n");
+    const insertedText = normalizeFieldText(field, String(replyText ?? ""));
     if (!insertedText) return false;
     try {
       if (typeof field.focus === "function") field.focus();
@@ -235,6 +242,11 @@
         const end = boundedSelection(field.selectionEnd, currentValue.length, start);
         nextValue = currentValue.slice(0, Math.min(start, end)) + insertedText + currentValue.slice(Math.max(start, end));
         nextCaret += Math.min(start, end);
+      }
+      // Programmatic value setters bypass the browser's maxlength enforcement.
+      if (exceedsFieldLimit(field, nextValue)) {
+        onTooLong?.();
+        return false;
       }
       setNativeValue(field, nextValue);
       if (typeof field.setSelectionRange === "function") {
@@ -259,6 +271,7 @@
       containsComposerCandidate,
       findCommentComposer,
       findToolbarAnchor,
+      exceedsFieldLimit,
       replaceCommentDraft,
       replaceIssueTitle,
       isEditableTitle,
