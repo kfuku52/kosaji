@@ -206,7 +206,8 @@ function normalizeState(value) {
       : null,
     lastSyncError: typeof value.lastSyncError === "string" ? value.lastSyncError : null,
     events: Array.isArray(value.events) ? value.events : [],
-    scheduled: value.scheduled && typeof value.scheduled === "object" ? value.scheduled : {},
+    scheduled: value.scheduled && typeof value.scheduled === "object" && !Array.isArray(value.scheduled)
+      ? value.scheduled : {},
     openedKeys: Array.isArray(value.openedKeys) ? value.openedKeys : [],
     skippedKeys: Array.isArray(value.skippedKeys) ? value.skippedKeys : [],
     launchClaims: value.launchClaims && typeof value.launchClaims === "object"
@@ -506,6 +507,13 @@ function pendingChoiceIsExpired(choice, nowMs) {
   );
 }
 
+function matchesScheduledAlarm(name, record) {
+  if (typeof record?.eventId !== "string" || !record.eventId
+    || !Number.isSafeInteger(record.startMs) || !Number.isSafeInteger(record.openAtMs)) return false;
+  const event = { id: record.eventId, startMs: record.startMs };
+  return record.alarmName === name && name === Core.alarmName(event) && record.key === Core.meetingKey(event);
+}
+
 function pruneStateForRetention(state, nowMs) {
   let changed = false;
   const previousChoices = state.pendingChoices;
@@ -539,6 +547,14 @@ function pruneStateForRetention(state, nowMs) {
   }
 
   if (!cacheExpired) {
+    // Rollback recreates alarms by storage key, while cleanup uses the
+    // embedded name. Neither may target another meeting or a system timer.
+    for (const [name, record] of Object.entries(state.scheduled)) {
+      if (!matchesScheduledAlarm(name, record)) {
+        delete state.scheduled[name];
+        changed = true;
+      }
+    }
     const launchClaims = {};
     for (const [key, claimedAt] of Object.entries(state.launchClaims)) {
       const claimedAtMs = Number(claimedAt);

@@ -2381,6 +2381,38 @@ test("pause, resume, disconnect, and explicit reconnect preserve user intent", a
   assert.equal((await harness.getState()).authorizationDisabled, false);
 });
 
+test("a damaged cached alarm cannot replace the sync timer, skip another meeting or run a recheck", async () => {
+  const event = futureEvent();
+  const next = futureEvent({ id: "next" });
+  const harness = await createHarness({ listedEvents: [event, next], eventById: { [event.id]: event } });
+  const state = await harness.getState();
+  const [record, valid] = Object.values(state.scheduled);
+  const timer = harness.alarms.get("kosaji.calendar.sync");
+  harness.replaceStoredState({ ...state, scheduled: [record] });
+  assert.deepEqual(Object.keys((await harness.getState()).scheduled), []);
+  for (const damage of [
+    { alarmName: "kosaji.calendar.sync" }, { eventId: next.id }, { startMs: record.startMs + 1 },
+    { key: valid.key }, { openAtMs: String(record.openAtMs) }, { eventId: [event.id] }
+  ]) {
+    harness.replaceStoredState({ ...state, scheduled: {
+      ...state.scheduled, [record.alarmName]: { ...record, ...damage }
+    } });
+    await harness.fireAlarm(record.alarmName);
+    assert.deepEqual(harness.getEventCalls, []);
+    assert.equal(harness.tabs.length, 0);
+    assert.deepEqual(Object.keys((await harness.getState()).scheduled), [valid.alarmName]);
+  }
+  harness.replaceStoredState({ ...state, scheduled: {
+    [valid.alarmName]: valid, "kosaji.calendar.sync": record, "kosaji.meeting.invalid": null
+  } });
+  harness.setCalendarEvents([]);
+  harness.failNextAlarmRead();
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, false);
+  assert.equal(harness.alarms.get("kosaji.calendar.sync"), timer);
+  assert.equal(harness.alarms.has(valid.alarmName), true);
+  assert.equal(harness.alarms.has(record.alarmName), false);
+});
+
 test("a failed schedule replacement restores the last successful events, sync time and alarms", async () => {
   for (const fail of ["failNextAlarmRead", "failNextAlarmCreation", "failNextStateSave"]) {
     const first = futureEvent({ id: "current" });
