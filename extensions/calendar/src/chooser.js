@@ -8,12 +8,14 @@
   const loading = document.getElementById("loading");
   const skipAll = document.getElementById("skip-all");
   let busy = false;
+  let records = [];
   let choiceId = new URLSearchParams(window.location.search).get("choice") || undefined;
 
   choiceList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-choice-key]");
     if (button) {
-      choose(button.dataset.choiceKey);
+      const record = records.find(item => item.key === button.dataset.choiceKey);
+      if (record) choose(record);
     }
   });
   skipAll.addEventListener("click", skip);
@@ -52,7 +54,7 @@
   function render(choice) {
     loading.hidden = true;
     if (choice) choiceId = choice.id;
-    const records = choice && Array.isArray(choice.records) ? choice.records : [];
+    records = choice && Array.isArray(choice.records) ? choice.records : [];
     empty.hidden = records.length > 0;
     choicePanel.hidden = records.length === 0;
     choiceList.replaceChildren();
@@ -79,13 +81,13 @@
     });
   }
 
-  async function choose(key) {
+  async function choose(record) {
     if (busy) {
       return;
     }
     setBusy(true);
     try {
-      await send("kosaji.openChoice", { key });
+      await send("kosaji.openChoice", { key: record.key, expectedMeetingUrl: record.meetingUrl });
       window.close();
     } catch (caught) {
       showError(caught.message);
@@ -99,7 +101,7 @@
     }
     setBusy(true);
     try {
-      await send("kosaji.skipPendingChoice");
+      await send("kosaji.skipPendingChoice", { expectedKeys: records.map(record => record.key) });
       render(null);
     } catch (caught) {
       showError(caught.message);

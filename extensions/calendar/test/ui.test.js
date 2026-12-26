@@ -22,10 +22,10 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   function element(tag = "div") {
     const listeners = {};
     return {
-      tag, hidden: false, disabled: false, textContent: "", value: "", checked: false, children: [],
+      tag, hidden: false, disabled: false, textContent: "", value: "", checked: false, children: [], dataset: {},
       classList: { toggle() {} },
       addEventListener(type, listener) { listeners[type] = listener; },
-      async trigger(type) { await listeners[type]({ preventDefault() {} }); },
+      async trigger(type, target) { await listeners[type]({ preventDefault() {}, target }); },
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
       setCustomValidity(value) { this.validationMessage = value; }
@@ -38,7 +38,8 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   }
   const requests = [];
   const context = vm.createContext({
-    Date, Intl, setTimeout: () => 1, clearTimeout() {}, ...clock,
+    Date, Intl, URLSearchParams, window: { location: { search: "" }, close() {} },
+    setTimeout: () => 1, clearTimeout() {}, ...clock,
     KosajiCalendarSettings: Settings,
     document: {
       documentElement: {},
@@ -71,6 +72,41 @@ function dashboard(overrides = {}) {
     ...overrides
   };
 }
+
+test("Join and chooser actions identify their displayed meetings without putting URLs in the DOM", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = {
+    id: "test", title: "Planning", flags: [], startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789"
+  };
+  const value = dashboard();
+  value.deck.events = [event];
+  value.deck.nextEvent = event;
+  const popup = await pageHarness("popup", () => value);
+  await popup.nodes.get("join-next").trigger("click");
+  assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+  const list = popup.nodes.get("upcoming-list");
+  const join = list.children[0].children.at(-1);
+  assert.doesNotMatch(JSON.stringify(join.dataset), /zoom\.us/);
+  await list.trigger("click", { closest: () => join });
+  assert.equal(popup.requests.length, 3);
+  assert.equal(popup.requests.at(-1).type, "kosaji.openNow");
+  assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+
+  const pendingChoice = { id: String(startMs), records: [{ ...event, key: "a" }, { ...event, key: "b" }] };
+  const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const choices = chooser.nodes.get("choice-list");
+  const button = choices.children[1].children.at(-1);
+  assert.deepEqual(button.dataset, { choiceKey: "b" });
+  await choices.trigger("click", { closest: () => button });
+  assert.equal(chooser.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
+  assert.equal(chooser.requests.at(-1).key, "b");
+  const skip = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  await skip.nodes.get("skip-all").trigger("click");
+  assert.equal(skip.requests.at(-1).choiceId, pendingChoice.id);
+  assert.deepEqual(Array.from(skip.requests.at(-1).expectedKeys), ["a", "b"]);
+});
 
 test("popup shows cached sync failure instead of ready or disconnected", async () => {
   const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));

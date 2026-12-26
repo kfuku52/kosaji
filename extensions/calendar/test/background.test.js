@@ -544,8 +544,47 @@ test("refresh reconciles pending choices without extending their retention", asy
   assert.equal(choice.records[0].meetingUrl, "https://zoom.us/j/987654321");
   assert.match([...harness.notifications.values()][0].message, /One meeting remains/u);
   assert.equal(Object.keys((await harness.getState()).scheduled).length, 0);
-  assert.equal((await harness.send({ type: "kosaji.openChoice", choiceId: choice.id, key: choice.records[0].key })).ok, true);
+  const request = { type: "kosaji.openChoice", choiceId: choice.id, key: choice.records[0].key };
+  const stale = await harness.send({ ...request, expectedMeetingUrl: before.records[0].meetingUrl });
+  assert.equal(stale.code, "MEETING_CHANGED");
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.getState()).pendingChoice.id, choice.id);
+  assert.equal((await harness.send({ ...request, expectedMeetingUrl: choice.records[0].meetingUrl })).ok, true);
   assert.equal(harness.tabs[0].url, "https://zoom.us/j/987654321");
+});
+
+test("a refreshed calendar cannot redirect a Join click from an older popup", async () => {
+  const event = futureEvent();
+  const harness = await createHarness({ listedEvents: [event] });
+  const before = (await harness.getState()).events[0];
+  const request = { type: "kosaji.openNow", eventId: event.id, startMs: before.startMs };
+  const changed = { ...event, description: "https://zoom.us/j/987654321", conferenceData: undefined };
+  harness.setCalendarEvents([changed]);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  const stale = await harness.send({ ...request, expectedMeetingUrl: before.meetingUrl });
+  assert.equal(stale.code, "MEETING_CHANGED");
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.send({ ...request, expectedMeetingUrl: changed.description })).ok, true);
+  assert.equal(harness.tabs[0].url, changed.description);
+});
+
+test("Skip all from a stale chooser cannot skip a newly added candidate", async () => {
+  const first = futureEvent({ id: "first" });
+  const second = { ...first, id: "second" };
+  const harness = await createHarness({ listedEvents: [first, second], eventById: { first, second } });
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const before = (await harness.getState()).pendingChoice;
+  harness.setCalendarEvents([first, { ...second, id: "replacement" }]);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  const request = { type: "kosaji.skipPendingChoice", choiceId: before.id };
+  const stale = await harness.send({ ...request, expectedKeys: before.records.map(record => record.key) });
+  assert.equal(stale.code, "CHOICE_CHANGED");
+  const state = await harness.getState();
+  assert.equal(state.skippedKeys.length, 0);
+  assert.equal(state.pendingChoice.records.length, 2);
+  const expectedKeys = state.pendingChoice.records.map(record => record.key).reverse();
+  assert.equal((await harness.send({ ...request, expectedKeys })).ok, true);
+  assert.equal((await harness.getState()).pendingChoice, null);
 });
 
 test("a chooser claim-save failure restores its choices and sibling eligibility", async () => {

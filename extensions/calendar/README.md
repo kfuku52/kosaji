@@ -6,4 +6,6 @@ Follow the [Google setup guide](../../docs/google-setup.md), then [load the buil
 
 Use **Disconnect** in settings to stop background access and clear local calendar data, meeting alarms and notifications. If reconnecting fails, background access stays off until you successfully connect again.
 
+If a meeting link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining. If the list of simultaneous meetings changes, reload the chooser before using **Skip all**.
+
 [Privacy](PRIVACY.md)

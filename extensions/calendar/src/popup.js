@@ -51,7 +51,7 @@
   elements.joinNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
     if (event) {
-      runAction("kosaji.openNow", { eventId: event.id, startMs: event.startMs });
+      joinMeeting(event);
     }
   });
   elements.skipNext.addEventListener("click", () => {
@@ -65,13 +65,20 @@
     if (!button) {
       return;
     }
-    runAction("kosaji.openNow", {
-      eventId: button.dataset.eventId,
-      startMs: Number(button.dataset.startMs)
-    });
+    const selected = dashboard.deck.events.find(candidate =>
+      candidate.id === button.dataset.eventId && candidate.startMs === Number(button.dataset.startMs));
+    if (selected) joinMeeting(selected);
   });
 
   load();
+
+  function joinMeeting(event) {
+    runAction("kosaji.openNow", {
+      eventId: event.id,
+      startMs: event.startMs,
+      expectedMeetingUrl: event.meetingUrl
+    });
+  }
 
   function t(key, fallback, substitutions) {
     return globalThis.KosajiI18n

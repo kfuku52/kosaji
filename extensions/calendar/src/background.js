@@ -909,7 +909,7 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.openNow") {
-    await openNow(request.eventId, request.startMs);
+    await openNow(request.eventId, request.startMs, request.expectedMeetingUrl);
     return getDashboard();
   }
   if (type === "kosaji.skipOnce") {
@@ -942,11 +942,11 @@ async function routeMessage(request) {
     return { pendingChoice: findChoice(state, request.choiceId) };
   }
   if (type === "kosaji.openChoice") {
-    await openChoice(request.key, request.choiceId);
+    await openChoice(request.key, request.choiceId, request.expectedMeetingUrl);
     return {};
   }
   if (type === "kosaji.skipPendingChoice") {
-    await skipPendingChoice(request.choiceId);
+    await skipPendingChoice(request.choiceId, request.expectedKeys);
     return {};
   }
   throw CalendarApi.codedError("UNKNOWN_MESSAGE", "Unknown Kosaji request.");
@@ -983,7 +983,7 @@ async function getDashboard() {
   };
 }
 
-async function openNow(eventId, startMs) {
+async function openNow(eventId, startMs, expectedMeetingUrl) {
   const state = await loadState();
   const settings = await loadSettings();
   const event = state.events.find(
@@ -996,7 +996,7 @@ async function openNow(eventId, startMs) {
   if (!record) {
     throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
   }
-  const freshRecord = await recheckManualRecord(record, settings, false);
+  const freshRecord = await recheckManualRecord(record, settings, false, expectedMeetingUrl);
   await openSelectedMeeting(state, freshRecord, "manual");
 }
 
@@ -1141,7 +1141,7 @@ async function openChoicePage(choiceId) {
   }
 }
 
-async function openChoice(key, choiceId) {
+async function openChoice(key, choiceId, expectedMeetingUrl) {
   const state = await loadState();
   const settings = await loadSettings();
   const choice = choiceId === undefined
@@ -1153,7 +1153,7 @@ async function openChoice(key, choiceId) {
   if (!record) {
     throw CalendarApi.codedError("CHOICE_NOT_FOUND", "That meeting choice is no longer available.");
   }
-  const freshRecord = await recheckManualRecord(record, settings, true);
+  const freshRecord = await recheckManualRecord(record, settings, true, expectedMeetingUrl);
   await openSelectedMeeting(state, freshRecord, "manual_choice");
 }
 
@@ -1202,7 +1202,18 @@ async function openSelectedMeeting(state, record, source) {
   await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
 }
 
-async function recheckManualRecord(record, settings, requireAutoOpenEligibility) {
+function meetingChangedError() {
+  return CalendarApi.codedError("MEETING_CHANGED", message(
+    "meeting_changed_retry", "The meeting changed. Refresh Kosaji before opening it."
+  ));
+}
+
+async function recheckManualRecord(record, settings, requireAutoOpenEligibility, expectedMeetingUrl) {
+  // A sync may have replaced the cached URL since the user saw the meeting.
+  // Only the rechecked Calendar record can supply the URL to open.
+  if (expectedMeetingUrl !== undefined && expectedMeetingUrl !== record.meetingUrl) {
+    throw meetingChangedError();
+  }
   let currentEvent;
   try {
     const rawEvent = await calendar.getEvent(record.eventId, { interactive: false });
@@ -1219,21 +1230,26 @@ async function recheckManualRecord(record, settings, requireAutoOpenEligibility)
     !Core.sameManualMeetingState(record, currentEvent, now)
     || (requireAutoOpenEligibility && !currentEvent.autoOpenEligible)
   ) {
-    throw CalendarApi.codedError(
-      "MEETING_CHANGED",
-      "The meeting changed. Refresh Kosaji before opening it."
-    );
+    throw meetingChangedError();
   }
   return Core.buildManualRecord(currentEvent, now);
 }
 
-async function skipPendingChoice(choiceId) {
+async function skipPendingChoice(choiceId, expectedKeys) {
   // A stale chooser must never apply its button to another pending group.
   if (choiceId === undefined) throw CalendarApi.codedError("CHOICE_NOT_FOUND", "Choose a meeting group first.");
   const state = await loadState();
   const choice = findChoice(state, choiceId);
   if (!choice) return;
   const records = choice.records;
+  if (expectedKeys !== undefined) {
+    const displayed = new Set(Array.isArray(expectedKeys) ? expectedKeys : []);
+    if (displayed.size !== records.length || records.some(record => !displayed.has(record.key))) {
+      throw CalendarApi.codedError("CHOICE_CHANGED", message(
+        "choice_changed_retry", "The meeting list changed. Reload this page to review the meetings before skipping them."
+      ));
+    }
+  }
   state.skippedKeys = pruneKeys(
     [...state.skippedKeys, ...records.map((record) => record.key)], Date.now()
   );
