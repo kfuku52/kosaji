@@ -34,6 +34,7 @@
   let subjectStatus = "disabled";
   let subjectController = null;
   let settingsReady = false;
+  let settingsLimited = false;
   let settingsLoadRevision = 0;
   let observer = null;
   let observerAvailable = false;
@@ -119,41 +120,33 @@
     return readProperty(getGuardApi(), "STORAGE_KEY") || "kosajiInboxGuardOptions";
   }
 
-  function mergeOptions(value) {
-    const api = getGuardApi();
-    const merge = readProperty(api, "mergeOptions");
-    const migrate = readProperty(api, "migrateStoredOptions");
-
+  function replyOption(value, key) {
     try {
-      const migrated = typeof migrate === "function" ? migrate.call(api, value) : value;
-      return typeof merge === "function" ? merge.call(api, migrated) : Object.assign({}, fallbackOptions, migrated || {});
+      if (value === undefined) return fallbackOptions[key];
+      if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+      const option = value[key];
+      if (option === undefined) return fallbackOptions[key];
+      if (typeof option === "boolean") return option;
+      const normalize = readProperty(getGuardApi(), "normalizeBoolean");
+      return typeof normalize === "function" ? normalize(option, null) : null;
     } catch (_error) {
-      return Object.assign({}, fallbackOptions);
+      return null;
     }
   }
 
-  function applySettings(value, storageAvailable = true) {
-    try {
-      if (value !== undefined && value !== null &&
-          (typeof value !== "object" || Array.isArray(value))) {
-        storageAvailable = false;
-      }
-      // Do not automatically switch Gmail views when the saved opt-out is unreadable.
-      if (value) {
-        void value.autoEditReplySubject;
-      }
-    } catch (_error) {
-      storageAvailable = false;
-    }
-    const options = mergeOptions(value);
-    quotedTextEnabled = readProperty(options, "autoExpandQuotedText") !== false;
-    subjectEnabled = readProperty(options, "autoEditReplySubject") !== false;
+  function applySettings(value) {
+    // Missing settings use defaults. An unreadable opt-out suspends just its action.
+    const quotes = replyOption(value, "autoExpandQuotedText");
+    const subject = replyOption(value, "autoEditReplySubject");
+    settingsLimited = quotes === null || subject === null;
+    quotedTextEnabled = quotes === true;
+    subjectEnabled = subject === true;
     enabled = quotedTextEnabled || subjectEnabled;
     settingsReady = true;
     if (subjectController) {
-      subjectController.setEnabled(subjectEnabled && storageAvailable);
+      subjectController.setEnabled(subjectEnabled);
     }
-    if (subjectEnabled && (!subjectController || !storageAvailable)) {
+    if (subject === null || (subjectEnabled && !subjectController)) {
       subjectStatus = "limited";
     } else if (!subjectEnabled) {
       subjectStatus = "disabled";
@@ -176,21 +169,23 @@
       const storage = globalThis.chrome && chrome.storage && chrome.storage.sync;
 
       if (!storage || typeof storage.get !== "function") {
-        applySettings(fallbackOptions, false);
+        applySettings(null);
         return;
       }
 
       storage.get({ [storageKey]: fallbackOptions }, (items) => {
+        const failed = hasRuntimeError();
         if (loadRevision !== settingsLoadRevision) return;
-        if (hasRuntimeError()) {
-          applySettings(fallbackOptions, false);
-          return;
+        let value;
+        try {
+          value = failed || !items || typeof items !== "object" || Array.isArray(items) ? null : items[storageKey];
+        } catch (_error) {
+          value = null;
         }
-
-        applySettings(items && items[storageKey]);
+        applySettings(value);
       });
     } catch (_error) {
-      applySettings(fallbackOptions, false);
+      applySettings(null);
     }
   }
 
@@ -210,8 +205,9 @@
             return;
           }
 
+          const value = changeSet[storageKey].newValue;
           settingsLoadRevision += 1;
-          applySettings(readProperty(changeSet[storageKey], "newValue"));
+          applySettings(value);
         } catch (_error) {
           // Keep the last valid setting if Chrome delivers a malformed change.
         }
@@ -657,12 +653,16 @@
   function syncStatus() {
     try {
       if (document.documentElement && typeof document.documentElement.setAttribute === "function") {
-        document.documentElement.setAttribute("data-kosaji-reply-subject", subjectEnabled
+        document.documentElement.setAttribute("data-kosaji-reply-subject", subjectEnabled || subjectStatus === "limited"
           ? observerAvailable ? subjectStatus : "limited"
           : "disabled");
       }
     } catch (_error) {
       // Diagnostics never include the draft or subject contents.
+    }
+    if (settingsLimited) {
+      setStatus("limited");
+      return;
     }
     if (settingsReady && !enabled) {
       setStatus("disabled");

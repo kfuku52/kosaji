@@ -2476,6 +2476,7 @@
     senderMatchesRule,
     isArchiveControl,
     isDeleteControl,
+    normalizeBoolean,
     migrateStoredOptions,
     mergeOptions
   };

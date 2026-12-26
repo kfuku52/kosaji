@@ -108,6 +108,7 @@ function runRuntime({ observerThrows = false, clearTimeoutThrows = false, withSu
   };
   const context = {
     WeakMap,
+    Kosaji: require("../src/guard-core.js"),
     KosajiReplySubject: withSubjectController ? {
       createController({ onStatus }) {
         return {
@@ -193,6 +194,7 @@ function runRuntime({ observerThrows = false, clearTimeoutThrows = false, withSu
     completeLoad(value) {
       storageCallback({ kosajiInboxGuardOptions: value });
     },
+    completeRawLoad(items) { storageCallback(items); },
     changeSettings(value) {
       storageListener({
         kosajiInboxGuardOptions: { newValue: value }
@@ -417,10 +419,52 @@ test("reply subject opt-out does not disable quoted text expansion", () => {
 test("reply subject fails closed when saved settings cannot be read", () => {
   const runtime = runRuntime();
   runtime.failLoad();
-  runtime.timers[0].callback();
+  assert.equal(runtime.timers.length, 0);
   assert.equal(runtime.subjectEnablement.at(-1), false);
   assert.equal(runtime.subjectScans, 0);
+  assert.equal(runtime.toggle.clickCount, 0);
+  assert.equal(runtime.attributes["data-kosaji-reply-view"], "limited");
   assert.equal(runtime.attributes["data-kosaji-reply-subject"], "limited");
+  runtime.changeSettings({ autoEditReplySubject: true, autoExpandQuotedText: true });
+  runtime.timers[0].callback();
+  assert.equal(runtime.toggle.clickCount, 1);
+  assert.equal(runtime.subjectScans, 1);
+  assert.equal(runtime.attributes["data-kosaji-reply-view"], "active");
+});
+
+test("reply actions honor legacy opt-outs and only run the action with readable settings", () => {
+  for (const off of [" OFF ", "false", 0, "no"]) {
+    const runtime = runRuntime();
+    runtime.completeLoad({ autoEditReplySubject: off, autoExpandQuotedText: off });
+    assert.equal(runtime.timers.length, 0);
+    assert.equal(runtime.attributes["data-kosaji-reply-view"], "disabled");
+  }
+  for (const invalid of [null, "unknown", {}, 2]) {
+    const runtime = runRuntime();
+    runtime.completeLoad({ autoEditReplySubject: invalid, autoExpandQuotedText: "YES" });
+    runtime.timers[0].callback();
+    assert.equal(runtime.subjectScans, 0);
+    assert.equal(runtime.toggle.clickCount, 1);
+    assert.equal(runtime.attributes["data-kosaji-reply-subject"], "limited");
+    runtime.changeSettings({ autoEditReplySubject: 1, autoExpandQuotedText: invalid });
+    runtime.timers.at(-1).callback();
+    assert.equal(runtime.subjectScans, 1);
+    assert.equal(runtime.toggle.clickCount, 1);
+    assert.equal(runtime.attributes["data-kosaji-reply-view"], "limited");
+  }
+});
+
+test("reply actions suspend on an unreadable storage result and reset on key removal", () => {
+  for (const result of [undefined, "bad", [], { get kosajiInboxGuardOptions() { throw new Error("unreadable"); } }]) {
+    const runtime = runRuntime();
+    runtime.completeRawLoad(result);
+    assert.equal(runtime.timers.length, 0);
+    assert.equal(runtime.attributes["data-kosaji-reply-view"], "limited");
+    runtime.changeSettings(undefined);
+    runtime.timers[0].callback();
+    assert.equal(runtime.toggle.clickCount, 1);
+    assert.equal(runtime.subjectScans, 1);
+  }
 });
 
 test("reply subject fails closed for malformed or unreadable opt-out settings", () => {

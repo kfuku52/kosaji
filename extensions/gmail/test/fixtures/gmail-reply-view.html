@@ -61,6 +61,7 @@
     </section>
 
     <script>
+      window.chrome = { storage: { sync: { get(defaults, callback) { callback(defaults); } } } };
       const draftToggle = document.querySelector('.M9 > .ajR > .ajT');
       const outsideToggle = document.getElementById("outside-toggle");
       const quoted = document.getElementById("quoted");
