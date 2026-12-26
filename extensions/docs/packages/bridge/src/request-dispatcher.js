@@ -1,6 +1,6 @@
 import { createBoundedSerialQueue } from "./request-queue.js";
 import { exactObject } from "../../core/src/validate.js";
-import { invariant, publicError } from "../../core/src/errors.js";
+import { KosajiError, invariant, publicError } from "../../core/src/errors.js";
 import { remainingTime, validateDeadline } from "../../core/src/request-deadline.js";
 
 /** A separate bounded status queue stays responsive during document writes. */
@@ -9,7 +9,7 @@ export function createRequestDispatcher(route, options = {}) {
   const statusQueue = createBoundedSerialQueue(32);
   const now = options.now ?? Date.now;
 
-  return function dispatch(channel, request, extensionChannel) {
+  return async function dispatch(channel, request, extensionChannel) {
     let id;
     const respond = (response) => {
       if (channel.closed) return;
@@ -28,14 +28,15 @@ export function createRequestDispatcher(route, options = {}) {
         extensionChannel, deadlineAt, signal: controller.signal,
         remaining: () => remainingTime(deadlineAt, controller.signal, now()),
       };
-      context.remaining();
-      if (channel.closed) return Promise.resolve();
+      const milliseconds = context.remaining();
+      if (channel.closed) return;
       channel.once("close", abort);
-      const timer = setTimeout(abort, context.remaining());
-      const cleanup = () => { clearTimeout(timer); channel.off("close", abort); };
+      const timer = setTimeout(() => controller.abort(
+        new KosajiError("REQUEST_EXPIRED", "The local request expired."),
+      ), milliseconds);
       try {
         const targetQueue = ["status", "requestStatus"].includes(request.method) ? statusQueue : queue;
-        return targetQueue.enqueue(async () => {
+        await targetQueue.enqueue(async () => {
           try {
             // In particular, never start an expired or disconnected queued write.
             context.remaining();
@@ -43,12 +44,14 @@ export function createRequestDispatcher(route, options = {}) {
             respond({ id, ok: true, result });
           } catch (error) {
             respond({ id, ok: false, error: publicError(error) });
-          } finally { cleanup(); }
-        });
-      } catch (error) { cleanup(); throw error; }
+          }
+        }, context.signal);
+      } finally {
+        clearTimeout(timer);
+        channel.off("close", abort);
+      }
     } catch (error) {
       respond({ id, ok: false, error: publicError(error) });
-      return Promise.resolve();
     }
   };
 }
