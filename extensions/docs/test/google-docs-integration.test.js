@@ -461,6 +461,23 @@ test("Zotero cursor insertions only accept an explicit success with a generated 
   }
 });
 
+test("Zotero cursor writes inside an existing field only undo their own local marker", async () => {
+  for (const [command, args] of [["Document.insertField", ["Http", 0]], ["Document.insertText", ["<i>text</i>"]]]) {
+    const document = activeFieldDocument();
+    const tab = document.tabs[0].documentTab;
+    tab.body = anchoredDocument().tabs[0].documentTab.body;
+    Object.values(tab.namedRanges)[0].namedRanges[0].ranges[0].endIndex = anchor.length + 2;
+    const writes = [];
+    const { adapter, harness } = integration({
+      getDocument: async () => document,
+      request: async (_url, _token, init) => { writes.push(JSON.parse(init.body)); return {}; },
+    });
+    await assert.rejects(adapter.execute(command, [documentId, ...args]), { code: "ANCHOR_TEXT_OVERLAPS_FIELD" });
+    assert.deepEqual(writes, []);
+    assert.deepEqual(harness.messages.map(m => m.type), ["kosaji.captureAnchor", "kosaji.rollbackAnchor"]);
+  }
+});
+
 test("Zotero cursor writes wait for server synchronization and use only the matching revision", async () => {
   for (const [command, args] of [["Document.insertField", ["Http", 0]], ["Document.insertText", ["<i>text</i>"]]]) {
     const reads = [], writes = [];

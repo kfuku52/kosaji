@@ -21,6 +21,7 @@ import {
   buildPreserveDocumentDataRequests,
   listActiveFields,
   locateUniqueText,
+  rangesOverlap,
   PRODUCT_VERSION,
   UNMANAGED_CITATION_COUNT_CAPABILITY,
   safeFieldSummary,
@@ -357,9 +358,7 @@ async function insertCitationAtText(documentId, token, text, params, deadlineAt,
       }
       throw error;
     }
-    if (listActiveFields(document).some((field) => field.range.tabId === target.tabId
-      && field.range.segmentId === target.segmentId
-      && field.range.startIndex < target.endIndex && target.startIndex < field.range.endIndex)) {
+    if (listActiveFields(document).some(field => rangesOverlap(field.range, target))) {
       throw codedError("ANCHOR_TEXT_OVERLAPS_FIELD", "The specified text overlaps an existing Zotero field.");
     }
     const revisionId = requireDocsRevisionId(document.revisionId);

@@ -38,6 +38,26 @@ test("failed or unreadable remote cleanup remains incomplete and never calls Und
   }
 });
 
+test("rollback never deletes a marker carrying a field or document preferences via the API", async () => {
+  for (const name of ["Z_FAb3xY9000", 'Z_D000{"dataVersion":4}']) {
+    for (const remoteWriteAttempted of [false, true]) {
+      const document = snapshot(anchor);
+      document.namedRanges = { [name]: { namedRanges: [{ name, namedRangeId: "fixture", ranges: [{ startIndex: 1, endIndex: 3 }] }] } };
+      const messages = [];
+      let writes = 0;
+      const success = await rollbackAnchor({
+        context, token: "synthetic", anchor, remoteWriteAttempted,
+        chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message.type); return { ok: true, removed: true }; } } },
+        getDocument: async () => document,
+        batchUpdate: async () => { writes++; },
+      });
+      assert.equal(writes, 0);
+      assert.equal(success, !remoteWriteAttempted);
+      assert.deepEqual(messages, remoteWriteAttempted ? [] : ["kosaji.rollbackAnchor"]);
+    }
+  }
+});
+
 test("local Undo is allowed only before any remote write was attempted", async () => {
   const messages = [];
   const success = await rollbackAnchor({

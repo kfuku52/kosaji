@@ -18,7 +18,9 @@ import {
   listActiveFields,
   locateUniqueText,
   parseSafeHtml,
+  rangesOverlap,
   requireDocsRevisionId,
+  sameRangeContainer,
   textStyleAt,
   validateDocumentDataString,
   withinDeadline,
@@ -647,15 +649,6 @@ function insertionDocumentDataRequests(document, target, field, pending, current
   return buildPreserveDocumentDataRequests(document, target, newRange);
 }
 
-function sameRangeContainer(left, right) {
-  return (left.tabId ?? "") === (right.tabId ?? "") && (left.segmentId ?? "") === (right.segmentId ?? "");
-}
-
-function rangesOverlap(left, right) {
-  return sameRangeContainer(left, right)
-    && left.startIndex < right.endIndex && right.startIndex < left.endIndex;
-}
-
 function rangeAfterDeletion(candidate, deleted) {
   if (rangesOverlap(candidate, deleted)) return undefined;
   if (!sameRangeContainer(candidate, deleted) || candidate.endIndex <= deleted.startIndex) return { ...candidate };
@@ -794,9 +787,7 @@ function bibliographyTextTarget(document, text) {
     }
     throw error;
   }
-  if (fields.some((field) => field.range.tabId === target.tabId
-    && field.range.segmentId === target.segmentId
-    && field.range.startIndex < target.endIndex && target.startIndex < field.range.endIndex)) {
+  if (fields.some(field => rangesOverlap(field.range, target))) {
     throw codedError("ANCHOR_TEXT_OVERLAPS_FIELD", "The bibliography marker overlaps an existing Zotero field.");
   }
   return target;

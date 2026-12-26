@@ -917,12 +917,21 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   await bridgeListener({ type: "kosaji.bridgeReady", productVersion: PRODUCT_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION,
     capabilities: BRIDGE_CAPABILITIES });
 
-  await bridgeListener({ id: "insert-with-unmanaged", method: "extension.insertCitation", params: {
+  const insertNearUnmanaged = id => bridgeListener({ id, method: "extension.insertCitation", params: {
     items: [{ itemKey: "HVG8QRU8", itemUri: "http://zotero.org/users/123456/items/HVG8QRU8",
       zoteroVersion: "9.0.6", itemData: { id: 4321, type: "article-journal", title: "Fixture" }, options: {} }],
     citationNumber: 1, superscript: true, documentId, documentTabId: "t.0",
   }, deadlineAt: Date.now() + 150_000 });
+  const beforeOverlap = postCount;
+  fallbackRemoved = true;
+  await insertNearUnmanaged("insert-inside-unmanaged");
+  assert.equal(bridgeMessages.find(message => message.id === "insert-inside-unmanaged").error.code, "ANCHOR_TEXT_OVERLAPS_FIELD");
+  assert.equal(postCount, beforeOverlap);
+  documentOverride = structuredClone(unmanagedDocument);
+  documentOverride.tabs[0].documentTab.body.content[0].paragraph.elements[0].textRun.content = "See [1] " + anchor;
+  await insertNearUnmanaged("insert-with-unmanaged");
   assert.equal(bridgeMessages.find((message) => message.id === "insert-with-unmanaged").ok, true);
+  documentOverride = undefined;
 
   for (const [failureScenario, expectedDetail] of [
     ["docs-bad-request", "field mask rejected"],

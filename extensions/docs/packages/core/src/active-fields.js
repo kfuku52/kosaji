@@ -114,16 +114,21 @@ export function buildRetargetDocumentDataRequests(document, newRange, options = 
   };
 }
 
+export function sameRangeContainer(left, right) {
+  return (left.tabId ?? "") === (right.tabId ?? "") && (left.segmentId ?? "") === (right.segmentId ?? "");
+}
+
+export function rangesOverlap(left, right) {
+  return sameRangeContainer(left, right)
+    && left.startIndex < right.endIndex && right.startIndex < left.endIndex;
+}
+
 // Ordinary text writes need to move preferences only when their deletion can
 // affect a carrier in the same document tab and segment.
 export function buildPreserveDocumentDataRequests(document, deletedRange, newRange) {
   const deleted = documentPreferenceRange(deletedRange);
   const current = retargetDocumentDataRecord(document);
-  const affected = current?.entries.some(entry => entry.ranges.some(range => (
-    (range.tabId ?? "") === (deleted.tabId ?? "")
-      && (range.segmentId ?? "") === (deleted.segmentId ?? "")
-      && range.startIndex < deleted.endIndex && range.endIndex > deleted.startIndex
-  )));
+  const affected = current?.entries.some(entry => entry.ranges.some(range => rangesOverlap(range, deleted)));
   return affected ? buildRetargetDocumentDataRequests(document, newRange) : { beforeRequests: [], afterRequests: [] };
 }
 

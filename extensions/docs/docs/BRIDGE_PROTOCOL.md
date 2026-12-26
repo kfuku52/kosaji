@@ -336,7 +336,11 @@ Direct citation insertion and Zotero's `Document.insertField` and
 with 250 ms between missing results and within the original operation deadline.
 Only the read is retried. The editor receives one cursor insertion request.
 Every read remains bound to the same document. Duplicate anchors and API errors
-fail immediately; the unique anchor and required revision come from one snapshot.
+fail immediately. The unique anchor and required revision come from one snapshot.
+If the marker overlaps an existing Zotero field, insertion stops. Cleanup skips
+API deletion when the marker intersects a field or document preference range.
+If guarded Undo is unavailable, check the document for a stranded marker before
+retrying with the cursor outside the field.
 Local Undo is disabled for this asynchronous path, including expiry and failed
 capture. The pending anchor remains fenced until confirmed API cleanup or
 commit; an unconfirmed capture requires document inspection before retrying.

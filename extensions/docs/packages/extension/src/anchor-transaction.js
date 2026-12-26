@@ -1,4 +1,7 @@
-import { CLEANUP_TIMEOUT_MS, findTextRanges, KosajiError, remainingTime, withinDeadline } from "./lib/core.js";
+import {
+  CLEANUP_TIMEOUT_MS, documentDataRecord, findTextRanges, KosajiError,
+  listActiveFields, rangesOverlap, remainingTime, withinDeadline,
+} from "./lib/core.js";
 
 const CURSOR_ANCHOR_READ_ATTEMPTS = 5;
 const CURSOR_ANCHOR_READ_DELAY_MS = 250;
@@ -29,7 +32,13 @@ export async function readCursorAnchorSnapshot({ ownedAnchor, documentTabId, opt
     await checkContext();
     remainingTime(options.deadlineAt, options.signal);
     const matches = findTextRanges(document, ownedAnchor, documentTabId);
-    if (matches.length === 1) return { document, anchor: matches[0] };
+    if (matches.length === 1) {
+      const anchor = matches[0];
+      if (listActiveFields(document).some(field => rangesOverlap(field.range, anchor))) {
+        throw new KosajiError("ANCHOR_TEXT_OVERLAPS_FIELD", "Place the cursor outside existing Zotero fields and try again.");
+      }
+      return { document, anchor };
+    }
     if (matches.length > 1 || attempt === CURSOR_ANCHOR_READ_ATTEMPTS - 1) {
       throw new KosajiError("ANCHOR_EXPIRED", "The cursor anchor is missing or ambiguous.");
     }
@@ -74,9 +83,16 @@ export async function rollbackAnchor({ chromeApi, context, token, anchor, getDoc
   const read = () => bounded(() => getDocument(context.documentId, token, { deadlineAt }));
   let document;
   let ranges;
+  let protectedRange;
   try {
     document = await read();
     ranges = findTextRanges(document, anchor);
+    // Remote deletion can destroy named ranges. Only a verified local Undo
+    // can restore the original state when an inserted marker carries one.
+    protectedRange = ranges.length === 1 && (
+      listActiveFields(document).some(field => rangesOverlap(field.range, ranges[0])) ||
+      documentDataRecord(document)?.entries.some(entry => entry.ranges.some(range => rangesOverlap(range, ranges[0])))
+    );
   } catch {
     return remoteWriteAttempted ? false : bounded(() => undoLocalAnchor(chromeApi, context, anchor)).catch(() => false);
   }
@@ -86,7 +102,7 @@ export async function rollbackAnchor({ chromeApi, context, token, anchor, getDoc
     return true;
   }
   if (ranges.length !== 1) return false;
-  if (typeof document.revisionId !== "string" || !document.revisionId) {
+  if (protectedRange || typeof document.revisionId !== "string" || !document.revisionId) {
     return remoteWriteAttempted ? false : bounded(() => undoLocalAnchor(chromeApi, context, anchor)).catch(() => false);
   }
   try {
