@@ -293,6 +293,9 @@
   "timeline_control_status_hard_limit": {
     "message": "Stopped at Kosaji's emergency safety limit."
   },
+  "timeline_control_status_paused": {
+    "message": "Expansion paused. Check GitHub's Load more control and try again."
+  },
   "delay_quarter_second": {
     "message": "0.25 seconds"
   },

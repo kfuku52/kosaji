@@ -417,7 +417,7 @@ test("content loader pauses after the configured number of timeline items", () =
   assert.equal(attributes.get("data-kosaji-timeline-item-count"), "100");
 });
 
-function timelineFixture({ count = 100, settings = {} } = {}) {
+function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
   let now = 1000;
   let nextTimerId = 1;
   let loadClicks = 0;
@@ -489,6 +489,7 @@ function timelineFixture({ count = 100, settings = {} } = {}) {
       parentElement: loadButtonParent,
       click() {
         loadClicks += 1;
+        if (onLoad) return onLoad(this);
         remainingItems = Math.max(0, remainingItems - 50);
         this.isConnected = false;
         activeLoadButton = null;
@@ -594,6 +595,9 @@ function timelineFixture({ count = 100, settings = {} } = {}) {
     attributes, statusHistory, runNextTimer, navigation, location: context.location,
     get loadClicks() { return loadClicks; },
     get remainingItems() { return remainingItems; },
+    set remainingItems(value) { remainingItems = value; },
+    notify() { observerCallback([{ target: activeLoadButton }]); },
+    get elapsed() { return now - 1000; },
     get loadButton() { return activeLoadButton; },
     get panel() { return insertedPanel; },
     get all() { return createdElements.findLast(element => element.textContent === "Expand all remaining"); },
@@ -693,6 +697,84 @@ test("a hash change keeps an in-flight manual expansion and its pending replacem
   assert.equal(ui.loadClicks, 2);
   assert.equal(ui.remainingItems, 0);
   assert.match(ui.status, /All remaining items are visible/);
+});
+
+test("a thrown GitHub click releases the manual panel and preserves a working retry", () => {
+  const ui = timelineFixture();
+  const click = ui.loadButton.click;
+  ui.loadButton.click = () => { throw new Error("private details"); };
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.all.disabled, false);
+  assert.match(ui.status, /try again/i);
+  assert.doesNotMatch(ui.status, /private/);
+  ui.loadButton.click = click;
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.remainingItems, 0);
+});
+
+test("an unchanged remaining count pauses automatic loading without repeated clicks", () => {
+  const ui = timelineFixture({ settings: { timelineLoaderEnabled: true }, onLoad() {} });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.elapsed, 5000);
+  assert.equal(ui.all.disabled, false);
+  assert.match(ui.status, /try again/i);
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 2);
+});
+
+test("manual expansion waits for a slow update instead of clicking a second time", () => {
+  const ui = timelineFixture({ onLoad() {} });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.runNextTimer();
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  assert.equal(ui.all.disabled, true);
+  ui.remainingItems = 50;
+  ui.notify();
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 2);
+  ui.drain(32);
+  assert.equal(ui.all.disabled, false);
+});
+
+test("stuck disabled controls stop polling and become usable after GitHub enables them", () => {
+  const ui = timelineFixture();
+  ui.all.listeners.click({ isTrusted: true });
+  ui.loadButton.disabled = true;
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 0);
+  assert.equal(ui.all.disabled, true);
+  assert.match(ui.status, /try again/i);
+  ui.loadButton.disabled = false;
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.all.disabled, false);
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+});
+
+test("a missing replacement with a positive count does not announce that everything is visible", () => {
+  const ui = timelineFixture({ onLoad(button) { button.isConnected = false; } });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.elapsed, 5000);
+  assert.equal(ui.remainingItems, 100);
+  assert.match(ui.status, /paused/);
+  assert.equal(ui.all.disabled, true);
+  ui.loadButton.isConnected = true;
+  ui.notify();
+  ui.drain();
+  assert.equal(ui.all.disabled, false);
+  assert.equal(ui.loadClicks, 1);
 });
 
 function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}) {

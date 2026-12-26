@@ -10,7 +10,7 @@
   const FALLBACK_ITEMS_PER_LOAD = 50;
   const HARD_LOAD_LIMIT = 200;
   const MAX_SCROLL_ATTEMPTS = 8;
-  const PENDING_LOAD_REPLACEMENT_TIMEOUT_MS = 5000;
+  const LOAD_PROGRESS_TIMEOUT_MS = 5000;
   const settingsApi = readGlobalProperty("KosajiGithubSettings");
   const timelineApi = readGlobalProperty("KosajiGithubTimeline");
 
@@ -61,6 +61,9 @@
   let paginationElementSnapshot = null;
   let pendingLoadButton = null;
   let pendingLoadStartedAt = null;
+  let pendingRemainingItems = null;
+  let unavailableSince = null;
+  let loadPaused = false;
   let scrollAttemptCount = 0;
   let scrollFollowActive = false;
   let timer = null;
@@ -167,8 +170,8 @@
     loadCount = 0;
     loadButtonSnapshot = null;
     manualOperation = null;
-    pendingLoadButton = null;
-    pendingLoadStartedAt = null;
+    resetLoadWait();
+    loadPaused = false;
     scrollAttemptCount = 0;
     clearScheduledScan();
     removeControlPanel();
@@ -315,6 +318,7 @@
   function readRemainingItems() {
     const count = timelineApi.readRemainingItemCountFrom(readPaginationElements());
     if (count === null) {
+      lastRemainingItems = null;
       return null;
     }
 
@@ -510,6 +514,7 @@
       "loading-all": ["timeline_control_status_loading_all", "Expanding all remaining items..."],
       "loading-bottom": ["timeline_control_status_loading_bottom", "Expanding a batch from the bottom..."],
       "loading-top": ["timeline_control_status_loading_top", "Expanding a batch from the top..."],
+      "load-paused": ["timeline_control_status_paused", "Expansion paused. Check GitHub's Load more control and try again."],
       disabled: ["timeline_control_status_disabled", "Automatic expansion is off. Manual controls remain available."],
       limit: ["timeline_control_status_limit", "Automatic expansion limit reached."]
     };
@@ -536,11 +541,11 @@
     setTextContent(panel.status, panelStatusText(statusName));
 
     const busy = Boolean(manualOperation) || loadCount >= HARD_LOAD_LIMIT;
-    const hasAny = hasLoadButton("any");
+    const available = readLoadButtons().filter(timelineApi.isLoadButtonAvailable);
     setDisabled(panel.batchInput, busy);
-    setDisabled(panel.allButton, busy || !hasAny);
-    setDisabled(panel.topButton, busy || !hasLoadButton("top"));
-    setDisabled(panel.bottomButton, busy || !hasLoadButton("bottom"));
+    setDisabled(panel.allButton, busy || !available.length);
+    setDisabled(panel.topButton, busy || !timelineApi.hasLoadButtonIn(available, "top"));
+    setDisabled(panel.bottomButton, busy || !timelineApi.hasLoadButtonIn(available, "bottom"));
   }
 
   function readManualBatchSize() {
@@ -562,6 +567,8 @@
     }
 
     const startRemaining = readRemainingItems();
+    loadPaused = false;
+    resetLoadWait();
     manualOperation = {
       loadCount: 0,
       mode,
@@ -584,6 +591,7 @@
   }
 
   function finishManualOperation(statusName) {
+    resetLoadWait();
     manualOperation = null;
     setStatus(
       statusName === "hard-limit"
@@ -594,7 +602,24 @@
     finishScrollFollowing();
   }
 
+  function resetLoadWait() {
+    pendingLoadButton = null;
+    pendingLoadStartedAt = null;
+    pendingRemainingItems = null;
+    unavailableSince = null;
+  }
+
+  function pauseExpansion(remainingItems) {
+    resetLoadWait();
+    manualOperation = null;
+    loadPaused = true;
+    setStatus("limited");
+    showControlPanel("load-paused", remainingItems);
+    finishScrollFollowing();
+  }
+
   function completeWithoutLoadButton() {
+    resetLoadWait();
     if (initialRemainingItems !== null) {
       lastRemainingItems = 0;
     }
@@ -632,12 +657,19 @@
       ? maybeAlignIssueCommentAnchor(issueCommentAnchorId, anchorFollowActive)
       : false;
 
+    const remainingItems = readRemainingItems();
+    const hasAnyLoadButton = hasLoadButton("any");
+    if (loadPaused) {
+      if (hasAnyLoadButton || remainingItems > 0) {
+        pauseExpansion(remainingItems);
+        return;
+      }
+      loadPaused = false;
+    }
     if (!activeSettings.timelineLoaderEnabled && !manualOperation) {
       anchorFollowActive = false;
       scrollFollowActive = false;
       setStatus("disabled");
-      const remainingItems = readRemainingItems();
-      const hasAnyLoadButton = hasLoadButton("any");
       if (hasAnyLoadButton) {
         const preservedStatus = [
           "batch-complete",
@@ -658,26 +690,25 @@
       return;
     }
 
-    const remainingItems = readRemainingItems();
-    const hasAnyLoadButton = hasLoadButton("any");
-    if (!hasAnyLoadButton) {
-      if (pendingLoadButton && pendingLoadStartedAt !== null) {
-        const elapsedMs = Math.max(0, Date.now() - pendingLoadStartedAt);
-        const settleTimeoutMs = remainingItems !== null && remainingItems > 0
-          ? PENDING_LOAD_REPLACEMENT_TIMEOUT_MS
-          : activeSettings.loadDelayMs;
-        const settleTimeRemainingMs = settleTimeoutMs - elapsedMs;
-        if (settleTimeRemainingMs > 0) {
-          setStatus("waiting");
-          if (manualOperation) {
-            showControlPanel(lastPanelStatus, remainingItems);
-          }
-          scheduleScan(settleTimeRemainingMs);
-          return;
-        }
-        pendingLoadButton = null;
-        pendingLoadStartedAt = null;
+    // An enabled button may still be processing the preceding click. When
+    // GitHub reports a count, wait for progress before requesting another batch.
+    const awaitingProgress = pendingRemainingItems !== null && remainingItems > 0 &&
+      remainingItems >= pendingRemainingItems;
+    if (pendingLoadButton && (!hasAnyLoadButton || awaitingProgress)) {
+      const elapsedMs = Math.max(0, Date.now() - pendingLoadStartedAt);
+      const timeout = remainingItems > 0 ? LOAD_PROGRESS_TIMEOUT_MS : activeSettings.loadDelayMs;
+      if (elapsedMs < timeout) {
+        setStatus("waiting");
+        if (manualOperation) showControlPanel(lastPanelStatus, remainingItems);
+        scheduleScan(Math.min(activeSettings.loadDelayMs, timeout - elapsedMs));
+        return;
       }
+      if (remainingItems > 0) {
+        pauseExpansion(remainingItems);
+        return;
+      }
+    }
+    if (!hasAnyLoadButton) {
       completeWithoutLoadButton();
       return;
     }
@@ -690,8 +721,7 @@
         } catch (_error) {
           // A replacement button can still be selected without clearing this entry.
         }
-        pendingLoadButton = null;
-        pendingLoadStartedAt = null;
+        resetLoadWait();
       }
     }
 
@@ -710,6 +740,7 @@
     }
 
     if (!manualOperation && autoExpandedItemCount() >= activeSettings.autoExpandItemLimit) {
+      resetLoadWait();
       setStatus("limit-reached");
       const preservedStatus = ["batch-complete", "direction-unavailable"].includes(lastPanelStatus)
         ? lastPanelStatus
@@ -736,11 +767,17 @@
       direction
     );
     if (!button) {
+      unavailableSince ??= nowMs;
+      const remainingWait = LOAD_PROGRESS_TIMEOUT_MS - Math.max(0, nowMs - unavailableSince);
+      if (remainingWait <= 0) {
+        pauseExpansion(remainingItems);
+        return;
+      }
       setStatus("waiting");
       if (manualOperation) {
         showControlPanel(lastPanelStatus, remainingItems);
       }
-      scheduleScan(activeSettings.loadDelayMs);
+      scheduleScan(Math.min(activeSettings.loadDelayMs, remainingWait));
       return;
     }
 
@@ -749,6 +786,8 @@
       button.click();
       pendingLoadButton = button;
       pendingLoadStartedAt = nowMs;
+      pendingRemainingItems = remainingItems;
+      unavailableSince = null;
       loadCount += 1;
       if (manualOperation) {
         manualOperation.loadCount += 1;
@@ -759,8 +798,8 @@
       anchorFollowActive = anchorFollowActive || anchorAligned;
       scrollFollowActive = scrollFollowActive || didScrollToLatest;
     } catch (_error) {
-      setStatus("limited");
-      finishScrollFollowing();
+      clickHistory.delete(button);
+      pauseExpansion(remainingItems);
       return;
     }
 
@@ -783,7 +822,12 @@
           }
 
           const wasAutoScrollEnabled = activeSettings.autoScrollToLatestEnabled;
+          const wasLoadingEnabled = activeSettings.timelineLoaderEnabled;
           activeSettings = settingsApi.settingsFromStorage(result);
+          if (wasLoadingEnabled !== activeSettings.timelineLoaderEnabled && !manualOperation) {
+            resetLoadWait();
+            loadPaused = false;
+          }
           if (!wasAutoScrollEnabled && activeSettings.autoScrollToLatestEnabled) {
             didScrollToLatest = false;
             scrollAttemptCount = 0;

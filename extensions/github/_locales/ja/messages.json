@@ -293,6 +293,9 @@
   "timeline_control_status_hard_limit": {
     "message": "Kosajiの緊急安全上限で停止しました。"
   },
+  "timeline_control_status_paused": {
+    "message": "展開を一時停止しました。GitHubの「Load more」ボタンを確認してから、もう一度お試しください。"
+  },
   "delay_quarter_second": {
     "message": "0.25秒"
   },
