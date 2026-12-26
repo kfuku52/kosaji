@@ -344,6 +344,14 @@ process.stdin.on("end", () => {
     await click(browser, newIssue, "Apply");
     assert.equal(await newIssue.evaluate(`${titleField}.value`), "Example の月間コミット数");
     await setTitle("");
+    await newIssue.evaluate(`Array.from(document.querySelectorAll('#kosaji-comment-ai button'))
+      .find(button => button.textContent === "Suggest title")
+      .addEventListener("click", () => document.getElementById("other-field").focus(), { once: true })`);
+    await click(browser, newIssue, "Suggest title");
+    await waitFor(() => newIssue.evaluate(`Boolean(${preview})`), "title preview while editing elsewhere");
+    assert.equal(await newIssue.evaluate("document.activeElement.id"), "other-field");
+    assert.equal(await newIssue.evaluate(`${titleField}.value`), "");
+    await click(browser, newIssue, "Close");
     await click(browser, newIssue, "Suggest title");
     await waitFor(() => newIssue.evaluate(`${titleField}.value === "Example の月間コミット数"`), "fill blank title");
     assert.deepEqual(await newIssue.evaluate("window.titleEdits"), ["Example の月間コミット数", "", "Example の月間コミット数"]);

@@ -9,6 +9,8 @@
 
 If a proposal exceeds the field’s character limit, Kosaji leaves the field unchanged. Choose **Copy** to edit the proposal elsewhere or ask for a shorter version in **Guidance**.
 
+If you move to another control or tab while waiting for a reply or title, Kosaji shows a preview when the result arrives. Choose **Apply** when you are ready to insert it.
+
 To keep the original draft and add a translation, enter `英語版もつけて。`, `Add an English version`, or `Add a Japanese version` on its own in **Guidance**. Choose **Polish comment** or **Polish issue body**. The helper appends the translation below a divider in the preview. Plain link text can be translated. Link destinations, code, mentions, Issue references and confirmation markers must be preserved in order.
 
 The command uses `npm --prefix` to locate the checkout’s `package.json`. For example, after replacing the folder path and extension ID:

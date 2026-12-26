@@ -185,7 +185,7 @@
       return !snapshot.issue || JSON.stringify(issueContext().issue) === JSON.stringify(snapshot.issue);
     }
 
-    function replace(snapshot, proposal, valid = () => true) {
+    function replace(snapshot, proposal, valid) {
       const guard = () => valid() && unchanged(snapshot) && sameIssue(snapshot);
       if (!guard()) return false;
       return snapshot.isTitle ? composers.replaceIssueTitle(title, proposal, guard)
@@ -285,6 +285,13 @@
       review();
     }
 
+    function canAutoFill(field) {
+      // Disabling the clicked action normally leaves focus on the page body.
+      // An explicit move to another control or tab takes priority over a reply.
+      const active = document.activeElement;
+      return document.hasFocus?.() !== false && (!active || active === document.body || active === field);
+    }
+
     async function start(type) {
       if (!current() || running || !provider || composing) return;
       const isTitle = type === "title";
@@ -308,17 +315,17 @@
       render();
       const response = await job.result;
       if (running !== job) return;
+      const field = isTitle ? title : composer;
+      const inserted = response.ok && type !== "polish" && !snapshot.original.trim() &&
+        canAutoFill(field) && !composers.exceedsFieldLimit(field, response.body) &&
+        replace(snapshot, response.body, () => running === job);
+      if (running !== job) return;
       running = null;
       render();
       if (!current()) { status.textContent = t("cancelled"); return; }
       if (!response.ok) { status.textContent = errorText(response.error, context); return; }
-      const body = response.body;
-      if (type !== "polish" && !snapshot.original.trim()
-        && !composers.exceedsFieldLimit(isTitle ? title : composer, body) && replace(snapshot, body)) {
-        status.textContent = t(isTitle ? "title_ready" : "draft_ready");
-        return;
-      }
-      showPreview(snapshot, body);
+      if (inserted) status.textContent = t(isTitle ? "title_ready" : "draft_ready");
+      else showPreview(snapshot, response.body);
     }
 
     function edited(event) {

@@ -854,6 +854,46 @@ test("Comment AI leaves a draft for copying if visible Issue content changes bef
   }
 });
 
+test("Comment AI previews a reply without taking focus from another field or tab", async () => {
+  for (const elsewhere of ["field", "tab"]) {
+    const runtime = createCommentAiRuntime();
+    const { composer, documentObject, click, requests, root, find, flush } = runtime;
+    await flush();
+    runtime.compose("");
+    click("Draft reply");
+    if (elsewhere === "field") documentObject.activeElement = new FakeElement("input");
+    documentObject.hasFocus = () => elsewhere !== "tab";
+    requests[0].respond({ ok: true, body: "Draft reply text" });
+    await flush();
+    assert.equal(composer.focusCalls, 0);
+    assert.equal(composer.value, "");
+    assert.equal(find(root(), "Apply").hidden, false);
+    documentObject.hasFocus = () => true;
+    documentObject.activeElement = composer;
+    click("Apply");
+    assert.equal(composer.value, "Draft reply text");
+  }
+});
+
+test("Comment AI checks cancellation again when the editor receives focus", async () => {
+  for (const action of ["cancel", "disconnect", "switch"]) {
+    const runtime = createCommentAiRuntime();
+    await runtime.flush();
+    runtime.compose("");
+    runtime.click("Draft reply");
+    runtime.composer.focus = () => {
+      if (action === "cancel") runtime.click("Cancel");
+      else runtime.selectProvider(action === "disconnect" ? "" : "claude");
+    };
+    runtime.requests[0].respond({ ok: true, body: "Cancelled reply" });
+    await runtime.flush();
+    assert.equal(runtime.composer.value, "", action);
+    assert.equal(runtime.find(runtime.root(), "Cancelled reply"), undefined);
+    if (action === "cancel") assert.match(runtime.status(), /cancelled/);
+    else assert.equal(runtime.status(), "");
+  }
+});
+
 test("title suggestions protect both fields during editing, composition and form replacement", async () => {
   const runtime = createCommentAiRuntime();
   await runtime.flush();
