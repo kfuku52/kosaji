@@ -39,6 +39,10 @@ connection. If a submitted document change has no trustworthy reply, the
 client reports `OPERATION_OUTCOME_UNKNOWN`. Check the original request key
 before considering another write.
 
+The bridge checks that citation and bibliography IDs are unique across the
+document. Each citation's item keys must match its exact selections in order.
+Field IDs, tab IDs and Zotero library URIs must be strings when present.
+
 Each queued request stays with the extension connection that was active when
 the bridge received it. A replacement connection cannot inherit prepared items,
 Zotero commands or session cleanup. After a connection change, check request

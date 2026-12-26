@@ -236,6 +236,34 @@ test("accepts the narrow extension result contract and rejects added content", (
   assert.throws(() => sanitizeCitationList({ ...citationList, itemTitle: "private" }), { code: "UNEXPECTED_PROPERTY" });
 });
 
+test("active-field lists preserve unique string identities and ordered item selections", () => {
+  const selection = { libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8" };
+  const citation = { fieldId: "Ab3xY9", kind: "citation", noteIndex: 0, documentTabId: "t.0",
+    itemKeys: [selection.itemKey, "BBBB2222"], selections: [selection, { ...selection, itemKey: "BBBB2222" }] };
+  const bibliography = { fieldId: "Biblio", documentTabId: "t.1" };
+  const result = { document: { source: "activeGoogleDocsTab", idHash: "a".repeat(64) },
+    citations: [citation], bibliographies: [bibliography] };
+  assert.equal(sanitizeCitationList(result), result);
+  for (const patch of [
+    { fieldId: 123456 }, { fieldId: [citation.fieldId] }, { documentTabId: 3 }, { documentTabId: null },
+    { selections: [{ ...selection, libraryUri: [selection.libraryUri] }, citation.selections[1]] },
+    { selections: citation.selections.toReversed() },
+  ]) {
+    assert.throws(() => sanitizeCitationList({ ...result, citations: [{ ...citation, ...patch }] }),
+      { code: "INVALID_EXTENSION_RESULT" });
+  }
+  for (const patch of [
+    { fieldId: 123456 }, { fieldId: citation.fieldId }, { documentTabId: ["t.1"] }, { documentTabId: null },
+  ]) {
+    assert.throws(() => sanitizeCitationList({ ...result, bibliographies: [{ ...bibliography, ...patch }] }),
+      { code: "INVALID_EXTENSION_RESULT" });
+  }
+  for (const key of ["citations", "bibliographies"]) {
+    assert.throws(() => sanitizeCitationList({ ...result, [key]: [...result[key], ...result[key]] }),
+      { code: "INVALID_EXTENSION_RESULT" });
+  }
+});
+
 test("IPC rejects coerced document hashes and unknown roles while accepting replacement results", () => {
   const handshake = { type: "hello", token: capability, protocolVersion: BRIDGE_PROTOCOL_VERSION,
     productVersion: PRODUCT_VERSION, capabilities: BRIDGE_CAPABILITIES };

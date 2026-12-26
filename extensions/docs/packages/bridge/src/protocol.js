@@ -140,16 +140,23 @@ export function sanitizeCitationList(input) {
     "INVALID_EXTENSION_RESULT",
     "The extension returned an invalid active-field list.",
   );
+  const seen = new Set();
+  /** @param {unknown} fieldId @param {unknown} tabId */
+  function checkField(fieldId, tabId) {
+    invariant(typeof fieldId === "string" && /^[A-Za-z0-9]{6}$/.test(fieldId) && !seen.has(fieldId)
+      && (tabId === undefined || (typeof tabId === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(tabId))),
+    "INVALID_EXTENSION_RESULT", "The extension returned an invalid or repeated field identity.");
+    seen.add(fieldId);
+  }
   for (const citation of value.citations) {
     exactObject(
       citation,
       ["fieldId", "kind", "documentTabId", "noteIndex", "itemKeys", "selections"],
       "citation list entry",
     );
+    checkField(citation.fieldId, citation.documentTabId);
     invariant(
-      /^[A-Za-z0-9]{6}$/.test(citation.fieldId)
-        && citation.kind === "citation"
-        && (citation.documentTabId === undefined || /^[A-Za-z0-9._-]{1,128}$/.test(citation.documentTabId))
+      citation.kind === "citation"
         && citation.noteIndex === 0
         && Array.isArray(citation.itemKeys)
         && citation.itemKeys.length > 0
@@ -160,11 +167,11 @@ export function sanitizeCitationList(input) {
       "INVALID_EXTENSION_RESULT",
       "The extension returned an invalid citation list entry.",
     );
-    for (const selection of citation.selections) {
+    for (const [index, selection] of citation.selections.entries()) {
       exactObject(selection, ["libraryUri", "itemKey", "options"], "citation selection");
+      validateItemIdentity({ libraryUri: selection.libraryUri, itemKey: selection.itemKey });
       invariant(
-        /^http:\/\/zotero\.org\/(users|groups)\/[1-9][0-9]*$/.test(selection.libraryUri)
-          && validItemKey(selection.itemKey)
+        selection.itemKey === citation.itemKeys[index]
           && (selection.options === undefined || validCitationOptions(selection.options)),
         "INVALID_EXTENSION_RESULT",
         "The extension returned an invalid exact citation identity.",
@@ -173,12 +180,7 @@ export function sanitizeCitationList(input) {
   }
   for (const bibliography of value.bibliographies) {
     exactObject(bibliography, ["fieldId", "documentTabId"], "bibliography list entry");
-    invariant(
-      /^[A-Za-z0-9]{6}$/.test(bibliography.fieldId)
-        && (bibliography.documentTabId === undefined || /^[A-Za-z0-9._-]{1,128}$/.test(bibliography.documentTabId)),
-      "INVALID_EXTENSION_RESULT",
-      "The extension returned an invalid bibliography entry.",
-    );
+    checkField(bibliography.fieldId, bibliography.documentTabId);
   }
   return value;
 }
