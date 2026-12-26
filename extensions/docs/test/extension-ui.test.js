@@ -39,7 +39,8 @@ async function ui(file, options = {}) {
     latestStatus: () => callbacks.findLast(entry => entry.message.type === "kosaji.popupStatus").callback };
 }
 
-test("popup reports each readiness state and keeps action failures visible", async () => {
+test("popup reports each readiness state and keeps action failures visible", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const h = await ui("popup");
   const initial = h.latestStatus();
   const openOptionsPage = chrome.runtime.openOptionsPage;
@@ -51,7 +52,21 @@ test("popup reports each readiness state and keeps action failures visible", asy
   chrome.runtime.openOptionsPage = openOptionsPage;
   const refresh = h.element("#refresh");
   assert.equal(refresh.disabled, true);
-  initial(null);
+  t.mock.timers.tick(25_000);
+  assert.equal(refresh.disabled, false);
+  assert.equal(h.element("#status").textContent, translated("status_unavailable"));
+  refresh.listeners.click();
+  initial({ connected: false });
+  assert.equal(refresh.disabled, true);
+  const slowCheck = h.latestStatus();
+  assert.equal(h.element("#status").textContent, translated("status_checking"));
+  assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
+  h.element("#authorize").listeners.click();
+  t.mock.timers.tick(30_000);
+  assert.equal(h.element("#authorize").disabled, true, "consent is independent of read timeouts");
+  h.callbacks.at(-1).callback({ ok: true });
+  slowCheck({ connected: true });
+  h.latestStatus()(null);
   for (const [response, expected] of [
     [null, "status_unavailable"], [{ connected: false, errorCode: "STATUS_FAILED" }, "status_unavailable"],
     [{ connected: false }, "status_bridge_missing"],
@@ -73,8 +88,10 @@ test("popup reports each readiness state and keeps action failures visible", asy
     assert.equal(h.element("#status").textContent, translated(expected));
   }
   assert.equal(refresh.disabled, false);
-  assert.equal(h.element("#authorization").textContent, translated("settings_open_failed"));
+  assert.equal(h.element("#authorization").textContent, translated("document_authorized"));
   const actions = ["#create", "#authorize", "#choose"];
+  refresh.listeners.click();
+  const superseded = h.latestStatus();
   for (const id of actions) {
     h.element(id).listeners.click();
     for (const action of actions) assert.equal(h.element(action).disabled, true);
@@ -85,6 +102,8 @@ test("popup reports each readiness state and keeps action failures visible", asy
     h.element(id).listeners.click(); h.callbacks.at(-1).callback({ ok: true });
     if (id !== "#choose") {
       assert.notEqual(h.latestStatus(), before);
+      superseded({ connected: false });
+      assert.equal(refresh.disabled, true);
       assert.equal(h.element("#authorization").textContent, translated(id === "#create" ? "document_created" : "document_authorized"));
     }
   }
@@ -132,7 +151,8 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.element("#authorization").textContent, translated("operation_failed"));
 });
 
-test("options displays companion compatibility and reports clipboard and command failures", async () => {
+test("options displays companion compatibility and reports clipboard and command failures", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const options = { clipboardFails: false };
   const h = await ui("options", options);
   const initial = h.latestStatus();
@@ -145,6 +165,20 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#setup-progress").textContent, translated("status_checking"));
   h.latestStatus()({ activeDocument: true, googleAuthorized: true, accessCheckError: "DOCUMENT_CHECK_FAILED" });
   assert.equal(h.element("#setup-status").children[7].textContent, translated("document_check_failed"));
+  h.element("#diagnostics").listeners.click();
+  const delayed = h.callbacks.at(-1);
+  t.mock.timers.tick(25_000);
+  assert.equal(h.element("#diagnostics").disabled, false);
+  assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
+  await delayed.callback({ ok: true, report: "Stale diagnostics" });
+  assert.equal(h.element("#diagnostics-output").hidden, true);
+  assert.deepEqual(h.copied, []);
+  h.element("#diagnostics").listeners.click();
+  t.mock.timers.setTime(Date.now() + 26_000);
+  await h.callbacks.at(-1).callback({ ok: true, report: "Late after sleep" });
+  assert.equal(h.element("#diagnostics").disabled, false);
+  assert.equal(h.element("#diagnostics-output").hidden, true);
+  assert.deepEqual(h.copied, []);
   for (const clipboardFails of [false, true]) {
     options.clipboardFails = clipboardFails;
     if (!refresh.disabled) refresh.listeners.click();

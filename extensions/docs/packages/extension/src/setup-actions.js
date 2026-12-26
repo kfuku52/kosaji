@@ -37,6 +37,22 @@ export function sendSetupMessage(type, callback) {
   }
 }
 
+// Allow the background's 20-second check plus time to wake the worker.
+// Interactive consent and writes have separate lifecycles.
+export function sendSetupQuery(type, callback) {
+  const timeout = 25_000;
+  const expires = Date.now() + timeout;
+  let finished = false;
+  const timer = setTimeout(() => finish(null), timeout);
+  function finish(response) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    return callback(Date.now() >= expires ? null : response);
+  }
+  sendSetupMessage(type, finish);
+}
+
 // Consent and document creation can finish after the initial status request.
 // A slow earlier check must never replace a more recent result.
 export function createStatusLoader(render, checking) {
@@ -46,7 +62,7 @@ export function createStatusLoader(render, checking) {
     const request = ++revision;
     refresh.disabled = true;
     checking();
-    sendSetupMessage("kosaji.popupStatus", response => {
+    sendSetupQuery("kosaji.popupStatus", response => {
       if (request !== revision) return;
       refresh.disabled = false;
       render(response?.errorCode ? null : response);

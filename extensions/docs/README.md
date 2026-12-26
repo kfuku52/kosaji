@@ -12,7 +12,7 @@ Use **Check again** in the popup or setup page to refresh the status without pro
 
 Place the cursor outside existing Zotero citations and bibliographies before inserting a new field. If Kosaji reports incomplete cleanup, check for a temporary `⟦FD-…⟧` marker in the intended document and remove only that marker before retrying.
 
-Setup checks have a 20-second time limit. When you check access to the active document, the verification period starts after Google consent. Keep the intended document active until verification finishes. A failed check alone does not mean that Google access was revoked.
+Setup checks have a 20-second time limit. If Chrome loses the reply, the popup and setup page let you retry after 25 seconds. When you check access to the active document, the verification period starts after Google consent. Keep the intended document active until verification finishes. A failed check alone does not mean that Google access was revoked.
 
 If Google rejects the current authorization, grant access again. If the setup page reports that the Docs API is disabled, enable it in the project that issued your OAuth client ID. An **unverified** document in diagnostics means Kosaji could not confirm access. Open the intended document and check access again.
 
