@@ -57,7 +57,7 @@ async function ui(file, options = {}) {
   globalThis.chrome = { i18n: { getMessage: (key) => key === "missing" ? "" : translated(key), getUILanguage: () => "ja-JP" },
     runtime: { lastError: options.lastError, sendMessage(message, callback) {
       callbacks.push({ message, callback });
-    }, openOptionsPage() { element("options").opened = true; } } };
+    }, async openOptionsPage() { element("options").opened = true; } } };
   globalThis.window = { close() { closed = true; } };
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { async writeText(value) {
     if (options.clipboardFails) throw new Error("clipboard unavailable");
@@ -74,6 +74,10 @@ test("popup reports each readiness state and keeps action failures visible", asy
   const h = await ui("popup");
   const initial = h.latestStatus();
   const openOptionsPage = chrome.runtime.openOptionsPage;
+  chrome.runtime.openOptionsPage = () => undefined;
+  await h.element("#settings").listeners.click();
+  assert.equal(h.closed(), false);
+  assert.equal(h.element("#settings").disabled, false);
   chrome.runtime.openOptionsPage = async () => { throw new Error("Cannot open tab"); };
   await h.element("#settings").listeners.click();
   assert.equal(h.closed(), false);
@@ -157,6 +161,15 @@ test("popup reports each readiness state and keeps action failures visible", asy
   opening.resolve();
   await attempt;
   assert.equal(h.closed(), false);
+  const suspended = Promise.withResolvers();
+  chrome.runtime.openOptionsPage = () => suspended.promise;
+  const afterSleep = h.element("#settings").listeners.click();
+  t.mock.timers.setTime(Date.now() + 10_001);
+  suspended.resolve();
+  await afterSleep;
+  assert.equal(h.closed(), false);
+  assert.equal(h.element("#settings").disabled, false);
+  assert.equal(h.element("#settings-feedback").textContent, translated("settings_open_failed"));
   chrome.runtime.openOptionsPage = openOptionsPage;
   const actions = ["#create", "#authorize", "#choose"];
   refresh.listeners.click();
@@ -338,6 +351,13 @@ test("options displays companion compatibility and reports clipboard and command
   const output = h.element("#diagnostics-output");
   const selectReport = h.element("#select-report");
   options.clipboardFails = false;
+  for (const ok of ["false", 1, [], null, undefined]) {
+    h.element("#diagnostics").listeners.click();
+    await h.callbacks.at(-1).callback({ ok, report: "Unconfirmed report" });
+    assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
+    assert.equal(output.hidden, true);
+    assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
+  }
   for (const change of ["other tab", "other control"]) {
     h.element("#diagnostics").listeners.click();
     options.background = change === "other tab";
@@ -350,6 +370,23 @@ test("options displays companion compatibility and reports clipboard and command
     assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
     options.background = false;
   }
+  const afterWake = Promise.withResolvers();
+  const writeText = navigator.clipboard.writeText;
+  navigator.clipboard.writeText = () => undefined;
+  h.element("#diagnostics").listeners.click();
+  await h.callbacks.at(-1).callback({ ok: true, report: "No confirmation" });
+  assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unconfirmed"));
+  assert.equal(output.value, "No confirmation");
+  navigator.clipboard.writeText = writeText;
+  options.clipboardReady = afterWake.promise;
+  h.element("#diagnostics").listeners.click();
+  const delayedCopy = h.callbacks.at(-1).callback({ ok: true, report: "Delayed report" });
+  t.mock.timers.setTime(Date.now() + 10_001);
+  afterWake.resolve();
+  await delayedCopy;
+  assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unconfirmed"));
+  assert.equal(output.value, "Delayed report");
+  assert.equal(selectReport.hidden, false);
   const pending = Promise.withResolvers();
   options.clipboardReady = pending.promise;
   h.element("#diagnostics").listeners.click();

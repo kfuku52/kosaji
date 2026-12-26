@@ -1,5 +1,5 @@
 import { localize } from "./i18n.js";
-import { accessCheckMessage, bindSetupActions, createStatusLoader } from "./setup-actions.js";
+import { accessCheckMessage, bindSetupActions, confirmBrowserAction, createStatusLoader } from "./setup-actions.js";
 
 localize();
 const status = document.querySelector("#status");
@@ -38,19 +38,11 @@ bindSetupActions({
 settings.addEventListener("click", async () => {
   settings.disabled = true;
   settingsFeedback.textContent = "";
-  let timer;
   try {
-    await Promise.race([
-      chrome.runtime.openOptionsPage(),
-      new Promise((_, reject) => { timer = setTimeout(reject, 10_000); }),
-    ]);
-    window.close();
-  } catch {
-    settings.disabled = false;
-    settingsFeedback.textContent = chrome.i18n.getMessage("settings_open_failed");
-  } finally {
-    clearTimeout(timer);
-  }
+    if (await confirmBrowserAction(() => chrome.runtime.openOptionsPage())) return window.close();
+  } catch { /* A failed dispatch leaves the popup available for retry. */ }
+  settings.disabled = false;
+  settingsFeedback.textContent = chrome.i18n.getMessage("settings_open_failed");
 });
 
 function setStatus(key, state) {

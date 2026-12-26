@@ -1,5 +1,5 @@
 import { localize } from "./i18n.js";
-import { accessCheckMessage, bindSetupActions, createStatusLoader, sendSetupQuery } from "./setup-actions.js";
+import { accessCheckMessage, bindSetupActions, confirmBrowserAction, createStatusLoader, sendSetupQuery } from "./setup-actions.js";
 
 localize();
 const setupStatus = document.querySelector("#setup-status");
@@ -55,9 +55,8 @@ diagnostics.addEventListener("click", () => {
   selectReport.hidden = diagnosticsOutput.hidden = true;
   diagnosticsOutput.value = "";
   sendSetupQuery("kosaji.diagnostics", async response => {
-    let timer;
     try {
-      if (!response?.ok || typeof response.report !== "string" || !response.report.trim()) {
+      if (response?.ok !== true || typeof response.report !== "string" || !response.report.trim()) {
         diagnosticsStatus.textContent = message("diagnostics_unavailable");
         return;
       }
@@ -68,15 +67,11 @@ diagnostics.addEventListener("click", () => {
         diagnosticsStatus.textContent = message("diagnostics_ready");
         return;
       }
-      const result = await Promise.race([
-        navigator.clipboard.writeText(response.report).then(() => "diagnostics_copied"),
-        new Promise(resolve => { timer = setTimeout(() => resolve("diagnostics_unconfirmed"), 10_000); }),
-      ]);
-      diagnosticsStatus.textContent = message(result);
+      const confirmed = await confirmBrowserAction(() => navigator.clipboard.writeText(response.report));
+      diagnosticsStatus.textContent = message(confirmed ? "diagnostics_copied" : "diagnostics_unconfirmed");
     } catch {
       diagnosticsStatus.textContent = message("diagnostics_failed");
     } finally {
-      clearTimeout(timer);
       selectReport.hidden = diagnosticsOutput.hidden;
       diagnostics.disabled = false;
     }

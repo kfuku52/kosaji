@@ -53,6 +53,25 @@ export function sendSetupQuery(type, callback) {
   sendSetupMessage(type, finish);
 }
 
+// An operation may resolve before an overdue timer runs when Chrome wakes.
+// Expiry only affects feedback. Never repeat the browser action automatically.
+export async function confirmBrowserAction(start) {
+  const timeout = 10_000;
+  const expires = Date.now() + timeout;
+  let timer;
+  try {
+    const action = start();
+    if (typeof action?.then !== "function") return false;
+    const confirmed = await Promise.race([
+      action.then(() => true),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), timeout); }),
+    ]);
+    return confirmed && Date.now() < expires;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function validStatus(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.errorCode !== undefined) return false;
   // A missing flag cannot confirm readiness. A string such as "false" must
