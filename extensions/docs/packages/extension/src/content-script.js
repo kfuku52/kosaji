@@ -277,7 +277,10 @@ function captureEditContextAnchor(editorDocument, target, anchor, message, sendR
   });
   const checkAcknowledgement = () => {
     if (settled || pendingAnchor !== state) return;
-    if (Date.now() >= message.deadlineAt) return fail("REQUEST_EXPIRED");
+    const now = Date.now();
+    if (now >= message.deadlineAt) return fail("REQUEST_EXPIRED");
+    // A long paste handler can delay the timeout until after this observer.
+    if (now < state.createdAt || now - state.createdAt >= ANCHOR_ACK_WINDOW_MS) return fail();
     try {
       if (globalThis.location?.pathname?.match(DOCUMENT_PATH)?.[1] !== message.documentId
         || target.isConnected === false || editorFrameDocument() !== editorDocument) return fail();

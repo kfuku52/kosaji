@@ -371,8 +371,9 @@ uncertain EditContext insertion still needs cleanup.
 
 For an EditContext-backed Docs textbox, cursor capture preserves its collapsed
 EditContext selection and dispatches a plain-text, in-memory clipboard event.
-It waits for the unique owned anchor in that textbox's document projection;
-screen-reader announcements do not acknowledge insertion. It never changes the
+It waits up to two seconds within the operation deadline for the unique owned
+anchor in that textbox's document projection. Late updates and screen-reader
+announcements do not acknowledge insertion. It never changes the
 system clipboard or falls back to another insertion after an uncertain result.
 Direct citation insertion and Zotero's `Document.insertField` and
 `Document.insertText` check for that owned anchor in at most five API snapshots,

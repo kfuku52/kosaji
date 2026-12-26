@@ -310,6 +310,25 @@ test("EditContext unknown acknowledgement retains a fence for late paste and is 
   assert.equal(h.pastes.length, 2);
 });
 
+test("EditContext cannot acknowledge an overdue projection before its timeout callback runs", async () => {
+  for (const delay of [2_000, 2_001, -1, 150_000]) {
+    const h = editContextHarness();
+    const capture = h.sendAsync({ type: "kosaji.captureAnchor" });
+    const anchor = h.pastes[0].clipboardData.getData("text/plain");
+    // Mutation observers can run first when a long paste handler releases the event loop.
+    h.context.Date.now = () => delay;
+    h.project(anchor);
+    assert.equal((await capture.response).code, delay >= 150_000 ? "REQUEST_EXPIRED" : "CURSOR_UNAVAILABLE");
+    h.context.Date.now = () => 0;
+    assert.equal(h.send({ type: "kosaji.anchorWriteStarted", anchor }).ok, false);
+    assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "ANCHOR_PENDING");
+    h.advance(150_000);
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.commands.length, 0);
+    assert.equal(capture.responses.length, 1);
+  }
+});
+
 test("EditContext refuses duplicate projected anchors and retains recovery state", async () => {
   const h = editContextHarness();
   const capture = h.sendAsync({ type: "kosaji.captureAnchor" });
