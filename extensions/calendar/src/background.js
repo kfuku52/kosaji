@@ -299,9 +299,9 @@ function failure(error) {
   };
 }
 
-function localGet(key) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.local.get(key, (result) => {
+function storageGet(area, key) {
+  return waitForChrome(new Promise((resolve, reject) => {
+    area.get(key, (result) => {
       const error = chrome.runtime.lastError;
       if (error) {
         reject(new Error(error.message));
@@ -309,7 +309,7 @@ function localGet(key) {
       }
       resolve(result && result[key]);
     });
-  });
+  }));
 }
 
 function localSet(value) {
@@ -321,19 +321,6 @@ function localSet(value) {
         return;
       }
       resolve();
-    });
-  });
-}
-
-function syncGet(key) {
-  return new Promise((resolve, reject) => {
-    chrome.storage.sync.get(key, (result) => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        reject(new Error(error.message));
-        return;
-      }
-      resolve(result && result[key]);
     });
   });
 }
@@ -352,7 +339,7 @@ function syncSet(value) {
 }
 
 async function loadState() {
-  const state = normalizeState(await localGet(STATE_KEY));
+  const state = normalizeState(await storageGet(chrome.storage.local, STATE_KEY));
   const retention = pruneStateForRetention(state, Date.now());
   if (retention.changed) {
     await writeRetainedState(retention);
@@ -378,11 +365,11 @@ async function writeRetainedState({ state, expiredChoiceIds }) {
 }
 
 async function loadSettings() {
-  return Settings.normalizeSettings(await syncGet(Settings.STORAGE_KEY));
+  return Settings.normalizeSettings(await storageGet(chrome.storage.sync, Settings.STORAGE_KEY));
 }
 
 async function ensureSettings() {
-  const stored = await syncGet(Settings.STORAGE_KEY);
+  const stored = await storageGet(chrome.storage.sync, Settings.STORAGE_KEY);
   const normalized = Settings.normalizeSettings(stored);
   if (!stored) {
     await syncSet(normalized);

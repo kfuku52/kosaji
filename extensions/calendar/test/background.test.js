@@ -1365,6 +1365,35 @@ test("dashboard and diagnostics retain the schedule and distinguish a Chrome tim
   assert.doesNotMatch(JSON.stringify(report), /zoom\.us|background test/i);
 });
 
+test("an expired storage read releases the Calendar queue without opening a meeting on a late reply", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const area of ["local", "sync"]) {
+    const event = futureEvent();
+    const h = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+    const before = await h.getState();
+    const api = h.chrome.storage[area];
+    const started = deferred(), { get } = api;
+    let reply;
+    api.get = (key, callback) => {
+      api.get = get;
+      reply = () => get(key, callback);
+      started.resolve();
+    };
+    const launch = h.send({ type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) });
+    await started.promise;
+    const next = h.send({ type: "kosaji.getSettings" });
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([launch, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.code, "CHROME_RESPONSE_TIMEOUT", area);
+    assert.equal((await next).ok, true);
+    reply();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.tabs.length, 0);
+    assert.equal(h.getEventCalls.length, 0);
+    assert.deepEqual((await h.getState()).scheduled, before.scheduled);
+  }
+});
+
 test("a missing Chrome token callback releases queued Calendar controls without losing the connected cache", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const options = { listedEvents: [futureEvent()] };
