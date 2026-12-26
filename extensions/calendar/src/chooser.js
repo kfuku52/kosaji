@@ -299,7 +299,7 @@
   }
 
   function showActionError(caught) {
-    if (caught.code === "CHOICE_UNCONFIRMED") {
+    if (caught.code === "CHOICE_UNCONFIRMED" || caught.code === "STORAGE_WRITE_UNCONFIRMED") {
       offerReload(caught.message);
       return;
     }

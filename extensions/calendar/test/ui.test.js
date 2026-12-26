@@ -1454,6 +1454,36 @@ test("a recovered launch claim does not tell a popup or chooser that a meeting o
   assert.match(chooser.nodes.get("error").textContent, /tabs/);
 });
 
+test("uncertain Calendar writes replace stale Join and chooser controls with a read-only retry", async () => {
+  const event = { id: "test", title: "Review", flags: [], start: "2026-01-02T10:00:00Z",
+    end: "2026-01-02T11:00:00Z", meetingUrl: "https://zoom.us/j/123456789" };
+  const failed = { ok: false, code: "STORAGE_WRITE_UNCONFIRMED", message: "Check saved data." };
+  const value = dashboard();
+  value.deck.nextEvent = event;
+  const popup = await pageHarness("popup", request => request.type === "kosaji.openNow" ? failed : value);
+  await popup.nodes.get("join-next").trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(popup.nodes.get("dashboard").hidden, true);
+  assert.equal(popup.nodes.get("retry-load").hidden, false);
+  assert.equal(popup.nodes.get("action-error").textContent, failed.message);
+  await popup.nodes.get("retry-load").trigger("click");
+  assert.deepEqual(popup.requests.map(r => r.type), ["kosaji.getDashboard", "kosaji.openNow", "kosaji.getDashboard"]);
+
+  for (const action of ["kosaji.openChoice", "kosaji.skipPendingChoice"]) {
+    const chooser = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
+      ? { ok: true, pendingChoice: { id: "group", records: [{ ...event, key: "a" }] } } : failed);
+    const list = chooser.nodes.get("choice-list");
+    if (action === "kosaji.openChoice") await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+    else await chooser.nodes.get("skip-all").trigger("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(list.children.length, 0);
+    assert.equal(chooser.nodes.get("retry-load").hidden, false);
+    assert.equal(chooser.nodes.get("error").textContent, failed.message);
+    await chooser.nodes.get("retry-load").trigger("click");
+    assert.deepEqual(chooser.requests.map(r => r.type), ["kosaji.getPendingChoice", action, "kosaji.getPendingChoice"]);
+  }
+});
+
 test("keyboard Join recovery focuses Retry then the schedule status without selecting another meeting", async () => {
   const startMs = Date.now() + 60_000;
   const event = { id: "test", title: "Synthetic", flags: [], startMs, endMs: startMs + 60_000,

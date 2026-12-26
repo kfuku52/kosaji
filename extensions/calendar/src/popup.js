@@ -281,7 +281,8 @@
       if (version !== accessVersion && type !== "kosaji.authorize") return;
       if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED") {
         showDisconnected(error.message);
-      } else if (error.code === "JOIN_UNCONFIRMED") {
+      } else if (error.code === "JOIN_UNCONFIRMED"
+        || (type === "kosaji.openNow" && error.code === "STORAGE_WRITE_UNCONFIRMED")) {
         awaitingJoinReview = true;
         pendingLocalRead = false;
         showLoadFailure(error);
