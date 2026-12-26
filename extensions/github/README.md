@@ -4,6 +4,8 @@ Load this directory as an unpacked extension, then refresh an issue or pull requ
 
 Following a comment link on the same page keeps the automatic expansion limit and any manual batch in progress. Opening a different conversation starts a new count.
 
+Scroll with the mouse wheel, touch or keyboard while the timeline is loading to keep your reading position. Expansion continues without jumping to the latest comment or returning to the linked comment.
+
 If GitHub's remaining count stops decreasing or its Load more control stays disabled for five seconds, Kosaji pauses expansion. Check the timeline and use the manual controls to retry when GitHub is ready.
 
 Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive.

@@ -51,6 +51,23 @@ async function checkTimeline(browser, options) {
     location.hash = 'issuecomment-42';`);
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiScrollToLatest === 'skipped-anchor'"), "comment permalink");
   assert.equal(await page.evaluate("document.documentElement.dataset.kosajiTimelineLoadCount"), "2");
+
+  await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true, 'kosajiGithubSettings.autoScrollToLatestEnabled':true})");
+  const readingUrl = "https://github.com/kosaji-synthetic/review/issues/3";
+  const reading = await browser.page(readingUrl, { [readingUrl]: `<!doctype html><main>
+    <div style="height:4000px">Start</div>
+    <div id="pager">${button("delayed")}<span data-testid="issue-timeline-load-more-count">80</span></div>
+    <div id="issuecomment-39">Latest comment</div>
+  </main>` });
+  await waitFor(() => reading.evaluate("document.documentElement.dataset.kosajiTimelineLoadCount === '1'"), "pending timeline load");
+  await browser.cdp.send("Input.dispatchMouseEvent", {
+    type: "mouseWheel", x: 90, y: 90, deltaX: 0, deltaY: 300
+  }, reading.sessionId);
+  await waitFor(() => reading.evaluate("scrollY > 0"), "reader scroll");
+  await reading.evaluate("document.getElementById('pager').remove()");
+  await waitFor(() => reading.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "timeline settled after user scroll");
+  assert.equal(await reading.evaluate("document.documentElement.dataset.kosajiScrollToLatest"), "interrupted");
+  assert.ok(await reading.evaluate("scrollY > 0 && scrollY < 1000"), "the reader stays near the beginning");
 }
 
 async function main() {
@@ -223,7 +240,7 @@ async function main() {
     assert.equal(await popup.evaluate("document.querySelector('#retry-load').hidden"), true);
     await checkTimeline(browser, options);
     assert.equal(browser.fixtureErrors.length, 0);
-    process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, isolated GitHub content script, composer replacement, and opening Quick Replies settings after service worker restart.\n");
+    process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, timeline controls and scroll position, composer replacement, and opening Quick Replies settings after service worker restart.\n");
   } finally { await browser.close(); }
 }
 main().catch((error) => { process.stderr.write(`${error.stack}\n`); process.exitCode = 1; });

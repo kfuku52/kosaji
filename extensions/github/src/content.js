@@ -66,6 +66,7 @@
   let loadPaused = false;
   let scrollAttemptCount = 0;
   let scrollFollowActive = false;
+  let userScrollUrl = null;
   let timer = null;
   let timerRunAt = null;
 
@@ -153,6 +154,7 @@
 
     const fragmentOnly = currentUrl.split("#", 1)[0] === nextUrl.split("#", 1)[0];
     currentUrl = nextUrl;
+    if (userScrollUrl !== nextUrl) userScrollUrl = null;
     anchorAttemptCount = 0;
     anchorFollowActive = false;
     didAlignIssueCommentAnchor = false;
@@ -229,6 +231,10 @@
   }
 
   function maybeAlignIssueCommentAnchor(anchorId, forceAlignment = false) {
+    if (userScrollUrl === currentUrl) {
+      setScrollStatus("interrupted");
+      return false;
+    }
     setScrollStatus("skipped-anchor");
     if (didAlignIssueCommentAnchor && !forceAlignment) {
       return true;
@@ -265,6 +271,10 @@
   function maybeScrollToLatest(forceAlignment = false) {
     if (!activeSettings.autoScrollToLatestEnabled) {
       setScrollStatus("disabled");
+      return false;
+    }
+    if (userScrollUrl === currentUrl) {
+      setScrollStatus("interrupted");
       return false;
     }
     if (hasExplicitAnchor()) {
@@ -877,6 +887,26 @@
     });
   }
 
+  function installScrollListeners() {
+    // Layout shifts and Kosaji's own positioning also emit scroll events.
+    // Only direct input should cancel a pending jump or permalink alignment.
+    function onUserScroll(event) {
+      if (!event.isTrusted || event.defaultPrevented || !isEligiblePage()) return;
+      if (event.type === "wheel" && (event.ctrlKey || !event.deltaY)) return;
+      if (event.type === "touchmove" && event.touches?.length > 1) return;
+      if (event.type === "keydown") {
+        if (!["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) return;
+        if (event.target?.closest?.("input, textarea, select, button, [contenteditable], [role=textbox]")) return;
+      }
+      userScrollUrl = location.href;
+      scrollFollowActive = false;
+      anchorFollowActive = false;
+    }
+    for (const eventName of ["wheel", "touchmove", "keydown"]) {
+      addEventListener(eventName, onUserScroll, { passive: true });
+    }
+  }
+
   function installMutationObserver() {
     try {
       const observer = new MutationObserver((mutations) => {
@@ -970,6 +1000,7 @@
 
   installStorageListener();
   installNavigationListeners();
+  installScrollListeners();
   installMutationObserver();
   loadSettings();
 })();

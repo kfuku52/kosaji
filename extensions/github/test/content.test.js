@@ -777,7 +777,7 @@ test("a missing replacement with a positive count does not announce that everyth
   assert.equal(ui.loadClicks, 1);
 });
 
-function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}) {
+function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false, afterFirstScan } = {}) {
   let nextTimerId = 1;
   let elapsedMs = 0;
   let loadClicks = 0;
@@ -786,6 +786,7 @@ function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}
   const attributes = new Map();
   const scrollCalls = [];
   const scrollTimes = [];
+  const listeners = {};
   const timers = [];
   const firstComment = { scrollIntoView() {} };
   const latestComment = {
@@ -823,7 +824,7 @@ function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}
     MutationObserver: class {
       observe() {}
     },
-    addEventListener() {},
+    addEventListener(name, callback) { listeners[name] = callback; },
     chrome: {
       runtime: { lastError: null },
       storage: {
@@ -888,6 +889,7 @@ function runAutoScrollScenario(hash = "", { timelineLoaderEnabled = false } = {}
     const timer = timers.shift();
     elapsedMs += timer.delay;
     timer.callback();
+    if (index === 0) afterFirstScan?.(listeners, context.location);
   }
 
   return { anchorScrollCalls, attributes, loadClicks, scrollCalls, scrollTimes };
@@ -913,5 +915,47 @@ test("issue comment permalinks skip latest-comment scrolling and keep the linked
     assert.equal(options.behavior, "instant");
     assert.equal(options.block, "center");
   });
+  assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "skipped-anchor");
+});
+
+test("scrolling while a timeline loads lets the reader keep their position", () => {
+  for (const [name, control] of [["wheel", { deltaY: 10 }], ["touchmove", {}], ["keydown", { key: "PageDown" }]]) {
+    for (const hash of ["", "#issuecomment-100"]) {
+      const result = runAutoScrollScenario(hash, {
+        timelineLoaderEnabled: true,
+        afterFirstScan(listeners) { listeners[name]?.({ type: name, ...control, isTrusted: true }); }
+      });
+      assert.equal(result.loadClicks, 1);
+      assert.equal(result.scrollCalls.length, 0, name);
+      assert.equal(result.anchorScrollCalls.length, hash ? 1 : 0, name);
+      assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "interrupted");
+    }
+  }
+});
+
+test("scripted wheel events, zoom and editing keys leave pending timeline scrolling intact", () => {
+  const result = runAutoScrollScenario("", {
+    timelineLoaderEnabled: true,
+    afterFirstScan(listeners) {
+      listeners.wheel?.({ type: "wheel", isTrusted: false, deltaY: 10 });
+      listeners.wheel?.({ type: "wheel", isTrusted: true, deltaY: 10, ctrlKey: true });
+      listeners.keydown?.({ type: "keydown", isTrusted: true, key: "PageUp", target: { closest: () => ({}) } });
+      listeners.keydown?.({ type: "keydown", isTrusted: true, key: "Enter" });
+    }
+  });
+  assert.equal(result.scrollCalls.length, 1);
+});
+
+test("a newly followed comment link still aligns after the reader manually scrolled", () => {
+  const result = runAutoScrollScenario("#issuecomment-100", {
+    timelineLoaderEnabled: true,
+    afterFirstScan(listeners, location) {
+      listeners.wheel?.({ type: "wheel", isTrusted: true, deltaY: 20 });
+      location.href = location.href.replace("issues/2", "issues/3");
+      location.pathname = "/owner/repo/issues/3";
+      listeners["turbo:load"]();
+    }
+  });
+  assert.equal(result.anchorScrollCalls.length, 2);
   assert.equal(result.attributes.get("data-kosaji-scroll-to-latest"), "skipped-anchor");
 });
