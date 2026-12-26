@@ -859,6 +859,22 @@ test("automatically removes an untouched abandoned anchor", () => {
   assert.equal(commands.filter((entry) => entry.command === "insertText").length, 2);
 });
 
+test("a delayed expiry callback cannot extend the authorization window for API writes", () => {
+  for (const [deadlineAt, expiresAt] of [[500, 20_500], [150_000, 90_000]]) {
+    for (const now of [-1, expiresAt - 1, expiresAt, expiresAt + 1]) {
+      const h = harness();
+      const { anchor } = h.send({ type: "kosaji.captureAnchor", deadlineAt });
+      // Deliver the message before the timer even when the timer is overdue.
+      h.context.Date.now = () => now;
+      const started = h.send({ type: "kosaji.anchorWriteStarted", anchor, deadlineAt: now + 1_000 });
+      assert.equal(started.ok, now >= 0 && now < expiresAt);
+      assert.equal(h.send({ type: "kosaji.commitAnchor", anchor }).ok, true);
+      assert.equal(h.timers.size, 0);
+      assert.deepEqual(h.commands.map(entry => entry.command), ["insertText"]);
+    }
+  }
+});
+
 test("neither explicit rollback nor expiry undoes an anchor after an API write attempt", () => {
   for (const expireFirst of [false, true]) {
     const { commands, expire, send } = harness();

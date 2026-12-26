@@ -3,6 +3,7 @@ const DOCUMENT_PATH = /^\/document\/d\/([A-Za-z0-9_-]{10,256})(?:\/|$)/;
 // Covers two bounded Docs API attempts plus a bounded API rollback without
 // leaving a crashed operation able to block the editor indefinitely.
 const ROLLBACK_WINDOW_MS = 90_000;
+const CLEANUP_TIMEOUT_MS = 20_000;
 const ANCHOR_ACK_WINDOW_MS = 2_000;
 const EXPIRED_RESPONSE = Object.freeze({ ok: false, code: "REQUEST_EXPIRED", message: "The document operation expired." });
 let pendingAnchor = null;
@@ -74,7 +75,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
   if (message?.type === "kosaji.anchorWriteStarted") {
-    const valid = matchesAnchor(pendingAnchor, message) && pendingAnchor.confirmed;
+    const now = Date.now();
+    const valid = matchesAnchor(pendingAnchor, message) && pendingAnchor.confirmed &&
+      now >= pendingAnchor.createdAt && now < pendingAnchor.expiresAt;
     if (valid) pendingAnchor.remoteWriteAttempted = true;
     sendResponse({ ok: valid });
     return;
@@ -222,14 +225,16 @@ function editContextCursor(context) {
 }
 
 function registerPendingAnchor(anchor, editorDocument, target, { documentId, deadlineAt }, localUndoSafe) {
+  const createdAt = Date.now();
+  const expiresAt = Math.min(createdAt + ROLLBACK_WINDOW_MS, deadlineAt + CLEANUP_TIMEOUT_MS);
   const state = {
-    anchor, documentId, editorDocument, target, createdAt: Date.now(), dirty: false,
+    anchor, documentId, editorDocument, target, createdAt, expiresAt, dirty: false,
     remoteWriteAttempted: false, localUndoSafe, confirmed: localUndoSafe,
   };
   pendingAnchor = state;
   editorDocument.addEventListener("beforeinput", markPendingDirty, true);
   editorDocument.addEventListener("input", markPendingDirty, true);
-  expirationTimer = setTimeout(expirePendingAnchor, Math.min(ROLLBACK_WINDOW_MS, deadlineAt - Date.now() + 20_000));
+  expirationTimer = setTimeout(expirePendingAnchor, expiresAt - createdAt);
   return state;
 }
 

@@ -360,7 +360,10 @@ not commit it. A response received before the original deadline can complete the
 durable idempotency record even if the requesting client has disconnected. An
 unconfirmed outcome remains pending and refuses blind retries. Cleanup has its
 own 20-second total limit, reads the original document, and requires revision
-guards for anchor deletion. After any API write was attempted, neither error
+guards for anchor deletion. The editor stops authorizing API writes for an
+anchor at the original deadline plus 20 seconds or 90 seconds after capture,
+whichever comes first, even if the expiry timer is delayed.
+After any API write was attempted, neither error
 handling nor the content script's expiry timer may invoke local Undo. A failed
 deletion response is considered reconciled only when a fresh read proves the
 anchor is absent; otherwise cleanup is explicitly incomplete.
