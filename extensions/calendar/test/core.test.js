@@ -129,6 +129,44 @@ test("Meeting Guard flags a remote-looking multi-person event with no link", () 
   assert.equal(event.autoOpenEligible, false);
 });
 
+test("Meeting Guard recognizes video links without storing or launching non-Zoom URLs", () => {
+  const meet = "https://meet.google.com/abc-defg-hij";
+  const video = { entryPointType: "video", uri: "https://video.example.invalid/join/session" };
+  for (const fields of [
+    { hangoutLink: meet },
+    { conferenceData: { entryPoints: [null, { entryPointType: "video", uri: "https://" }, video] } },
+    { location: `${meet}?authuser=1` },
+    { description: `<a href="${meet}">Join</a>` }
+  ]) {
+    const event = Core.normalizeEvent(timedEvent(fields));
+    assert.deepEqual(event.flags, []);
+    assert.equal(event.meetingUrl, null);
+    assert.equal(event.provider, null);
+    assert.equal(event.autoOpenEligible, false);
+    assert.equal(Core.buildManualRecord(event, new Date(event.startMs)), null);
+    assert.doesNotMatch(JSON.stringify(event), /https:/u);
+  }
+  const mixed = Core.normalizeEvent(timedEvent({ hangoutLink: meet, description: "https://zoom.us/j/123456789" }));
+  assert.equal(mixed.provider, "zoom");
+  assert.equal(mixed.autoOpenEligible, true);
+});
+
+test("Meeting Guard still flags unrelated, malformed or non-video links", () => {
+  for (const fields of [
+    { hangoutLink: "not a URL" },
+    { description: "https://meet.google.com/landing" },
+    { description: "https://meet.google.com.invalid/abc-defg-hij" },
+    { conferenceData: { entryPoints: [
+      { entryPointType: "phone", uri: "https://video.example.invalid/call" },
+      { entryPointType: "video", uri: "http://video.example.invalid/join" },
+      { entryPointType: "video", uri: "https://zoom.us/support" },
+      { entryPointType: "video", uri: "https://user@video.example.invalid/join" }
+    ] } }
+  ]) {
+    assert.deepEqual(Core.normalizeEvent(timedEvent(fields)).flags, ["missing_link"]);
+  }
+});
+
 test("Meeting Guard does not flag an in-person location or a solo time block", () => {
   const inPerson = Core.normalizeEvent(timedEvent({ location: "Conference Room A" }));
   const solo = Core.normalizeEvent(timedEvent({
