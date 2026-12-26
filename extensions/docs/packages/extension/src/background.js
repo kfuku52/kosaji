@@ -589,7 +589,7 @@ function resolveDocumentContext(documentId, options) {
     }
     // Prefer the matching foreground tab; otherwise pick a stable tab ID.
     // Once chosen, later checks address this exact tab, never another copy.
-    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const activeTab = await queryActiveTab();
     return matches.find((context) => context.chromeTabId === activeTab?.id) ?? matches[0];
   }, options);
 }
@@ -628,7 +628,7 @@ async function listDocuments(params, options) {
     throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned the same document list page token.");
   }
   const contexts = await loadedDocumentContexts(options);
-  const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
+  const activeTab = await withinDeadline(queryActiveTab, options);
   const documents = page.files.map((file) => {
     if (typeof file?.id !== "string" || !DOCUMENT_ID.test(file.id)
       || !isUnicodeText(file.name) || file.name.length > 1024
@@ -674,10 +674,22 @@ function activeDocumentContext(options = { deadlineAt: Date.now() + DOCS_TIMEOUT
   return withinDeadline(() => readActiveDocumentContext(options), options);
 }
 
+async function queryActiveTab() {
+  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const tab = tabs?.[0];
+  if (!Array.isArray(tabs) || tabs.length > 1 || (tabs.length && (
+    !Number.isSafeInteger(tab?.id) || tab.id < 0 || tab.discarded ||
+    (tab.active !== undefined && tab.active !== true)
+  ))) {
+    throw codedError("DOCUMENT_MISMATCH", "Could not confirm the active tab. Select the intended document and try again.");
+  }
+  return tab;
+}
+
 async function readActiveDocumentContext({ deadlineAt, signal }) {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const tab = await queryActiveTab();
   remainingTime(deadlineAt, signal);
-  if (!Number.isInteger(tab?.id)) {
+  if (!tab) {
     throw codedError("NO_ACTIVE_DOCUMENT", "Open an editable Google Docs document first.");
   }
   const context = await readTabDocumentContext(tab.id);
@@ -1121,7 +1133,7 @@ async function focusPickerDocument(existing, activeTab, options) {
 async function openPickerTabs(documentIds, options) {
   const contexts = (await loadedDocumentContexts(options)).filter(Boolean)
     .sort((left, right) => left.chromeTabId - right.chromeTabId);
-  const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
+  const activeTab = await withinDeadline(queryActiveTab, options);
   const usedTabs = new Set(contexts.map(context => context.chromeTabId));
   let windowId;
   for (const [index, documentId] of documentIds.entries()) {

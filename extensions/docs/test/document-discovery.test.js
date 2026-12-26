@@ -303,6 +303,34 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("ambiguous or stale active tabs never select an arbitrary document for consent or Picker placement", async () => {
+    const original = chrome.tabs.query;
+    const previousSelection = selected;
+    const send = chrome.tabs.sendMessage;
+    const tab = { id: 7, active: true, windowId: 1 };
+    let probes = 0;
+    chrome.tabs.sendMessage = (...args) => { probes++; return send(...args); };
+    const before = [tokenCalls.length, calls.length, created.length, focused.length];
+    try {
+      for (const active of [[tab, { ...tab, id: 9 }], [{ ...tab, active: false }], [{ ...tab, discarded: true }],
+        [{ ...tab, id: -1 }], [{ ...tab, id: Number.MAX_SAFE_INTEGER + 1 }], [null], null]) {
+        chrome.tabs.query = async filter => filter.active ? active : original(filter);
+        assert.equal((await message("kosaji.authorizeGoogle")).code, "DOCUMENT_MISMATCH");
+        assert.equal((await message("kosaji.popupStatus")).errorCode, "DOCUMENT_MISMATCH");
+      }
+      assert.equal(probes, 0);
+      assert.deepEqual([tokenCalls.length, calls.length, created.length, focused.length], before);
+      chrome.tabs.query = async filter => filter.active ? [tab, { ...tab, id: 9 }] : original(filter);
+      selected = [closed];
+      assert.equal((await picker()).code, "DOCUMENT_MISMATCH");
+      assert.deepEqual([created.length, focused.length], before.slice(2));
+    } finally {
+      selected = previousSelection;
+      chrome.tabs.query = original;
+      chrome.tabs.sendMessage = send;
+    }
+  });
+
   await t.test("active document checks stay with the tab and document selected before consent", async () => {
     const authorize = () => message("kosaji.authorizeGoogle");
     const before = calls.length;
