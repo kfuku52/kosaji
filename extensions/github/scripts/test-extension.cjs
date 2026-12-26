@@ -57,23 +57,31 @@ async function checkTimeline(browser, options) {
     <div class="markdown-body">${button("markdown")}<span data-testid="issue-timeline-load-more-count">999</span></div>
     <div inert>${button("inert")}</div>
     <div aria-hidden="true">${button("copy")}</div>
-    <div id="pagination" hidden>${button("real")}<span data-testid="issue-timeline-load-more-count">35</span></div>
+    <aside id="narrow" hidden>
+      <div id="pagination" hidden>${button("real")}<span data-testid="issue-timeline-load-more-count">35</span></div>
+    </aside>
+    <aside id="wide" style="display:none">
+      <div>${button("desktop")}<span data-testid="issue-timeline-load-more-count">35</span></div>
+    </aside>
   </main>`;
   const page = await browser.page(url, { [url]: html });
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'disabled'"), "initial timeline settings");
   assert.equal(await page.evaluate("!!document.querySelector('#kosaji-timeline-controls')"), false);
-  await page.evaluate("document.querySelector('#pagination').style.display = 'none'; document.querySelector('#pagination').hidden = false");
-  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))");
-  assert.equal(await page.evaluate("!!document.querySelector('#kosaji-timeline-controls')"), false);
+  await page.evaluate("document.querySelector('#wide').style.display = ''");
+  await waitFor(() => page.evaluate("!!document.querySelector('#wide #kosaji-timeline-controls')"), "wide timeline controls");
   await page.evaluate(`
+    window.controlPanel = document.querySelector('#kosaji-timeline-controls');
+    document.querySelector('#wide').style.display = 'none';
+    document.querySelector('#narrow').hidden = false;
     window.clicks = [];
     document.addEventListener('click', event => {
       if (event.target.closest('#kosaji-timeline-controls')) return;
       window.clicks.push(event.target.id);
       if (event.target.id === 'real') document.querySelector('#pagination').remove();
     });
-    document.querySelector('#pagination').style.display = '';
+    document.querySelector('#pagination').hidden = false;
   `);
+  await waitFor(() => page.evaluate("document.querySelector('#narrow #kosaji-timeline-controls') === window.controlPanel"), "moved timeline controls");
   await waitFor(() => page.evaluate("document.querySelector('#kosaji-timeline-controls .kosaji-timeline-controls__summary')?.textContent.includes('35')"), "visible pagination count");
   await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "visible timeline expanded");

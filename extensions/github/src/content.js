@@ -413,7 +413,15 @@
 
   function ensureControlPanel() {
     try {
-      if (panelIsIntact()) return panelElements;
+      if (panelIsIntact()) {
+        const { root } = panelElements;
+        const container = readLoadButtons()[0]?.parentElement?.parentElement;
+        if (container && root.parentElement !== container && !timelineApi.isTimelineElement(root)) {
+          // Move the original inputs out of the layout GitHub just hid.
+          insertControlPanel(root);
+        }
+        return panelElements;
+      }
       removeControlPanel();
 
       const root = document.createElement("section");
