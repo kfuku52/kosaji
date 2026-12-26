@@ -624,6 +624,27 @@ test("a normal operation can exceed the former 30-second timeout within the shar
   assert.equal((await b.request("requestStatus", { idempotencyKey: params.idempotencyKey })).state, "completed");
 });
 
+test("a disconnected status client aborts its probe and lets the next check run", async (t) => {
+  let clientSocket, probes = 0;
+  const started = Promise.withResolvers();
+  const b = await bridge(t, { zoteroStatus(signal) {
+    probes++;
+    if (probes > 1) return "ready";
+    started.resolve(signal);
+    return new Promise(resolve => signal.addEventListener("abort", () => resolve("unavailable"), { once: true }));
+  } });
+  const request = b.request("status", {}, {
+    connectImpl(path) { clientSocket = connect(path); return clientSocket; },
+  });
+  const failed = assert.rejects(request, { code: "BRIDGE_DISCONNECTED" });
+  const signal = await started.promise;
+  clientSocket.destroy();
+  await failed;
+  assert.equal((await b.request("status")).zotero, "ready");
+  assert.equal(signal.aborted, true);
+  assert.equal(probes, 2);
+});
+
 test("receipt lookup bypasses a stalled Zotero probe and status reflects intervening disconnects", async (t) => {
   const started = Promise.withResolvers();
   const probe = Promise.withResolvers();

@@ -204,7 +204,7 @@ export function startBridge(options = {}) {
   async function route(method, params, context) {
     if (method === "status") {
       exactObject(params, [], "status params");
-      const zotero = await (options.zoteroStatus ?? zoteroStatus)();
+      const zotero = await (options.zoteroStatus ?? zoteroStatus)(context.signal);
       context.remaining();
       return {
         bridge: "ready",
@@ -729,9 +729,9 @@ export function startBridge(options = {}) {
     return value;
   }
 
-  async function zoteroStatus() {
+  async function zoteroStatus(signal) {
     return new Promise((resolve) => {
-      const socket = createConnection({ host: "127.0.0.1", port: 23119 });
+      const socket = createConnection({ host: "127.0.0.1", port: 23119, signal });
       let settled = false;
       const finish = (status) => {
         if (settled) return;
@@ -743,6 +743,7 @@ export function startBridge(options = {}) {
       socket.once("connect", () => finish("ready"));
       socket.once("timeout", () => finish("unavailable"));
       socket.once("error", () => finish("unavailable"));
+      socket.once("close", () => finish("unavailable"));
     });
   }
 
