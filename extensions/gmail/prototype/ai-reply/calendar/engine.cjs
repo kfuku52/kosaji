@@ -28,8 +28,12 @@ class Engine {
   }
   time() { return (this.dependencies.now || Date.now)(); }
   async getEvent(id) {
-    p.assert(p.IDS.test(id));
-    try { const event = await this.google.call("GET", `${this.eventsRoot}/${encodeURIComponent(id)}`); p.assert(event.id === id, "verification_failed"); return event; }
+    p.assert(typeof id === "string" && p.IDS.test(id));
+    try {
+      const event = await this.google.call("GET", `${this.eventsRoot}/${encodeURIComponent(id)}`);
+      p.assert(event?.id === id && event.error == null, "verification_failed");
+      return event;
+    }
     catch (error) { if (error.httpStatus === 404 || error.httpStatus === 410) return null; throw error; }
   }
   async eventPages(params) {
@@ -38,10 +42,10 @@ class Engine {
       const page = await this.google.call("GET", this.eventsRoot, { ...params, maxResults: 250, ...(pageToken ? { pageToken } : {}) });
       // A partial response is not evidence that the calendar is clear.
       // Repeated IDs also make the paginated snapshot ambiguous.
-      p.assert(Array.isArray(page?.items), "invalid_calendar");
+      p.assert(Array.isArray(page?.items) && page.error == null, "invalid_calendar");
       p.assert(result.length + page.items.length <= 5000 && seen.size < 100, "too_large");
       for (const event of page.items) {
-        p.assert(typeof event?.id === "string" && event.id.trim() && !ids.has(event.id), "invalid_calendar");
+        p.assert(typeof event?.id === "string" && event.id.trim() && !ids.has(event.id) && event.error == null, "invalid_calendar");
         ids.add(event.id);
         result.push(event);
       }

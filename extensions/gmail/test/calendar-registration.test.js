@@ -683,8 +683,27 @@ test("a start that passes during live checks never authorizes a new past event",
   assert.equal((await f.engine().run()).error, "past_only"); assert.equal(f.stats().posts, 0); assert.equal(f.stats().labelWrites, 0);
   assert.equal((await f.engine().run()).error, "past_only");
 });
+test("an error alongside event data cannot confirm an insert or authorize another one", async t => {
+  const f = fixture(t);
+  const call = f.google.call;
+  f.google.call = async (...args) => {
+    const result = await call(...args);
+    return args[0] === "GET" && args[1].includes("/events/") ? { ...result, error: "private" } : result;
+  };
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await f.engine().run({ retry: true })).error, "verification_failed");
+    assert.equal(f.stats().posts, 1);
+    assert.equal(f.stats().labelWrites, 0);
+  }
+  f.google.call = call;
+  assert.equal((await f.engine().run({ retry: true })).error, null);
+  assert.equal(f.stats().posts, 1);
+  assert.equal(f.stats().labelWrites, 1);
+});
+
 test("incomplete Calendar screening pages cannot authorize a new event, including on a live recheck", async t => {
   for (const page of [{}, { items: "" }, { items: [null] }, { items: [{ id: ["event"] }] },
+    { items: [], error: "private" }, { items: [{ id: "event", error: "private" }] },
     { items: [{ id: "one" }, { id: "one" }] }, { items: [], nextPageToken: 0 }]) {
     const f = fixture(t);
     const call = f.google.call;

@@ -110,6 +110,9 @@ Claude Code uses its JSON Schema structured-output channel; presentation text is
 not parsed as a plan. Other CLI providers must return a complete JSON plan.
 The application validates every plan's source, evidence, dates and URLs regardless
 of the provider's format enforcement.
+If the provider adds unexpected fields or returns incomplete event details,
+Kosaji holds the whole plan before writing to Calendar. A timed event without
+a stated duration must have an explicit JSON `null` end to use the default.
 The code validates date ranges, IANA zones, grounded URLs/evidence and at most
 20 future occurrences. Oversized mail is held, never silently truncated.
 
@@ -126,6 +129,12 @@ Exact title/time/location alone cannot establish source identity for adoption.
 An existing event also needs a matching current source URL, Kosaji occurrence
 properties, or a previously verified source receipt. Otherwise the request is
 held as a likely duplicate for manual review; descriptions are never backfilled.
+
+Kosaji checks the full calendar list for ownership and verifies any expanded
+default reminders against that calendar. If Calendar returns conflicting
+versions of the same event during duplicate checks, registration pauses.
+Review the event before retrying. If the insert already succeeded, Kosaji
+checks the saved event ID again before applying the **Calendared** label.
 
 A protected local SQLite journal records the full prepared set before creation.
 Each occurrence's event ID is fixed before its POST. A process-lifetime SQLite
