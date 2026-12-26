@@ -10,7 +10,7 @@ If GitHub's remaining count stops decreasing or its Load more control stays disa
 
 Finish composing text with your input method before choosing a Quick Reply. If GitHub restores a draft or moves the selection when the editor regains focus, Kosaji skips the insertion. Check the cursor position and choose the reply again.
 
-Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive.
+Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive. If a read fails or the page stays read-only after syncing, choose **Retry loading settings**.
 
 Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. Copy any edits you want to keep before reloading.
 

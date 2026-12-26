@@ -93,6 +93,7 @@ function runOptionsPage(options = {}) {
     "attachment-filename-preservation-enabled": createElement({ type: "checkbox" }),
     "attachment-permission-status": createElement(),
     "remove-download-permission": createElement({ tagName: "BUTTON" }),
+    "retry-settings-load": createElement({ tagName: "BUTTON", hidden: true }),
     "quick-replies-list": createElement(),
     "quick-replies-count": createElement(),
     "add-quick-reply": createElement({ tagName: "BUTTON" }),
@@ -438,6 +439,59 @@ test("unreadable settings never unlock a Repo options form with default values",
     assert.equal(runtime.elements.reset.disabled, true, mode);
     assert.equal(runtime.elements.status.textContent, "Could not load settings.");
   }
+});
+
+test("settings can retry a stalled initial read without accepting its late result", () => {
+  for (const stage of ["sync", "local", "permission"]) {
+    const runtime = runOptionsPage({ deferReads: true });
+    const { chrome } = runtime.context;
+    const { elements } = runtime;
+    const retry = elements["retry-settings-load"];
+    let stale;
+    if (stage === "sync") {
+      stale = runtime.pendingGets.shift().callback;
+    } else {
+      const owner = stage === "local" ? chrome.storage.local : chrome.permissions;
+      const name = stage === "local" ? "get" : "contains";
+      const original = owner[name];
+      owner[name] = (_key, done) => { stale = done; };
+      finishLoad(runtime);
+      owner[name] = original;
+    }
+    latestActiveTimer(runtime).callback();
+    assert.equal(retry.hidden, false);
+    assert.equal(elements.save.disabled, true);
+    retry.listeners.click();
+    assert.equal(retry.hidden, true);
+    assert.equal(elements.save.disabled, true);
+    finishLoad(runtime, { manualBatchSize: 96 });
+    stale(stage === "permission" ? true : {});
+    assert.equal(latestActiveTimer(runtime), undefined);
+    assert.equal(elements.save.disabled, false);
+    assert.equal(elements["manual-batch-size"].value, "96");
+    assert.equal(elements.status.textContent, "");
+  }
+});
+
+test("settings load retry is available after transient errors but never discards a local draft", () => {
+  const runtime = runOptionsPage({ deferReads: true });
+  const { elements, context, pendingGets, storageChangeListeners } = runtime;
+  const retry = elements["retry-settings-load"];
+  pendingGets.shift().callback(null);
+  assert.equal(retry.hidden, false);
+  storageChangeListeners[0]({ [context.KosajiGithubSettings.STORAGE_KEY]: {} }, "sync");
+  assert.equal(elements.status.textContent, "Could not load settings.");
+  retry.listeners.click();
+  finishLoad(runtime);
+  const draft = quickReplyInput(runtime, 0, "body");
+  draft.value = "Unsaved";
+  elements["options-form"].listeners.input({ target: draft });
+  storageChangeListeners[0]({ [context.KosajiGithubSettings.STORAGE_KEY]: {} }, "sync");
+  assert.equal(retry.hidden, true);
+  retry.listeners.click();
+  assert.equal(pendingGets.length, 0);
+  assert.equal(draft.value, "Unsaved");
+  assert.equal(elements.save.disabled, true);
 });
 
 test("options page keeps attachment filenames off when permission is denied", () => {

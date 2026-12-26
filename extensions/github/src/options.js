@@ -20,6 +20,7 @@
   const addQuickReplyButton = document.getElementById("add-quick-reply");
   const saveButton = document.getElementById("save");
   const resetButton = document.getElementById("reset");
+  const retryLoad = document.getElementById("retry-settings-load");
   const status = document.getElementById("status");
   const version = document.getElementById("version");
   const staticManagedFields = [
@@ -46,6 +47,7 @@
   let generatedStorageTokenCount = 0;
   let downloadPermissionGranted = false;
   let settingsLoadId = 0;
+  let settingsLoadTimer = null;
   let syncRevision = 0;
 
   if (
@@ -60,6 +62,7 @@
     !addQuickReplyButton ||
     !saveButton ||
     !resetButton ||
+    !retryLoad ||
     !status
   ) {
     return;
@@ -291,6 +294,8 @@
 
   function setUnavailable(message) {
     unavailable = true;
+    clearTimeout(settingsLoadTimer);
+    retryLoad.hidden = true;
     clearAutoSaveTimer();
     saveQueued = false;
     syncControlStates();
@@ -314,21 +319,37 @@
   }
 
   function loadSettings() {
+    if (unavailable) return;
     const loadId = ++settingsLoadId;
     const loadRevision = formRevision;
     const savedSettingsAtLoad = lastSavedSettings;
+    clearTimeout(settingsLoadTimer);
+    retryLoad.hidden = true;
+    function failLoad() {
+      if (loadId !== settingsLoadId || unavailable) return;
+      if (hasPendingLocalChanges() || formRevision !== loadRevision) {
+        showSyncConflict();
+        return;
+      }
+      setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+      lastSavedSettings = null;
+      retryLoad.hidden = false;
+    }
     try {
+      settingsLoadTimer = setTimeout(failLoad, 5000);
       chrome.storage.sync.get(null, (result) => {
+        const failed = chrome.runtime.lastError;
         if (loadId !== settingsLoadId || unavailable) return;
-        if (chrome.runtime.lastError || !result || typeof result !== "object" || Array.isArray(result)) {
-          setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+        if (failed || !result || typeof result !== "object" || Array.isArray(result)) {
+          failLoad();
           return;
         }
         const storageValues = result;
         downloadPermissionApi.readState(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (state) => {
           if (loadId !== settingsLoadId || unavailable) return;
+          clearTimeout(settingsLoadTimer);
           if (!state) {
-            setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+            failLoad();
             return;
           }
           const { local, granted } = state;
@@ -342,6 +363,7 @@
             if (!snapshot) {
               lastSavedSettings = null;
               syncControlStates();
+              retryLoad.hidden = false;
               setStatus(t(
                 "status_quick_reply_sync_incomplete",
                 "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
@@ -369,13 +391,20 @@
             render(lastSavedSettings, replies);
             syncControlStates();
           } catch (_error) {
-            setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+            failLoad();
           }
         });
       });
     } catch (_error) {
-      setUnavailable(t("status_settings_unavailable", "Settings are unavailable."));
+      failLoad();
     }
+  }
+
+  function retrySettingsLoad() {
+    if (retryLoad.hidden || hasPendingLocalChanges()) return;
+    unavailable = false;
+    setStatus("");
+    loadSettings();
   }
 
   function hasPendingLocalChanges() {
@@ -416,6 +445,7 @@
       hasLocalChanges: hasPendingLocalChanges,
       onConflict: showSyncConflict,
       onExternalChange() {
+        if (unavailable) return;
         setStatus(t("status_settings_updated_elsewhere", "Settings updated from Chrome Sync."));
         loadSettings();
       },
@@ -1005,6 +1035,7 @@
     addQuickReplyButton.addEventListener("click", addQuickReply);
     quickRepliesList.addEventListener("click", handleQuickReplyAction);
     resetButton.addEventListener("click", handleReset);
+    retryLoad.addEventListener("click", retrySettingsLoad);
     wireBeforeUnloadWarning();
     wireExternalSettingsGuard();
   } catch (_error) {
