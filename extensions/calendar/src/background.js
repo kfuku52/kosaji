@@ -50,7 +50,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "sync" && changes[Settings.STORAGE_KEY]) {
-    const settings = changes[Settings.STORAGE_KEY].newValue;
+    const settings = Settings.normalizeSettings(changes[Settings.STORAGE_KEY].newValue);
     runSerialized(() => refreshSchedule(false), launchStop({ type: "kosaji.updateSettings", settings }))
       .catch(() => undefined);
   }
@@ -84,14 +84,22 @@ runSerialized(initialize).catch(() => undefined);
 
 function launchStop(request) {
   if (request?.type === "kosaji.disconnect" || request?.type === "kosaji.pauseToday"
-    || request?.type === "kosaji.skipOnce") return request;
-  if (request?.type === "kosaji.updateSettings"
-    && (request.settings?.meetingLaunchEnabled === false || Settings.isPaused(request.settings))) return request;
+    || request?.type === "kosaji.skipOnce" || request?.type === "kosaji.updateSettings") return request;
   return null;
 }
 
-function automaticLaunchStopped(record) {
+function automaticLaunchStopped(record, settings) {
   for (const stop of pendingLaunchStops) {
+    if (stop.type === "kosaji.updateSettings") {
+      const next = Settings.normalizeSettings({ ...settings, ...stop.settings });
+      const deltaMs = Date.now() - record.startMs;
+      // Changing tentative eligibility can change the entire simultaneous group.
+      if (!next.meetingLaunchEnabled || Settings.isPaused(next) || !Settings.isLaunchTimingValid(next)
+        || next.includeTentative !== settings.includeTentative
+        || (next.leadTimeMinutes < settings.leadTimeMinutes && deltaMs < -next.leadTimeMinutes * 60_000)
+        || deltaMs > next.maximumLateMinutes * 60_000) return true;
+      continue;
+    }
     if (stop.type !== "kosaji.skipOnce") return true;
     if (stop.eventId === record.eventId && Number(stop.startMs) === record.startMs
       && matchesDisplayedMeeting(record, stop)) return true;
@@ -695,7 +703,7 @@ async function handleAlarm(alarm) {
   const state = await loadState();
   const settings = await loadSettings();
   const record = state.scheduled[alarm.name];
-  if (!record || automaticLaunchStopped(record)) {
+  if (!record || automaticLaunchStopped(record, settings)) {
     return;
   }
 
@@ -745,7 +753,7 @@ async function handleAlarm(alarm) {
     return failAlarmRecheck(state, settings, record, error);
   }
 
-  if (automaticLaunchStopped(record)) return;
+  if (automaticLaunchStopped(record, settings)) return;
   const recheckedAt = Date.now();
   if (recheckedAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -783,7 +791,7 @@ async function handleAlarm(alarm) {
   } catch (error) {
     return failAlarmRecheck(state, settings, record, error);
   }
-  if (automaticLaunchStopped(record)) return;
+  if (automaticLaunchStopped(record, settings)) return;
   const decisionAt = Date.now();
   if (decisionAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -830,9 +838,7 @@ async function handleAlarm(alarm) {
     return;
   }
 
-  await openMeetingRecord(state, Core.buildManualRecord(latestEvent, new Date(decisionAt)), "automatic", {
-    deadlineMs: record.startMs + maximumLateMs
-  });
+  await openMeetingRecord(state, Core.buildManualRecord(latestEvent, new Date(decisionAt)), "automatic", { settings });
   if (groupChanged) await refreshSchedule(false);
 }
 
@@ -860,7 +866,7 @@ function checkLaunchConnection() {
   }
 }
 
-async function openMeetingRecord(state, record, source, { onCommitted = () => {}, deadlineMs = Infinity } = {}) {
+async function openMeetingRecord(state, record, source, { onCommitted = () => {}, settings } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
     await finishRecord(state, record, "blocked_url", false);
@@ -868,7 +874,7 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   }
   const manual = source === "manual" || source === "manual_choice";
   if (manual) checkLaunchConnection();
-  else if (automaticLaunchStopped(record)) return;
+  else if (automaticLaunchStopped(record, settings)) return;
   for (const [key, launch] of recentManualLaunches) {
     if (Date.now() - launch.at >= CHOICE_PAGE_DEBOUNCE_MS) recentManualLaunches.delete(key);
   }
@@ -889,12 +895,12 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     delete state.launchClaims[record.key];
     throw error;
   }
-  if (!manual && automaticLaunchStopped(record)) {
+  if (!manual && automaticLaunchStopped(record, settings)) {
     delete state.launchClaims[record.key];
     await saveState(state);
     return;
   }
-  if (!manual && (Date.now() > deadlineMs || Date.now() >= record.endMs)) {
+  if (!manual && (Date.now() > record.startMs + settings.maximumLateMinutes * 60_000 || Date.now() >= record.endMs)) {
     await finishRecord(state, record, "stale_after_recheck", false, {
       timingDeltaSeconds: Math.round((Date.now() - record.startMs) / 1000)
     });

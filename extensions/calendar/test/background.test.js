@@ -1198,6 +1198,41 @@ test("pause, disable, synced switches and Skip once can stop an automatic launch
   }
 });
 
+test("pending launch preferences apply before the final tab creation", async () => {
+  for (const [settings, delta, shouldOpen] of [
+    [{ leadTimeMinutes: 1 }, -180_000, false],
+    [{ leadTimeMinutes: 1 }, -30_000, true],
+    [{ maximumLateMinutes: 0 }, 1_000, false],
+    [{ includeTentative: false }, -30_000, false],
+    [{ meetingGuardEnabled: false }, -30_000, true]
+  ]) {
+    for (const synced of [true, false]) {
+      const event = futureEvent({ status: "tentative" });
+      const startMs = Date.parse(event.start.dateTime);
+      const options = {
+        nowMs: startMs + delta, listedEvents: [event], eventById: { [event.id]: event },
+        syncSettings: { includeTentative: true }
+      };
+      const harness = await createHarness(options);
+      const [record] = Object.values((await harness.getState()).scheduled);
+      let change;
+      options.onClaimSave = () => {
+        options.onClaimSave = null;
+        change = synced ? harness.changeSyncedSettings(settings) : harness.send({ type: "kosaji.updateSettings", settings });
+      };
+      await harness.fireAlarm(record.alarmName);
+      assert.ok(change);
+      const result = await change;
+      if (!synced) assert.equal(result.ok, true);
+      assert.equal(harness.tabs.length, Number(shouldOpen));
+      const state = await harness.getState();
+      assert.equal(Object.keys(state.launchClaims).length, 0);
+      assert.equal(state.openedKeys.includes(record.key), shouldOpen);
+      if (delta === -180_000) assert.equal(harness.alarms.get(record.alarmName).when, startMs - 60_000);
+    }
+  }
+});
+
 test("serialized message handling prevents two concurrent Join clicks opening twice", async () => {
   const listed = futureEvent();
   const gate = deferred();
