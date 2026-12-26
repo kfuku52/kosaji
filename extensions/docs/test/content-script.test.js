@@ -916,6 +916,32 @@ test("an expired one-button dialog never fabricates an acknowledgement", async (
   assert.equal(ui.body.children.length, 0);
 });
 
+test("late editor commands cannot move a selection or disable safe cleanup", () => {
+  const linkUrl = "https://www.zotero.org/google-docs/?Ab3xY9";
+  for (const deadlineAt of [0, undefined, "later"]) {
+    const ui = uiHarness(linkUrl);
+    assert.equal(ui.send({ type: "kosaji.selectField", linkUrl, deadlineAt }).code, "REQUEST_EXPIRED");
+    assert.equal(ui.link.focused, undefined);
+    assert.equal(ui.selectedNode, undefined);
+    assert.equal(ui.scrolled, false);
+    const h = harness();
+    assert.equal(h.send({ type: "kosaji.canInsertField", deadlineAt }).code, "REQUEST_EXPIRED");
+    const { anchor } = h.send({ type: "kosaji.captureAnchor" });
+    assert.equal(h.send({ type: "kosaji.anchorWriteStarted", anchor, deadlineAt }).code, "REQUEST_EXPIRED");
+    assert.equal(h.send({ type: "kosaji.rollbackAnchor", anchor, deadlineAt }).removed, true);
+  }
+});
+
+test("field selection that expires during focus leaves the old range intact", () => {
+  const linkUrl = "https://www.zotero.org/google-docs/?Ab3xY9";
+  const ui = uiHarness(linkUrl);
+  ui.link.focus = ui.expire;
+  ui.selection.removeAllRanges = () => assert.fail("expired selection must not remove the user's range");
+  assert.equal(ui.send({ type: "kosaji.selectField", linkUrl }).code, "REQUEST_EXPIRED");
+  assert.equal(ui.selectedNode, undefined);
+  assert.equal(ui.scrolled, false);
+});
+
 test("selects an exact field link when the editing DOM exposes it", () => {
   const linkUrl = "https://www.zotero.org/google-docs/?Ab3xY9";
   const ui = uiHarness(linkUrl);

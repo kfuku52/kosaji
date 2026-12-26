@@ -57,8 +57,11 @@ export async function readCursorAnchorSnapshot({ ownedAnchor, documentTabId, opt
 
 export async function markAnchorWriteStarted(chromeApi, context, anchor, options = { deadlineAt: Date.now() + CLEANUP_TIMEOUT_MS }) {
   const response = await withinDeadline(() => chromeApi.tabs.sendMessage(context.chromeTabId, {
-    type: "kosaji.anchorWriteStarted", documentId: context.documentId, anchor,
+    type: "kosaji.anchorWriteStarted", documentId: context.documentId, anchor, deadlineAt: options.deadlineAt,
   }), options);
+  if (response?.ok === false && response.code === "REQUEST_EXPIRED") {
+    throw new KosajiError("REQUEST_EXPIRED", "The document operation expired.");
+  }
   if (!editorConfirmed(response)) throw new KosajiError("ANCHOR_EXPIRED", "The cursor anchor is no longer available in the intended document.");
 }
 

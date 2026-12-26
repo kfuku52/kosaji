@@ -9,6 +9,15 @@ const snapshot = (text) => ({ revisionId: "revision", body: { content: [{ paragr
   { startIndex: 9, textRun: { content: text.slice(8) } },
 ] } }] } });
 
+test("an anchor write uses the caller's deadline in the tab as well as the worker", async () => {
+  const deadlineAt = Date.now() + 5000;
+  const chromeApi = { tabs: { async sendMessage(_id, message) {
+    assert.equal(message.deadlineAt, deadlineAt);
+    return { ok: false, code: "REQUEST_EXPIRED" };
+  } } };
+  await assert.rejects(markAnchorWriteStarted(chromeApi, context, anchor, { deadlineAt }), { code: "REQUEST_EXPIRED" });
+});
+
 test("reconciles a committed deletion after response loss without local Undo", async () => {
   const messages = [];
   let read = 0;

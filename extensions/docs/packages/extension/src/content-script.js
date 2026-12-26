@@ -4,6 +4,7 @@ const DOCUMENT_PATH = /^\/document\/d\/([A-Za-z0-9_-]{10,256})(?:\/|$)/;
 // leaving a crashed operation able to block the editor indefinitely.
 const ROLLBACK_WINDOW_MS = 90_000;
 const ANCHOR_ACK_WINDOW_MS = 2_000;
+const EXPIRED_RESPONSE = Object.freeze({ ok: false, code: "REQUEST_EXPIRED", message: "The document operation expired." });
 let pendingAnchor = null;
 let expiredAnchor = null;
 let expirationTimer;
@@ -23,16 +24,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return;
     }
   }
+  // Cancellation, commit and rollback still need to clean up after a deadline.
+  if (["kosaji.captureAnchor", "kosaji.anchorWriteStarted", "kosaji.canInsertField",
+    "kosaji.displayAlert", "kosaji.selectField"].includes(message?.type) &&
+      (!Number.isSafeInteger(message.deadlineAt) || message.deadlineAt <= Date.now())) {
+    sendResponse(EXPIRED_RESPONSE);
+    return;
+  }
   if (message?.type === "kosaji.cancelAlert") {
     activeAlert?.finish(activeAlert.cancelChoice);
     sendResponse({ ok: true });
     return;
   }
   if (message?.type === "kosaji.captureAnchor") {
-    if (!Number.isSafeInteger(message.deadlineAt) || message.deadlineAt <= Date.now()) {
-      sendResponse({ ok: false, code: "REQUEST_EXPIRED", message: "The document operation expired." });
-      return;
-    }
     if (expiredAnchor) {
       const { requiresCleanup } = expiredAnchor;
       if (!requiresCleanup) expiredAnchor = null;
@@ -111,14 +115,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return;
   }
   if (message?.type === "kosaji.displayAlert") {
-    if (!Number.isSafeInteger(message.deadlineAt) || message.deadlineAt <= Date.now()) {
-      sendResponse({ ok: false, code: "REQUEST_EXPIRED", message: "The document operation expired." });
-      return;
-    }
     showZoteroAlert(message)
       .then((choice) => {
         if (Date.now() >= message.deadlineAt) {
-          sendResponse({ ok: false, code: "REQUEST_EXPIRED", message: "The document operation expired." });
+          sendResponse(EXPIRED_RESPONSE);
         } else if (globalThis.location?.pathname?.match(DOCUMENT_PATH)?.[1] !== message.documentId) {
           sendResponse({ ok: false, code: "DOCUMENT_MISMATCH", message: "The Google document changed during confirmation." });
         } else if (choice === undefined) {
@@ -135,8 +135,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === "kosaji.selectField") {
-    const selected = selectFieldLink(message.linkUrl, message.documentId);
-    sendResponse({
+    const selected = selectFieldLink(message.linkUrl, message.documentId, message.deadlineAt);
+    sendResponse(Date.now() >= message.deadlineAt ? EXPIRED_RESPONSE : {
       ok: selected,
       selected,
       ...(selected ? {} : {
@@ -350,7 +350,7 @@ function expirePendingAnchor(allowUndo = true) {
   return false;
 }
 
-function selectFieldLink(linkUrl, documentId) {
+function selectFieldLink(linkUrl, documentId, deadlineAt) {
   if (
     typeof linkUrl !== "string"
     || !/^https:\/\/www\.zotero\.org\/google-docs\/\?[A-Za-z0-9]{6}$/.test(linkUrl)
@@ -374,11 +374,11 @@ function selectFieldLink(linkUrl, documentId) {
   }
   try {
     const candidate = uniqueLink();
-    if (!candidate) return false;
+    if (!candidate || Date.now() >= deadlineAt) return false;
     const { root, link } = candidate;
     link.focus();
     const focused = uniqueLink();
-    if (focused?.link !== link || focused.root !== root ||
+    if (Date.now() >= deadlineAt || focused?.link !== link || focused.root !== root ||
         globalThis.location?.pathname?.match(DOCUMENT_PATH)?.[1] !== documentId) return false;
     const selection = root.getSelection();
     if (!selection) return false;
@@ -386,7 +386,7 @@ function selectFieldLink(linkUrl, documentId) {
     range.selectNodeContents(link);
     selection.removeAllRanges();
     selection.addRange(range);
-    if (selection.rangeCount !== 1 || selection.isCollapsed || selection.getRangeAt(0) !== range) return false;
+    if (Date.now() >= deadlineAt || selection.rangeCount !== 1 || selection.isCollapsed || selection.getRangeAt(0) !== range) return false;
     link.scrollIntoView({ block: "nearest", inline: "nearest" });
     return true;
   } catch {
