@@ -54,6 +54,24 @@ test("a child tab without an identity cannot authorize removing the same offsets
   }
 });
 
+test("a damaged anchor read after a lost deletion response cannot confirm cleanup", async () => {
+  const messages = [];
+  let reads = 0;
+  const success = await rollbackAnchor({
+    context, token: "synthetic", anchor, remoteWriteAttempted: true,
+    chromeApi: { tabs: { async sendMessage(_id, message) { messages.push(message.type); return { ok: true }; } } },
+    getDocument: async () => {
+      const document = snapshot(anchor);
+      if (reads++) delete document.body.content[0].paragraph.elements[0].startIndex;
+      return document;
+    },
+    batchUpdate: async () => { throw new Error("response lost"); },
+  });
+  assert.equal(success, false);
+  assert.equal(reads, 2);
+  assert.deepEqual(messages, ["kosaji.anchorWriteStarted"]);
+});
+
 test("failed or unreadable remote cleanup remains incomplete and never calls Undo", async () => {
   for (const readFailure of [false, true]) {
     const messages = [];

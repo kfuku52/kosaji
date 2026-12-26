@@ -334,7 +334,8 @@ units, nonblank, on one paragraph, and occur exactly once in the selected
 document tab (or once in the whole document if `documentTabId` is omitted).
 Anchor lookup, cursor cleanup and field updates require distinct tab IDs,
 including for nested tabs. Legacy snapshots without tabs support only
-unqualified lookup.
+unqualified lookup. Unusable text coordinates prevent a write and cannot
+confirm that a temporary cursor marker was removed.
 `anchorText` and `replaceFieldId` are mutually exclusive. Kosaji reads the
 document, locates the text, and atomically deletes it, inserts the active
 citation, applies its link, and creates named ranges in one `batchUpdate` with

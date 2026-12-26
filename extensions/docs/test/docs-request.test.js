@@ -111,6 +111,35 @@ test("finds an anchor split across contiguous Google Docs text runs", () => {
   );
 });
 
+test("invalid text coordinates cannot create a target or conceal a second marker", () => {
+  for (const startIndex of [-1, 1.25, "1", null, undefined, Number.MAX_SAFE_INTEGER - 2]) {
+    const document = documentWith("marker");
+    const elements = document.tabs[0].documentTab.body.content[0].paragraph.elements;
+    elements[0].startIndex = startIndex;
+    assert.throws(() => locateUniqueText(document, "marker"), { code: "INVALID_FIELD_RANGE" });
+    elements.push({ startIndex: 20, textRun: { content: "marker" } });
+    assert.throws(() => locateUniqueText(document, "marker"), { code: "INVALID_FIELD_RANGE" });
+  }
+  const document = documentWith("marker");
+  const tab = document.tabs[0].documentTab;
+  tab.footnotes = { "": tab.body };
+  delete tab.body;
+  assert.throws(() => locateUniqueText(document, "marker"), { code: "INVALID_FIELD_RANGE" });
+});
+
+test("empty runs keep a contiguous anchor intact while embedded objects still interrupt it", () => {
+  const document = documentWith("mark");
+  const elements = document.tabs[0].documentTab.body.content[0].paragraph.elements;
+  elements.push({ startIndex: 5, textRun: { content: "" } }, { startIndex: 5, textRun: { content: "er" } });
+  assert.deepEqual(locateUniqueText(document, "marker"), { tabId: "t.0", startIndex: 1, endIndex: 7 });
+  elements[1] = { startIndex: 5, inlineObjectElement: {} };
+  assert.throws(() => locateUniqueText(document, "marker"), { code: "ANCHOR_EXPIRED" });
+  for (const content of [null, undefined, ["text"]]) {
+    elements[1] = { startIndex: 5, textRun: { content } };
+    assert.throws(() => locateUniqueText(document, "marker"), { code: "INVALID_FIELD_RANGE" });
+  }
+});
+
 test("finds anchors in header, footer, and footnote segments", () => {
   for (const [collection, segmentId] of [
     ["headers", "header-1"],

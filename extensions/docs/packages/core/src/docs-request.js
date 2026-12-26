@@ -106,6 +106,7 @@ function walkDocumentSegments(documentTab, tabId, needle, matches) {
   walkStructuralElements(documentTab.body?.content ?? [], tabId, undefined, needle, matches);
   for (const collection of [documentTab.headers, documentTab.footers, documentTab.footnotes]) {
     for (const [segmentId, segment] of Object.entries(collection ?? {})) {
+      invariant(segmentId.length > 0, "INVALID_FIELD_RANGE", "The document segment has no identity.");
       walkStructuralElements(segment.content ?? [], tabId, segmentId, needle, matches);
     }
   }
@@ -149,15 +150,18 @@ function walkParagraphText(elements, tabId, segmentId, needle, matches) {
     startIndex = undefined;
   };
   for (const paragraphElement of elements) {
-    const run = paragraphElement.textRun?.content;
-    if (
-      typeof run !== "string"
-      || typeof paragraphElement.startIndex !== "number"
-      || !Number.isInteger(paragraphElement.startIndex)
-    ) {
+    if (paragraphElement.textRun === undefined) {
       flush();
       continue;
     }
+    // Skipping a damaged run could hide a duplicate or falsely confirm that
+    // cleanup removed a marker after the write response was lost.
+    const run = paragraphElement.textRun?.content;
+    invariant(typeof run === "string", "INVALID_FIELD_RANGE", "The document text is incomplete.");
+    if (!run.length) continue;
+    invariant(typeof paragraphElement.startIndex === "number" && paragraphElement.startIndex >= 0
+      && Number.isSafeInteger(paragraphElement.startIndex) && Number.isSafeInteger(paragraphElement.startIndex + run.length),
+      "INVALID_FIELD_RANGE", "The document text has invalid coordinates.");
     if (startIndex === undefined) {
       startIndex = paragraphElement.startIndex;
     } else if (paragraphElement.startIndex !== startIndex + content.length) {
