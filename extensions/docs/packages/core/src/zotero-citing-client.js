@@ -1,6 +1,6 @@
 import { KosajiError, invariant } from "./errors.js";
 import { ZOTERO_CITING_TIMEOUT_MS } from "./request-deadline.js";
-import { readZoteroJson, withZoteroSignal } from "./zotero-response.js";
+import { cancelBody, readZoteroJson, withZoteroSignal } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/connector/document";
 const COMMANDS = new Set(["addEditBibliography", "refresh", "setDocPrefs"]);
@@ -244,6 +244,7 @@ async function postJson(request, url, body, signal, accepted, dispatched) {
       dispatched?.();
       return request(url, {
         method: "POST",
+        redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         signal,
@@ -253,6 +254,7 @@ async function postJson(request, url, body, signal, accepted, dispatched) {
     if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
     throw new KosajiError("ZOTERO_UNAVAILABLE", "Zotero citing integration is unavailable.");
   }
+  if (!response.ok) cancelBody(response.body);
   if (response.status === 503) {
     throw new KosajiError("ZOTERO_BUSY", "Another Zotero citing transaction is already in progress.");
   }

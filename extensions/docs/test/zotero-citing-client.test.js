@@ -48,6 +48,17 @@ test("completes the documented Zotero citing command loop", async () => {
   assert.deepEqual(requests[2].body, []);
 });
 
+test("failed Zotero command responses release stalled HTTP bodies without changing the outcome", { timeout: 2000 }, async () => {
+  for (const [status, code] of [[503, "ZOTERO_BUSY"], [500, "ZOTERO_PROTOCOL_ERROR"]]) {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel() { cancelled = true; return new Promise(() => {}); } });
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, () => assert.fail("no command"), {
+      fetch: async () => new Response(body, { status }),
+    }), { code });
+    assert.equal(cancelled, true);
+  }
+});
+
 test("allows only the documented preferences command for explicit reapplication", async () => {
   const requests = [];
   const result = await runZoteroCitingCommand("setDocPrefs", documentId, async () => null, {

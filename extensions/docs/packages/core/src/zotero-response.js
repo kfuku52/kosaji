@@ -18,7 +18,7 @@ export async function withZoteroSignal(action, signal) {
   } finally { signal.removeEventListener("abort", abort); }
 }
 
-function cancelBody(body) {
+export function cancelBody(body) {
   // Do not let an unresponsive or rejected cancellation mask the original error.
   try { Promise.resolve(body?.cancel()).catch(() => {}); } catch { /* best effort */ }
 }

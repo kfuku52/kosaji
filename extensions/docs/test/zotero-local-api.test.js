@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { fetchExactItem } from "../packages/core/src/index.js";
+import { fetchExactItem, runZoteroCitingCommand } from "../packages/core/src/index.js";
 
 const selection = {
   library: { uri: "http://zotero.org/users/123456", type: "users", id: "123456" },
@@ -125,6 +125,36 @@ test("the Local API timeout covers a partial HTTP body and releases the connecti
     },
   }), { code: "ZOTERO_TIMEOUT" });
   assert.equal(signal.aborted, true);
+});
+
+test("Zotero item and citing HTTP requests never follow redirects", { timeout: 5000 }, async t => {
+  const contacts = [];
+  const server = createServer((request, response) => {
+    contacts.push(request.url);
+    request.resume();
+    if (request.url === "/unexpected") response.writeHead(400);
+    else response.writeHead(request.method === "GET" ? 308 : 307, { location: "/unexpected" });
+    response.end();
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  await assert.rejects(fetchExactItem(selection, { baseUrl }), { code: "ZOTERO_API_ERROR" });
+  await assert.rejects(runZoteroCitingCommand("refresh", "SyntheticDocumentId", () => assert.fail("unexpected adapter"),
+    { baseUrl }), { code: "ZOTERO_PROTOCOL_ERROR" });
+  assert.deepEqual(contacts, ["/users/0/items/HVG8QRU8?include=data,csljson", "/execCommand"]);
+});
+
+test("unusable item responses release the body without waiting for cancellation", { timeout: 2000 }, async () => {
+  for (const [status, code] of [[404, "ITEM_NOT_FOUND"], [500, "ZOTERO_API_ERROR"], [200, "INVALID_ITEM_DATA"]]) {
+    let cancellations = 0;
+    const body = new ReadableStream({ cancel() { cancellations++; return new Promise(() => {}); } });
+    await assert.rejects(fetchExactItem(selection, { fetch: async () => new Response(body, { status }) }), { code });
+    assert.equal(cancellations, 1);
+  }
 });
 
 test("stalled item requests and readers are bounded even if they ignore abort", { timeout: 2000 }, async () => {

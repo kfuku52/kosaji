@@ -1,6 +1,6 @@
 import { KosajiError, invariant } from "./errors.js";
 import { isUnicodeText } from "./validate.js";
-import { readZoteroJson, withZoteroSignal } from "./zotero-response.js";
+import { cancelBody, readZoteroJson, withZoteroSignal } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
 
@@ -36,18 +36,19 @@ export async function fetchExactItem(selection, options = {}) {
   try {
     const response = await withZoteroSignal(() => request(url, {
       headers: { "Zotero-API-Version": "3" },
+      redirect: "manual",
       signal,
     }), signal);
+    if (!response.ok) cancelBody(response.body);
     if (response.status === 404) {
       throw new KosajiError("ITEM_NOT_FOUND", "The exact Zotero item key was not found.");
     }
     invariant(response.ok, "ZOTERO_API_ERROR", `Zotero Local API returned HTTP ${response.status}.`);
     zoteroVersion = response.headers.get("x-zotero-version");
-    invariant(
-      typeof zoteroVersion === "string" && /^[0-9]+(?:\.[0-9]+){1,3}$/.test(zoteroVersion),
-      "INVALID_ITEM_DATA",
-      "Zotero did not report a valid version.",
-    );
+    if (typeof zoteroVersion !== "string" || !/^[0-9]+(?:\.[0-9]+){1,3}$/.test(zoteroVersion)) {
+      cancelBody(response.body);
+      throw new KosajiError("INVALID_ITEM_DATA", "Zotero did not report a valid version.");
+    }
     value = await readZoteroJson(response, signal, {
       code: "INVALID_ITEM_DATA",
       oversized: "Zotero returned oversized item data.",
