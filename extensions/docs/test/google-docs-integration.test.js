@@ -5,7 +5,7 @@ import { decodeNamedRanges, encodeNamedRanges } from "../packages/core/src/citat
 import { GoogleDocsIntegration } from "../packages/extension/src/google-docs-integration.js";
 
 const documentId = "1Abcdefghijklmnop";
-const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4Tu⟧";
+const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4T⟧";
 
 function emptyDocument(revisionId = "empty") {
   return { revisionId, tabs: [] };
@@ -440,6 +440,23 @@ test("pending bibliography marker guards normal field writes against a concurren
       if (concurrent) await assert.rejects(pending, { code: "BIBLIOGRAPHY_EXISTS" });
       else await pending;
       assert.equal(writes, concurrent ? 0 : 1);
+    }
+  }
+});
+
+test("Zotero cursor insertions only accept an explicit success with a generated anchor", async () => {
+  for (const response of [null, { ok: "false", anchor }, { ok: true, anchor: "user text" },
+    { ok: true, anchor: [anchor] }, { ok: true, anchor, error: "failed" }, { ok: true, anchor: anchor + " " },
+    { ok: true, anchor: "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4Tu⟧" }, { ok: false },
+    { ok: false, code: "ANCHOR_PENDING", message: "In progress." }]) {
+    for (const [command, args] of [["Document.insertField", ["Http", 0]], ["Document.insertText", ["text"]]]) {
+      const messages = [];
+      const harness = chromeHarness({ async sendMessage(_id, message) { messages.push(message.type); return response; } });
+      let reads = 0;
+      const { adapter } = integration({ harness, getDocument: async () => { reads++; return anchoredDocument(); } });
+      await assert.rejects(adapter.execute(command, [documentId, ...args]), { code: response?.code ?? "CURSOR_UNAVAILABLE" });
+      assert.equal(reads, 0);
+      assert.deepEqual(messages, ["kosaji.captureAnchor"]);
     }
   }
 });

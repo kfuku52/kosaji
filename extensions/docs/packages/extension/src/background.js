@@ -33,7 +33,7 @@ import {
   compatibleBridgePeer,
 } from "./lib/core.js";
 import { GoogleDocsIntegration } from "./google-docs-integration.js";
-import { commitAnchor, markAnchorWriteStarted, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
+import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
 
 const NATIVE_HOST = "com.kosaji.docs.bridge";
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,256}$/;
@@ -279,16 +279,13 @@ async function insertCitation(params, deadlineAt, signal) {
     return replaceCitation(context, token, document, params, deadlineAt, signal);
   }
   remainingTime(deadlineAt, signal);
-  const anchorResponse = await withinDeadline(() => chrome.tabs.sendMessage(context.chromeTabId, { type: "kosaji.captureAnchor", documentId: context.documentId, deadlineAt }), { deadlineAt, signal });
-  if (!anchorResponse?.ok || typeof anchorResponse.anchor !== "string") {
-    throw codedError(anchorResponse?.code ?? "CURSOR_UNAVAILABLE", anchorResponse?.message ?? "Could not capture the cursor.");
-  }
+  const ownedAnchor = await captureCursorAnchor(chrome, context, { deadlineAt, signal });
   let response;
   let field;
   let reuseResult;
   let remoteWriteAttempted = false;
   try {
-    const { document, anchor } = await readCursorAnchorSnapshot(context, token, anchorResponse.anchor,
+    const { document, anchor } = await readCursorAnchorSnapshot(context, token, ownedAnchor,
       params.documentTabId, { deadlineAt, signal });
     const resolution = resolveItemsInDocument(params, document);
     reuseResult = resolution.result;
@@ -309,7 +306,7 @@ async function insertCitation(params, deadlineAt, signal) {
     preserveInsertionPreferences(document, anchor, field, batch);
     await assertDocumentContext(context, { deadlineAt, signal });
     remainingTime(deadlineAt, signal);
-    await markAnchorWriteStarted(chrome, context, anchorResponse.anchor, { deadlineAt, signal });
+    await markAnchorWriteStarted(chrome, context, ownedAnchor, { deadlineAt, signal });
     await assertDocumentContext(context, { deadlineAt, signal });
     remainingTime(deadlineAt, signal);
     remoteWriteAttempted = true;
@@ -319,7 +316,7 @@ async function insertCitation(params, deadlineAt, signal) {
       { method: "POST", body: JSON.stringify(batch), deadlineAt, signal },
     );
   } catch (error) {
-    const rolledBack = await rollbackAnchor(context, token, anchorResponse.anchor, remoteWriteAttempted);
+    const rolledBack = await rollbackAnchor(context, token, ownedAnchor, remoteWriteAttempted);
     if (!rolledBack) {
       throw codedError(
         "ROLLBACK_INCOMPLETE",
@@ -328,7 +325,7 @@ async function insertCitation(params, deadlineAt, signal) {
     }
     throw error;
   }
-  await commitAnchor(chrome, context, anchorResponse.anchor);
+  await commitAnchor(chrome, context, ownedAnchor);
   return {
     document: { source: "activeGoogleDocsTab", idHash: await sha256(context.documentId) },
     anchor: { source: "currentCursor", shortLived: true },

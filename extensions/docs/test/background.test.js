@@ -6,7 +6,7 @@ import { ANCHOR_TEXT_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, DOCUMENT_I
 import { decodeNamedRanges, encodeNamedRanges } from "../packages/core/src/citation-field.js";
 
 const documentId = "1Abcdefghijklmnop";
-const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4Tu⟧";
+const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4T⟧";
 const marker = "[Zotero: Fixture 2006, key HVG8QRU8]";
 const baseDocument = {
   revisionId: "revision-before-anchor",
@@ -100,6 +100,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   const pickerFlowUrls = [];
   const requests = [];
   let scenario = "success";
+  let captureResponse = { ok: true, anchor };
   let documentOverride;
   let getCount = 0;
   let postCount = 0;
@@ -157,7 +158,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
           if (scenario === "cursor-sync") cursorTrace.push({ kind: "capture", tabId });
           if (switchFocusAfterCapture) activeTabId = focusAfterCaptureTabId;
           if (switchDocumentAfterCapture) documentContextResponse = { ok: true, documentId: "2OtherDocumentId" };
-          return { ok: true, anchor };
+          return captureResponse;
         }
         if (message.type === "kosaji.anchorWriteStarted") cursorWriteStartHook?.();
         if (message.type === "kosaji.rollbackAnchor") {
@@ -359,6 +360,20 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
       requests: requests.slice(requestsStart), messages: tabMessages.slice(messagesStart),
     };
   };
+  await t.test("invalid cursor replies cannot select arbitrary document text or trigger cleanup", async () => {
+    for (const [index, response] of [
+      { ok: true, anchor: "ready" }, { ok: "false", anchor }, { ok: true, anchor, code: "ANCHOR_EXPIRED" },
+    ].entries()) {
+      prepareCursorSync([{ document: baseDocument }]);
+      captureResponse = response;
+      const result = await runCursorSync(`cursor-invalid-${index}`);
+      captureResponse = { ok: true, anchor };
+      assert.equal(result.response.error?.code, "CURSOR_UNAVAILABLE");
+      assert.equal(getCount, 0);
+      assert.equal(postCount, 0);
+      assert.equal(result.messages.some(message => ["kosaji.anchorWriteStarted", "kosaji.rollbackAnchor"].includes(message.type)), false);
+    }
+  });
   await t.test("cursor synchronization uses only the final snapshot for range, revision, style, and document-item reuse", async () => {
     const content = `before ${anchor} old\n`;
     const embedded = { id: 42, type: "article-journal", DOI: "10.1234/cursor-sync", title: "Synthetic embedded" };

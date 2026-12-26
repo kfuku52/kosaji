@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { commitAnchor, markAnchorWriteStarted, rollbackAnchor } from "../packages/extension/src/anchor-transaction.js";
 
 const context = { documentId: "1Abcdefghijklmnop", chromeTabId: 7 };
-const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4Tu⟧";
+const anchor = "⟦FD-Ab3xY9Cd7kLm9Pq2Rs4T⟧";
 const snapshot = (text) => ({ revisionId: "revision", body: { content: [{ paragraph: { elements: [
   { startIndex: 1, textRun: { content: text.slice(0, 8) } },
   { startIndex: 9, textRun: { content: text.slice(8) } },

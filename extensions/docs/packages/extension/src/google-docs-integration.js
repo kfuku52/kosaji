@@ -24,7 +24,7 @@ import {
   withinDeadline,
 } from "./lib/core.js";
 import { DocumentSession } from "./document-session.js";
-import { commitAnchor, markAnchorWriteStarted, rollbackAnchor } from "./anchor-transaction.js";
+import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, rollbackAnchor } from "./anchor-transaction.js";
 
 const FIELD_ID = /^[A-Za-z0-9]{6}$/;
 const MAX_ARGUMENTS = 64;
@@ -251,17 +251,14 @@ export class GoogleDocsIntegration {
     if (this.bibliographyAnchorText !== undefined) return this.insertFieldAtText();
     const context = await this.getContext();
     const token = await this.getToken(false);
-    const anchorResponse = await this.sendToDocument(context, { type: "kosaji.captureAnchor" });
-    if (!anchorResponse?.ok || typeof anchorResponse.anchor !== "string") {
-      throw codedError(anchorResponse?.code ?? "CURSOR_UNAVAILABLE", anchorResponse?.message ?? "Could not capture the cursor.");
-    }
+    const ownedAnchor = await captureCursorAnchor(this.chrome, context, this.session.requestOptions());
     const pending = this.pendingDocumentData.get(context.documentId);
     const field = buildEmptyField(undefined, pending);
     let remoteWriteAttempted = false;
     try {
       this.documentSnapshots.delete(context.documentId);
       const document = await this.getDocument(context.documentId, token, this.session.requestOptions());
-      const anchor = locateUniqueText(document, anchorResponse.anchor);
+      const anchor = locateUniqueText(document, ownedAnchor);
       const currentData = documentDataRecord(document);
       const batch = buildActiveFieldBatch(anchor, field, {
         requiredRevisionId: requireDocsRevisionId(document.revisionId),
@@ -271,15 +268,15 @@ export class GoogleDocsIntegration {
       });
       const preferences = insertionDocumentDataRequests(document, anchor, field, pending, currentData);
       batch.requests = [...preferences.beforeRequests, ...batch.requests, ...preferences.afterRequests];
-      await markAnchorWriteStarted(this.chrome, context, anchorResponse.anchor, this.session.requestOptions());
+      await markAnchorWriteStarted(this.chrome, context, ownedAnchor, this.session.requestOptions());
       remoteWriteAttempted = true;
       await this.batchUpdate(context.documentId, token, batch.requests, document.revisionId);
-      await this.commitAnchor(context, anchorResponse.anchor);
+      await this.commitAnchor(context, ownedAnchor);
       this.targetFieldId = field.fieldId;
       this.pendingDocumentData.delete(context.documentId);
       return processorField(field.fieldId, "", field.renderedText);
     } catch (error) {
-      const rolledBack = await this.rollbackAnchor(context, token, anchorResponse.anchor, remoteWriteAttempted);
+      const rolledBack = await this.rollbackAnchor(context, token, ownedAnchor, remoteWriteAttempted);
       if (!rolledBack) throw rollbackIncompleteError("Field insertion");
       throw error;
     }
@@ -328,18 +325,15 @@ export class GoogleDocsIntegration {
     }
     const context = await this.getContext();
     const token = await this.getToken(false);
-    const anchorResponse = await this.sendToDocument(context, { type: "kosaji.captureAnchor" });
-    if (!anchorResponse?.ok || typeof anchorResponse.anchor !== "string") {
-      throw codedError(anchorResponse?.code ?? "CURSOR_UNAVAILABLE", anchorResponse?.message ?? "Could not capture the cursor.");
-    }
+    const ownedAnchor = await captureCursorAnchor(this.chrome, context, this.session.requestOptions());
     let remoteWriteAttempted = false;
     try {
       const document = await this.getDocument(context.documentId, token, this.session.requestOptions());
-      const anchor = locateUniqueText(document, anchorResponse.anchor);
+      const anchor = locateUniqueText(document, ownedAnchor);
       const insertion = buildInsertRichTextRequests(anchor, html, { textStyle: textStyleAt(document, anchor) });
       const preferences = buildPreserveDocumentDataRequests(document, anchor, insertion.range);
       const revisionId = requireDocsRevisionId(document.revisionId);
-      await markAnchorWriteStarted(this.chrome, context, anchorResponse.anchor, this.session.requestOptions());
+      await markAnchorWriteStarted(this.chrome, context, ownedAnchor, this.session.requestOptions());
       remoteWriteAttempted = true;
       await this.batchUpdate(
         context.documentId,
@@ -347,10 +341,10 @@ export class GoogleDocsIntegration {
         [...preferences.beforeRequests, ...insertion.requests, ...preferences.afterRequests],
         revisionId,
       );
-      await this.commitAnchor(context, anchorResponse.anchor);
+      await this.commitAnchor(context, ownedAnchor);
       return null;
     } catch (error) {
-      const rolledBack = await this.rollbackAnchor(context, token, anchorResponse.anchor, remoteWriteAttempted);
+      const rolledBack = await this.rollbackAnchor(context, token, ownedAnchor, remoteWriteAttempted);
       if (!rolledBack) throw rollbackIncompleteError("Rich-text insertion");
       throw error;
     }
