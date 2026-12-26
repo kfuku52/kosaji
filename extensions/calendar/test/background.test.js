@@ -205,6 +205,7 @@ async function createHarness(options = {}) {
             openedKeys: [...(localState.openedKeys || [])]
           });
           if (options.onClaimSave && Object.keys(localState.launchClaims || {}).length) options.onClaimSave();
+          options.onStateSave?.();
           callback();
         }
       },
@@ -1547,6 +1548,27 @@ test("expiring a choice clears its persistent notification only after storage co
   assert.equal(after.pendingChoice, null);
   assert.equal(after.events.length, 2);
   assert.deepEqual([...harness.notifications.keys()], ["kosaji.change.other"]);
+});
+
+async function checkPromptExpiration(stage) {
+  const now = Date.now();
+  const first = futureEvent({ end: { dateTime: new Date(now + 4 * 60 * 60_000).toISOString() } });
+  const second = { ...first, id: "second" };
+  const options = { nowMs: now, listedEvents: [first, second], eventById: { [first.id]: first } };
+  const harness = await createHarness(options);
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  assert.equal(harness.notifications.size, 1);
+  options.nowMs = now + 2 * 60 * 60_000 - 1000;
+  options[stage] = () => { options.nowMs += 1000; };
+  harness.setCalendarEvents([first]);
+  assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: {} })).ok, true);
+  assert.equal(harness.notifications.size, 0);
+  assert.equal((await harness.getState()).pendingChoice, null);
+}
+
+test("an updated conflict group cannot resurrect a prompt that expired during sync", async () => {
+  await checkPromptExpiration("onListRequest");
+  await checkPromptExpiration("onStateSave");
 });
 
 test("diagnostic retention removes expired and implausibly future records", async () => {

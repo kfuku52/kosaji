@@ -214,6 +214,7 @@ function reconcilePendingChoices(state, events, now) {
   const signature = records => JSON.stringify(records.map(record => record
     && [record.key, record.title, record.meetingUrl, record.endMs]));
   for (const choice of previous) {
+    if (pendingChoiceIsExpired(choice, now.getTime())) continue;
     const records = events
       .filter(event => event.startMs === choice.startMs && event.autoOpenEligible)
       .map(event => Core.buildManualRecord(event, now))
@@ -990,6 +991,11 @@ async function createPendingChoice(state, records) {
 }
 
 async function notifyPendingChoice(choice) {
+  // A storage write or alarm cleanup can cross the two-hour deadline.
+  if (pendingChoiceIsExpired(choice, Date.now())) {
+    await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
+    return;
+  }
   const count = choice.records.length;
   await notify(
     `${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`,
