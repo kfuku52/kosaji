@@ -310,6 +310,32 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("a stalled token eviction cannot hide a 401 or block later Picker requests", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const remove = chrome.identity.removeCachedAuthToken;
+    const pending = Promise.withResolvers();
+    const before = flows.length;
+    chrome.identity.removeCachedAuthToken = () => pending.promise;
+    fetchOverride = () => new Response(null, { status: 401 });
+    try {
+      const denied = message("kosaji.authorizeGoogle");
+      const result = await Promise.race([denied, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(result?.code, "GOOGLE_AUTH_REQUIRED");
+      const refresh = picker();
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(20_000);
+      const failure = await Promise.race([refresh, new Promise(resolve => setImmediate(resolve))]);
+      assert.equal(failure?.code, "GOOGLE_AUTH_REQUIRED");
+    } finally {
+      chrome.identity.removeCachedAuthToken = remove;
+      fetchOverride = undefined;
+      pending.resolve();
+    }
+    selected = [first];
+    assert.equal((await picker()).ok, true);
+    assert.equal(flows.length, before + 1);
+  });
+
   await t.test("identity errors and malformed tokens do not expose account details or reach Google APIs", async () => {
     const original = chrome.identity.getAuthToken;
     const before = calls.length;

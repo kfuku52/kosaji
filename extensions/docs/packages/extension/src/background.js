@@ -767,10 +767,14 @@ async function googleToken(interactive) {
   return token;
 }
 
+async function removeGoogleToken(token) {
+  return chrome.identity.removeCachedAuthToken({ token });
+}
+
 async function freshGoogleToken() {
   const cachedToken = await googleToken(true);
   try {
-    await chrome.identity.removeCachedAuthToken({ token: cachedToken });
+    await withinDeadline(() => removeGoogleToken(cachedToken), { deadlineAt: Date.now() + DOCS_TIMEOUT_MS });
   } catch {
     throw codedError("GOOGLE_AUTH_REQUIRED", "Google authorization could not be refreshed.");
   }
@@ -813,8 +817,9 @@ async function docsRequest(url, token, init = {}, api = "Docs", responseLimit = 
     });
     if (!response.ok) {
       if (response.status === 401) {
-        try { await chrome.identity.removeCachedAuthToken({ token }); }
-        catch { /* The rejected credential is invalid even if local cleanup fails. */ }
+        // Google already rejected this credential. Local cache cleanup must
+        // not delay that result or leave the response body open.
+        void removeGoogleToken(token).catch(() => {});
       }
       const detail = api === "Docs" && response.status === 400
         ? await safeDocsBadRequestDetail(response, url.endsWith(":batchUpdate") && requestInit.method === "POST"
