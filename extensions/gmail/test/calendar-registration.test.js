@@ -393,6 +393,40 @@ test("Gmail MIME reads preserve active HTML targets, exclude quoted URLs/drafts 
   const thread = await box.thread("t1"); assert.equal(thread.messages.length, 1); assert.match(thread.messages[0].active, /Confirmed/); assert.deepEqual(thread.messages[0].urls, ["https://join.example.test/?x=1&pwd=secret)"]);
   assert.equal(box.authorized(thread, ["m1"]), true); assert.equal(p.decodeEntities("&#65;&#x42;&quot;&apos;&lt;&gt;"), 'AB"\'<>');
 });
+test("only active HTML links are offered for Calendar registration", async () => {
+  const { Mailbox } = require("../prototype/ai-reply/calendar/gmail.cjs");
+  const link = '<a href="https://old.example.test/">Old meeting</a>';
+  const active = '<div>New meeting <a class="action" href = "https://current.example.test/?x=1&amp;y=2">Join</a></div>';
+  for (const tail of [
+    '<div class = "other gmail_quote">Old date ' + link + '</div>',
+    '<section class=gmail_quote>Old date ' + link + '</section>',
+    '<div class="gmail_quote_container">Old date ' + link + '</div>',
+    '<div class="gmail_attr">Old date</div>' + link,
+    '<div>On Tuesday, someone wrote:</div>' + link,
+    '<div>&gt; Old date ' + link + '</div>',
+    '<!-- Old date ' + link + ' -->', '<style>Old date ' + link + '</style>',
+    '<script>Old date ' + link + '</script>',
+    '<a data-href="https://old.example.test/">Unlinked</a>',
+    '<span title=\' href="https://old.example.test/"\'>Unlinked</span>',
+    '<a title=\' href="https://old.example.test/"\'>Unlinked</a>'
+  ]) {
+    const payload = { mimeType: "text/html", body: { data: Buffer.from(active + tail).toString("base64url") } };
+    const box = new Mailbox({ call: async () => ({
+      id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: "1", payload }]
+    }) }, config);
+    const message = (await box.thread("t1")).messages[0];
+    assert.match(message.active, /New meeting/);
+    assert.doesNotMatch(message.active, /Old date|Old meeting/);
+    assert.deepEqual(message.urls, ["https://current.example.test/?x=1&y=2"], tail);
+  }
+  const html = '<a HREF=https://one.example.test/>One</a><a href=\'https://two.example.test/\'>Two</a>'
+    + '<a href="https://user@other.example.test/">Credentials</a><a href="https://">Missing</a>';
+  const box = new Mailbox({ call: async () => ({ id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: "1",
+    payload: { mimeType: "text/html", body: { data: Buffer.from(html).toString("base64url") } }
+  }] }) }, config);
+  assert.deepEqual((await box.thread("t1")).messages[0].urls, ["https://one.example.test/", "https://two.example.test/"]);
+});
+
 function changeThreadResponse(f, change) {
   const call = f.google.call;
   f.google.call = async (...args) => {

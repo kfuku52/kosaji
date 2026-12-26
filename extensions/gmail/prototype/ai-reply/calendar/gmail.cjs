@@ -17,6 +17,35 @@ function decodePart(data, declaredSize, remaining) {
   catch { throw new Error("invalid_source"); }
 }
 
+function unquotedHtml(value) {
+  return value.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
+    .split(/<blockquote\b|<[a-z][^<>]*\sclass\s*=\s*(?:["'][^"'<>]*\b)?gmail_(?:quote(?:_container)?|attr)\b/i, 1)[0];
+}
+
+function htmlTargets(html) {
+  // Put the href on its own word in a second text view. The same quote
+  // rules must apply to link targets as to the visible anchor text.
+  const candidates = new Set();
+  const linked = html.replace(/<a(?=\s)(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, tag => {
+    const attributes = tag.matchAll(/\s([^\s="'<>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/g);
+    for (const [, name, double, single, bare] of attributes) {
+      if (name.toLowerCase() !== "href") continue;
+      const raw = double ?? single ?? bare, url = p.decodeEntities(raw);
+      try {
+        const parsed = new URL(url);
+        if (/^https?:\/\//i.test(url) && parsed.hostname && !parsed.username && !parsed.password && !/[\s\x00-\x1f<>\\]/.test(url)) {
+          candidates.add(url);
+          return " " + raw + " ";
+        }
+      } catch { /* Ignore a malformed link. */ }
+      break;
+    }
+    return " ";
+  });
+  if (!candidates.size) return [];
+  return p.activeText(p.htmlText(linked)).split(/\s+/).filter(word => candidates.has(word));
+}
+
 class Mailbox {
   constructor(google, config) { this.google = google; this.config = config; this.root = `/gmail/v1/users/${encodeURIComponent(config.account)}`; }
   async labels() {
@@ -81,16 +110,11 @@ class Mailbox {
         for (const child of part.parts || []) await visit(child, depth + 1);
       };
       await visit(message.payload);
-      const htmlValue = html.join("\n"), activeHtml = htmlValue.split(/<blockquote\b|<div\b[^>]*class=["'][^"']*gmail_quote/i)[0];
+      const htmlValue = html.join("\n"), activeHtml = unquotedHtml(htmlValue);
       const body = plain.join("\n") || p.htmlText(htmlValue), active = p.activeText(plain.join("\n") || p.htmlText(activeHtml));
       p.assert(body.length <= 60000, "too_large");
       const header = name => String((message.payload?.headers || []).find(h => h.name?.toLowerCase() === name)?.value || "");
-      const targets = [...activeHtml.matchAll(/href\s*=\s*["']([^"']+)["']/gi)].map(m => {
-        const url = p.decodeEntities(m[1]);
-        try { const parsed = new URL(url); return ["http:", "https:"].includes(parsed.protocol) && parsed.hostname && !parsed.username && !parsed.password && !/[\x00-\x20<>]/.test(url) ? url : ""; }
-        catch { return ""; }
-      }).filter(Boolean);
-      const activeUrls = [...new Set([...p.urls(active), ...targets])];
+      const activeUrls = [...new Set([...p.urls(active), ...htmlTargets(activeHtml)])];
       messages.push({ id: message.id, date: new Date(Number(message.internalDate)).toISOString(), sender: header("from"), subject: header("subject"), body, active, urls: activeUrls, labels: message.labelIds || [] });
     }
     messages.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
