@@ -23,7 +23,7 @@ const CHOICE_RETENTION_MS = 2 * 60 * 60_000;
 const DIAGNOSTIC_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const HISTORY_LIMIT = 100;
 const DIAGNOSTIC_CODES = new Set([
-  "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_INVALID_RESPONSE",
+  "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_ALARM_FAILED", "CALENDAR_INVALID_RESPONSE",
   "CALENDAR_PAGINATION_FAILED", "CALENDAR_REQUEST_FAILED", "CALENDAR_REQUEST_TIMEOUT", "EVENT_ID_REQUIRED",
   "CHROME_RESPONSE_TIMEOUT", "EVENT_NOT_FOUND", "JOIN_UNCONFIRMED", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED",
   "STORAGE_READ_FAILED", "STORAGE_WRITE_FAILED", "STORAGE_WRITE_UNCONFIRMED", "TAB_OPEN_FAILED",
@@ -428,12 +428,25 @@ async function waitForChrome(pending) {
   }
 }
 
+function alarmErrorMessage() {
+  return message("calendar_alarm_failed", "Could not update meeting alarms in Chrome. Refresh to try again.");
+}
+
+async function alarmRequest(start) {
+  try {
+    return await waitForChrome(start());
+  } catch (error) {
+    if (error?.code === "CHROME_RESPONSE_TIMEOUT") throw error;
+    throw CalendarApi.codedError("CALENDAR_ALARM_FAILED", alarmErrorMessage());
+  }
+}
+
 function getAllAlarms() {
-  return waitForChrome(new Promise((resolve, reject) => {
+  return alarmRequest(() => new Promise((resolve, reject) => {
     chrome.alarms.getAll((alarms) => {
       const error = chrome.runtime.lastError;
       if (error) {
-        reject(new Error(error.message));
+        reject(error);
         return;
       }
       // Treat an unreadable list as unfinished cleanup, even on disconnect.
@@ -448,11 +461,11 @@ function getAllAlarms() {
 }
 
 function clearAlarm(name) {
-  return waitForChrome(new Promise((resolve, reject) => {
+  return alarmRequest(() => new Promise((resolve, reject) => {
     chrome.alarms.clear(name, (cleared) => {
       const error = chrome.runtime.lastError;
       if (error) {
-        reject(new Error(error.message));
+        reject(error);
         return;
       }
       if (typeof cleared !== "boolean") {
@@ -464,13 +477,8 @@ function clearAlarm(name) {
   }));
 }
 
-async function createAlarm(name, details) {
-  try {
-    await waitForChrome(chrome.alarms.create(name, details));
-  } catch (error) {
-    if (error?.code === "CHROME_RESPONSE_TIMEOUT") throw error;
-    throw new Error(error && error.message ? error.message : "Could not create a Chrome alarm.");
-  }
+function createAlarm(name, details) {
+  return alarmRequest(() => chrome.alarms.create(name, details));
 }
 
 async function ensureSyncAlarm(alarms) {
@@ -784,7 +792,8 @@ async function refreshSchedule(interactive) {
       state.connected = false;
       state.lastSyncError = message("calendar_not_connected", "Google Calendar is not connected.");
     } else {
-      state.lastSyncError = ["CALENDAR_REQUEST_TIMEOUT", "CHROME_RESPONSE_TIMEOUT"].includes(error?.code) ? failure(error).message
+      state.lastSyncError = ["CALENDAR_REQUEST_TIMEOUT", "CHROME_RESPONSE_TIMEOUT", "CALENDAR_ALARM_FAILED"].includes(error?.code)
+        ? failure(error).message
         : message("calendar_refresh_failed", "Could not refresh Google Calendar. Try again.");
     }
     state.diagnostics = appendDiagnostic(
@@ -1563,6 +1572,7 @@ function exportedSyncError(value) {
   if (!value) return null;
   const known = [
     message("calendar_not_connected", "Google Calendar is not connected."),
+    alarmErrorMessage(),
     failure({ code: "AUTH_REQUIRED" }).message,
     failure({ code: "CALENDAR_REQUEST_TIMEOUT" }).message,
     failure({ code: "CHROME_RESPONSE_TIMEOUT" }).message

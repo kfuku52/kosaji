@@ -115,6 +115,7 @@
   "calendar_access_denied": { "message": "Google Calendarへのアクセスが拒否されました。権限を確認して、もう一度お試しください。" },
   "calendar_request_timeout": { "message": "Google Calendarの応答がないため、処理を中断しました。もう一度お試しください。" },
   "calendar_chrome_timeout": { "message": "Chromeからの応答がありません。予定を確認してから、もう一度お試しください。" },
+  "calendar_alarm_failed": { "message": "Chromeで会議のアラームを更新できませんでした。「更新」を押してもう一度お試しください。" },
   "calendar_storage_read_failed": { "message": "Chromeに保存されたカレンダーのデータを読み込めませんでした。もう一度お試しください。" },
   "calendar_storage_write_failed": { "message": "Chromeにカレンダーのデータを保存できませんでした。もう一度お試しください。" },
   "calendar_storage_unconfirmed": { "message": "Chromeへの保存結果を確認できませんでした。カレンダーのデータを確認してから、もう一度お試しください。" },

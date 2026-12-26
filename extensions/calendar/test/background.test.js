@@ -2408,7 +2408,7 @@ test("a failed refresh crossing the 24-hour cutoff also removes the pending prom
     options.onListRequest = () => { options.nowMs += 1000 + extraMs; };
     if (cleanupFails) harness.failNextAlarmRead();
     const response = await harness.send({ type: "kosaji.refresh" });
-    if (cleanupFails) assert.match(response.message, /Alarm read failed/);
+    if (cleanupFails) assert.equal(response.code, "CALENDAR_ALARM_FAILED");
     else assert.equal(response.code, "CALENDAR_ACCESS_DENIED");
     assert.equal(harness.notifications.size, 0);
     const after = await harness.getState();
@@ -2979,6 +2979,36 @@ test("a failed schedule replacement restores the last successful events, sync ti
   }
 });
 
+test("dashboard preserves its last schedule and a safe warning when Chrome rejects alarm changes", async () => {
+  for (const method of ["getAll", "clear", "create"]) {
+    const event = futureEvent();
+    const h = await createHarness({ listedEvents: [event] });
+    const before = await h.getState();
+    before.lastSyncAt = before.lastSyncAttemptAt = new Date(Date.now() - 300_000).toISOString();
+    await h.setState(before);
+    h.setCalendarEvents([{ ...event, id: "other" }]);
+    const alarms = h.chrome.alarms, original = alarms[method];
+    alarms[method] = (...args) => {
+      alarms[method] = original;
+      if (method === "create") return Promise.reject(new Error("private meeting details"));
+      if (method === "getAll") throw new Error("private meeting details");
+      h.chrome.runtime.lastError = { message: "private meeting details" };
+      args.at(-1)();
+      h.chrome.runtime.lastError = null;
+    };
+    const result = await h.send({ type: "kosaji.getDashboard" });
+    assert.equal(result.ok, true, method);
+    assert.equal(result.connected, true);
+    assert.match(result.lastSyncError, /alarm/i);
+    assert.doesNotMatch(result.lastSyncError, /private/);
+    const { report } = await h.send({ type: "kosaji.exportDiagnostics" });
+    assert.equal(report.lastSyncError, result.lastSyncError);
+    assert.equal(report.diagnostics.at(-1).code, "CALENDAR_ALARM_FAILED");
+    assert.deepEqual((await h.getState()).scheduled, before.scheduled);
+    assert.equal((await h.send({ type: "kosaji.refresh" })).lastSyncError, null);
+  }
+});
+
 test("a second alarm failure is recorded and a later sync can repair the schedule", async () => {
   const first = futureEvent();
   const harness = await createHarness({ listedEvents: [first] });
@@ -3059,8 +3089,9 @@ test("refresh replaces a recurring meeting alarm even when its next time matches
 
 test("Chrome alarm API failures are surfaced instead of silently ignored", async () => {
   const harness = await createHarness();
-  await assert.rejects(harness.probeAlarmRead(), /Alarm read failed/u);
-  await assert.rejects(harness.probeAlarmCreation(), /Alarm creation failed/u);
+  const expected = { code: "CALENDAR_ALARM_FAILED", message: /Could not update meeting alarms/u };
+  await assert.rejects(harness.probeAlarmRead(), expected);
+  await assert.rejects(harness.probeAlarmCreation(), expected);
 });
 
 test("an automatic launch stays skipped when the Zoom URL changed at re-check", async () => {
