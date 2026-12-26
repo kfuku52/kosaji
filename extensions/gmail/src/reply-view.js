@@ -434,21 +434,32 @@
     return result;
   }
 
+  function canExpand(element) {
+    try {
+      return isVisible(element) && !element.hasAttribute("disabled") &&
+        element.getAttribute("aria-disabled") !== "true" &&
+        element.getAttribute("aria-expanded") !== "true" &&
+        !safeClosest(element, '.a3s,.gmail_quote,blockquote,a[href]');
+    } catch (_error) {
+      return false;
+    }
+  }
+
   function expandTrimmedContent(toggle) {
-    if (!toggle || wasAttempted(toggle) || !findComposeEditor(toggle) || !isVisible(toggle)) {
+    if (!toggle || wasAttempted(toggle) || !canExpand(toggle) || !isVisible(findComposeEditor(toggle))) {
       return false;
     }
 
-    markAttempted(toggle);
-
     try {
       const clickTarget = findClickTarget(toggle);
+      if (clickTarget !== toggle && !canExpand(clickTarget)) return false;
       const click = readProperty(clickTarget, "click");
 
       if (typeof click !== "function") {
         return false;
       }
 
+      markAttempted(toggle);
       click.call(clickTarget);
       return true;
     } catch (_error) {
@@ -478,17 +489,23 @@
     }
 
     const composeRoot = safeClosest(toggle, COMPOSE_ROOT_SELECTOR);
-    return safeQuery(composeRoot, COMPOSE_EDITOR_SELECTOR) || findNearbyComposeEditor(toggle);
+    if (composeRoot) {
+      const editor = safeQuery(composeRoot, COMPOSE_EDITOR_SELECTOR);
+      const boundary = '[role="dialog"],[gh="cm"]';
+      return safeClosest(editor, boundary) === safeClosest(toggle, boundary) ? editor : null;
+    }
+    return findNearbyComposeEditor(toggle);
   }
 
   function findNearbyComposeEditor(toggle) {
     let ancestor = readProperty(toggle, "parentElement") || readProperty(toggle, "parentNode");
 
     for (let depth = 0; ancestor && depth < MAX_NEARBY_COMPOSE_ANCESTORS; depth += 1) {
+      if (safeMatches(ancestor, "body,html")) break;
       const editor = safeQuery(ancestor, COMPOSE_EDITOR_SELECTOR);
 
       if (editor) {
-        return editor;
+        return safeClosest(editor, COMPOSE_ROOT_SELECTOR) ? null : editor;
       }
 
       ancestor = readProperty(ancestor, "parentElement") || readProperty(ancestor, "parentNode");
@@ -574,7 +591,8 @@
   }
 
   function isVisible(element) {
-    if (!element || readProperty(element, "isConnected") === false) {
+    if (!element || readProperty(element, "isConnected") === false ||
+        safeClosest(element, '[hidden],[inert],[aria-hidden="true"]')) {
       return false;
     }
 

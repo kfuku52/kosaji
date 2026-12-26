@@ -290,6 +290,49 @@ test("reply view ignores hidden or disconnected compose toggles", () => {
   assert.equal(disconnected.clickCount, 0);
 });
 
+test("reply view stops retrying after Gmail marks a quote as expanded", () => {
+  const api = loadApi();
+  for (const inner of [false, true]) {
+    const editor = new FakeElement();
+    const child = new FakeElement();
+    const toggle = new FakeElement({ editor, child });
+    assert.equal(api.expandTrimmedContent(toggle), true);
+    (inner ? child : toggle).attributes["aria-expanded"] = "true";
+    assert.equal(api.expandTrimmedContent(toggle), false);
+    assert.equal(child.clickCount, 1);
+  }
+});
+
+test("reply view leaves inactive editors and disabled or hidden quote controls alone", () => {
+  const api = loadApi();
+  for (const variant of ["editor", "child", "disabled", "aria-disabled", "inert"]) {
+    const editor = new FakeElement({ visible: variant !== "editor" });
+    const child = new FakeElement({ visible: variant !== "child" });
+    const toggle = new FakeElement({ editor, child });
+    if (variant === "disabled") child.attributes.disabled = "";
+    if (variant === "aria-disabled") toggle.attributes["aria-disabled"] = "true";
+    if (variant === "inert") toggle.closest = selector => selector.includes("[inert]") ? toggle : editor;
+    assert.equal(api.expandTrimmedContent(toggle), false, variant);
+    assert.equal(child.clickCount, 0, variant);
+    assert.equal(toggle.clickCount, 0, variant);
+  }
+});
+
+test("reply view cannot claim toggles in a received message or a neighboring dialog", () => {
+  const api = loadApi();
+  const editor = new FakeElement({ composeRoot: new FakeElement() });
+  const nearbyRoot = new FakeElement({ composeEditor: editor });
+  const neighbor = new FakeElement({ parentElement: nearbyRoot });
+  assert.equal(api.expandTrimmedContent(neighbor), false);
+  const nested = new FakeElement({ composeRoot: nearbyRoot });
+  const closest = editor.closest.bind(editor);
+  editor.closest = selector => selector.includes("dialog") ? editor.composeRoot : closest(selector);
+  assert.equal(api.expandTrimmedContent(nested), false);
+  const received = new FakeElement({ editor });
+  received.closest = selector => selector.includes(".a3s") ? received : selector.includes("contenteditable") ? editor : null;
+  assert.equal(api.expandTrimmedContent(received), false);
+});
+
 test("reply view contains Gmail click failures and bounds retries for the same toggle", () => {
   const api = loadApi();
   const editor = new FakeElement();
