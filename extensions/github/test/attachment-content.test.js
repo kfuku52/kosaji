@@ -22,6 +22,7 @@ function loadContent({
       }
     },
     location: {
+      href: "https://github.com/org/repo/issues/1",
       assign(url) {
         navigations.push(url);
       }
@@ -29,7 +30,8 @@ function loadContent({
     open(url, target) {
       const opened = {
         closed: false,
-        location: { href: url },
+        document: {},
+        location: { href: url || "about:blank" },
         opener: context,
         close() {
           this.closed = true;
@@ -205,6 +207,40 @@ test("a blocked new context falls back to navigation in the current tab", () => 
 
   assert.equal(runtime.openedContexts.length, 1);
   assert.deepEqual(runtime.navigations, [url]);
+});
+
+test("a delayed download cannot close or overwrite a tab the user has taken over", () => {
+  const url = "https://github.com/user-attachments/files/1/report.txt";
+  const anchor = { href: url, textContent: "報告書report.txt", target: "_blank" };
+  for (const ok of [false, true]) {
+    for (const change of ["navigated", "reloaded", "foreign", "closed"]) {
+      const runtime = loadContent();
+      let finish;
+      runtime.context.chrome.runtime.sendMessage = (_, callback) => { finish = callback; };
+      runtime.listeners.click(clickEvent(anchor));
+      const tab = runtime.openedContexts[0].opened;
+      if (change === "navigated") tab.location.href = "https://github.com/org/other";
+      if (change === "reloaded") tab.document = {};
+      if (change === "foreign") Object.defineProperty(tab, "document", { get() { throw new Error("cross-origin"); } });
+      if (change === "closed") tab.closed = true;
+      const before = tab.location.href;
+      finish({ ok });
+      assert.equal(tab.closed, change === "closed", change);
+      assert.equal(tab.location.href, before, change);
+      assert.deepEqual(runtime.navigations, []);
+    }
+  }
+});
+
+test("late download failures leave the current GitHub conversation alone after navigation", () => {
+  const runtime = loadContent();
+  let finish;
+  runtime.context.chrome.runtime.sendMessage = (_, callback) => { finish = callback; };
+  const href = "https://github.com/user-attachments/files/1/report.txt";
+  runtime.listeners.click(clickEvent({ href, textContent: "報告書report.txt" }));
+  runtime.context.location.href = "https://github.com/org/repo/issues/2";
+  finish({ ok: false });
+  assert.deepEqual(runtime.navigations, []);
 });
 
 test("local storage changes enable and disable filename preservation immediately", () => {
