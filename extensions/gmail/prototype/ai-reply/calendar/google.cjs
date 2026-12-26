@@ -34,7 +34,7 @@ async function readResponse(url, options, dependencies) {
   const chunks = []; let length = 0;
   if (response.body) for await (const chunk of response.body) { length += chunk.length; if (length > 4 * 1024 * 1024) throw new Error("too_large"); chunks.push(Buffer.from(chunk)); }
   if (!response.ok) { const e = new Error(response.status === 401 || response.status === 400 && url.endsWith("/token") ? "auth_required" : response.status === 403 ? "access_denied" : "unavailable"); e.httpStatus = response.status; throw e; }
-  const text = Buffer.concat(chunks).toString("utf8");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
   if (!text && dependencies.allowEmpty) return null;
   return JSON.parse(text);
 }

@@ -142,6 +142,20 @@ test("Google API allowlist confines writes and account paths; bodies travel in H
   await assert.rejects(request("https://example.test/", {}, { fetch: async () => { throw new Error("private-token/raw-error"); } }), /unavailable/);
   await assert.rejects(request("https://example.test/", {}, { fetch: async () => new Response("x".repeat(4 * 1024 * 1024 + 1)) }), /too_large/);
 });
+test("Mail rejects corrupted Google JSON bytes and preserves split multibyte values", async () => {
+  const bytes = Buffer.from('{"title":"会議","details":"private"}');
+  const split = bytes.indexOf("会") + 1;
+  const read = () => request("https://example.test/", {}, {
+    fetch: async () => new Response(new ReadableStream({ start(controller) {
+      controller.enqueue(bytes.subarray(0, split));
+      controller.enqueue(bytes.subarray(split));
+      controller.close();
+    } }))
+  });
+  assert.equal((await read()).title, "会議");
+  bytes[split] = 0xff;
+  await assert.rejects(read(), /^Error: unavailable$/);
+});
 test("Gmail batch replacement binds exact named labels, limits targets, and handles empty success bodies", async () => {
   const f = googleFixture(), root = `/gmail/v1/users/${encodeURIComponent(config.account)}`, valid = { ids: ["m1", "m2"], addLabelIds: ["done"], removeLabelIds: ["request"] };
   const fetch = f.google.dependencies.fetch; let status = 200, labels = [{ id: "request", name: "Calendar" }, { id: "done", name: "Calendared" }], writes = 0;
