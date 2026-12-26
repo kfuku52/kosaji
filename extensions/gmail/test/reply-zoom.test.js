@@ -215,6 +215,37 @@ test("unknown POST outcomes stay blocked, definite rejections are retryable and 
   await assert.rejects(zoom.prepare(request(), planner(), null, changed), /zoom_meeting_changed/); assert.equal(changed.calls.filter(call => call.method === "POST").length, 1);
   const malformed = fixture({ created: { join_url: "https://evil.test/j/12345678901" } }); await assert.rejects(zoom.prepare(request(), planner(), null, malformed), /zoom_creation_uncertain/);
 });
+test("Zoom treats only a confirmed HTTP rejection as permission to retry a create", async () => {
+  for (const [failure, code, retry] of [
+    [() => new Response(null, { status: 403 }), "zoom_access_denied", true],
+    [() => new Response("x".repeat(140000), { status: 400 }), "zoom_api_rejected", true],
+    [() => new Response(null, { status: 408 }), "zoom_creation_uncertain", false],
+    [() => { throw Object.assign(new Error("zoom_unavailable"), { httpStatus: 400 }); }, "zoom_creation_uncertain", false],
+    [() => new Response("x".repeat(140000)), "zoom_creation_uncertain", false],
+    [() => Response.json({ ...meeting, error: "PRIVATE" }), "zoom_creation_uncertain", false]
+  ]) {
+    const dep = fixture(), fetch = dep.fetch;
+    let posts = 0;
+    dep.fetch = async (url, args) => args.method === "POST" && ++posts === 1 ? failure() : fetch(url, args);
+    await assert.rejects(zoom.prepare(request(), planner(), null, dep), { message: code });
+    const second = zoom.prepare(request(), planner(), null, dep);
+    if (retry) assert.deepEqual(await second, { meeting });
+    else await assert.rejects(second, /zoom_creation_uncertain/);
+    assert.equal(posts, retry ? 2 : 1);
+  }
+});
+test("Zoom refuses damaged UTF-8 and error envelopes before using a profile", async () => {
+  const profile = { id: "host-fixture", email: "host@example.test" };
+  const damaged = Buffer.from(JSON.stringify(profile));
+  damaged[damaged.indexOf("host@")] = 0xff;
+  for (const body of [damaged, JSON.stringify({ ...profile, error: "PRIVATE" }), "null", "[]", "PRIVATE"]) {
+    const dep = fixture(); let calls = 0;
+    dep.fetch = async () => { calls++; return new Response(body); };
+    await assert.rejects(zoom.prepare(request(), planner(), null, dep), { message: "zoom_unavailable" });
+    assert.equal(calls, 1);
+    assert.deepEqual(dep.store.value().records, {});
+  }
+});
 test("Zoom refresh tokens rotate before meeting creation; connection metadata and local disconnect never expose credentials", async () => {
   const dep = fixture(), state = dep.store.load(); state.credentials.expires = time; dep.store.save(state);
   assert.deepEqual(await zoom.manage({ type: "zoom_status" }, null, dep), { connected: true, email: "host@example.test" });

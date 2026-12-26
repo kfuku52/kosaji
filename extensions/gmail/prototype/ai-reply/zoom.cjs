@@ -74,20 +74,36 @@ class Store {
     finally { fs.rmSync(temp, { force: true }); }
   }
 }
+class ZoomHttpError extends Error {
+  constructor(status) {
+    super(status === 401 ? "zoom_auth_required" : status === 403 ? "zoom_access_denied" : status === 404 ? "zoom_meeting_changed" : status === 400 ? "zoom_api_rejected" : "zoom_unavailable");
+    this.httpStatus = status;
+  }
+}
+async function readResponse(url, options, dependencies) {
+  const response = await (dependencies.fetch || fetch)(url, { ...options, redirect: "error" });
+  if (!response.ok) {
+    // A definitive rejection is useful even when the error body is unreadable.
+    response.body?.cancel?.().catch(() => {});
+    throw new ZoomHttpError(response.status);
+  }
+  const chunks = []; let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > 131072) throw new Error();
+    chunks.push(Buffer.from(chunk));
+  }
+  const result = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  if (!result || typeof result !== "object" || Array.isArray(result) || result.error != null) throw new Error();
+  return result;
+}
 async function jsonRequest(url, options, dependencies = {}) {
   const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(dependencies.timeoutMs || 20000)]);
   try {
-    const response = await (dependencies.fetch || fetch)(url, { ...options, signal, redirect: "error" });
-    const chunks = []; let size = 0;
-    for await (const chunk of response.body) { size += chunk.length; if (size > 131072) throw new Error(); chunks.push(Buffer.from(chunk)); }
-    if (!response.ok) {
-      const error = new Error(response.status === 401 ? "zoom_auth_required" : response.status === 403 ? "zoom_access_denied" : response.status === 404 ? "zoom_meeting_changed" : response.status === 400 ? "zoom_api_rejected" : "zoom_unavailable");
-      error.httpStatus = response.status; throw error;
-    }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return await readResponse(url, { ...options, signal }, dependencies);
   } catch (error) {
     if (options.signal?.aborted) throw new Error("cancelled");
-    if (api.ZOOM_ERRORS.includes(error.message)) throw error;
+    if (error instanceof ZoomHttpError) throw error;
     throw new Error("zoom_unavailable");
   }
 }
@@ -301,7 +317,7 @@ async function prepare(request, runText, signal, dependencies = {}) {
       const created = confirmedMeeting(response, meeting, user.id);
       data.records[key].meeting = created; store.save(data); return { meeting: created };
     } catch (error) {
-      if (error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) { delete data.records[key]; store.save(data); throw error; }
+      if (error instanceof ZoomHttpError && error.httpStatus >= 400 && error.httpStatus < 500 && error.httpStatus !== 408) { delete data.records[key]; store.save(data); throw error; }
       throw new Error("zoom_creation_uncertain");
     }
   });
