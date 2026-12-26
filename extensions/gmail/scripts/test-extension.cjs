@@ -7,6 +7,51 @@ const recipient = "alex.taylor+archive@example.com";
 function compose(id, pending = "") {
   return `<div role="dialog" id="${id}"><div name="to"><span email="reader@example.test">Reader</span><input name="to"></div><div name="bcc"><div role="listbox" aria-multiselectable="true" aria-orientation="horizontal"><span role="option" email="someone.else@example.com" data-name="Alex Taylor" aria-label="Alex Taylor (example.com)"><span>${recipient}</span></span><input role="combobox" name="bcc" value="${pending}"></div><div role="listbox" aria-multiselectable="false" aria-orientation="horizontal"><span role="option" data-hovercard-id="${recipient}">${recipient}</span></div></div><input name="subjectbox"><div role="textbox" aria-label="Message Body" contenteditable="true" style="min-height:30px">Synthetic draft</div><button type="button" data-send="${id}" aria-label="Send">Send</button></div>`;
 }
+async function checkInboxHold(gmail, options) {
+  const held = "[data-kosaji-inbox-guard-held-new-row]";
+  const load = "[data-kosaji-inbox-guard-load-new-rows]";
+  const count = "[data-kosaji-inbox-guard-new-row-count]";
+  const setGuard = async enabled => {
+    await options.evaluate(`(async () => {
+      const { kosajiInboxGuardOptions } = await chrome.storage.sync.get("kosajiInboxGuardOptions");
+      await chrome.storage.sync.set({ kosajiInboxGuardOptions: {
+        ...kosajiInboxGuardOptions, enabled: ${enabled}, holdNewRowsUntilLoaded: true
+      } });
+    })()`);
+    const status = enabled ? "active" : "disabled";
+    await waitFor(() => gmail.evaluate(`document.documentElement.dataset.kosajiInboxGuardStatus === "${status}"`), status + " inbox guard");
+  };
+  await setGuard(false);
+  await gmail.evaluate(`document.body.insertAdjacentHTML("beforeend",
+    '<table><tbody id="inbox"><tr class="zA" hidden data-legacy-thread-id="hidden"><td>Collapsed</td></tr>' +
+    '<tr class="zA" data-legacy-thread-id="base"><td>Existing</td></tr></tbody></table>')`);
+  await setGuard(true);
+  await gmail.evaluate(`document.querySelector("#inbox tr").insertAdjacentHTML("afterend",
+    '<tr class="zA" id="one" data-legacy-thread-id="one"><td>First</td></tr>' +
+    '<tr class="zA" id="two" data-legacy-thread-id="two"><td>Second</td></tr>')`);
+  await waitFor(() => gmail.evaluate(`document.querySelectorAll("${held}").length === 2`), "held inbox rows");
+  assert.equal(await gmail.evaluate("document.querySelector('#one').getClientRects().length"), 0);
+  const previousLabel = await gmail.evaluate(`document.querySelector("${count}").textContent`);
+  await gmail.evaluate(`(() => {
+    const copy = document.querySelector("#one").cloneNode(true);
+    copy.id = "copy";
+    copy.dataset.legacyThreadId = "bottom";
+    document.querySelector("#inbox").append(copy);
+    document.querySelector("#one").dataset.legacyThreadId = "recycled";
+  })()`);
+  await waitFor(() => gmail.evaluate(`document.querySelectorAll("${held}").length === 1`), "recycled and cloned rows released");
+  assert.equal(await gmail.evaluate(`document.querySelector("${held}").id`), "two");
+  assert.notEqual(await gmail.evaluate(`document.querySelector("${count}").textContent`), previousLabel);
+  await gmail.evaluate(`document.querySelector("${load}").click()`);
+  assert.equal(await gmail.evaluate(`!!document.querySelector("${held},${load}")`), false);
+  assert.equal(await gmail.evaluate("document.querySelector('#two').getClientRects().length > 0"), true);
+  await gmail.evaluate(`document.querySelector("#inbox").insertAdjacentHTML("afterbegin",
+    '<tr class="zA" data-legacy-thread-id="third"><td>Third</td></tr>')`);
+  await waitFor(() => gmail.evaluate(`!!document.querySelector("${load}")`), "second inbox hold");
+  await gmail.evaluate(`document.querySelector("${load}").remove()`);
+  await waitFor(() => gmail.evaluate(`!document.querySelector("${held},${count}")`), "release after Load disappears");
+}
+
 async function main() {
   const browser = await launchExtension(resolve(__dirname, ".."));
   try {
@@ -108,6 +153,7 @@ async function main() {
     await waitFor(() => otherOptions.evaluate("!document.getElementById('autoExpandQuotedText').checked"), "popup settings sync");
     assert.equal(await otherOptions.evaluate("document.querySelector('#trustedSenders').value"), "synced@example.test");
     assert.equal(await options.evaluate("document.querySelector('#trustedSenders').value"), "unsaved@example.test");
+    await checkInboxHold(gmail, otherOptions);
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("Loaded extension passed: settings persistence, cross-page sync/conflicts, reply/quote/BCC integration and independent opt-outs, PeopleKit chip/suggestion separation, bounded automatic retries, multiple compose windows, send protection, recipient UI replacement, and privacy-safe runtime diagnostics.\n");
   } finally { await browser.close(); }
