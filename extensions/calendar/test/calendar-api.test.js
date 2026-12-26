@@ -189,6 +189,28 @@ test("current Chrome identity result objects are accepted", async () => {
   assert.equal(authorization, "Bearer object-token");
 });
 
+test("a second 401 invalidates the replacement token and asks for reconnection", async () => {
+  for (const interactive of [false, true]) {
+    const chromeApi = chromeMock(["old-token", "replacement-token", "unused"]);
+    const removed = [];
+    chromeApi.identity.removeCachedAuthToken = ({ token }, callback) => {
+      removed.push(token);
+      callback();
+    };
+    let calls = 0;
+    const client = CalendarApi.createClient({
+      chromeApi,
+      fetchFn: async () => {
+        calls++;
+        return { ok: false, status: 401, json: async () => ({ error: "private details" }) };
+      }
+    });
+    await assert.rejects(client.listEvents({ interactive }), { code: "AUTH_REQUIRED" });
+    assert.equal(calls, 2);
+    assert.deepEqual(removed, ["old-token", "replacement-token"]);
+  }
+});
+
 test("transient Calendar failures retry with bounded delays", async () => {
   let calls = 0;
   const delays = [];

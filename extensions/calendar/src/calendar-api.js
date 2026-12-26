@@ -175,8 +175,11 @@
           continue;
         }
 
-        if (response.status === 401 && !authorizationRetried) {
+        if (response.status === 401) {
           await removeToken(token);
+          if (authorizationRetried) {
+            throw codedError("AUTH_REQUIRED", "Google Calendar authorization expired. Reconnect to continue.");
+          }
           token = await getToken(interactive);
           authorizationRetried = true;
           continue;

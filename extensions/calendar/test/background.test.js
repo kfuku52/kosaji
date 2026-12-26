@@ -673,6 +673,22 @@ test("dashboard does not hide a failure to persist its sync error", async () => 
   assert.match(response.message, /Local storage write failed/u);
 });
 
+test("repeated authorization rejection switches the dashboard to reconnect and permits recovery", async () => {
+  const options = { listedEvents: [futureEvent()] };
+  const harness = await createHarness(options);
+  const requests = harness.listRequestCount;
+  options.listFailureStatus = 401;
+  const response = await harness.send({ type: "kosaji.refresh" });
+  assert.equal(response.ok, true);
+  assert.equal(response.connected, false);
+  assert.match(response.lastSyncError, /Reconnect/);
+  assert.equal(harness.listRequestCount, requests + 2);
+  options.listFailureStatus = 0;
+  const recovered = await harness.send({ type: "kosaji.authorize" });
+  assert.equal(recovered.connected, true);
+  assert.equal(recovered.lastSyncError, null);
+});
+
 test("disabled launches stay closed after schedule replacement fails", async () => {
   const event = futureEvent();
   const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
