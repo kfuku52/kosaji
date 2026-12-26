@@ -89,6 +89,9 @@ Attachment contents are not sent to the AI. The AI compares candidate metadata
 and may refine its search once before choosing the most relevant files. If it
 still cannot identify the requested document, the user can clarify the reply
 preferences or select candidates in Gmail before the next attempt.
+For a manual selection, Kosaji checks that the displayed choices and original
+message still match and compares each returned file's identifier, name, type
+and size with the selected candidates before uploading.
 
 The attachment adapter invokes only Gmail profile, message-list, message-get and
 attachment-get API methods. It does not use Gmail API send, draft-write,

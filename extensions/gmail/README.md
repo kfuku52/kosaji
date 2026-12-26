@@ -24,6 +24,12 @@ Kosaji stops the pending send if it detects a change to the To addresses, messag
 
 If **Schedule send** is blocked while several drafts are open, focus the intended draft and reopen its send menu. Kosaji needs to identify the draft before it can check the recipients.
 
+## Choosing files for a reply
+
+With the [local reply helper](prototype/ai-reply/README.md) connected to Gmail, you can ask **Draft reply** to find and attach files from earlier mail. Include the document name, sender or approximate date. If the helper cannot decide which files match, review the sender and date under **Select files to attach**, check the files you want and choose **Draft reply** again. You can select up to five files totaling 20 MB.
+
+If a choice changes or Gmail cannot confirm an upload, check the draft before retrying. Files already uploaded stay in the draft. If a file with the same name is already there, check which version you need before replacing it.
+
 ## Reply View
 
 By default, Kosaji shows the subject field when you choose **Reply** or **Reply all**. It also expands quoted text in drafts. You can turn either action off under **Reply View** in the extension popup or settings. Opening the field leaves the subject unchanged. Editing it can start a new conversation.

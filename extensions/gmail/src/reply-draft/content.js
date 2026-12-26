@@ -892,19 +892,63 @@
     return markup.count;
   }
   function clearAttachmentChoices(ui) { ui.attachmentChoices?.remove(); ui.attachmentChoices = null; ui.choicesContext = null; }
+  function changedAttachments(ui) {
+    clearAttachmentChoices(ui);
+    throw new Error("attachment_changed");
+  }
+  function selectedAttachments(ui) {
+    const group = ui.attachmentChoices, entries = ui.choicesContext?.entries;
+    if (!entries || group.parentElement !== ui.root || !visible(group) || group.children.length !== entries.length + 1) {
+      changedAttachments(ui);
+    }
+    const selected = [];
+    for (const [index, entry] of entries.entries()) {
+      const { label, check, text, caption, item } = entry;
+      if (group.children[index + 1] !== label || label.children.length !== 2 ||
+          label.children[0] !== check || label.children[1] !== text || text.textContent !== caption ||
+          !visible(text) || !visible(check) || check.disabled || check.type !== "checkbox" ||
+          check.value !== item.key || Boolean(check.checked) !== entry.selected) changedAttachments(ui);
+      if (entry.selected) selected.push(item);
+    }
+    return selected;
+  }
+  function verifyAttachmentChoices(ui, original) {
+    const selected = selectedAttachments(ui);
+    if (selected.length !== original.length || selected.some((item, index) => item !== original[index])) changedAttachments(ui);
+  }
+  function verifyAttachmentFiles(ui, selected, files) {
+    verifyAttachmentChoices(ui, selected);
+    const sameFile = (item, file) => item.filename === file.filename && item.mimeType === file.mimeType && item.size === file.size;
+    // The helper may collapse identical copies of one file from different messages.
+    if (!Array.isArray(files) || files.some(file => !selected.some(item => item.key === file.key && sameFile(item, file))) ||
+        selected.some(item => !files.some(file => sameFile(item, file)))) changedAttachments(ui);
+  }
   function showAttachmentChoices(op, result) {
     const candidates = KosajiReplyAttachments.catalog(result.candidates);
     clearAttachmentChoices(op.ui);
     const group = document.createElement("fieldset"), legend = document.createElement("legend");
     group.className = "kosaji-draft-attachments"; legend.textContent = t("reply_draft_select_files_to_attach"); group.append(legend);
+    const entries = [];
     for (const item of candidates) {
       const label = document.createElement("label"), check = document.createElement("input"), text = document.createElement("span");
       check.type = "checkbox"; check.value = item.key;
-      check.addEventListener("change", () => { if (operation?.ui === op.ui) cancel(t("reply_draft_the_attachment_selection_changed_retry_with")); });
       text.textContent = `${item.filename}（${(item.size / 1024).toFixed(1)} KB） — ${item.subject} ／ ${item.sender} ／ ${item.date}`;
+      const entry = { item, label, check, text, caption: text.textContent, selected: false };
+      entries.push(entry);
+      check.addEventListener("click", event => {
+        if (!event.isTrusted) { event.preventDefault(); return; }
+        entry.selected = check.checked;
+      });
+      check.addEventListener("change", () => {
+        if (operation?.ui === op.ui && op.ui.attachmentChoices === group) cancel(t("reply_draft_the_attachment_selection_changed_retry_with"));
+      });
       label.append(check, text); group.append(label);
     }
-    op.ui.attachmentChoices = group; op.ui.choicesContext = { source: op.sourceText, url: op.url, guidance: op.replyInstructions, settings: JSON.stringify(config) };
+    op.ui.attachmentChoices = group;
+    op.ui.choicesContext = {
+      entries, source: op.sourceText, url: op.url, account: op.userEmail, subject: op.subject,
+      sender: senderLabel(sourceSender(op.message)), guidance: op.replyInstructions, settings: JSON.stringify(config)
+    };
     op.ui.root.append(group);
     op.ui.status.textContent = t("reply_draft_the_ai_could_not_identify_the");
   }
@@ -1018,13 +1062,14 @@
         request.attachmentSearch = true; request.attachmentProtocol = 1; op.attachmentFlow = true;
         if (ui.attachmentChoices) {
           const context = ui.choicesContext;
-          if (context.source !== op.sourceText || context.url !== op.url || context.guidance !== op.replyInstructions || context.settings !== JSON.stringify(config)) clearAttachmentChoices(ui);
-          else {
-            const selected = [...ui.attachmentChoices.querySelectorAll("input")].filter(input => input.checked).map(input => input.value);
-            if (!selected.length) throw new Error("attachment_selection_empty");
-            if (selected.length > KosajiReplyAttachments.MAX_FILES) throw new Error("attachment_too_large");
-            request.attachmentSelection = KosajiReplyAttachments.selection(selected);
-          }
+          if (context.source !== op.sourceText || context.url !== op.url || context.account !== op.userEmail ||
+              context.subject !== op.subject || context.sender !== senderLabel(sourceSender(op.message)) ||
+              context.guidance !== op.replyInstructions || context.settings !== JSON.stringify(config)) changedAttachments(ui);
+          const selected = selectedAttachments(ui);
+          if (!selected.length) throw new Error("attachment_selection_empty");
+          if (selected.length > KosajiReplyAttachments.MAX_FILES) throw new Error("attachment_too_large");
+          op.selectedFiles = selected;
+          request.attachmentSelection = KosajiReplyAttachments.selection(selected.map(item => item.key));
         }
       }
       const messages = api.draftMessages(request, history, op.historyStart > 0);
@@ -1035,6 +1080,7 @@
       if (!checkDraftContext(op)) return;
       op.editor = await getEditor(op);
       if (!checkDraftContext(op)) return;
+      if (op.selectedFiles) verifyAttachmentChoices(ui, op.selectedFiles);
       if (hasAuthoredText(op.editor) || composingEditors.has(op.editor)) throw new Error("reply_editor_not_empty");
       request.signaturePresent = [...op.editor.querySelectorAll(SIGNATURE)].some(el =>
         !el.closest(`${QUOTE}, blockquote`) && (hasDraftText(el.textContent) || el.querySelector("img[src]")));
@@ -1066,6 +1112,7 @@
         ui.status.textContent = t("reply_draft_zoom_needs_more_information_add_it", formatList(result.zoomMissing.map(field => labels[field]))); return;
       }
       if (result.candidates) { showAttachmentChoices(op, result); return; }
+      if (op.selectedFiles) verifyAttachmentFiles(ui, op.selectedFiles, result.attachments);
       const plan = result.recipientPlan;
       if (plan?.unresolved) {
         preserveResult(op, result.body, { notice: t("reply_draft_could_not_identify_the_recipients_add") }); return;
@@ -1090,7 +1137,11 @@
         ui.uploadedAttachments ||= new Map();
         ui.status.textContent = result.attachments.length ? t("reply_draft_attaching_files_to_the_gmail_draft", result.attachments.length) : t("reply_draft_preparing_the_reply_body");
         attached = await KosajiReplyAttachmentUpload.attach(op.editor, result.attachments, {
-          current,
+          current() {
+            if (!current()) return false;
+            if (op.selectedFiles) verifyAttachmentChoices(ui, op.selectedFiles);
+            return true;
+          },
           uploaded: ui.uploadedAttachments,
           dispatch(action) { op.inserting = true; try { action(); } finally { op.inserting = false; } }
         });

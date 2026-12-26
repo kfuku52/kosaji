@@ -548,6 +548,8 @@ async function contentUI({ footerReply = false, newerMessage = false, restoredDr
   } });
   installUiLocale(context, locale);
   runSource("src/gmail-compose-body.js", context);
+  context.KosajiReplyAttachments = attachmentApi;
+  runSource("src/reply-draft/attachment-upload.js", context);
   runSource("src/reply-draft/content.js", context);
   const scan = () => { while (queue.length) queue.shift()(); };
   scan(); await flush();
@@ -761,6 +763,69 @@ test("integrated Gmail controls protect replies against synthetic clicks, edits 
 function clickDraft(button, isTrusted = true) {
   button.dispatchEvent({ type: "click", isTrusted, preventDefault() {}, stopPropagation() {} });
 }
+async function attachmentChoices() {
+  const ui = await contentUI({ account: "owner@example.test", locale: "en" });
+  const button = ui.controls.querySelector("button");
+  ui.controls.querySelector("textarea").value = "別のメールの募集要項を探して添付してください。";
+  clickDraft(button);
+  await ui.settle();
+  const item = { key: "mail:1", filename: "requested.pdf", size: 120, mimeType: "application/pdf" };
+  ui.reply({ ok: true, attachmentProtocol: 1, candidates: [item, { ...item, key: "mail:2", filename: "other.pdf" }] });
+  await ui.settle();
+  const group = ui.controls.querySelector("fieldset");
+  const check = group.querySelector("input");
+  return { ...ui, item, button, group, check };
+}
+test("only the user's choices in the original visible attachment list may request files", async () => {
+  for (const change of ["script", "key", "caption", "hidden", "moved", "removed", "extra", "sender", "source"]) {
+    const ui = await attachmentChoices();
+    ui.check.checked = true;
+    clickDraft(ui.check, change !== "script");
+    if (change === "key") ui.check.value = "mail:2";
+    if (change === "caption") ui.check.parentElement.querySelector("span").textContent = "unrelated.txt";
+    if (change === "hidden") ui.check.parentElement.setAttribute("hidden", "");
+    if (change === "moved") ui.doc.body.append(ui.group);
+    if (change === "removed") ui.check.parentElement.remove();
+    if (change === "extra") ui.group.append(ui.doc.createElement("input"));
+    if (change === "sender") ui.body.parentElement.querySelector(".gD").setAttribute("email", "new@example.test");
+    if (change === "source") ui.body.textContent = "A different question";
+    clickDraft(ui.button);
+    await ui.settle();
+    assert.equal(ui.records.length, 1, change);
+    assert.match(ui.controls.querySelector('[role="status"]').textContent, /choices or contents changed/);
+    assert.equal(ui.group.isConnected, false);
+  }
+});
+test("a selected attachment stays bound to the original candidate when the reply editor opens", async () => {
+  const ui = await attachmentChoices();
+  ui.check.checked = true;
+  clickDraft(ui.check);
+  clickDraft(ui.button);
+  await ui.settle();
+  ui.reply({ ok: true, attachmentProtocol: 1, body: "No automatic upload", attachments: [ui.item],
+    recipientPlan: { unresolved: true } });
+  await ui.settle();
+  assert.equal(ui.group.isConnected, true);
+  assert.equal(ui.editor.textContent, "");
+  assert.match(ui.controls.querySelector('[role="status"]').textContent, /recipient/i);
+});
+test("changed selection or helper metadata stops the reply before any selected file is uploaded", async () => {
+  for (const change of ["unchecked", "caption", "filename", "size", "mimeType", "key", "missing"]) {
+    const ui = await attachmentChoices();
+    ui.check.checked = true;
+    clickDraft(ui.check);
+    clickDraft(ui.button);
+    await ui.settle();
+    assert.deepEqual([...ui.records[1].request.attachmentSelection], [ui.item.key]);
+    if (change === "unchecked") ui.check.checked = false;
+    if (change === "caption") ui.check.parentElement.querySelector("span").textContent = "unrelated.txt";
+    const returned = { ...ui.item, [change]: change === "size" ? 1 : "changed" };
+    ui.reply({ ok: true, attachmentProtocol: 1, body: "Not inserted", attachments: change === "missing" ? [] : [returned] });
+    await ui.settle();
+    assert.equal(ui.editor.textContent, "");
+    assert.match(ui.controls.querySelector('[role="status"]').textContent, /choices or contents changed/, change);
+  }
+});
 async function replyPreview({ text = "Generated text", defer = true, recipientPlan, ...options } = {}) {
   const ui = await contentUI({ locale: "en", ...options });
   const generate = ui.controls.querySelector("button");
