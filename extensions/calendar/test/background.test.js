@@ -571,6 +571,33 @@ test("missing notification replies cannot strand a saved choice or block a disco
   assert.equal(h.tabs.length, 0);
 });
 
+test("a stalled badge cannot delay disconnect indefinitely or overwrite the reconnected badge", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const method of ["setBadgeBackgroundColor", "setBadgeText"]) {
+    const h = await createHarness();
+    const started = deferred(), late = deferred();
+    const action = h.chrome.action;
+    const original = action[method];
+    action[method] = () => {
+      action[method] = original;
+      started.resolve();
+      return late.promise;
+    };
+    const pending = h.send({ type: "kosaji.disconnect" });
+    await started.promise;
+    // Allow parallel token and alarm cleanup to settle before expiring the badge.
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([pending, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.ok, true);
+    assert.equal(result.connected, false);
+    assert.equal((await h.send({ type: "kosaji.authorize" })).connected, true);
+    late.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(h.badgeText, "");
+  }
+});
+
 test("initial disconnect storage failure never reports that background access was stopped", async () => {
   const harness = await createHarness({ listedEvents: [futureEvent()] });
   harness.failNextStateSave();

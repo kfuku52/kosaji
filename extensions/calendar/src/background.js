@@ -809,8 +809,8 @@ async function updateBadge(state, settings) {
     color = deck.alertCount ? "#b3261e" : "#146c94";
   }
   try {
-    await chrome.action.setBadgeBackgroundColor({ color });
-    await chrome.action.setBadgeText({ text });
+    await waitForChrome(chrome.action.setBadgeBackgroundColor({ color }));
+    await waitForChrome(chrome.action.setBadgeText({ text }));
   } catch (_error) {
     return;
   }
