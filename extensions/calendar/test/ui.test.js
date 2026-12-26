@@ -1445,6 +1445,37 @@ test("after a lost save reply Calendar can reverse its own change without overwr
   }
 });
 
+test("an incomplete Calendar settings reply cannot reset the form or authorize a retry write", async () => {
+  const full = { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: true } };
+  for (const damaged of [
+    { ok: true, settings: {} }, { ok: true, settings: { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: "9" } },
+    { ok: false, savedSettings: { workingDayEnd: "12:00" } }, { ok: "true", settings: Settings.DEFAULT_SETTINGS }
+  ]) {
+    let response = { ...full, settings: {} };
+    const { nodes, requests } = await pageHarness("options", () => response);
+    assert.equal(nodes.get("settings-form").hidden, true);
+    assert.equal(nodes.get("retry-settings").hidden, false);
+    response = full;
+    await nodes.get("retry-settings").trigger("click");
+    nodes.get("work-end").value = "20:00";
+    response = damaged;
+    await nodes.get("settings-form").trigger("submit");
+    assert.match(nodes.get("save-status").textContent, /confirm.*save/i);
+    assert.equal(nodes.get("work-end").value, "20:00");
+    response = { ...full, state: null };
+    await nodes.get("settings-form").trigger("submit");
+    assert.equal(requests.at(-1).type, "kosaji.getSettings");
+    assert.equal(requests.filter(r => r.type === "kosaji.updateSettings").length, 1);
+    await nodes.get("reload-settings").trigger("click");
+    assert.equal(nodes.get("work-end").value, "20:00");
+    assert.equal(nodes.get("reload-settings").hidden, false);
+    response = full;
+    await nodes.get("reload-settings").trigger("click");
+    assert.equal(nodes.get("work-end").value, "18:00");
+    assert.equal(nodes.get("reload-settings").hidden, true);
+  }
+});
+
 test("options distinguish a persisted save from a failed refresh and can undo that save", async () => {
   for (const language of ["en", "ja"]) {
     const messages = JSON.parse(read(`_locales/${language}/messages.json`));

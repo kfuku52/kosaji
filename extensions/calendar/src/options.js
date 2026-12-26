@@ -90,6 +90,12 @@
     return new Error(t("options_read_timeout", "Kosaji Calendar did not respond. Try again."));
   }
 
+  function completeSettings(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const normalized = KosajiCalendarSettings.normalizeSettings(value);
+    return fields.every(([key]) => value[key] === normalized[key]);
+  }
+
   function send(type, payload = {}) {
     let timer;
     return new Promise((resolve, reject) => {
@@ -99,15 +105,24 @@
       }
       chrome.runtime.sendMessage({ type, ...payload }, (response) => {
         const runtimeError = chrome.runtime.lastError;
-        if (runtimeError || typeof response?.ok !== "boolean"
-          || (type === "kosaji.updateSettings" && response.ok && !response.settings)) {
+        if (runtimeError || typeof response?.ok !== "boolean") {
+          reject(missingReply(type));
+          return;
+        }
+        if (type === "kosaji.getSettings" && response.ok &&
+          (!completeSettings(response.settings) || typeof response.state?.connected !== "boolean")) {
+          reject(new Error(t("generic_error", "Request failed.")));
+          return;
+        }
+        if (type === "kosaji.updateSettings" && (response.ok ? !completeSettings(response.settings)
+          : response.savedSettings !== undefined && !completeSettings(response.savedSettings))) {
           reject(missingReply(type));
           return;
         }
         if (!response.ok) {
-          const failure = new Error(response?.message || t("generic_error", "Request failed."));
-          failure.code = response?.code;
-          failure.savedSettings = response?.savedSettings;
+          const failure = new Error(response.message || t("generic_error", "Request failed."));
+          failure.code = response.code;
+          failure.savedSettings = response.savedSettings;
           reject(failure);
           return;
         }
