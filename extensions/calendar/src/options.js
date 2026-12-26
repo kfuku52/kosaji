@@ -264,22 +264,32 @@
     if (busy) {
       return;
     }
+    const version = accountVersion;
     setBusy(true);
     const status = controls.diagnosticsStatus;
     status.hidden = true;
     status.classList.toggle("error", false);
     try {
       const response = await send("kosaji.exportDiagnostics");
+      if (version !== accountVersion) {
+        throw new Error(t("diagnostics_connection_changed", "Calendar connection changed. Export diagnostics again."));
+      }
+      if (response.report?.product !== "Kosaji Calendar") {
+        throw new Error(t("diagnostics_unavailable", "Could not prepare diagnostics. Try again."));
+      }
       const blob = new Blob([`${JSON.stringify(response.report, null, 2)}\n`], {
         type: "application/json"
       });
       const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `kosaji-calendar-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      status.textContent = t("diagnostics_exported", "Diagnostics exported.");
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `kosaji-calendar-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+        anchor.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      status.textContent = t("diagnostics_exported", "Download requested. Check Chrome’s downloads for the JSON file.");
     } catch (error) {
       status.textContent = error.message;
       status.classList.toggle("error", true);

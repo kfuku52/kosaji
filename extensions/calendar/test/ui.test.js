@@ -20,6 +20,7 @@ function messageKeys(html) {
 
 async function pageHarness(page, responder, i18n, clock = {}) {
   const nodes = new Map();
+  const downloads = [];
   let focused;
   function element(tag = "div") {
     const listeners = {};
@@ -31,6 +32,10 @@ async function pageHarness(page, responder, i18n, clock = {}) {
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
       focus() { this.focused = true; focused = this; },
+      click() {
+        assert.equal(this.tag, "a");
+        downloads.push({ href: this.href, name: this.download });
+      },
       setCustomValidity(value) { this.validationMessage = value; }
     };
   }
@@ -42,7 +47,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   const requests = [];
   let storageChanged;
   const context = vm.createContext({
-    Date, Intl, URLSearchParams, window: { location: { search: "" }, close() {} },
+    Date, Intl, URLSearchParams, Blob, window: { location: { search: "" }, close() {} },
     setTimeout: () => 1, clearTimeout() {}, ...clock,
     KosajiCalendarSettings: Settings,
     document: {
@@ -71,7 +76,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   if (i18n) vm.runInContext(read("src/i18n.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { nodes, requests, storageChanged };
+  return { nodes, requests, storageChanged, downloads };
 }
 
 function dashboard(overrides = {}) {
@@ -1408,6 +1413,50 @@ test("options distinguish a persisted save from a failed refresh and can undo th
     assert.deepEqual({ ...requests.at(-1).settings }, { meetingLaunchEnabled: true });
     assert.equal(requests.at(-1).expectedSettings.meetingLaunchEnabled, false);
     assert.equal(toggle.checked, true);
+  }
+});
+
+test("diagnostics avoid stale downloads across disconnects and distinguish starting a download from saving a file", async () => {
+  for (const language of ["en", "ja"]) {
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
+    const { clock, pending } = popupClock(Date.now);
+    const blobs = [], revoked = [];
+    clock.URL = {
+      createObjectURL(blob) { blobs.push(blob); return "blob:fixture"; },
+      revokeObjectURL(url) { revoked.push(url); }
+    };
+    let finish;
+    const { nodes, storageChanged, downloads } = await pageHarness("options", request => request.type === "kosaji.getSettings"
+      ? { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: true } }
+      : new Promise(resolve => { finish = resolve; }), i18n, clock);
+    const button = nodes.get("export-diagnostics");
+    const status = nodes.get("diagnostics-status");
+    const report = { product: "Kosaji Calendar", version: "fixture", diagnostics: [] };
+    let task = button.trigger("click");
+    storageChanged({ kosajiCalendarState: { newValue: { connected: false, authorizationDisabled: true } } }, "local");
+    finish({ ok: true, report });
+    await task;
+    assert.equal(blobs.length, 0);
+    assert.equal(downloads.length, 0);
+    assert.match(status.textContent, language === "ja" ? /接続/ : /connection/i);
+    task = button.trigger("click");
+    finish({ ok: true });
+    await task;
+    assert.equal(blobs.length, 0);
+    assert.equal(button.disabled, false);
+    task = button.trigger("click");
+    finish({ ok: true, report });
+    await task;
+    assert.equal(blobs.length, 1);
+    assert.deepEqual(JSON.parse(await blobs[0].text()), report);
+    assert.equal(blobs[0].type, "application/json");
+    assert.equal(downloads[0].href, "blob:fixture");
+    assert.match(downloads[0].name, /^kosaji-calendar-diagnostics-\d{4}-\d\d-\d\d\.json$/);
+    assert.match(status.textContent, language === "ja" ? /ダウンロード/ : /download/i);
+    assert.equal(pending.size, 1);
+    pending.keys().next().value();
+    assert.deepEqual(revoked, ["blob:fixture"]);
   }
 });
 
