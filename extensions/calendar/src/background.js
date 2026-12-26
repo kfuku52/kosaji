@@ -381,13 +381,24 @@ async function ensureSyncAlarm() {
   }
 }
 
-async function clearMeetingAlarms() {
-  const alarms = await getAllAlarms();
-  await finishCleanup(
-    alarms
-      .filter((alarm) => alarm.name.startsWith(MEETING_ALARM_PREFIX))
-      .map((alarm) => clearAlarm(alarm.name))
-  );
+async function syncMeetingAlarms(scheduled) {
+  const pending = new Map(Object.entries(scheduled));
+  const obsolete = [];
+  for (const alarm of await getAllAlarms()) {
+    if (!alarm.name.startsWith(MEETING_ALARM_PREFIX)) continue;
+    const record = pending.get(alarm.name);
+    if (!record) obsolete.push(alarm.name);
+    else if (alarm.scheduledTime === record.openAtMs) pending.delete(alarm.name);
+  }
+  await finishCleanup(obsolete.map(clearAlarm));
+  // Creating an alarm with the same name updates its time without a gap.
+  for (const [name, record] of pending) {
+    await createAlarm(name, { when: record.openAtMs });
+  }
+}
+
+function clearMeetingAlarms() {
+  return syncMeetingAlarms({});
 }
 
 function keyStartMs(key) {
@@ -563,7 +574,6 @@ async function refreshSchedule(interactive) {
         choice.records.map(record => record && record.key).filter(Boolean))
     );
 
-    await clearMeetingAlarms();
     const scheduled = {};
     if (settings.meetingLaunchEnabled && !paused) {
       for (const event of events) {
@@ -579,9 +589,9 @@ async function refreshSchedule(interactive) {
           continue;
         }
         scheduled[record.alarmName] = record;
-        await createAlarm(record.alarmName, { when: record.openAtMs });
       }
     }
+    await syncMeetingAlarms(scheduled);
     state.scheduled = scheduled;
     state.diagnostics = appendDiagnostic(
       state.diagnostics,

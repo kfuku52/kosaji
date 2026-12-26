@@ -91,7 +91,7 @@ async function createHarness(options = {}) {
           alarmCreateFailures -= 1;
           throw new Error("Alarm creation failed");
         }
-        alarms.set(name, { name, ...details });
+        alarms.set(name, { name, scheduledTime: details.when, ...details });
       },
       getAll(callback) {
         if (alarmGetFailures > 0) {
@@ -1785,6 +1785,26 @@ test("pause, resume, disconnect, and explicit reconnect preserve user intent", a
   assert.equal(reconnected.ok, true);
   assert.equal(reconnected.connected, true);
   assert.equal((await harness.getState()).authorizationDisabled, false);
+});
+
+test("a sync leaves an unchanged Chrome alarm in place and repairs a missing one", async () => {
+  const first = futureEvent();
+  const harness = await createHarness({ listedEvents: [first] });
+  const [name] = Object.keys((await harness.getState()).scheduled);
+  const original = harness.alarms.get(name);
+  harness.setCalendarEvents([{ ...first, summary: "Updated title" }]);
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.equal(harness.alarms.get(name), original);
+  assert.equal((await harness.getState()).scheduled[name].title, "Updated title");
+  harness.alarms.delete(name);
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.deepEqual(harness.alarms.get(name), original);
+  const result = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 1 } });
+  assert.equal(result.ok, true);
+  assert.equal(harness.alarms.get(name).scheduledTime, original.scheduledTime + 120_000);
+  harness.setCalendarEvents([]);
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+  assert.deepEqual([...harness.alarms.keys()], ["kosaji.calendar.sync"]);
 });
 
 test("Chrome alarm API failures are surfaced instead of silently ignored", async () => {
