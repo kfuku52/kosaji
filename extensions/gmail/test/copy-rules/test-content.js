@@ -565,6 +565,18 @@ assert.equal(content.recipientExistsForMode(fakeRecipientRoot([toRow, new FakeEl
   "bcc", "alex.taylor@example.com"), false);
 
 const recipientBoundary = sandbox.KosajiRecipientState.createRecipientReader(sandbox.KosajiCopyRules);
+const selectedChips = fakeRecipientRoot([
+  new FakeElement({ tagName: "span", attributes: { "data-address": "First@example.com" }, children: [
+    new FakeElement({ tagName: "span", properties: { textContent: "misleading@example.com" } })
+  ] }),
+  new FakeElement({ tagName: "span", attributes: { "aria-label": "Second <second@example.com>" } }),
+  new FakeElement({ tagName: "span", attributes: { email: "first@example.com" } }),
+  new FakeElement({ attributes: { role: "listbox" }, children: [
+    new FakeElement({ attributes: { email: "suggestion@example.com" } })
+  ] })
+]);
+assert.deepEqual([...recipientBoundary.committedRecipientKeys(selectedChips)], ["first@example.com", "second@example.com"]);
+assert.equal(recipientBoundary.committedRecipientKeys({ querySelectorAll() { throw new Error("unavailable"); } }), null);
 for (const depth of [16, 17]) {
   let nested = new FakeElement({ tagName: "span", attributes: { email: "deep@example.com" } });
   for (let level = 1; level < depth; level += 1) {
@@ -1879,7 +1891,8 @@ async function runAsyncTests() {
     enabled: true, guardBeforeSend: true, rules: [{ mode: "bcc", recipient: "copy@example.com" }]
   } } }, "sync");
   for (const change of ["none", "shortcut", "body", "format", "subject", "replaced", "closed", "hidden", "account",
-    "before-input", "moved-input", "disabled", "different-command", "moved-control"]) {
+    "before-input", "moved-input", "disabled", "different-command", "moved-control",
+    "to-replaced", "to-removed", "to-pending", "to-redrawn", "to-before-input", "to-oversize"]) {
     currentAccount = "owner@example.com";
     const body = new FakeElement({ attributes: { g_editable: "true", role: "textbox" }, properties: { textContent: "Original" } });
     const subject = new FakeElement({ tagName: "input", attributes: { name: "subjectbox" }, properties: { value: "Original" } });
@@ -1887,6 +1900,13 @@ async function runAsyncTests() {
     const row = new FakeElement({ attributes: { name: "bcc" }, children: [input] });
     const send = new FakeElement({ tagName: "button", attributes: { "aria-label": "Send" } });
     const root = new FakeElement({ attributes: { role: "dialog" }, children: [row, subject, body, send] });
+    const chip = new FakeElement({ tagName: "span", attributes: { email: "reader@example.com" } });
+    const primary = new FakeElement({ tagName: "input", attributes: { name: "to" } });
+    const to = new FakeElement({ attributes: { name: "to" }, children: [chip, primary] });
+    if (change.startsWith("to-")) root.appendChild(to);
+    if (change === "to-oversize") {
+      for (let index = 0; index < 250; index++) to.appendChild(new FakeElement({ tagName: "span" }));
+    }
     input.dispatchEvent = event => {
       if (event.type !== "keydown") return true;
       row.appendChild(new FakeElement({ tagName: "span", attributes: { email: input.value } }));
@@ -1901,6 +1921,13 @@ async function runAsyncTests() {
       if (change === "disabled") send.disabled = true;
       if (change === "different-command") send.attributes["aria-label"] = "Schedule send";
       if (change === "moved-control") observerComposeRoot.appendChild(send);
+      if (change === "to-replaced") chip.attributes.email = "replacement@example.com";
+      if (change === "to-removed") root.children.pop();
+      if (change === "to-pending") primary.value = "another";
+      if (change === "to-redrawn") {
+        to.children = [primary];
+        to.appendChild(new FakeElement({ tagName: "span", attributes: { "data-email": "Reader@example.com" } }));
+      }
       return true;
     };
     let prevented = false;
@@ -1930,11 +1957,13 @@ async function runAsyncTests() {
       assert.equal(prevented, true, "a click cannot bypass a pending shortcut check");
     }
     if (change === "before-input") currentAccount = "replacement@example.com";
+    if (change === "to-before-input") primary.value = "other@example.com";
     if (change === "moved-input") row.children = [];
     await new Promise(resolve => setImmediate(resolve));
     if (change === "before-input") assert.equal(row.children.length, 1, "do not add a chip after an account change");
+    if (change === "to-before-input" || change === "to-oversize") assert.equal(input.value, undefined, change);
     if (change === "moved-input") assert.equal(input.value, undefined, "do not fill an input moved outside the draft");
-    const expected = change === "none" || change === "shortcut";
+    const expected = change === "none" || change === "shortcut" || change === "to-redrawn";
     assert.equal(send.clickCount || 0, expected ? 1 : 0, change);
     assert.match(statusNode.textContent, expected ? /verified CC\/BCC/ : /blocked send/i, change);
     if (change === "shortcut") {

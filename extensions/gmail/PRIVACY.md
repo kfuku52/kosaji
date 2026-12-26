@@ -24,7 +24,7 @@ Kosaji does not send message content, recipients, rule data, account information
 
 While Gmail is open, Kosaji temporarily observes the interface state needed for its features, including message-row movement, displayed sender and subject details used in confirmation prompts, the current Gmail account control, compose recipient fields, the reply-type menu and presence of an editable subject field, and the presence of trimmed reply content. The detected current Gmail account is used for local rule matching and is not saved unless the user explicitly enters it as a rule condition.
 
-When **Verify copy rules before sending** is enabled and a required copy recipient is missing, Copy Rules temporarily compares the draft body, including its formatting, and the subject in tab memory. This lets it stop a pending send if the draft changes. Copy Rules does not save these values, sync them or send them to a helper. The separate Reply Draft feature can share message content with the selected AI provider as described below.
+When **Verify copy rules before sending** is enabled and a required copy recipient is missing, Copy Rules temporarily compares the To addresses, unfinished To field text, subject and formatted draft body in tab memory. This lets it stop a pending send if the draft changes. Copy Rules does not save these values, sync them or send them to a helper. The separate Reply Draft feature can share message content with the selected AI provider as described below.
 
 Chrome may sync extension settings between the user's signed-in Chrome browsers when `chrome.storage.sync` is available. That browser-managed synchronization is controlled by Chrome; the Kosaji developer does not receive the synchronized data.
 

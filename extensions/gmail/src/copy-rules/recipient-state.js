@@ -43,13 +43,19 @@
     function hasCommittedRecipient(scope, email) {
       const target = emailApi.emailComparisonKey(email);
       if (!target || !emailApi.uniqueEmailCandidates(email).length) return false;
+      return committedRecipientKeys(scope, target)?.has(target) ?? false;
+    }
+
+    /** @param {Element} scope @param {string} [stopAt] @returns {Set<string> | null} */
+    function committedRecipientKeys(scope, stopAt = "") {
       let nodes;
-      try { nodes = scope.querySelectorAll(CANDIDATES); } catch { return false; }
-      if (nodes.length + 1 > MAX_NODES) return false;
+      try { nodes = scope.querySelectorAll(CANDIDATES); } catch { return null; }
+      if (nodes.length + 1 > MAX_NODES) return null;
+      const keys = new Set();
 
       // A pending, ambiguous or different chip rules out all its nested labels.
       // Cache only for this read and count the entire path, including the scope.
-      /** @typedef {{depth: number, explicit: boolean}} State */
+      /** @typedef {{depth: number, explicit: string}} State */
       /** @type {WeakMap<Element, State | null>} */
       const states = new WeakMap();
       /** @param {Element | null} node @param {number} budget @returns {State | null} */
@@ -57,7 +63,7 @@
         if (!node || !budget) return null;
         const cached = states.get(node);
         if (cached !== undefined) return cached && cached.depth <= budget ? cached : null;
-        const parent = node === scope ? { depth: 0, explicit: false }
+        const parent = node === scope ? { depth: 0, explicit: "" }
           : recipientState(node.parentElement, budget - 1);
         if (!parent) return null;
         if (isPending(node)) {
@@ -69,11 +75,12 @@
           const value = attribute(node, name);
           if (!value) continue;
           const candidates = emailApi.uniqueEmailCandidates(value);
-          if (candidates.length !== 1 || emailApi.emailComparisonKey(candidates[0]) !== target) {
+          const key = candidates.length === 1 ? emailApi.emailComparisonKey(candidates[0]) : "";
+          if (!key || (explicit && explicit !== key)) {
             states.set(node, null);
             return null;
           }
-          explicit = true;
+          explicit = key;
         }
         const state = { depth: parent.depth + 1, explicit };
         states.set(node, state);
@@ -84,19 +91,27 @@
         const node = index === 0 ? scope : nodes[index - 1];
         const state = recipientState(node, 16);
         if (!state) continue;
-        if (state.explicit) return true;
+        if (state.explicit) {
+          keys.add(state.explicit);
+          if (state.explicit === stopAt) break;
+          continue;
+        }
         // A row's aggregated text can contain a pending input or suggestions.
         // Only a non-editable leaf label is usable as address evidence.
         if (node.children?.length) continue;
         const identities = new Set([...LABEL_ATTRIBUTES.map((name) => attribute(node, name)), text(node)]
           .flatMap(emailApi.uniqueEmailCandidates)
           .map(emailApi.emailComparisonKey));
-        if (identities.size === 1 && identities.has(target)) return true;
+        if (identities.size === 1) {
+          const [key] = identities;
+          keys.add(key);
+          if (key === stopAt) break;
+        }
       }
-      return false;
+      return keys;
     }
 
-    return Object.freeze({ hasCommittedRecipient });
+    return Object.freeze({ hasCommittedRecipient, committedRecipientKeys });
   }
 
   globalThis.KosajiRecipientState = Object.freeze({ createRecipientReader });

@@ -1087,6 +1087,16 @@
     return Boolean(value && (typeof value === "object" || typeof value === "function"));
   }
 
+  function primaryRecipientSnapshot(root) {
+    const field = findRecipientField(root, "to");
+    if (!field) return undefined;
+    const row = closestRecipientRow(root, field, "to");
+    const keys = recipientReader.committedRecipientKeys(row);
+    if (!keys) return null;
+    const pending = findPrimaryRecipientInput(root) || findRecipientInput(root, "to");
+    return JSON.stringify([[...keys].sort(), safeGetValue(pending).trim()]);
+  }
+
   async function guardAndReplaySend(root, replaySend) {
     refreshAccountContext();
     const rules = activeRules();
@@ -1098,12 +1108,21 @@
     const subjectValue = safeGetValue(subject);
     const bodyValue = () => safeReadProperty(stateKey, "innerHTML") ?? safeGetTextContent(stateKey);
     const originalBody = bodyValue();
+    let originalTo;
+    const sameRecipients = () => {
+      // Expanding a collapsed reply can reveal the To row for the first time.
+      // Compare addresses, not chip elements that Gmail may redraw.
+      const recipients = primaryRecipientSnapshot(root);
+      if (recipients === null) return false;
+      if (originalTo === undefined) originalTo = recipients;
+      return recipients === originalTo;
+    };
     let cancelled = false;
     const current = () => !cancelled && isRuntimeRevisionCurrent(revision) && root.isConnected !== false &&
       stateKey.isConnected !== false && isVisible(stateKey) && safeMatches(stateKey, COMPOSE_BODY_SELECTOR) &&
       composeStateKey(root) === stateKey && !isSubjectTransitionPending() &&
       safeQuerySelector(root, 'input[name="subjectbox"]') === subject && safeGetValue(subject) === subjectValue &&
-      bodyValue() === originalBody;
+      bodyValue() === originalBody && sameRecipients();
     const verifiedContext = () => {
       refreshAccountContext();
       if (current() && !shouldBlockSendForUnknownAccount()) return true;

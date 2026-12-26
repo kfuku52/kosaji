@@ -171,6 +171,21 @@ async function main() {
       false, "holding the shortcut after confirmation must not send again");
     assert.equal(await gmail.evaluate("window.repeatedShortcuts"), 0, "Gmail must never handle repeats during verification");
     assert.equal(await gmail.evaluate("!!window.quotedSend"), false, "a quoted Send control must never be activated");
+    await gmail.evaluate(`(() => {
+      const draft = document.querySelector('#first');
+      const row = draft.querySelector('div[name=bcc]');
+      const old = row.cloneNode(true);
+      old.hidden = true;
+      row.before(old);
+      row.innerHTML = '<input name="bcc">';
+      row.addEventListener('keydown', () => {
+        draft.querySelector('[name=to] [email]').setAttribute('email', 'replacement@example.test');
+      }, { once: true });
+      draft.querySelector('[data-send]').click();
+    })()`);
+    await waitFor(() => gmail.evaluate(`document.getElementById('kosaji-copy-rules-status')?.textContent === ${JSON.stringify(blocked)}`),
+      "changed To during Bcc verification");
+    assert.equal(await gmail.evaluate("window.sent.first"), 3, "old recipient rows and a changed To must not authorize a send");
     const diagnostics = await otherOptions.evaluate("KosajiDiagnostics.collectReport({chromeApi:chrome,guardApi:Kosaji,copyRulesApi:KosajiCopyRules})");
     assert.match(diagnostics, /Responsive Gmail tabs: 1/);
     for (const privateValue of [recipient, "synced@example.test", "Synthetic draft"]) {
