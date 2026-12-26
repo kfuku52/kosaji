@@ -180,53 +180,7 @@ export function buildReplaceFieldTextRequests(field, html, options = {}) {
       },
     },
   ];
-  // Docs insertText inherits adjacent styling. Reset only the properties
-  // controlled by this HTML adapter before applying individual rich-text runs.
-  requests.push({ updateTextStyle: {
-    range,
-    textStyle: { bold: false, italic: false, underline: false, baselineOffset: "NONE" },
-    fields: "bold,italic,underline,baselineOffset",
-  } });
-  for (const run of richText.runs) {
-    const textStyle = {};
-    const fields = [];
-    if (run.bold !== undefined) {
-      textStyle.bold = run.bold;
-      fields.push("bold");
-    }
-    if (run.italic !== undefined) {
-      textStyle.italic = run.italic;
-      fields.push("italic");
-    }
-    if (run.underline !== undefined) {
-      textStyle.underline = run.underline;
-      fields.push("underline");
-    }
-    if (run.superscript) {
-      textStyle.baselineOffset = "SUPERSCRIPT";
-      fields.push("baselineOffset");
-    }
-    if (run.subscript) {
-      textStyle.baselineOffset = "SUBSCRIPT";
-      fields.push("baselineOffset");
-    }
-    if (run.superscript === false && run.subscript === false) {
-      textStyle.baselineOffset = "NONE";
-      fields.push("baselineOffset");
-    }
-    if (fields.length === 0 || run.end <= run.start) continue;
-    requests.push({
-      updateTextStyle: {
-        range: {
-          ...field.range,
-          startIndex: start + run.start,
-          endIndex: start + run.end,
-        },
-        textStyle,
-        fields: fields.join(","),
-      },
-    });
-  }
+  appendRichTextStyles(requests, range, richText.runs);
   for (const name of encodeNamedRanges(`Z_F${field.fieldId}`, field.code)) {
     requests.push({ createNamedRange: { name, range } });
   }
@@ -248,6 +202,11 @@ export function buildInsertRichTextRequests(anchor, html, options = {}) {
     },
     buildClearTextLinkRequest(range, options.textStyle),
   ];
+  appendRichTextStyles(requests, range, richText.runs, { allowPlaceholderLinks: true });
+  return { requests, range, text: richText.text };
+}
+
+function appendRichTextStyles(requests, range, runs, { allowPlaceholderLinks = false } = {}) {
   // Docs insertText inherits adjacent styling. Reset only the properties
   // controlled by this HTML adapter before applying individual rich-text runs.
   requests.push({ updateTextStyle: {
@@ -255,54 +214,33 @@ export function buildInsertRichTextRequests(anchor, html, options = {}) {
     textStyle: { bold: false, italic: false, underline: false, baselineOffset: "NONE" },
     fields: "bold,italic,underline,baselineOffset",
   } });
-  for (const run of richText.runs) {
+  for (const run of runs) {
     const textStyle = {};
-    const fields = [];
-    if (run.bold !== undefined) {
-      textStyle.bold = run.bold;
-      fields.push("bold");
+    for (const key of ["bold", "italic", "underline"]) {
+      if (run[key] !== undefined) textStyle[key] = run[key];
     }
-    if (run.italic !== undefined) {
-      textStyle.italic = run.italic;
-      fields.push("italic");
-    }
-    if (run.underline !== undefined) {
-      textStyle.underline = run.underline;
-      fields.push("underline");
-    }
-    if (run.superscript) {
-      textStyle.baselineOffset = "SUPERSCRIPT";
-      fields.push("baselineOffset");
-    }
-    if (run.subscript) {
-      textStyle.baselineOffset = "SUBSCRIPT";
-      fields.push("baselineOffset");
-    }
-    if (run.superscript === false && run.subscript === false) {
-      textStyle.baselineOffset = "NONE";
-      fields.push("baselineOffset");
-    }
-    if (run.linkUrl) {
+    if (run.superscript) textStyle.baselineOffset = "SUPERSCRIPT";
+    else if (run.subscript) textStyle.baselineOffset = "SUBSCRIPT";
+    else if (run.superscript === false && run.subscript === false) textStyle.baselineOffset = "NONE";
+    // Active fields keep a single field URL, even when the incoming HTML
+    // includes a placeholder meant for Document.insertText.
+    if (allowPlaceholderLinks && run.linkUrl) {
       textStyle.link = { url: run.linkUrl };
       textStyle.foregroundColor = { color: { rgbColor: { red: 0, green: 0, blue: 0 } } };
-      textStyle.underline = run.underline ?? false;
-      fields.push("link", "foregroundColor");
-      if (!fields.includes("underline")) fields.push("underline");
+      textStyle.underline ??= false;
     }
-    if (fields.length === 0 || run.end <= run.start) continue;
-    requests.push({
-      updateTextStyle: {
-        range: {
-          ...anchor,
-          startIndex: start + run.start,
-          endIndex: start + run.end,
-        },
-        textStyle,
-        fields: fields.join(","),
+    const fields = Object.keys(textStyle);
+    if (!fields.length) continue;
+    requests.push({ updateTextStyle: {
+      range: {
+        ...range,
+        startIndex: range.startIndex + run.start,
+        endIndex: range.startIndex + run.end,
       },
-    });
+      textStyle,
+      fields: fields.join(","),
+    } });
   }
-  return { requests, range, text: richText.text };
 }
 
 export function listCitationPlaceholders(document, requestedIds) {

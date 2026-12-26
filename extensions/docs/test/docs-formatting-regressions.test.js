@@ -112,6 +112,34 @@ test("insertion, refresh and rich text isolate links without changing neighborin
   }
 });
 
+test("rich text shares typography while only cursor insertion can create placeholder links", () => {
+  const field = fixtureField();
+  field.range.segmentId = "note";
+  const placeholder = "https://www.zotero.org/?nested_2";
+  const html = `P<a href="${placeholder}"><b><i><u>🧪<sub>2</sub></u></i></b></a><sup>3</sup>.`;
+  const replacement = buildReplaceFieldTextRequests(field, html);
+  const insertion = buildInsertRichTextRequests(field.range, html);
+  for (const batch of [replacement, insertion]) {
+    assert.equal(batch.text, "P🧪23.");
+    const { startIndex, endIndex } = batch.range;
+    for (const { updateTextStyle } of batch.requests) {
+      if (!updateTextStyle) continue;
+      const { range, fields } = updateTextStyle;
+      assert.equal(range.tabId, "t.0");
+      assert.equal(range.segmentId, "note");
+      assert.ok(range.startIndex >= startIndex && range.endIndex <= endIndex);
+      assert.equal(new Set(fields.split(",")).size, fields.split(",").length);
+    }
+    const cells = applyBatch("Before MARK After\n", sourceStyle, batch.requests).slice(startIndex, endIndex);
+    for (const [i, { style }] of cells.entries()) {
+      const nested = i >= 1 && i < 4;
+      for (const property of ["bold", "italic", "underline"]) assert.equal(style[property], nested);
+      assert.equal(style.baselineOffset, i === 3 ? "SUBSCRIPT" : i === 4 ? "SUPERSCRIPT" : "NONE");
+      assert.equal(style.link?.url, batch === replacement ? field.linkUrl : nested ? placeholder : undefined);
+    }
+  }
+});
+
 test("placeholder conversion does not introduce link underlining", () => {
   const field = fixtureField();
   const style = { ...sourceStyle, link: { url: "https://www.zotero.org/?placeholder_1" } };
