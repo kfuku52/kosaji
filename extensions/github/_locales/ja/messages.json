@@ -449,6 +449,9 @@
   "comment_ai_connect": {
     "message": "CLI に接続"
   },
+  "comment_ai_loading_settings": {
+    "message": "コメント作成支援の設定を読み込んでいます…"
+  },
   "comment_ai_retry_settings": {
     "message": "設定を再読み込み"
   },

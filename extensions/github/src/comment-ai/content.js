@@ -167,6 +167,7 @@
     label.append(guide);
     const status = node("p");
     status.className = "kosaji-comment-ai__status";
+    status.tabIndex = -1;
     status.setAttribute("role", "status");
     const draft = isIssueForm ? null : button("draft", () => start("draft"));
     const polish = button(isIssueForm ? "polish_issue" : "polish", () => start("polish"));
@@ -232,15 +233,26 @@
 
     function render() {
       const connected = Boolean(provider);
+      const waiting = providerState === "retrying";
+      const followRetry = waiting && document.activeElement === retry;
+      const finishedRetry = retry.disabled && !waiting;
+      const resume = finishedRetry && document.activeElement === status;
       polish.hidden = label.hidden = !connected;
       if (suggest) suggest.hidden = !connected;
       if (draft) draft.hidden = !connected;
       cancel.hidden = !running;
-      retry.hidden = providerState !== "failed" && providerState !== "retrying";
-      retry.disabled = providerState === "retrying";
+      retry.hidden = providerState !== "failed" && !waiting;
+      retry.disabled = waiting;
+      if (waiting) status.textContent = t("loading_settings");
       if (providerState === "failed") status.textContent = t("provider_load_failed");
+      if (finishedRetry && providerState === "ready" && !connected) status.textContent = t("disconnected");
       guide.disabled = Boolean(running);
       updateActions();
+      if ((followRetry || resume) && document.hasFocus?.() !== false && current()) {
+        // Follow the keyboard only while focus remains on the pending retry.
+        const next = [retry, draft, polish, settings].find(button => button && !button.hidden && !button.disabled);
+        (waiting || !next ? status : next).focus?.({ preventScroll: true });
+      }
     }
 
     function updateActions() {

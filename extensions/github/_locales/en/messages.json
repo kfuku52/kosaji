@@ -449,6 +449,9 @@
   "comment_ai_connect": {
     "message": "Connect CLI"
   },
+  "comment_ai_loading_settings": {
+    "message": "Loading Comment AI settings…"
+  },
   "comment_ai_retry_settings": {
     "message": "Retry loading settings"
   },

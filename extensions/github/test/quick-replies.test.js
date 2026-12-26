@@ -889,6 +889,38 @@ test("Comment AI offers a local settings retry after a failed, invalid or stalle
   }
 });
 
+test("keyboard retries keep focus at Comment AI unless the user moves to the editor", async () => {
+  for (const outcome of ["failed", "disconnected", "polish", "draft", "editing", "hidden"]) {
+    let complete, reads = 0;
+    const ui = createCommentAiRuntime({ getProvider() {
+      if (++reads === 1) return null;
+      return new Promise(resolve => { complete = resolve; });
+    } });
+    await ui.flush();
+    const doc = ui.documentObject;
+    if (outcome === "draft") ui.compose("");
+    const retry = ui.find(ui.root(), "Retry loading settings");
+    const status = ui.root().children.find(child => child.getAttribute("role") === "status");
+    const action = label => ui.find(ui.root(), label);
+    for (const node of [retry, status, action("Polish comment"), action("Draft reply"), action("Comment AI settings")]) {
+      node.focus = () => { doc.activeElement = node; };
+    }
+    retry.focus();
+    ui.click("Retry loading settings");
+    assert.equal(doc.activeElement === status, true);
+    assert.match(ui.status(), /Loading Comment AI settings/);
+    if (outcome === "editing") doc.activeElement = ui.composer;
+    if (outcome === "hidden") doc.hasFocus = () => false;
+    complete(outcome === "failed" ? null : outcome === "disconnected" ? {} : { kosajiGithubCommentAiProvider: "codex" });
+    await ui.flush();
+    const expected = { failed: retry, disconnected: action("Comment AI settings"), polish: action("Polish comment"),
+      draft: action("Draft reply"), editing: ui.composer, hidden: status };
+    assert.equal(doc.activeElement === expected[outcome], true, outcome);
+    if (outcome === "disconnected") assert.match(ui.status(), /disconnected/);
+    assert.equal(ui.requests.length, 0);
+  }
+});
+
 test("a newer provider change or disconnection wins over a late settings read", async () => {
   for (const next of ["copilot", undefined]) {
     let complete;
