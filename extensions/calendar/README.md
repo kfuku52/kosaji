@@ -22,7 +22,7 @@ For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (includi
 
 While the popup stays open, Today Deck follows background syncs, changes made in other windows, meeting ends and local date changes. Daily totals include finished events. Meeting Guard shows overlaps only for the remaining part of today. Use **Refresh** to check for schedule edits sooner.
 
-If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the last successful schedule until it expires. A failed check for simultaneous meetings blocks automatic opening. Choose **Refresh** to try again or check Google Calendar directly.
+If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the last successful schedule until it expires. This includes timed events with a missing start, end or time zone offset. All-day and cancelled events stay out of the meeting list. A failed check for simultaneous meetings blocks automatic opening. Choose **Refresh** to try again or check Google Calendar directly.
 
 Set **Minimum free block** to any whole number of minutes from 15 to 120. For example, choose 25 to count gaps long enough for a 25-minute work session. The popup stops counting a gap as soon as fewer than 25 minutes remain.
 

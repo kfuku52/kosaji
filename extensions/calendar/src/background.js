@@ -517,6 +517,20 @@ function pruneStateForRetention(state, nowMs) {
   return { changed, state, expiredChoiceIds };
 }
 
+function normalizeSchedule(rawEvents, settings) {
+  // Ignore cancellations and all-day entries deliberately. Losing a timed
+  // meeting could turn a required user choice into an automatic launch.
+  const timed = rawEvents.filter(event => event.status !== "cancelled" && !(
+    event.start?.date && event.end?.date &&
+    event.start.dateTime === undefined && event.end.dateTime === undefined
+  ));
+  const events = Core.normalizeEvents(timed, settings);
+  if (events.length !== timed.length) {
+    throw CalendarApi.codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned an invalid timed event.");
+  }
+  return events;
+}
+
 async function refreshSchedule(interactive) {
   const startedAt = new Date();
   const settings = await loadSettings();
@@ -542,7 +556,7 @@ async function refreshSchedule(interactive) {
       await clearAlarm(RESUME_ALARM);
     }
     const rawEvents = await calendar.listEvents({ interactive, now: startedAt });
-    const events = Core.normalizeEvents(rawEvents, settings);
+    const events = normalizeSchedule(rawEvents, settings);
     // Consent, retries and pagination can cross midnight or a launch deadline.
     const now = new Date();
     // Stage replacements without mutating the last good schedule. Alarm
@@ -828,7 +842,7 @@ async function handleAlarm(alarm) {
       timeMin: new Date(record.startMs),
       timeMax: new Date(record.startMs + 60_000)
     });
-    currentGroup = Core.normalizeEvents(rawEvents, settings)
+    currentGroup = normalizeSchedule(rawEvents, settings)
       .filter(event => event.startMs === record.startMs);
   } catch (error) {
     return failAlarmRecheck(state, settings, record, error);

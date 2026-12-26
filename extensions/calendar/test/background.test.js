@@ -584,6 +584,33 @@ test("an incomplete page cannot replace saved events or hide a simultaneous meet
 test("an event-level error cannot hide a simultaneous meeting at launch", () =>
   assertInvalidPagePreservesSchedule(() => ({ items: [{ id: "second", error: { code: 403 } }] })));
 
+test("losing a timed event during normalization cannot publish a partial schedule or select its sibling", async () => {
+  for (const patch of [
+    { end: undefined },
+    { status: "unrecognized" },
+    { start: { dateTime: "2026-03-08T02:30:00" } },
+    { start: { date: "2026-03-08" } },
+    { end: { dateTime: "invalid" } },
+    { end: { dateTime: "2020-01-01T00:00:00Z" } }
+  ]) {
+    await assertInvalidPagePreservesSchedule(first => ({ items: [{ ...first, id: "second", ...patch }] }));
+  }
+});
+
+test("a cancelled stub or all-day event does not invalidate a complete meeting list", async () => {
+  const first = futureEvent();
+  const listedEvents = [
+    first,
+    { id: "cancelled", status: "cancelled" },
+    { id: "holiday", start: { date: "2026-01-01" }, end: { date: "2026-01-02" } }
+  ];
+  const harness = await createHarness({ listedEvents, eventById: { [first.id]: first } });
+  const state = await harness.getState();
+  assert.equal(state.events.length, 1);
+  await harness.fireAlarm(Object.keys(state.scheduled)[0]);
+  assert.equal(harness.tabs.length, 1);
+});
+
 test("conflicting versions of one event preserve the schedule and block automatic launch", () =>
   assertInvalidPagePreservesSchedule(first => ({ items: [{ ...first, description: "https://zoom.us/j/987654321" }] })));
 
