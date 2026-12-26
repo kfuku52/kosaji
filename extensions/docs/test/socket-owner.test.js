@@ -49,6 +49,15 @@ test("ownership cleanup cannot erase a newer record and corrupt locks fail close
   writeFileSync(`${socket}.owner`, "corrupt");
   assert.throws(() => acquireSocketOwner(socket), { code: "BRIDGE_LOCK_INVALID" });
 });
+test("shutdown tolerates an already removed runtime directory without recreating it", t => {
+  const dir = mkdtempSync(join(tmpdir(), "fdo-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const release = acquireSocketOwner(join(dir, "b.sock"));
+  rmSync(dir, { recursive: true });
+  assert.doesNotThrow(release);
+  assert.equal(existsSync(dir), false);
+});
+
 test("unowned socket paths and interrupted startup gates are never deleted", t => {
   const socket = location(t);
   writeFileSync(socket, "unowned");

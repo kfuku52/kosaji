@@ -50,7 +50,14 @@ export function acquireSocketOwner(socketPath) {
     if (owner) unlinkSync(path);
     writeFileSync(path, JSON.stringify({ pid: process.pid, token }), { flag: "wx", mode: 0o600 });
   });
-  return () => withGate(socketPath, () => {
-    if (readOwner(path)?.token === token) unlinkSync(path);
-  });
+  return () => {
+    try {
+      withGate(socketPath, () => {
+        if (readOwner(path)?.token === token) unlinkSync(path);
+      });
+    } catch (error) {
+      // Uninstall may remove the runtime directory before the socket closes.
+      if (error.code !== "ENOENT") throw error;
+    }
+  };
 }
