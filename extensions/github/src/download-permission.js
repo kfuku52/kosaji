@@ -58,24 +58,36 @@
       result => callback(result === true));
   }
 
+  function withDeadline(callback, fallback) {
+    let timer = setTimeout(() => finish(fallback), 5000);
+    function finish(result) {
+      if (timer === null) return;
+      clearTimeout(timer);
+      timer = null;
+      callback(result);
+    }
+    return finish;
+  }
+
   function remove(callback) {
+    const finish = withDeadline(callback, false);
     callChrome(done => chrome.permissions.remove(DOWNLOAD_PERMISSION, done), result => {
       if (result === null) {
-        callback(false);
+        finish(false);
         return;
       }
-      readPermission(granted => callback(granted === false));
+      readPermission(granted => finish(granted === false));
     });
   }
 
   function removeUnused(key, callback) {
     // Another settings page may have re-enabled the feature since the button appeared.
-    readState(key, state => {
+    readState(key, withDeadline(state => {
       if (!state) return callback("unavailable");
       if (!state.granted) return callback("removed");
       if (state.local[key] === true) return callback("enabled");
       remove(removed => callback(removed ? "removed" : "failed"));
-    });
+    }, null));
   }
 
   const api = Object.freeze({

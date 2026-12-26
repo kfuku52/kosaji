@@ -14,6 +14,7 @@ function loadApi(results = {}) {
   const calls = [];
   let granted = results.contains === true;
   const context = {
+    setTimeout, clearTimeout,
     chrome: {
       permissions: {
         contains(details, callback) {

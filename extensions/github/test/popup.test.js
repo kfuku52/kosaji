@@ -322,6 +322,36 @@ test("popup cleanup rechecks access and the latest local preference before remov
   }
 });
 
+test("a stalled permission cleanup releases the popup and never starts a late removal", () => {
+  for (const stage of ["read", "remove", "verify"]) {
+    const { context, elements, timers, permissionRemovals } = loadPopup({
+      permissionGranted: true, attachmentEnabled: false
+    });
+    const { permissions, storage } = context.chrome;
+    const button = elements["remove-download-permission"];
+    let resume;
+    if (stage === "read") storage.local.get = (_key, done) => { resume = () => done({}); };
+    if (stage === "remove") permissions.remove = (_key, done) => { resume = () => done(true); };
+    if (stage === "verify") {
+      let checks = 0;
+      permissions.contains = (_key, done) => {
+        if (++checks === 1) done(true);
+        else resume = () => done(false);
+      };
+    }
+    button.listeners.click();
+    assert.equal(button.disabled, true);
+    assert.equal(timers.size, 1);
+    [...timers][0]();
+    assert.equal(button.disabled, false);
+    assert.equal(timers.size, 0);
+    assert.match(elements["popup-status"].textContent, /Could not load|could not remove/);
+    resume();
+    assert.equal(button.hidden, false);
+    if (stage === "read") assert.equal(permissionRemovals.length, 0);
+  }
+});
+
 test("popup updates only the changed synchronized setting", () => {
   const runtime = loadPopup();
   const api = runtime.context.KosajiGithubSettings;
