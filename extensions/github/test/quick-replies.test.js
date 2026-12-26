@@ -468,13 +468,61 @@ test("an empty Sync index immediately retires visible and focused reply buttons 
   }
 });
 
+test("Quick Replies retries a failed Sync read once and ignores late callbacks after recovery", () => {
+  for (const reason of ["throw", "error", "missing", "invalid", "sleep"]) {
+    const ui = createRuntime({}, "en", false);
+    let calls = 0, now = 0, late;
+    ui.context.Date = { now: () => now };
+    ui.context.chrome.storage.sync.get = (_, done) => {
+      if (++calls > 1) return done({ kosajiGithubQuickReplyIndex: ["one"], "kosajiGithubQuickReply:one": { label: "Recovered", body: "Text" } });
+      late = done;
+      if (reason === "throw") throw new Error("unavailable");
+      if (reason === "error") {
+        ui.context.chrome.runtime.lastError = { message: "unavailable" };
+        done({});
+        ui.context.chrome.runtime.lastError = null;
+      }
+      if (reason === "invalid") done(null);
+      if (reason === "sleep") { now = 6000; done({}); }
+    };
+    runSource("src/quick-replies.js", ui.context);
+    ui.runTimers(0);
+    const toolbar = () => ui.documentObject.getElementById("kosaji-quick-replies");
+    assert.equal(toolbar() === null, true, reason);
+    ui.runTimers();
+    assert.equal(calls, 2, reason);
+    assert.equal(toolbar().children[1].textContent, "Recovered");
+    late({});
+    ui.runTimers();
+    assert.equal(toolbar().children[1].textContent, "Recovered");
+  }
+});
+
+test("a disabled toolbar cancels scheduled recovery and persistent failures stop after one retry", () => {
+  for (const disable of ["pending", "backoff", null]) {
+    const ui = createRuntime({}, "en", false);
+    let calls = 0;
+    ui.context.chrome.storage.sync.get = (_, done) => {
+      calls++;
+      if (disable === "backoff") done(null);
+      else if (calls > 2) done({ kosajiGithubQuickReplyIndex: [] });
+    };
+    runSource("src/quick-replies.js", ui.context);
+    ui.runTimers(0);
+    if (disable) ui.storageListeners[0]({ kosajiGithubQuickReplyIndex: { newValue: [] } }, "sync");
+    ui.runTimers();
+    assert.equal(calls, disable ? 1 : 2);
+    assert.equal(ui.documentObject.getElementById("kosaji-quick-replies"), null);
+  }
+});
+
 test("a stale storage read cannot restore replies after disabling the toolbar", () => {
   const runtime = createRuntime({}, "en", false);
   const reads = [];
   runtime.context.chrome.storage.sync.get = (_keys, callback) => reads.push(callback);
   runSource("src/quick-replies.js", runtime.context);
   const index = runtime.context.KosajiGithubSettings.QUICK_REPLIES_INDEX_KEY;
-  runtime.runTimers();
+  runtime.runTimers(0);
   assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
   runtime.storageListeners[0]({ [index]: { newValue: [] } }, "sync");
   assert.equal(reads.length, 1);

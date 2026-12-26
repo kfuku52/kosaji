@@ -22,6 +22,7 @@
     return;
   }
 
+  let settingsTimer = null;
   let settingsRead = 0;
   let activeReplies = [];
   let currentUrl = "";
@@ -239,32 +240,45 @@
     commentAi?.scan(composer, composing);
   }
 
-  function loadQuickReplies() {
+  function loadQuickReplies(canRetry = true) {
+    clearTimeout(settingsTimer);
     const read = ++settingsRead;
-    try {
-      chrome.storage.sync.get(null, (result) => {
-        if (chrome.runtime?.lastError || read !== settingsRead) return;
-        try {
-          const snapshot = settingsApi.readQuickReplySnapshot(result, uiLanguage());
-          if (!snapshot) return;
-          const nextReplies = snapshot.replies;
-          if (
-            toolbar?.intact() &&
-            nextReplies.length === activeReplies.length &&
-            nextReplies.every(({ label, body }, index) => (
-              label === activeReplies[index].label && body === activeReplies[index].body
-            ))
-          ) return;
+    const deadline = Date.now() + 5000;
+    function finish(result) {
+      if (read !== settingsRead) return;
+      settingsRead++;
+      clearTimeout(settingsTimer);
+      if (Date.now() >= deadline || !settingsApi.isStorageResult(result)) {
+        if (canRetry) settingsTimer = setTimeout(() => loadQuickReplies(false), 1000);
+        return;
+      }
+      // Incomplete Sync snapshots wait for the next index or body notification.
+      const snapshot = settingsApi.readQuickReplySnapshot(result, uiLanguage());
+      if (!snapshot) return;
+      const nextReplies = snapshot.replies;
+      if (
+        toolbar?.intact() &&
+        nextReplies.length === activeReplies.length &&
+        nextReplies.every(({ label, body }, index) => (
+          label === activeReplies[index].label && body === activeReplies[index].body
+        ))
+      ) return;
 
-          activeReplies = nextReplies;
-          removeToolbar();
-          scheduleScan();
+      activeReplies = nextReplies;
+      removeToolbar();
+      scheduleScan();
+    }
+    try {
+      settingsTimer = setTimeout(() => finish(), 5000);
+      chrome.storage.sync.get(null, (result) => {
+        try {
+          finish(chrome.runtime?.lastError ? undefined : result);
         } catch (_error) {
           // Keep the last valid reply set if synchronized data is malformed.
         }
       });
     } catch (_error) {
-      scheduleScan();
+      finish();
     }
   }
 
@@ -277,6 +291,7 @@
         // An explicitly empty list is complete without any separate body
         // records. Retire the old buttons before another click can insert one.
         if (next && settingsApi.readQuickReplySnapshot({ [index]: next })?.replies.length === 0) {
+          clearTimeout(settingsTimer);
           settingsRead++;
           activeReplies = [];
           removeToolbar();
