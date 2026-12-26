@@ -895,7 +895,7 @@
           activeSettings = settingsApi.settingsFromStorage(result);
           if (wasLoadingEnabled !== activeSettings.timelineLoaderEnabled && !manualOperation) {
             resetLoadWait();
-            pauseReason = null;
+            if (pauseReason !== "stopped") pauseReason = null;
           }
           if (!wasAutoScrollEnabled && activeSettings.autoScrollToLatestEnabled) {
             didScrollToLatest = false;

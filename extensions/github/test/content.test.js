@@ -868,6 +868,21 @@ test("a stop before the first manual load prevents a queued click even after the
   assert.equal(ui.remainingItems, 0);
 });
 
+test("a synced automatic loader toggle cannot restart a manually stopped conversation", () => {
+  const ui = timelineFixture({ count: 400 });
+  ui.all.listeners.click({ isTrusted: true });
+  ui.runNextTimer();
+  ui.stop.listeners.click({ isTrusted: true });
+  ui.updateSettings({ timelineLoaderEnabled: true, autoExpandItemLimit: 300 });
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 1);
+  assert.match(ui.status, /Expansion stopped/);
+  ui.top.listeners.click({ isTrusted: true });
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 2);
+  assert.match(ui.status, /requested batch/);
+});
+
 test("pending or failed Timeline Loader settings cannot keep automatic expansion running", () => {
   for (const mode of ["error", "throw", "timeout", "empty", "array"]) {
     const ui = timelineFixture({ count: 450, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 200 } });

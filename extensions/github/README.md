@@ -6,7 +6,7 @@ Following a comment link on the same page keeps the automatic expansion limit an
 
 For **Expand from top** or **Expand from bottom**, enter a whole number from 1 to 5,000. GitHub may load a few extra items to finish a batch. The value you enter stays with that conversation in the current tab. **Expand all remaining** ignores the count.
 
-Choose **Stop expanding** to stop a manual expansion. GitHub may still display the batch it already started loading. Choose an expansion direction or **Expand all remaining** to continue.
+Choose **Stop expanding** to stop a manual expansion. GitHub may still display the batch it already started loading. Turning on automatic expansion from another tab or device leaves this conversation stopped. Choose an expansion direction or **Expand all remaining** to continue.
 
 Scroll with the mouse wheel, touch or keyboard while the timeline is loading to keep your reading position. Expansion continues without jumping to the latest comment or returning to the linked comment.
 
