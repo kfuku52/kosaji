@@ -204,6 +204,11 @@ process.stdin.on("end", () => {
       await browser.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, issue.sessionId);
     }
     assert.equal(await issue.evaluate("window.posted"), 0, "Enter in guidance does not submit the Issue form");
+    const draftButton = "document.querySelector('#kosaji-comment-ai button')";
+    await issue.evaluate(`${guidance}.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }))`);
+    assert.equal(await issue.evaluate(`${draftButton}.disabled`), true);
+    await issue.evaluate(`${guidance}.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }))`);
+    assert.equal(await issue.evaluate(`${draftButton}.disabled`), false);
     await issue.evaluate("const duplicateTitle = document.querySelector('h1').cloneNode(true); document.body.append(duplicateTitle)");
     await click(browser, issue, "Draft reply");
     assert.match(await issue.evaluate(status), /could not be read/);
@@ -312,8 +317,12 @@ process.stdin.on("end", () => {
     const bodyField = "document.getElementById('issue-description')";
     const bodyControls = "document.querySelector('#issue-description').closest('fieldset').previousElementSibling?.id === 'kosaji-comment-ai'";
     await waitFor(() => newIssue.evaluate("Boolean(document.getElementById('kosaji-comment-ai'))"), "Issue form toolbar");
-    await newIssue.evaluate(`${bodyField}.focus()`);
+    await newIssue.evaluate(`${bodyField}.focus(); ${bodyField}.value = "入力";
+      ${bodyField}.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }))`);
     await waitFor(() => newIssue.evaluate(bodyControls), "polish follows the focused Issue body");
+    assert.equal(await newIssue.evaluate("document.querySelector('#kosaji-comment-ai button').disabled"), true);
+    await newIssue.evaluate(`${bodyField}.value = "";
+      ${bodyField}.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }))`);
     assert.doesNotMatch(await newIssue.evaluate("document.querySelector('#kosaji-comment-ai').textContent"), /Polishing sends/);
     assert.equal(await newIssue.evaluate("!!document.getElementById('kosaji-quick-replies')"), false);
     assert.deepEqual(await newIssue.evaluate("Array.from(document.querySelectorAll('#kosaji-comment-ai button')).filter(b=>!b.hidden).map(b=>b.textContent)"),

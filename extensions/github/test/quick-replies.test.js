@@ -1063,6 +1063,51 @@ test("Comment AI keeps oversized drafts and polish proposals available to copy w
   assert.ok(find(root(), "Apply").hidden);
 });
 
+test("Comment AI waits for guidance composition and recovers committed guidance after a redraw", async () => {
+  const runtime = createCommentAiRuntime();
+  const { root, find, click, requests, documentObject, runTimers, mutationObservers } = runtime;
+  await runtime.flush();
+  const guide = () => documentObject.getElementById("kosaji-comment-ai-guidance");
+  guide().value = "敬語";
+  guide().listeners.compositionstart({ type: "compositionstart" });
+  guide().value = "敬語でおねが";
+  assert.equal(find(root(), "Polish comment").disabled, true);
+  click("Polish comment");
+  assert.equal(requests.length, 0);
+  root().children[0].remove();
+  mutationObservers[0].callback([{ target: root() }]);
+  runTimers();
+  assert.equal(guide().value, "敬語");
+  guide().listeners.compositionstart({ type: "compositionstart" });
+  guide().value = "敬語でお願いします";
+  guide().listeners.compositionend({ type: "compositionend" });
+  assert.equal(find(root(), "Polish comment").disabled, false);
+  click("Polish comment");
+  assert.equal(requests[0].value.instructions, "敬語でお願いします");
+});
+
+test("Issue fields that start composition before the toolbar mounts stay protected", async () => {
+  const runtime = createCommentAiRuntime();
+  const { documentObject, composer, location, navigationListeners, root, find, click, requests } = runtime;
+  await runtime.flush();
+  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", id: "issue-title" });
+  composer.form.querySelectorAll = () => [title];
+  location.pathname = "/owner/repo/issues/new";
+  location.href = "https://github.com" + location.pathname;
+  navigationListeners.popstate();
+  for (const target of [composer, title]) navigationListeners.compositionstart({ type: "compositionstart", target });
+  runtime.runTimers();
+  assert.equal(find(root(), "Polish issue body").disabled, true);
+  runtime.compose("確定", "compositionend");
+  assert.equal(find(root(), "Polish issue body").disabled, false);
+  assert.equal(find(root(), "Suggest title").disabled, true);
+  click("Suggest title");
+  assert.equal(requests.length, 0);
+  title.listeners.compositionend({ type: "compositionend", currentTarget: title });
+  click("Suggest title");
+  assert.equal(requests[0].value.body, "確定");
+});
+
 test("Comment AI repairs controls on the same editor without losing guidance or composition state", async () => {
   const runtime = createCommentAiRuntime();
   const { documentObject, documentRoot, root, click, find, requests } = runtime;

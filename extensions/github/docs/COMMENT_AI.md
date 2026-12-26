@@ -7,7 +7,7 @@
 5. On a new Issue form, use **Polish issue body** in the Markdown editor’s Write mode. In a template with several text areas, focus the field you want to polish. Review the proposal and choose **Apply** to update that field.
 6. Choose **Suggest title** to summarize the selected body field in a single line. If the title is empty, the suggestion fills it in. If a title already exists, review the suggestion and choose **Apply** to replace it. Editing either field while the request runs keeps your changes and leaves the suggestion available to copy. GitHub’s **Create** button stays under your control.
 
-If a proposal exceeds the field’s character limit, Kosaji leaves the field unchanged. Choose **Copy** to edit the proposal elsewhere or ask for a shorter version in **Guidance**.
+Finish composing text with your input method in the editor and **Guidance** before starting a request. If a proposal exceeds the field’s character limit, Kosaji leaves the field unchanged. Choose **Copy** to edit the proposal elsewhere or ask for a shorter version in **Guidance**.
 
 If you move to another control or tab while waiting for a reply or title, Kosaji shows a preview when the result arrives. Choose **Apply** when you are ready to insert it.
 

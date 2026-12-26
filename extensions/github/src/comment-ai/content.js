@@ -123,7 +123,16 @@
       event.stopPropagation();
     });
     guide.maxLength = api.MAX_INSTRUCTIONS;
-    guide.value = saved?.guidance ?? "";
+    guide.value = saved.guidance ?? "";
+    let beforeComposition = null;
+    guide.addEventListener("compositionstart", () => {
+      beforeComposition = guide.value;
+      updateActions();
+    });
+    guide.addEventListener("compositionend", () => {
+      beforeComposition = null;
+      updateActions();
+    });
     guide.id = "kosaji-comment-ai-guidance";
     const label = node("label", "guidance");
     label.htmlFor = guide.id;
@@ -155,9 +164,9 @@
     root.append(controls, label, status);
     const buttons = Array.from(controls.children);
     let revision = 0;
-    let composing = saved?.composing ?? false;
+    let composing = saved.composing ?? false;
     let titleRevision = 0;
-    let titleComposing = saved?.titleComposing ?? false;
+    let titleComposing = saved.titleComposing ?? false;
     let running;
     let preview;
 
@@ -203,7 +212,7 @@
     }
 
     function updateActions() {
-      const busy = Boolean(running) || composing;
+      const busy = Boolean(running) || composing || beforeComposition !== null;
       const hasText = /\S/.test(composer.value);
       if (draft) draft.disabled = busy || hasText;
       polish.disabled = busy || !hasText;
@@ -293,7 +302,7 @@
     }
 
     async function start(type) {
-      if (!current() || running || !provider || composing) return;
+      if (!current() || running || !provider || composing || beforeComposition !== null) return;
       const isTitle = type === "title";
       if (isTitle && (!title || titleComposing || title !== findIssueTitle(composer))) return;
       const bodyText = composer.value;
@@ -352,7 +361,7 @@
     return {
       root, composer, page, isIssueForm, title, intact,
       editorState(nextTitle) {
-        return { guidance: guide.value, composing, titleComposing: title === nextTitle && titleComposing };
+        return { guidance: beforeComposition ?? guide.value, composing, titleComposing: title === nextTitle && titleComposing };
       },
       refresh() { stop(); dismiss(); status.textContent = ""; render(); },
       dispose() {
@@ -369,19 +378,23 @@
     };
   }
 
-  function mount(composer, isIssueForm = false) {
+  function mount(composer, isIssueForm = false, composingFields) {
     const page = pageKey(isIssueForm);
     const title = isIssueForm ? findIssueTitle(composer) : null;
     const sameEditor = mounted && mounted.composer === composer && mounted.page === page && mounted.isIssueForm === isIssueForm;
     if (sameEditor && mounted.title === title && mounted.intact()) return;
-    const saved = sameEditor ? mounted.editorState(title) : null;
+    const saved = sameEditor ? mounted.editorState(title) : {};
+    // Focus can move to another template field and start IME composition
+    // before the scheduled scan attaches that field's own listeners.
+    if (composingFields?.has(composer)) saved.composing = true;
+    if (composingFields?.has(title)) saved.titleComposing = true;
     mounted?.dispose();
     mounted = composer && page ? create(composer, page, isIssueForm, title, saved) : null;
   }
 
-  function scan(composer) {
+  function scan(composer, composingFields) {
     const body = findIssueBody(issueFormSelector());
-    mount(body || composer, Boolean(body));
+    mount(body || composer, Boolean(body), composingFields);
   }
 
   function setProvider(value) {

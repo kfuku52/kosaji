@@ -213,7 +213,7 @@
       removeToolbar();
       if (!document.getElementById(TOOLBAR_ID)) toolbar = createToolbar(composer);
     }
-    commentAi?.scan(composer);
+    commentAi?.scan(composer, composing);
   }
 
   function loadQuickReplies() {
@@ -273,7 +273,7 @@
 
   function compositionChanged(event) {
     const field = event.target;
-    if (field?.tagName !== "TEXTAREA") return;
+    if (field?.tagName !== "TEXTAREA" && field?.tagName !== "INPUT") return;
     const active = event.type === "compositionstart";
     if (active) composing.add(field);
     else composing.delete(field);
