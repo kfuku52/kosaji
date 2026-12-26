@@ -114,12 +114,18 @@
     ui.waiting = false;
     ui.status.text = "…";
     draw(ui);
-    let result;
+    // Allow the worker's three 15 s checks and 45 s helper deadline. A lost
+    // reply must not hold the bar or an automatic loading slot indefinitely.
+    let result, timeout;
     try {
-      result = await chrome.runtime.sendMessage({
-        channel: api.CHANNEL, accountId: config.account.id, action, target: ui.target, content
+      const limit = new Promise(resolve => {
+        timeout = setTimeout(() => resolve({ ok: false, error: "timeout" }), 95000);
       });
+      result = await Promise.race([chrome.runtime.sendMessage({
+        channel: api.CHANNEL, accountId: config.account.id, action, target: ui.target, content
+      }), limit]);
     } catch { result = null; }
+    finally { clearTimeout(timeout); }
     ui.pending = false;
     if (!currentMessage(ui)) {
       // Gmail may move the controls back into place on the next scan.
@@ -128,7 +134,8 @@
       return;
     }
     if (result?.ok) ui.result = result;
-    ui.status.text = result?.ok ? "" : t(api.errorKey(result?.error));
+    const error = content && result?.error === "timeout" ? "unavailable" : result?.error;
+    ui.status.text = result?.ok ? "" : t(api.errorKey(error));
     draw(ui);
   }
 

@@ -329,7 +329,12 @@ async function content(settings = saved) {
     },
     location: { href: gmail.url }, URL, getComputedStyle: () => ({ visibility: "visible" }),
     MutationObserver: class { constructor(fn) { mutate = fn; } disconnect() {} observe() {} },
-    setTimeout(fn) { schedule = fn; return 1; }, clearTimeout() { schedule = null; }
+    setTimeout(fn, delay) {
+      if (delay === 95000) { state.expire = fn; return 2; }
+      schedule = fn;
+      return 1;
+    },
+    clearTimeout(id) { if (id === 2) state.expire = null; else schedule = null; }
   });
   installUiLocale(context, "en");
   runSource("src/github-reactions/content.js", context);
@@ -570,6 +575,38 @@ test("only message changes, moved notifications and ancestor visibility schedule
   assert.equal(f.mutate({ type: "attributes", target: pane }), true);
   await f.scan();
   assert.equal(f.calls.length, 1);
+});
+
+test("a lost GitHub reply releases controls and a late reply cannot undo a refresh", async () => {
+  const f = await content();
+  const eyes = f.root().children[8], refresh = f.root().children[9], status = f.root().children.at(-1);
+  const response = Promise.withResolvers();
+  f.response = response.promise;
+  eyes.click();
+  assert.equal(refresh.disabled, true);
+  f.expire();
+  await tick();
+  assert.equal(f.expire, null);
+  assert.equal(refresh.disabled, false);
+  assert.match(status.textContent, /Refresh reactions/);
+  assert.equal(eyes["aria-pressed"], "true");
+  assert.equal(f.calls.length, 2);
+  f.response = { ok: true, ...github, mine: [] };
+  refresh.click();
+  await tick();
+  response.resolve({ ok: true, ...github });
+  await tick();
+  assert.equal(f.expire, null);
+  assert.equal(status.textContent, "");
+  assert.equal(eyes["aria-pressed"], "false");
+  f.response = { ok: false, error: "timeout" };
+  eyes.click();
+  await tick();
+  assert.match(status.textContent, /Refresh reactions/);
+  refresh.click();
+  await tick();
+  assert.match(status.textContent, /timed out/);
+  assert.deepEqual(f.calls.map(c => c.action), ["list", "remove", "list", "add", "list"]);
 });
 
 test("a failed connection after an asynchronous update keeps the previous GitHub selection", async () => {

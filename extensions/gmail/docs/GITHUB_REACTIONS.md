@@ -45,7 +45,9 @@ Automatic loading fetches current selections when a matching message expands.
 Turn it off to defer the lookup until you click a reaction or **↻**. Clicking
 an unhighlighted button always requests an addition, even if you already reacted
 elsewhere. Use **↻** to see changes made elsewhere or check an uncertain
-result after a timeout. Counts are optional. Kosaji does not poll GitHub.
+result after a timeout. If the connection stops responding, Kosaji unlocks
+the controls without repeating the action. The last selection stays visible
+until you refresh. Counts are optional. Kosaji does not poll GitHub.
 
 If GitHub returns overlapping pages or conflicting reaction IDs, Kosaji stops
 before changing the comment. Refresh the reactions and review the result
