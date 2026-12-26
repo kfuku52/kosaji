@@ -802,6 +802,47 @@ test("overdue Comment AI model reads cannot authorize a write or replace a draft
   assert.equal(ui.timers.size, 0);
 });
 
+test("an unacknowledged model save checks the exact value without replaying the write", async () => {
+  for (const outcome of ["saved", "rejected", "missing", "other", "unreadable"]) {
+    const ui = await commentSettings();
+    await ui.load();
+    const key = api.MODEL_KEYS.codex;
+    const next = outcome === "missing" ? "" : "tested";
+    ui.edit(next);
+    let writes = 0, release;
+    const local = ui.chrome.storage.local;
+    const read = local.get;
+    local.set = async patch => {
+      writes++;
+      if (outcome === "saved" || outcome === "rejected") Object.assign(ui.stored, patch);
+      if (outcome === "rejected") throw new Error("private");
+      if (outcome === "missing") delete ui.stored[key];
+      if (outcome === "other") ui.stored[key] = "other-tab";
+      if (outcome === "unreadable") local.get = async () => undefined;
+      return new Promise(resolve => { release = resolve; });
+    };
+    const saving = ui.save();
+    if (outcome !== "rejected") await ui.expire();
+    await saving;
+    assert.equal(writes, 1);
+    const confirmed = outcome === "saved" || outcome === "rejected";
+    assert.equal(ui.node("model-status").textContent, confirmed ? "comment_ai_model_saved" : "comment_ai_model_save_failed");
+    assert.equal(ui.node("model").value, next);
+    assert.equal(ui.node("model-save").disabled, false);
+    ui.edit("keep-this");
+    release?.();
+    await ui.flush();
+    assert.equal(ui.node("model").value, "keep-this");
+    local.get = read;
+    if (outcome === "other") {
+      await ui.save();
+      assert.equal(writes, 1);
+      assert.equal(ui.node("model-status").textContent, "comment_ai_model_conflict");
+    }
+    assert.equal(ui.timers.size, 0);
+  }
+});
+
 test("Comment AI settings retry failed reads before enabling changes or using defaults", async () => {
   const nodes = optionControls();
   const stored = { [api.KEY]: "claude", [api.MODEL_KEYS.claude]: "sonnet" };

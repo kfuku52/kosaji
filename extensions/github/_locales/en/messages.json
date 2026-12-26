@@ -444,7 +444,7 @@
     }
   },
   "comment_ai_model_save_failed": {
-    "message": "The model could not be saved. Reload Comment AI settings, enter the model again, and choose Save model."
+    "message": "Could not confirm the saved model. Your entry is still here. Choose Save model to try again."
   },
   "comment_ai_connect": {
     "message": "Connect CLI"

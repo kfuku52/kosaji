@@ -52,6 +52,16 @@
     return api.validModel(values[key]) ? values[key] : "";
   }
 
+  async function saveSetting(key, value) {
+    try {
+      await bounded(() => chrome.storage.local.set({ [key]: value }));
+    } catch (error) {
+      // Chrome may have persisted the write before losing the acknowledgement.
+      // A missing key is not confirmation of an explicitly saved blank model.
+      if ((await readSettings(key))[key] !== value) throw error;
+    }
+  }
+
   function showConflict(key) {
     reloadModel.hidden = !conflicts.has(key);
     modelStatus.textContent = reloadModel.hidden ? "" :
@@ -122,7 +132,7 @@
         showConflict(key);
         return;
       }
-      await chrome.storage.local.set({ [key]: next });
+      await saveSetting(key, next);
       acceptModel(key, next);
       modelStatus.textContent = client.t("model_saved", next || client.t("model_default"));
     }, modelStatus, "model_save_failed");
