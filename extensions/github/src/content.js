@@ -993,7 +993,10 @@
         }
       });
       observer.observe(document, {
-        attributeFilter: ["aria-disabled", "disabled", "hidden", "inert", "aria-hidden", "class", "style"],
+        attributeFilter: [
+          "aria-disabled", "disabled", "hidden", "inert", "aria-hidden", "class", "style",
+          "data-testid", "data-direction", "data-remaining-count", "data-count", "aria-label", "title"
+        ],
         attributes: true,
         childList: true,
         subtree: true

@@ -212,17 +212,13 @@
   }
 
   function buttonDirection(button) {
-    const hint = [
-      readAttribute(button, "data-testid"),
-      readAttribute(button, "data-direction"),
-      readAttribute(button, "aria-label")
-    ].filter(Boolean).join(" ").toLowerCase();
-
-    if (/(?:load[- ]top|\bfront\b|\btop\b)/.test(hint)) {
-      return "top";
-    }
-    if (/(?:load[- ]bottom|\bback\b|\bbottom\b)/.test(hint)) {
-      return "bottom";
+    const structural = [readAttribute(button, "data-testid"), readAttribute(button, "data-direction")].join(" ");
+    for (const hint of [structural, readAttribute(button, "aria-label")]) {
+      const top = /\b(?:front|top)\b/i.test(hint);
+      const bottom = /\b(?:back|bottom)\b/i.test(hint);
+      if (top && bottom) return "any";
+      if (top) return "top";
+      if (bottom) return "bottom";
     }
     return "any";
   }

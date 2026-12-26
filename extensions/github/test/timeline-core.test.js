@@ -267,6 +267,26 @@ test("directional controls choose GitHub's top or bottom load button", () => {
   assert.equal(api.hasLoadButton(documentObject, "top"), true);
 });
 
+test("directional batches prefer structural direction and skip ambiguous controls", () => {
+  const api = loadApi();
+  const control = button();
+  const attrs = { "data-testid": "issue-timeline-load-more-back", "aria-label": "Load at the top" };
+  control.getAttribute = name => attrs[name] ?? null;
+  assert.equal(api.hasLoadButtonIn([control], "top"), false);
+  assert.equal(api.hasLoadButtonIn([control], "bottom"), true);
+  attrs["data-direction"] = "front";
+  assert.equal(api.hasLoadButtonIn([control], "top"), false);
+  assert.equal(api.hasLoadButtonIn([control], "bottom"), false);
+  assert.equal(api.hasLoadButtonIn([control]), true);
+  attrs["data-testid"] = "issue-timeline-load-more";
+  delete attrs["data-direction"];
+  assert.equal(api.hasLoadButtonIn([control], "top"), true);
+  for (const label of ["Load from top or bottom", "Load bottommost"]) {
+    attrs["aria-label"] = label;
+    assert.equal(api.buttonDirection(control), "any");
+  }
+});
+
 test("the next load button skips controls already clicked", () => {
   const api = loadApi();
   const first = button();

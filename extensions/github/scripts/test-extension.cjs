@@ -82,6 +82,10 @@ async function checkTimeline(browser, options) {
     document.querySelector('#pagination').hidden = false;
   `);
   await waitFor(() => page.evaluate("document.querySelector('#narrow #kosaji-timeline-controls') === window.controlPanel"), "moved timeline controls");
+  await page.evaluate("document.getElementById('real').dataset.direction = 'bottom'");
+  await waitFor(() => page.evaluate("window.controlPanel.querySelector('button').disabled"), "conflicting directions");
+  await page.evaluate("delete document.getElementById('real').dataset.direction");
+  await waitFor(() => page.evaluate("!window.controlPanel.querySelector('button').disabled"), "top direction restored");
   await waitFor(() => page.evaluate("document.querySelector('#kosaji-timeline-controls .kosaji-timeline-controls__summary')?.textContent.includes('35')"), "visible pagination count");
   await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.timelineLoaderEnabled':true})");
   await waitFor(() => page.evaluate("document.documentElement.dataset.kosajiTimelineLoader === 'complete'"), "visible timeline expanded");
