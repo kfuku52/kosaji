@@ -155,7 +155,9 @@ export class GoogleDocsIntegration {
     let tab;
     try {
       tab = await withinDeadline(() => this.chrome.tabs.update(context.chromeTabId, { active: true }), this.session.requestOptions());
-      if (!Number.isInteger(tab?.windowId)) throw new Error("The document window is unavailable.");
+      if (tab?.id !== context.chromeTabId || tab.active !== true || !Number.isInteger(tab.windowId) || tab.windowId < 0) {
+        throw new Error("The document window is unavailable.");
+      }
     } catch (error) {
       if (error?.code === "CANCELLED" || error?.code === "REQUEST_EXPIRED") throw error;
       throw codedError("ALERT_UNAVAILABLE", "Could not bring the selected Google Docs tab forward for Zotero confirmation.");
@@ -180,12 +182,10 @@ export class GoogleDocsIntegration {
       buttons,
     });
     const allowed = buttonValues(buttons);
-    if (!response?.ok || !allowed.includes(response.choice)) {
-      throw codedError(
-        response?.code ?? "ALERT_UNAVAILABLE",
-        response?.message ?? "The Zotero alert could not be displayed.",
-      );
+    if (!editorConfirmed(response) || !allowed.includes(response.choice)) {
+      throw editorFailure(response, "ALERT_UNAVAILABLE", "The Zotero alert could not be displayed.");
     }
+    await this.getContext();
     return response.choice;
   }
 
@@ -197,7 +197,7 @@ export class GoogleDocsIntegration {
         context,
         { type: "kosaji.canInsertField" },
       );
-      return response?.ok === true && response.canInsert === true;
+      return editorConfirmed(response) && response.canInsert === true;
     } catch {
       return false;
     }
@@ -495,12 +495,10 @@ export class GoogleDocsIntegration {
       fieldId,
       linkUrl: field.linkUrl,
     });
-    if (!response?.ok || response.selected !== true) {
-      throw codedError(
-        response?.code ?? "FIELD_SELECTION_UNAVAILABLE",
-        response?.message ?? "The active field could not be selected in Google Docs.",
-      );
+    if (!editorConfirmed(response) || response.selected !== true) {
+      throw editorFailure(response, "FIELD_SELECTION_UNAVAILABLE", "The active field could not be selected in Google Docs.");
     }
+    await this.getContext();
     this.targetFieldId = fieldId;
     return null;
   }
@@ -802,6 +800,15 @@ function bibliographyTextTarget(document, text) {
     throw codedError("ANCHOR_TEXT_OVERLAPS_FIELD", "The bibliography marker overlaps an existing Zotero field.");
   }
   return target;
+}
+
+function editorConfirmed(response) {
+  return response?.ok === true && !("error" in response) && !("code" in response);
+}
+
+function editorFailure(response, code, message) {
+  if (response?.ok !== false) return codedError(code, message);
+  return codedError(response.code ?? code, response.message ?? message);
 }
 
 function buttonValues(buttons) {

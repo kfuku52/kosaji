@@ -101,7 +101,7 @@ function chromeHarness(overrides = {}) {
         },
         async update(tabId, options) {
           focusCalls.push({ type: "tab", tabId, options });
-          return { id: tabId, windowId: 4 };
+          return { id: tabId, active: true, windowId: 4 };
         },
         ...overrides,
       },
@@ -811,6 +811,38 @@ test("displays Zotero alerts and returns the exact selected button index", async
     adapter.execute("Document.displayAlert", [documentId, "Missing buttons", 0]),
     { code: "INVALID_ZOTERO_COMMAND" },
   );
+});
+
+test("a mismatched or inactive tab cannot direct a Zotero confirmation to another window", async () => {
+  for (const tab of [null, { id: 8, active: true, windowId: 4 }, { id: 7, active: false, windowId: 4 },
+    { id: 7, active: true, windowId: -1 }]) {
+    const { adapter, harness } = integration({ harness: chromeHarness({ async update() { return tab; } }) });
+    await assert.rejects(adapter.execute("Document.displayAlert", [documentId, "Continue?", 0, 1]),
+      { code: "ALERT_UNAVAILABLE" });
+    assert.deepEqual(harness.focusCalls, []);
+    assert.deepEqual(harness.messages, []);
+  }
+});
+
+test("Zotero confirmations and field selections require explicit success in the still-pinned document", async () => {
+  for (const [command, args, code] of [["Field.select", ["Ab3xY9"], "FIELD_SELECTION_UNAVAILABLE"],
+    ["Document.displayAlert", ["Confirm?", 0, 2], "ALERT_UNAVAILABLE"]]) {
+    for (const reply of [{ ok: "false" }, { ok: true, error: "failed" }, { ok: true, code: "FAILED" }, { ok: true }]) {
+      let changed = false;
+      const moved = !reply.error && !reply.code && reply.ok === true;
+      const harness = chromeHarness({ async sendMessage() {
+        changed = moved;
+        return { ...reply, choice: 1, selected: true };
+      } });
+      const { adapter } = integration({
+        harness, getDocument: async () => activeFieldDocument(),
+        getContext: async () => ({ documentId: changed ? "1OtherDocumentXX" : documentId, chromeTabId: 7 }),
+      });
+      await assert.rejects(adapter.execute(command, [documentId, ...args]), { code: moved ? "DOCUMENT_MISMATCH" : code });
+      assert.equal(adapter.targetFieldId, undefined);
+      if (moved) assert.equal(adapter.session.current, undefined);
+    }
+  }
 });
 
 test("does not wait for an invisible alert when the pinned tab cannot be focused", async () => {
