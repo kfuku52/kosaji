@@ -1467,6 +1467,7 @@
         const removedNodes = [];
         const removedRows = [];
         const identityChangeNodes = [];
+        let rescan = mutationRecords.length === MAX_MUTATION_RECORDS;
 
         for (const mutation of mutationRecords) {
           const mutationAddedNodes = readMutationNodes(mutation, "addedNodes");
@@ -1478,18 +1479,29 @@
           }
 
           const mutationRemovedNodes = readMutationNodes(mutation, "removedNodes");
+          const mutationRemovedRows = collectMessageRowsFromNodes(mutationRemovedNodes);
+          if (mutationAddedNodes.length === MAX_MUTATION_NODES
+            || mutationRemovedNodes.length === MAX_MUTATION_NODES
+            || mutationAddedRows.length >= MAX_MESSAGE_ROWS_FROM_MUTATION_NODE
+            || mutationRemovedRows.length >= MAX_MESSAGE_ROWS_FROM_MUTATION_NODE) rescan = true;
           appendUniqueNodes(removedNodes, mutationRemovedNodes);
-          appendUniqueNodes(removedRows, collectMessageRowsFromNodes(mutationRemovedNodes));
+          appendUniqueNodes(removedRows, mutationRemovedRows);
           appendUniqueNodes(identityChangeNodes, collectIdentityChangeNodes(mutation));
         }
 
-        clearUntrackedHolds(addedRows);
-        const topInsertedRows = collectInsertedTopRowCandidates(addedRows);
+        // A Gmail redraw can exhaust the mutation budget before the inbox
+        // insertion arrives. Compare the bounded live list with the old baseline.
+        const candidates = rescan ? readCurrentMessageRows() : addedRows;
+        if (rescan) appendUniqueNodes(candidates, addedRows);
+        clearUntrackedHolds(candidates);
+        const topInsertedRows = collectInsertedTopRowCandidates(candidates);
+        if (rescan) appendUniqueNodes(addedRows, topInsertedRows);
         notifyRowListChange(topInsertedRows.concat(unclassifiedAddedNodes), "noteRowsInserted");
         notifyRowListChange(removedNodes, "noteRowsRemoved");
         notifyRowListChange(identityChangeNodes, "noteRowsChanged");
-        handleNewRowHoldChanges(addedRows, removedRows, topInsertedRows, identityChangeNodes.length > 0);
-        updateNewRowBaseline(addedRows, removedRows, identityChangeNodes.length > 0);
+        const refresh = rescan || identityChangeNodes.length > 0;
+        handleNewRowHoldChanges(addedRows, removedRows, topInsertedRows, refresh);
+        updateNewRowBaseline(addedRows, removedRows, refresh);
       });
 
       observer.observe(body, {

@@ -1026,6 +1026,20 @@ test("removing held rows while Gmail replenishes the bottom keeps the Load count
   assert.equal(document.querySelector(barSelector), null);
 });
 
+test("a top insertion beyond the mutation scan limit still gets guarded and held", () => {
+  for (const largeList of [false, true]) {
+    const { list, runtime } = createInboxWithHold();
+    const incoming = list.prependChild(createMessageRow("late"));
+    const padding = Array(1000).fill({});
+    runtime.observers[0].callback(largeList
+      ? [{ addedNodes: [...padding, incoming] }]
+      : [...padding, { addedNodes: [incoming] }]);
+    assert.equal(incoming.getAttribute(heldAttribute), "true");
+    assert.equal(runtime.rowChanges[0].method, "inserted");
+    assert.equal(runtime.rowChanges[0].nodes.includes(incoming), true);
+  }
+});
+
 test("a held row belongs to the original Gmail message and list only", () => {
   const { document, list, insert, observe } = createInboxWithHold();
   const first = insert("first");

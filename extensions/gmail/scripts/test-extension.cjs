@@ -45,9 +45,12 @@ async function checkInboxHold(gmail, options) {
   await gmail.evaluate(`document.querySelector("${load}").click()`);
   assert.equal(await gmail.evaluate(`!!document.querySelector("${held},${load}")`), false);
   assert.equal(await gmail.evaluate("document.querySelector('#two').getClientRects().length > 0"), true);
-  await gmail.evaluate(`document.querySelector("#inbox").insertAdjacentHTML("afterbegin",
-    '<tr class="zA" data-legacy-thread-id="third"><td>Third</td></tr>')`);
-  await waitFor(() => gmail.evaluate(`!!document.querySelector("${load}")`), "second inbox hold");
+  await gmail.evaluate(`(() => {
+    const inbox = document.querySelector("#inbox");
+    for (let i = 0; i < 1000; i++) inbox.append(document.createComment("redraw"));
+    inbox.insertAdjacentHTML("afterbegin", '<tr class="zA" data-legacy-thread-id="third"><td>Third</td></tr>');
+  })()`);
+  await waitFor(() => gmail.evaluate(`!!document.querySelector("${load}")`), "inbox hold after a large redraw");
   await gmail.evaluate(`document.querySelector("${load}").remove()`);
   await waitFor(() => gmail.evaluate(`!document.querySelector("${held},${count}")`), "release after Load disappears");
 }
