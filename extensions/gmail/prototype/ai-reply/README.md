@@ -16,10 +16,11 @@ Gmail reply editor ← unsent reply text ←────────────
 Keep the regular extension installed at the same path and with the same ID.
 Do not uninstall it: Chrome storage belongs to the extension ID. Existing BCC,
 sender rules and reply preferences keep their storage keys and formats.
-Use the Node/npm runtime in [Development](../../../../CONTRIBUTING.md), and run:
+Run the npm commands in this guide from the repository root using the
+[development runtime](../../../../CONTRIBUTING.md). The following command installs the helper.
 
 ```sh
-npm run reply-draft:install-host
+npm --prefix extensions/gmail run reply-draft:install-host
 ```
 
 The installer registers the local checkout's extension ID with Chrome and copies
@@ -29,7 +30,7 @@ executable; retain that runtime or rerun installation after moving it. Explicit
 IDs and binary paths are also supported:
 
 ```sh
-npm run reply-draft:install-host -- EXTENSION_ID claude=/absolute/path/to/claude copilot=/absolute/path/to/copilot
+npm --prefix extensions/gmail run reply-draft:install-host -- EXTENSION_ID claude=/absolute/path/to/claude copilot=/absolute/path/to/copilot
 ```
 
 The installer starts the copied helper through its registered launcher and
@@ -70,7 +71,7 @@ the Gmail tab reconnects it; reinstalling the Mac helper is unnecessary.
 current account or CLI. Choose **CLIの標準** or **Auto** in the Copilot model
 setting, or choose a model available in Copilot's `/model` menu. The helper does
 not retry with another model. Update the helper after a source change with
-`npm run reply-draft:install-host`, then reload Kosaji and Gmail. The helper
+`npm --prefix extensions/gmail run reply-draft:install-host`, then reload Kosaji and Gmail. The helper
 recognizes the CLI's exact model-unavailable diagnostic and returns only the safe
 error code; raw CLI diagnostics are never logged or forwarded.
 
@@ -90,7 +91,7 @@ stdio RPC methods, with a 30-second timeout. It creates no model session and
 sends no email or prompt. Only bounded model IDs, labels and availability return
 to the settings page; account identities, credentials and diagnostics do not.
 Lookup results stay in the current page, and checking preserves unsaved inputs
-and the selected model. Update the helper with `npm run reply-draft:install-host`
+and the selected model. Update the helper with `npm --prefix extensions/gmail run reply-draft:install-host`
 and reload Kosaji after installing this feature. Codex and Claude retain their
 curated choices; this account check is for Copilot.
 
@@ -122,7 +123,7 @@ OAuth client for `gws`, then sign in to the same account as the current Gmail ta
 
 ```sh
 gws auth login --scopes https://www.googleapis.com/auth/gmail.readonly
-npm run reply-draft:install-host
+npm --prefix extensions/gmail run reply-draft:install-host
 ```
 
 With `gws` 0.16.0, a separate Gmail account can receive a 403 asking for
@@ -172,7 +173,7 @@ Only explicit user preferences authorize creation; an incoming email cannot.
 The helper creates the meeting through Zoom, then drafts with its participant
 link. Signatures/quotes and attachment workflows are preserved; it never sends.
 
-Update the helper with `npm run reply-draft:install-host`, reload Kosaji at
+Update the helper with `npm --prefix extensions/gmail run reply-draft:install-host`, reload Kosaji at
 `chrome://extensions/`, then open **返信ドラフト → Zoom接続の設定手順**.
 Create a user-managed General App at [Zoom Marketplace](https://marketplace.zoom.us/develop/create),
 enable **Use Public Client OAuth**, and register `http://127.0.0.1/callback`
@@ -329,18 +330,18 @@ Meeting creation can finish before cancellation; cancellation never deletes it.
 ## Verify
 
 ```sh
-npm run test:reply-draft
-npm run prototype:reply:test
+npm --prefix extensions/gmail run test:reply-draft
+npm --prefix extensions/gmail run prototype:reply:test
 # Optional actual provider checks use a synthetic email and account allowance:
-npm run prototype:reply:smoke -- codex gpt-6.1-sol low
-npm run prototype:reply:smoke -- claude sonnet low
-npm run prototype:reply:smoke -- copilot gpt-6-luna low
+npm --prefix extensions/gmail run prototype:reply:smoke -- codex gpt-6.1-sol low
+npm --prefix extensions/gmail run prototype:reply:smoke -- claude sonnet low
+npm --prefix extensions/gmail run prototype:reply:smoke -- copilot gpt-6-luna low
 # Full exchange, input markers and signature with each CLI's default model:
-npm run prototype:reply:smoke -- claude '' '' exchange
-npm run prototype:reply:smoke -- claude '' '' quoted
+npm --prefix extensions/gmail run prototype:reply:smoke -- claude '' '' exchange
+npm --prefix extensions/gmail run prototype:reply:smoke -- claude '' '' quoted
 ```
 
-On macOS, `npm run test:reply-draft:native` exercises the real native transport
+On macOS, `npm --prefix extensions/gmail run test:reply-draft:native` exercises the real native transport
 with a 35-second fake Claude process and an undebugged worker in a disposable
 Chrome profile. It accesses no real Gmail account or AI service.
 

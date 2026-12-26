@@ -6,11 +6,11 @@
    `gh auth login --hostname github.com` if needed. The selected account needs
    access to the repository and permission to react to the comment.
 2. Update both Kosaji Mail and the Mac helper. For a local checkout, run
-   `npm run reply-draft:install-host` from the repository root with the
+   `npm --prefix extensions/gmail run reply-draft:install-host` from the repository root with the
    [development runtime](../../../CONTRIBUTING.md) on PATH. The installer also installs
    the Calendar service. Calendar registration remains off until configured.
    If Chrome cannot find GitHub CLI, run
-   `npm run reply-draft:install-host -- EXTENSION_ID gh=/absolute/path/to/gh`
+   `npm --prefix extensions/gmail run reply-draft:install-host -- EXTENSION_ID gh=/absolute/path/to/gh`
    with the extension ID shown in Reply Draft settings and the absolute path
    printed by `command -v gh`.
 3. Reload Kosaji in `chrome://extensions` and reload Gmail tabs. Open

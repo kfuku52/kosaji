@@ -10,8 +10,9 @@ verified completion, never merely read or expired. Held mail retains Calendar.
 
 ## Install and connect
 
-1. Use the prepared Node/npm runtime in [DEVELOPMENT](../../../CONTRIBUTING.md). Keep the
-   existing extension ID and run `npm run reply-draft:install-host`. This updates
+1. Run the npm commands in this guide from the repository root with the
+   [development runtime](../../../CONTRIBUTING.md). Keep the existing extension ID
+   and run `npm --prefix extensions/gmail run reply-draft:install-host`. This updates
    the existing reply/attachment/Zoom helper and installs the Calendar LaunchAgent.
    Alternatively, extract the separately distributed Mac helper ZIP and run
    `node install.cjs EXTENSION_ID`. The extension ZIP alone cannot update it.
@@ -57,7 +58,7 @@ With Kosaji disabled and connected, reconcile its registration records through
 the Mac helper:
 
 ```sh
-npm run calendar:control -- migrate --legacy-repo /absolute/old/checkout --state /absolute/old/state.json
+npm --prefix extensions/gmail run calendar:control -- migrate --legacy-repo /absolute/old/checkout --state /absolute/old/state.json
 ```
 
 The importer uses the existing
@@ -204,7 +205,7 @@ notification methods and minutes. It never rewrites the event or old receipt.
 Different notifications, changed content and adopted events keep strict checks.
 Google documents the relationship between defaults and overrides in its
 [reminder guide](https://developers.google.com/workspace/calendar/api/concepts/reminders).
-`npm run calendar:control -- status`, `check`, `preview` and `run`
+`npm --prefix extensions/gmail run calendar:control -- status`, `check`, `preview` and `run`
 are the corresponding local commands. Preview is read-only against Google and
 does not prepare registration receipts. It can run while scheduling is disabled.
 Large manual-run/preview replies explicitly show the total and the first 100
@@ -221,15 +222,16 @@ still apply; existing tool-disabled/nonpersistent CLI execution settings are use
 
 ## Validation and distribution
 
-`npm run test:calendar` covers registration, adoption, partial-set failure,
+`npm --prefix extensions/gmail run test:calendar` covers registration, adoption, partial-set failure,
 lost responses, restart/label recovery, concurrent workers, source/account changes,
 MIME links, hold policies, OAuth/PKCE, IPC and installer boundaries. Tests use
 synthetic mail, mocked Google responses and private temporary state. The loaded
-extension check is `npm run test:calendar:browser`; real Google connections and
-Gmail DOM compatibility remain distinct live checks. Both are included in
-`npm run validate`, alongside reply/attachment/Zoom regression checks.
+extension check is `npm --prefix extensions/gmail run test:calendar:browser`.
+`npm run validate -- gmail` includes both test suites alongside reply, attachment
+and Zoom regression checks. Live Google connections and Gmail compatibility
+require separate checks.
 
-`npm run package:mac-helper` validates and produces a code-only, versioned helper
+`npm --prefix extensions/gmail run package:mac-helper` validates and produces a code-only, versioned helper
 ZIP. Credentials, installed configuration, operational state and logs are excluded.
 Install both the extension and helper updates, keeping the extension ID. Use the
 existing release/version/privacy gates before distribution. Rolling back code must
