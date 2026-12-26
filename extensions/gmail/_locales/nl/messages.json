@@ -2200,6 +2200,15 @@
   "github_counts": {
     "message": "Aantal reacties tonen"
   },
+  "github_retry_load": {
+    "message": "Instellingen opnieuw laden"
+  },
+  "github_discard_reload": {
+    "message": "Wijzigingen verwerpen en opnieuw laden"
+  },
+  "github_settings_conflict": {
+    "message": "De instellingen voor GitHub-reacties zijn in een ander venster gewijzigd. Je wijzigingen zijn niet opgeslagen."
+  },
   "github_verified": {
     "message": "GitHub-account geverifieerd."
   },

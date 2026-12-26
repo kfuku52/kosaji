@@ -2200,6 +2200,15 @@
   "github_counts": {
     "message": "显示表态数量"
   },
+  "github_retry_load": {
+    "message": "重试加载设置"
+  },
+  "github_discard_reload": {
+    "message": "放弃更改并重新加载"
+  },
+  "github_settings_conflict": {
+    "message": "另一窗口已更改 GitHub 表情回应设置。此窗口中的更改尚未保存。"
+  },
   "github_verified": {
     "message": "已验证 GitHub 账号。"
   },

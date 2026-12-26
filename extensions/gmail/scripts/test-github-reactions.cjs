@@ -107,6 +107,20 @@ async function main() {
     await waitFor(() => page.evaluate(`document.querySelectorAll('${root}').length===1 && !!document.querySelector('${like}') && !document.querySelector('.kosaji-draft-tools')`), "independent UI after redraw");
     assert.equal(await background("calls.filter(c=>c.action==='list').length"), 2);
     assert.equal(await page.evaluate("window.sent"), 0);
+    // Change automatic loading in another settings page while the first page
+    // is editing counts. A conflict must not reload the entire options page.
+    const second = await browser.page(browser.extensionUrl + "/src/options.html#github-reactions");
+    await waitFor(() => second.evaluate("document.querySelector('#github-enabled').checked"), "second settings page");
+    await options.evaluate("document.querySelector('#github-counts').click(); window.testEdit = true");
+    await second.evaluate("document.querySelector('#github-auto').click(); document.querySelector('#github-save').click()");
+    await waitFor(() => background(`chrome.storage.local.get('${api.KEY}').then(v=>!v.${api.KEY}.auto)`), "other settings saved");
+    await options.evaluate("document.querySelector('#github-save').click()");
+    await waitFor(() => options.evaluate("!document.querySelector('#github-reload').hidden"), "reaction settings conflict");
+    assert.equal(await options.evaluate("document.querySelector('#github-counts').checked"), false);
+    assert.equal(await options.evaluate("document.querySelector('#github-save').disabled"), true);
+    await options.evaluate("document.querySelector('#github-reload').click()");
+    await waitFor(() => options.evaluate("!document.querySelector('#github-auto').checked && document.querySelector('#github-counts').checked"), "reload reactions only");
+    assert.equal(await options.evaluate("window.testEdit"), true);
     await options.evaluate("document.querySelector('#github-enabled').click();document.querySelector('#github-save').click()");
     await waitFor(() => page.evaluate(`!document.querySelector('${root}')`), "disable");
     assert.equal(await background(`chrome.storage.local.get('${api.KEY}').then(v=>v.${api.KEY}.account)`), null);

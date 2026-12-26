@@ -4,12 +4,16 @@
   const field = name => document.getElementById("github-" + name);
   const check = field("check"), save = field("save"), enabled = field("enabled");
   const auto = field("auto"), counts = field("counts"), status = field("status"), login = field("account");
-  let saved, verified, busy = false;
+  const reload = field("reload");
+  let saved, verified, busy = false, conflict = false;
   function render() {
-    check.disabled = busy;
-    enabled.disabled = busy || (!verified && !saved.enabled);
-    auto.disabled = counts.disabled = busy;
-    save.disabled = busy || (enabled.checked && !verified);
+    const locked = busy || !saved || conflict;
+    check.disabled = auto.disabled = counts.disabled = locked;
+    enabled.disabled = locked || (!verified && !saved.enabled);
+    save.disabled = locked || (enabled.checked && !verified);
+    reload.disabled = busy;
+    reload.hidden = !conflict && (busy || !!saved);
+    reload.textContent = conflict ? t("github_discard_reload") : t("github_retry_load");
     login.textContent = verified ? "@" + verified.login : "—";
   }
   function load(settings) {
@@ -18,10 +22,28 @@
     enabled.checked = saved.enabled;
     auto.checked = saved.auto;
     counts.checked = saved.counts;
+  }
+  async function readSettings() {
+    if (busy) return;
+    busy = true;
     render();
+    let timer;
+    try {
+      const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 15000); });
+      const values = await Promise.race([chrome.storage.local.get(api.KEY), limit]);
+      load(api.settings(values[api.KEY]));
+      conflict = false;
+      status.textContent = "";
+    } catch {
+      status.textContent = t("status_could_not_load_settings");
+    } finally {
+      clearTimeout(timer);
+      busy = false;
+      render();
+    }
   }
   async function perform(action) {
-    if (busy || !saved) return;
+    if (busy || !saved || conflict) return;
     busy = true;
     render();
     status.textContent = "…";
@@ -45,7 +67,8 @@
       }
     } catch (error) {
       if (action === "status" || error.message === "mismatch") verified = null;
-      status.textContent = t(api.errorKey(error.message));
+      conflict = error.message === "conflict";
+      status.textContent = conflict ? t("github_settings_conflict") : t(api.errorKey(error.message));
     } finally {
       busy = false;
       render();
@@ -54,6 +77,6 @@
   check.addEventListener("click", () => perform("status"));
   save.addEventListener("click", () => perform("save"));
   enabled.addEventListener("change", render);
-  chrome.storage.local.get(api.KEY).then(values => load(api.settings(values[api.KEY])))
-    .catch(() => { status.textContent = t("status_could_not_load_settings"); });
+  reload.addEventListener("click", readSettings);
+  void readSettings();
 })();

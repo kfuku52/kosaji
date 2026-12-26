@@ -2200,6 +2200,15 @@
   "github_counts": {
     "message": "Show reaction counts"
   },
+  "github_retry_load": {
+    "message": "Retry loading settings"
+  },
+  "github_discard_reload": {
+    "message": "Discard edits and reload"
+  },
+  "github_settings_conflict": {
+    "message": "GitHub Reactions settings changed in another window. Your edits were not saved."
+  },
   "github_verified": {
     "message": "GitHub account verified."
   },

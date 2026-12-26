@@ -2200,6 +2200,15 @@
   "github_counts": {
     "message": "Anzahl der Reaktionen anzeigen"
   },
+  "github_retry_load": {
+    "message": "Einstellungen erneut laden"
+  },
+  "github_discard_reload": {
+    "message": "Änderungen verwerfen und neu laden"
+  },
+  "github_settings_conflict": {
+    "message": "In einem anderen Fenster wurden die Einstellungen für GitHub-Reaktionen geändert. Ihre Änderungen wurden nicht gespeichert."
+  },
   "github_verified": {
     "message": "GitHub-Konto bestätigt."
   },

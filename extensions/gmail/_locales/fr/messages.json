@@ -2200,6 +2200,15 @@
   "github_counts": {
     "message": "Afficher le nombre de réactions"
   },
+  "github_retry_load": {
+    "message": "Réessayer de charger les paramètres"
+  },
+  "github_discard_reload": {
+    "message": "Annuler les modifications et recharger"
+  },
+  "github_settings_conflict": {
+    "message": "Les paramètres des réactions GitHub ont changé dans une autre fenêtre. Vos modifications n’ont pas été enregistrées."
+  },
   "github_verified": {
     "message": "Compte GitHub vérifié."
   },

@@ -2197,6 +2197,15 @@
   "github_counts": {
     "message": "リアクション数を表示する"
   },
+  "github_retry_load": {
+    "message": "設定の読み込みを再試行"
+  },
+  "github_discard_reload": {
+    "message": "変更を破棄して再読み込み"
+  },
+  "github_settings_conflict": {
+    "message": "別の画面でGitHubリアクションの設定が変更されました。この画面での変更は保存されていません。"
+  },
   "github_verified": {
     "message": "GitHubアカウントを確認しました。"
   },

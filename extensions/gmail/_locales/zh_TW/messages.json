@@ -2200,6 +2200,15 @@
   "github_counts": {
     "message": "顯示回應數量"
   },
+  "github_retry_load": {
+    "message": "重試載入設定"
+  },
+  "github_discard_reload": {
+    "message": "捨棄變更並重新載入"
+  },
+  "github_settings_conflict": {
+    "message": "其他視窗已變更 GitHub 表情回應設定。這個視窗中的變更尚未儲存。"
+  },
   "github_verified": {
     "message": "已驗證 GitHub 帳戶。"
   },

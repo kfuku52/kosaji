@@ -172,16 +172,70 @@ class Element {
   getClientRects() { return this.hidden ? [] : [1]; }
 }
 
-test("localized settings require explicit permission, display login, and refuse silent rebinding", async () => {
-  const fields = {}, w = worker(api.settings());
+function settingsPage(w, read = async () => ({ [api.KEY]: w.settings })) {
+  const fields = {};
   const get = name => fields["github-" + name];
+  let expire;
   const context = vm.createContext({
     KosajiGitHub: api, document: { getElementById: id => fields[id] = new Element() },
-    chrome: { storage: { local: { async get() { return {}; } } },
+    setTimeout(fn) { expire = fn; }, clearTimeout() {},
+    chrome: { storage: { local: { get: read } },
       permissions: { request: async () => w.permission }, runtime: { sendMessage: msg => w.send(msg, options) } }
   });
   installUiLocale(context);
   runSource("src/github-reactions/options.js", context);
+  return { get, expire: () => expire() };
+}
+
+test("Mail reaction settings keep failed reads locked and retry without reloading other modules", async () => {
+  const w = worker();
+  const slow = Promise.withResolvers();
+  let reads = 0;
+  const { get, expire } = settingsPage(w, () => {
+    if (++reads === 1) return slow.promise;
+    if (reads === 2) throw new Error("private details");
+    return { [api.KEY]: saved };
+  });
+  expire();
+  await tick();
+  for (const field of ["enabled", "save", "auto", "counts", "check"]) assert.equal(get(field).disabled, true);
+  assert.equal(get("reload").hidden, false);
+  await get("save").click();
+  await get("reload").click();
+  assert.doesNotMatch(get("status").textContent, /private/);
+  assert.equal(get("reload").disabled, false);
+  await get("reload").click();
+  slow.resolve({});
+  await tick();
+  assert.equal(get("reload").hidden, true);
+  assert.equal(get("enabled").checked, true);
+  assert.equal(get("account").textContent, "@fixture");
+  assert.equal(get("status").textContent, "");
+  assert.equal(w.posted.length, 0);
+});
+
+test("settings conflicts preserve unsaved reaction choices until explicit reload", async () => {
+  const w = worker();
+  const { get } = settingsPage(w);
+  await tick();
+  get("counts").checked = false;
+  w.settings = { ...saved, auto: false };
+  await get("save").click();
+  assert.equal(get("counts").checked, false);
+  assert.equal(get("auto").checked, true);
+  assert.equal(get("save").disabled, true);
+  assert.equal(get("reload").hidden, false);
+  assert.match(get("reload").textContent, /破棄/);
+  await get("reload").click();
+  assert.equal(get("auto").checked, false);
+  assert.equal(get("counts").checked, true);
+  assert.equal(get("save").disabled, false);
+  assert.equal(get("reload").hidden, true);
+});
+
+test("localized settings require explicit permission, display login, and refuse silent rebinding", async () => {
+  const w = worker(api.settings());
+  const { get } = settingsPage(w);
   await tick();
   assert.ok(get("enabled").disabled);
   w.permission = false;

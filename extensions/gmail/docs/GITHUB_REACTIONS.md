@@ -21,6 +21,10 @@
    To change GitHub accounts, disable and save, switch accounts in GitHub CLI,
    check the connection again, then enable and save.
 
+If settings fail to load, choose **Retry loading settings**. When another
+window has saved changes, review your edits before choosing **Discard edits
+and reload**. This reloads only GitHub Reactions and leaves other sections alone.
+
 ## React to a comment
 
 Open a GitHub.com issue or pull request conversation comment notification.
