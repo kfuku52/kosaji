@@ -154,27 +154,28 @@
     return labels.get(key);
   }
 
-  function send(type, payload = {}) {
-    return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type, ...payload }, (response) => {
-        const runtimeError = chrome.runtime.lastError;
-        if (runtimeError) {
-          reject(new Error(runtimeError.message));
-          return;
-        }
-        if (!response || !response.ok) {
-          const error = new Error(
-            response && response.message
-              ? response.message
-              : t("generic_error", "Kosaji could not complete the request.")
-          );
-          error.code = response && response.code;
-          reject(error);
-          return;
-        }
-        resolve(response);
-      });
-    });
+  function missingReply(type) {
+    if (type === "kosaji.openNow") {
+      const error = new Error(t("join_unconfirmed", "Could not confirm that the meeting opened. Check your tabs before trying again."));
+      error.code = "JOIN_UNCONFIRMED";
+      return error;
+    }
+    return new Error(t("options_read_timeout", "Kosaji Calendar did not respond. Try again."));
+  }
+
+  async function send(type, payload = {}) {
+    const response = await KosajiCalendarRequest({ type, ...payload }, missingReply, payload.cachedOnly ? 30_000 : 60_000);
+    if (!response.ok) {
+      const error = new Error(response.message || t("generic_error", "Kosaji could not complete the request."));
+      error.code = response.code;
+      throw error;
+    }
+    const { deck } = response;
+    if (typeof response.connected !== "boolean" || (response.connected &&
+      (!Array.isArray(deck?.events) || !Array.isArray(deck.alerts) || !Array.isArray(deck.freeBlocks)))) {
+      throw missingReply(type);
+    }
+    return response;
   }
 
   function finishRequest(version) {
@@ -227,13 +228,16 @@
     hideError(elements.connectionError);
     try {
       const response = await send(type, payload);
-      if (version === accessVersion && response.deck && !pendingLocalRead) {
+      if (version === accessVersion && !pendingLocalRead) {
         render(response);
       }
     } catch (error) {
       if (version !== accessVersion && type !== "kosaji.authorize") return;
       if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED") {
         showDisconnected(error.message);
+      } else if (error.code === "JOIN_UNCONFIRMED") {
+        pendingLocalRead = false;
+        showLoadFailure(error);
       } else if (!dashboard) {
         showLoadFailure(error);
       } else {
@@ -285,14 +289,7 @@
     hideError(elements.actionError);
     hideError(elements.connectionError);
 
-    const deck = value.deck || {
-      events: [],
-      eventCount: 0,
-      totalMinutes: 0,
-      freeBlocks: [],
-      alerts: [],
-      alertCount: 0
-    };
+    const deck = value.deck;
     elements.todayDate.textContent = new Intl.DateTimeFormat(undefined, {
       month: "short",
       day: "numeric",

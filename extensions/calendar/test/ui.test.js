@@ -1117,7 +1117,8 @@ test("an open popup updates at each meeting end and at local midnight without po
   assert.equal(nodes.get("next-actions").hidden, false);
   assert.deepEqual(requests.map(request => request.type), Array(4).fill("kosaji.getDashboard"));
   await nodes.get("refresh").trigger("click");
-  assert.deepEqual(deferred, [1000]);
+  // The in-flight refresh has its own deadline alongside the deferred deck timer.
+  assert.deepEqual(deferred, [60_000, 1000]);
   assert.deepEqual([...pending.values()], [25 * 60_000]);
   await nodes.get("pause").trigger("click");
   await new Promise(resolve => setImmediate(resolve));
@@ -1231,6 +1232,92 @@ test("an expired Calendar grant overrides a delayed popup load", async () => {
   assert.equal(nodes.get("dashboard").hidden, true);
   assert.match(nodes.get("connection-error").textContent, /Reconnect/);
   assert.equal(nodes.get("connect").disabled, false);
+});
+
+test("popup reads release lost replies, reject incomplete decks and keep interactive sign-in open", async () => {
+  let now = Date.now();
+  const { clock, pending } = popupClock(() => now);
+  const results = [null, { ok: "false", connected: true }, { ok: true }, { ok: true, connected: true },
+    { ok: true, connected: true, deck: {} }, dashboard({ connected: false }), null];
+  let finish;
+  const { nodes, requests } = await pageHarness("popup", () =>
+    results.shift() ?? new Promise(resolve => { finish = resolve; }), undefined, clock);
+  assert.deepEqual([...pending.values()], [60_000]);
+  const late = finish;
+  pending.keys().next().value();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(nodes.get("action-error").textContent, /respond/);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    assert.equal(nodes.get("retry-load").hidden, false);
+    assert.equal(nodes.get("retry-load").disabled, false);
+    assert.equal(nodes.get("dashboard").hidden, true);
+    assert.equal(nodes.get("disconnected").hidden, true);
+    await nodes.get("retry-load").trigger("click");
+  }
+  late(dashboard());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("disconnected").hidden, false);
+  const signingIn = nodes.get("connect").trigger("click");
+  assert.equal(pending.size, 0);
+  now += 180_000;
+  finish(dashboard());
+  await signingIn;
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(requests.at(-1).type, "kosaji.authorize");
+});
+
+test("a popup Join with no confirmation stops offering the stale action and never launches twice", async () => {
+  const now = Date.now();
+  const { clock, pending } = popupClock(() => now);
+  const event = { id: "review", title: "Review", flags: [], startMs: now - 1000, endMs: now + 600_000,
+    start: new Date(now - 1000).toISOString(), end: new Date(now + 600_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789" };
+  const value = dashboard();
+  value.deck.events = [event];
+  value.deck.nextEvent = event;
+  let finish;
+  const { nodes, requests } = await pageHarness("popup", request => request.type === "kosaji.openNow"
+    ? new Promise(resolve => { finish = resolve; }) : value, undefined, clock);
+  const join = nodes.get("join-next").trigger("click");
+  assert.equal(requests.at(-1).launchDeadlineMs, now + 60_000);
+  assert.deepEqual([...pending.values()], [60_000]);
+  pending.keys().next().value();
+  await join;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.equal(nodes.get("retry-load").hidden, false);
+  assert.match(nodes.get("action-error").textContent, /tabs/);
+  await nodes.get("retry-load").trigger("click");
+  finish(dashboard({ connected: false }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(requests.filter(r => r.type === "kosaji.openNow").length, 1);
+});
+
+test("an unconfirmed pause checks cached state once and an overdue read cannot resurrect the old deck", async () => {
+  let now = Date.now();
+  const { clock, pending } = popupClock(() => now);
+  let finishPause, finishRead;
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.pauseToday") return new Promise(resolve => { finishPause = resolve; });
+    if (request.cachedOnly) return new Promise(resolve => { finishRead = resolve; });
+    return dashboard();
+  }, undefined, clock);
+  await nodes.get("pause").trigger("click");
+  assert.deepEqual([...pending.values()], [60_000]);
+  pending.keys().next().value();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...pending.values()], [30_000]);
+  assert.equal(requests.at(-1).cachedOnly, true);
+  now += 30_000;
+  finishRead(dashboard({ paused: true }));
+  finishPause(dashboard({ paused: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("retry-load").hidden, false);
+  assert.equal(nodes.get("retry-load").disabled, false);
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.equal(pending.size, 0);
+  assert.deepEqual(requests.map(request => request.type), ["kosaji.getDashboard", "kosaji.pauseToday", "kosaji.getDashboard"]);
 });
 
 test("popup distinguishes unknown load errors from authorization and supports retry", async () => {

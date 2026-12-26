@@ -24,6 +24,8 @@ For Zoom, use a direct HTTPS meeting link on `zoom.us` or `zoomgov.com` (includi
 
 While the popup stays open, Today Deck follows background syncs, changes made in other windows, meeting ends and local date changes. Daily totals include finished events. Meeting Guard shows overlaps only for the remaining part of today. Use **Refresh** to check for schedule edits sooner.
 
+If the popup stops receiving replies, it offers a retry after one minute, or 30 seconds for a cached schedule. A retry reads the schedule without repeating a meeting action. After an unconfirmed **Join**, check your tabs before joining again. Interactive Google sign-in stays open while you respond.
+
 If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the last successful schedule until it expires. This includes timed events with a missing start, end or time zone offset. All-day and cancelled events stay out of the meeting list.
 
 Kosaji retries temporary Calendar errors up to twice per page. If Google asks it to wait more than five seconds, Kosaji ends the current request and leaves the next attempt to a later refresh.

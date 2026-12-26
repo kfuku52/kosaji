@@ -7,7 +7,10 @@
     const deadline = message.type === "kosaji.authorize" ? Infinity : Date.now() + timeoutMs;
     let timer;
     return new Promise((resolve, reject) => {
-      const fail = expired => reject(missingReply(message.type, expired));
+      const fail = expired => {
+        clearTimeout(timer);
+        reject(missingReply(message.type, expired));
+      };
       if (Number.isFinite(deadline)) timer = setTimeout(() => fail(true), timeoutMs);
       try {
         const opensTab = ["kosaji.openNow", "kosaji.openChoice", "kosaji.testZoom"].includes(message.type);
@@ -15,12 +18,15 @@
           const runtimeError = chrome.runtime.lastError;
           if (Date.now() >= deadline) fail(true);
           else if (runtimeError || typeof response?.ok !== "boolean") fail(false);
-          else resolve(response);
+          else {
+            clearTimeout(timer);
+            resolve(response);
+          }
         });
       } catch {
         // Transport errors can include private extension details.
         fail(false);
       }
-    }).finally(() => clearTimeout(timer));
+    });
   };
 })();
