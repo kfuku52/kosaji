@@ -629,6 +629,10 @@
     return manualOperation.loadCount * FALLBACK_ITEMS_PER_LOAD;
   }
 
+  function hasEndedBatch() {
+    return lastPanelStatus === "batch-complete" || lastPanelStatus === "direction-unavailable";
+  }
+
   function finishManualOperation(statusName) {
     resetLoadWait();
     manualOperation = null;
@@ -729,11 +733,7 @@
       scrollFollowActive = false;
       setStatus("disabled");
       if (hasAnyLoadButton) {
-        const preservedStatus = [
-          "batch-complete",
-          "direction-unavailable",
-          "hard-limit"
-        ].includes(lastPanelStatus)
+        const preservedStatus = hasEndedBatch() || lastPanelStatus === "hard-limit"
           ? lastPanelStatus
           : "disabled";
         showControlPanel(preservedStatus, remainingItems);
@@ -799,13 +799,13 @@
       return;
     }
 
-    if (!manualOperation && autoExpandedItemCount() >= activeSettings.autoExpandItemLimit) {
+    // The automatic limit can change while a manual batch is running. A
+    // subsequent DOM update must not turn that batch into a longer one.
+    const endedBatch = hasEndedBatch();
+    if (!manualOperation && (endedBatch || autoExpandedItemCount() >= activeSettings.autoExpandItemLimit)) {
       resetLoadWait();
       setStatus("limit-reached");
-      const preservedStatus = ["batch-complete", "direction-unavailable"].includes(lastPanelStatus)
-        ? lastPanelStatus
-        : "limit";
-      showControlPanel(preservedStatus, remainingItems);
+      showControlPanel(endedBatch ? lastPanelStatus : "limit", remainingItems);
       finishScrollFollowing();
       return;
     }
@@ -892,7 +892,12 @@
 
           const wasAutoScrollEnabled = activeSettings.autoScrollToLatestEnabled;
           const wasLoadingEnabled = activeSettings.timelineLoaderEnabled;
+          const previousLimit = activeSettings.autoExpandItemLimit;
           activeSettings = settingsApi.settingsFromStorage(result);
+          if (hasEndedBatch() && (previousLimit !== activeSettings.autoExpandItemLimit ||
+            wasLoadingEnabled !== activeSettings.timelineLoaderEnabled)) {
+            lastPanelStatus = "limit";
+          }
           if (wasLoadingEnabled !== activeSettings.timelineLoaderEnabled && !manualOperation) {
             resetLoadWait();
             if (pauseReason !== "stopped") pauseReason = null;

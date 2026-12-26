@@ -883,6 +883,24 @@ test("a synced automatic loader toggle cannot restart a manually stopped convers
   assert.match(ui.status, /requested batch/);
 });
 
+test("unrelated updates after a manual batch cannot spend a newly synced automatic allowance", () => {
+  const ui = timelineFixture({ count: 400 });
+  ui.top.listeners.click({ isTrusted: true });
+  ui.updateSettings({ timelineLoaderEnabled: true, autoExpandItemLimit: 300 });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 1);
+  assert.match(ui.status, /requested batch/);
+  ui.notify();
+  ui.drain(40);
+  ui.updateSettings({ manualBatchSize: 60 });
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 1);
+  assert.match(ui.status, /requested batch/);
+  ui.updateSettings({ autoExpandItemLimit: 150 });
+  ui.drain(40);
+  assert.equal(ui.loadClicks, 3);
+});
+
 test("pending or failed Timeline Loader settings cannot keep automatic expansion running", () => {
   for (const mode of ["error", "throw", "timeout", "empty", "array"]) {
     const ui = timelineFixture({ count: 450, settings: { timelineLoaderEnabled: true, autoExpandItemLimit: 200 } });
