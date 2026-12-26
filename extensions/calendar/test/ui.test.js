@@ -76,6 +76,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
     nodes.get("settings-form").reportValidity = () => [...nodes.values()].every(node => !node.validationMessage);
   }
   if (i18n) vm.runInContext(read("src/i18n.js"), context);
+  if (read(`src/${page}.html`).includes('src="request.js"')) vm.runInContext(read("src/request.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
   return { nodes, requests, storageChanged, downloads, get optionsOpened() { return optionsOpened; } };
@@ -1572,6 +1573,23 @@ test("Calendar releases unconfirmed disconnect and Zoom test actions without rep
   assert.equal(nodes.get("connect").hidden, true);
   assert.equal(nodes.get("work-start").value, "10:00");
   assert.equal(nodes.get("save-status").textContent, "Review your edits");
+});
+
+test("a delayed Calendar reply cannot complete an old settings read when a suspended timer has not fired", async () => {
+  let now = Date.now();
+  const { clock, pending } = popupClock(() => now);
+  let complete;
+  const saved = { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: true } };
+  const { nodes } = await pageHarness("options", () => complete ? saved :
+    new Promise(resolve => { complete = resolve; }), undefined, clock);
+  now += 30_000;
+  complete(saved);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("retry-settings").hidden, false);
+  assert.equal(nodes.get("settings-form").hidden, true);
+  await nodes.get("retry-settings").trigger("click");
+  assert.equal(nodes.get("settings-form").hidden, false);
+  assert.equal(pending.size, 0);
 });
 
 test("Calendar settings and diagnostics release stalled reads and ignore late replies after retry", async () => {

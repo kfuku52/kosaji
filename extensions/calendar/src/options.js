@@ -97,39 +97,24 @@
     return fields.every(([key]) => value[key] === normalized[key]);
   }
 
-  function send(type, payload = {}) {
-    let timer;
-    return new Promise((resolve, reject) => {
-      // A user may still be responding to Google's interactive sign-in.
-      if (type !== "kosaji.authorize") {
-        timer = setTimeout(() => reject(missingReply(type)), type === "kosaji.updateSettings" ? 60_000 : 30_000);
-      }
-      chrome.runtime.sendMessage({ type, ...payload }, (response) => {
-        const runtimeError = chrome.runtime.lastError;
-        if (runtimeError || typeof response?.ok !== "boolean") {
-          reject(missingReply(type));
-          return;
-        }
-        if (type === "kosaji.getSettings" && response.ok &&
-          (!completeSettings(response.settings) || typeof response.state?.connected !== "boolean")) {
-          reject(new Error(t("generic_error", "Request failed.")));
-          return;
-        }
-        if (type === "kosaji.updateSettings" && (response.ok ? !completeSettings(response.settings)
-          : response.savedSettings !== undefined && !completeSettings(response.savedSettings))) {
-          reject(missingReply(type));
-          return;
-        }
-        if (!response.ok) {
-          const failure = new Error(response.message || t("generic_error", "Request failed."));
-          failure.code = response.code;
-          failure.savedSettings = response.savedSettings;
-          reject(failure);
-          return;
-        }
-        resolve(response);
-      });
-    }).finally(() => clearTimeout(timer));
+  async function send(type, payload = {}) {
+    const response = await KosajiCalendarRequest({ type, ...payload }, missingReply,
+      type === "kosaji.updateSettings" ? 60_000 : 30_000);
+    if (type === "kosaji.getSettings" && response.ok &&
+      (!completeSettings(response.settings) || typeof response.state?.connected !== "boolean")) {
+      throw new Error(t("generic_error", "Request failed."));
+    }
+    if (type === "kosaji.updateSettings" && (response.ok ? !completeSettings(response.settings)
+      : response.savedSettings !== undefined && !completeSettings(response.savedSettings))) {
+      throw missingReply(type);
+    }
+    if (!response.ok) {
+      const failure = new Error(response.message || t("generic_error", "Request failed."));
+      failure.code = response.code;
+      failure.savedSettings = response.savedSettings;
+      throw failure;
+    }
+    return response;
   }
 
   async function load() {
