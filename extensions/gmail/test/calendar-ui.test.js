@@ -478,6 +478,43 @@ test("reopening a loading panel ignores old status replies and keeps the newest 
     assert.match(f.get("requests").children[0].textContent, /登録・ラベル確認済み/); assert.equal(f.get("refresh").disabled, false);
   }
 });
+test("a slow Calendar status read can complete across polling ticks without being superseded", () => {
+  for (const gmail of [false, true]) {
+    const f = ui({ gmail }), callbacks = [];
+    if (gmail) f.doc.getElementById("kosaji-calendar-panel").open = true;
+    f.chrome.runtime.sendMessage = (_message, callback) => callbacks.push(callback);
+    f.timer();
+    f.timer();
+    f.timer();
+    assert.equal(callbacks.length, 1);
+    assert.equal(f.get("refresh").disabled, true);
+    callbacks.shift()({ ok: true, calendar: { ...state(), running: true } });
+    assert.match(f.get("status").textContent, /処理中/);
+    assert.equal(f.get("refresh").disabled, false);
+    f.timer();
+    assert.equal(callbacks.length, 1);
+  }
+});
+
+test("finishing a Calendar operation releases stale progress reads for a new status check", () => {
+  const f = ui(), callbacks = [];
+  f.chrome.runtime.sendMessage = (_message, callback) => callbacks.push(callback);
+  f.timer();
+  f.get("run").fire("click");
+  assert.equal(f.get("refresh").disabled, false);
+  f.timer();
+  assert.equal(f.get("refresh").disabled, true);
+  callbacks[1]({ ok: true, calendar: state() });
+  assert.equal(f.get("refresh").disabled, false);
+  f.timer();
+  callbacks[2]({ ok: false, error: "timeout" });
+  callbacks[0]({ ok: false, error: "timeout" });
+  assert.equal(f.get("refresh").disabled, true);
+  callbacks[3]({ ok: true, calendar: state() });
+  assert.equal(f.get("refresh").disabled, false);
+  assert.match(f.get("status").textContent, /待機中/);
+});
+
 test("manual run completion wins over status requests started before and during the operation", () => {
   for (const progressArrivesFirst of [false, true]) {
     const f = ui({ gmail: true }), pending = [], panel = f.doc.getElementById("kosaji-calendar-panel"); panel.open = true;

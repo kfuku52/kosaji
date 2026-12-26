@@ -203,12 +203,16 @@
     const account = globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location);
     return account?.status === "found" && api.email(account.email) ? account.email.toLowerCase() : null;
   }
-  function clearConversation() {
-    // A pending helper operation may finish, but its reply belongs to the old view.
+  function invalidateStatus() {
     actionVersion++;
     statusVersion++;
-    activeAccount = activeThread = null;
     get("refresh").disabled = false;
+    return actionVersion;
+  }
+  function clearConversation() {
+    // A pending helper operation may finish, but its reply belongs to the old view.
+    invalidateStatus();
+    activeAccount = activeThread = null;
     get("requests").replaceChildren();
     output.textContent = "";
   }
@@ -316,7 +320,7 @@
       }
     }
     const startedEditVersion = editVersion;
-    const startedAction = isStatus ? actionVersion : ++actionVersion;
+    const startedAction = isStatus ? actionVersion : invalidateStatus();
     const startedStatus = isStatus ? ++statusVersion : 0;
     // The helper accepts one operation at a time. Keep status reads available during it.
     if (isStatus) get("refresh").disabled = true;
@@ -328,7 +332,7 @@
       if (!isStatus) setActionPending(false);
       else if (startedStatus === statusVersion) get("refresh").disabled = false;
       if (!current()) return;
-      if (!isStatus) actionVersion++;
+      if (!isStatus) invalidateStatus();
       if (!result?.ok) {
         const conflict = action === "save" && result?.error === "settings_conflict";
         if (conflict) {
@@ -411,5 +415,10 @@
     get("disconnect").addEventListener("click", event => { if (event.isTrusted) send("disconnect"); });
     send("status", {}, false);
   }
-  setInterval(() => { if (document.visibilityState === "visible" && (options || (panel.open && !panel.hidden))) send("status", {}, false); }, 20000);
+  setInterval(() => {
+    // Helper status reads can take longer than one polling interval.
+    if (document.visibilityState === "visible" && !get("refresh").disabled && (options || (panel.open && !panel.hidden))) {
+      send("status", {}, false);
+    }
+  }, 20000);
 })();
