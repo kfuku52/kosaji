@@ -219,7 +219,11 @@ process.stdin.on("end", () => {
     assert.equal(await issue.evaluate(`${editor}.value`), "");
     assert.match(await issue.evaluate(status), /too long/);
     assert.equal(await issue.evaluate(`${preview}.querySelector('button').hidden`), true);
-    await click(browser, issue, "Close");
+    await issue.evaluate(`${preview}.querySelectorAll('button')[1].focus()`);
+    for (const type of ["keyDown", "keyUp"]) {
+      await browser.cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, issue.sessionId);
+    }
+    assert.equal(await issue.evaluate(`!${preview} && document.activeElement === ${draftButton}`), true);
     await issue.evaluate(`${editor}.removeAttribute("maxlength")`);
     await click(browser, issue, "Draft reply");
     await waitFor(() => issue.evaluate(`${editor}.value.includes('［要確認：形式］')`), "draft from visible timeline content");

@@ -1322,6 +1322,34 @@ test("an unconfirmed clipboard write releases Copy and ignores its eventual comp
   assert.match(runtime.status(), /Proposal copied/);
 });
 
+test("closing a Comment AI preview returns keyboard focus to a usable action", async () => {
+  const runtime = createCommentAiRuntime();
+  const { click, requests, flush, root, find, documentObject } = runtime;
+  await flush();
+  let focused;
+  const polish = find(root(), "Polish comment");
+  const guide = documentObject.getElementById("kosaji-comment-ai-guidance");
+  polish.focus = () => { focused = polish; };
+  guide.focus = () => { focused = guide; };
+  for (const edited of [false, true]) {
+    click("Polish comment");
+    requests.at(-1).respond({ ok: true, body: "Proposed" });
+    await flush();
+    if (edited) runtime.compose("");
+    const panel = find(root(), "Close").parentElement.parentElement;
+    const escape = { key: "Escape", isTrusted: true, preventDefault() {}, stopPropagation() {} };
+    panel.listeners.keydown({ ...escape, isComposing: true });
+    panel.listeners.keydown({ ...escape, key: "Enter" });
+    panel.listeners.keydown({ ...escape, isTrusted: false });
+    assert.ok(find(root(), "Proposed"));
+    if (edited) click("Close");
+    else panel.listeners.keydown(escape);
+    assert.equal(find(root(), "Proposed"), undefined);
+    assert.ok(focused === (edited ? guide : polish));
+    assert.equal(runtime.composer.dispatchedEvents.length, 0);
+  }
+});
+
 test("Comment AI keeps late clipboard results from overwriting later actions", async () => {
   for (const action of ["close", "apply", "edit", "regenerate"]) {
     const runtime = createCommentAiRuntime();

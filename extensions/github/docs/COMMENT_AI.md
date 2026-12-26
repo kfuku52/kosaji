@@ -15,6 +15,8 @@ You can try different guidance while a proposal is open. If the new request fail
 
 If Chrome denies clipboard access, Kosaji selects the proposal for manual copying with Command+C when focus and selection allow. If Chrome does not confirm the copy within ten seconds, you can check the clipboard and retry.
 
+Choose **Close** or press Escape with focus inside the preview to dismiss it. Focus returns to the action that opened the preview or to **Guidance** if that action is unavailable.
+
 To keep the original draft and add a translation, enter `英語版もつけて。`, `Add an English version`, or `Add a Japanese version` on its own in **Guidance**. Choose **Polish comment** or **Polish issue body**. The helper appends the translation below a divider in the preview. Plain link text can be translated. Link destinations, code, mentions, Issue references and confirmation markers must be preserved in order.
 
 The command uses `npm --prefix` to locate the checkout’s `package.json`. For example, after replacing the folder path and extension ID:

@@ -321,11 +321,20 @@
           status.textContent = t(result === "copy_failed" && selectProposal(text, proposal, focus) ? "copy_selected" : result);
         }
       });
-      const close = button("close", () => {
-        if (!active()) return;
+      function closePreview() {
+        if (!active() || !current()) return;
         dismiss();
         status.textContent = "";
         render();
+        const source = snapshot.isTitle ? suggest : snapshot.issue ? draft : polish;
+        (source.disabled ? guide : source).focus?.();
+      }
+      const close = button("close", closePreview);
+      panel.addEventListener("keydown", event => {
+        if (!event.isTrusted || event.key !== "Escape" || event.isComposing || !active()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closePreview();
       });
       actions.append(apply, copy, close);
       panel.append(actions);
