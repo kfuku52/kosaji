@@ -322,6 +322,24 @@ test("popup cleanup rechecks access and the latest local preference before remov
   }
 });
 
+test("cleanup keeps access when another tab enables filenames while Chrome checks permission", () => {
+  const { context, elements, permissionRemovals } = loadPopup({ permissionGranted: true, attachmentEnabled: false });
+  const { permissions, storage } = context.chrome;
+  const contains = permissions.contains;
+  let finishCheck;
+  permissions.contains = (_details, done) => { finishCheck = () => done(true); };
+  const button = elements["remove-download-permission"];
+  button.listeners.click();
+  assert.equal(button.disabled, true);
+  storage.local.get = (key, done) => done({ [key]: true });
+  permissions.contains = contains;
+  finishCheck();
+  assert.equal(permissionRemovals.length, 0);
+  assert.equal(elements["attachment-filename-enabled"].checked, true);
+  assert.equal(button.hidden, true);
+  assert.equal(button.disabled, false);
+});
+
 test("a stalled permission cleanup releases the popup and never starts a late removal", () => {
   for (const stage of ["read", "remove", "verify"]) {
     const { context, elements, timers, permissionRemovals } = loadPopup({

@@ -43,13 +43,18 @@
   }
 
   function readState(key, callback) {
-    callChrome(done => chrome.storage.local.get(key, done), local => {
-      if (!local || typeof local !== "object" || Array.isArray(local) ||
-          (local[key] !== undefined && typeof local[key] !== "boolean")) {
-        callback(null);
-        return;
-      }
-      readPermission(granted => callback(typeof granted === "boolean" ? { local, granted } : null));
+    // Read the preference last so a slow permission check cannot make
+    // removeUnused act on an opt-out that another tab has since reversed.
+    readPermission(granted => {
+      if (typeof granted !== "boolean") return callback(null);
+      callChrome(done => chrome.storage.local.get(key, done), local => {
+        if (!local || typeof local !== "object" || Array.isArray(local) ||
+            (local[key] !== undefined && typeof local[key] !== "boolean")) {
+          callback(null);
+          return;
+        }
+        callback({ local, granted });
+      });
     });
   }
 
