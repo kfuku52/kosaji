@@ -432,6 +432,9 @@ Before returning a retained result, the bridge checks its fields and any stored
 item identities. A damaged result returns `IDEMPOTENCY_STORE_CORRUPT` without
 disclosing the invalid data or repeating the write. The receipt remains in
 place. Check the intended document and keep the original request key.
+On replay, the bridge also checks retained document, replacement field and
+selection identities against the original request. It does not reopen Docs
+or fetch current Zotero metadata to reconstruct a past decision.
 
 If the bridge cannot save the initial receipt, it returns `IDEMPOTENCY_WRITE_FAILED`
 before dispatching the document change. Check local storage and request status

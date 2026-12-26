@@ -258,7 +258,7 @@ export function startBridge(options = {}) {
       const replacing = target.replaceFieldId !== undefined;
       invariant(preview.replacement === replacing && (preview.existingItemKeys.length > 0) === replacing,
         "INVALID_EXTENSION_RESULT", "The citation preview does not match the requested operation.");
-      checkReuseDecisions(preview.reusedItems, params.selections, items, reuse);
+      checkReuseDecisions(preview.reusedItems, params.selections, reuse, items);
       return { ...preview, itemKeys: items.map((item) => item.itemKey) };
     }
     if (method === "inspectDocument") {
@@ -304,17 +304,24 @@ export function startBridge(options = {}) {
     return result;
   }
 
-  function checkReuseDecisions(decisions, selections, items, reuse) {
-    for (const [index, { requested, reason }] of decisions.entries()) {
+  function checkReplay(matches) {
+    invariant(matches, "IDEMPOTENCY_STORE_CORRUPT",
+      "The saved result does not match the request. Check the document and keep the original request key.");
+  }
+
+  function checkReuseDecisions(decisions, selections, reuse, items) {
+    const matches = decisions.length === selections.length && decisions.every(({ requested, reason }, index) => {
       const selection = selections[index];
-      let allowed;
-      if (selection.source === "document") allowed = reason === "documentSelection";
-      else if (!reuse) allowed = reason === "reuseDisabled";
-      else if (normalizeDoi(items[index].itemData?.DOI)) allowed = reason === "doiMatch" || reason === "noDocumentMatch";
-      else allowed = reason === "noDoi";
-      invariant(allowed && requested.libraryUri === selection.libraryUri && requested.itemKey === selection.itemKey,
-        "INVALID_EXTENSION_RESULT", "The extension's item reuse decisions do not match the requested selections.");
-    }
+      if (requested.libraryUri !== selection.libraryUri || requested.itemKey !== selection.itemKey) return false;
+      if (selection.source === "document") return reason === "documentSelection";
+      if (!reuse) return reason === "reuseDisabled";
+      // Replays have no item metadata. Never refetch a potentially changed DOI.
+      if (!items) return ["doiMatch", "noDocumentMatch", "noDoi"].includes(reason);
+      return normalizeDoi(items[index].itemData?.DOI)
+        ? reason === "doiMatch" || reason === "noDocumentMatch" : reason === "noDoi";
+    });
+    if (!items) return checkReplay(matches);
+    invariant(matches, "INVALID_EXTENSION_RESULT", "The extension's item reuse decisions do not match the requested selections.");
   }
 
   async function prepareItems(params, context) {
@@ -409,8 +416,12 @@ export function startBridge(options = {}) {
     const itemKeys = auditItemKeys(params.selections);
     const replay = replayIdempotency(idempotency, keyHash, requestHash);
     if (replay) {
+      const restored = restoreReceiptResult(replay, "insertion");
+      if (insertion.documentId && restored.document) checkReplay(restored.document.idHash === stableHash(insertion.documentId));
+      if (insertion.replaceFieldId) checkReplay(restored.activeFieldId === insertion.replaceFieldId);
+      if (restored.reusedItems) checkReuseDecisions(restored.reusedItems, params.selections, reuse);
       return {
-        ...restoreReceiptResult(replay, "insertion"),
+        ...restored,
         itemKeys,
         renderedCitation: String(insertion.citationNumber),
         idempotentReplay: true,
@@ -440,7 +451,7 @@ export function startBridge(options = {}) {
             prepared.items.length,
           );
           checkResultDocument(inserted, prepared.documentId);
-          checkReuseDecisions(inserted.reusedItems, params.selections, prepared.items, reuse);
+          checkReuseDecisions(inserted.reusedItems, params.selections, reuse, prepared.items);
           const source = prepared.replaceFieldId !== undefined ? "existingActiveField"
             : prepared.anchorText !== undefined ? "existingDocumentText" : "currentCursor";
           // Replay reconstructs the number from the request, without retaining
@@ -516,7 +527,11 @@ export function startBridge(options = {}) {
       ...(exactAnchorText === undefined ? {} : { anchorText: exactAnchorText }),
     }));
     const replay = replayIdempotency(idempotency, keyHash, requestHash);
-    if (replay) return { ...restoreReceiptResult(replay, "integration"), idempotentReplay: true };
+    if (replay) {
+      const restored = restoreReceiptResult(replay, "integration");
+      if (validatedDocumentId) checkReplay(restored.document.idHash === stableHash(validatedDocumentId));
+      return { ...restored, idempotentReplay: true };
+    }
     pruneReceipts();
     ensureIdempotencyCapacity(idempotency);
     const auditId = randomUUID();

@@ -378,6 +378,9 @@ test("the bridge reconciles each reuse decision with its selection, source, DOI 
     b.receive((m, c) => c.send({ id: m.id, ok: true, result: { ...inserted, reusedItems: decisions } }));
     const key = { idempotencyKey: "verified-reuse-result-" + index };
     assert.deepEqual((await b.request("insertCitation", { ...args, ...key })).reusedItems, decisions);
+    const replay = await b.request("insertCitation", { ...args, ...key });
+    assert.equal(replay.idempotentReplay, true);
+    assert.deepEqual(replay.reusedItems, decisions);
     assert.deepEqual((await b.request("requestStatus", key)).result.reusedItems, decisions);
   }
   assert.doesNotMatch(JSON.stringify(b.store), /10\.1234|fixture|http:/);
@@ -611,6 +614,42 @@ test("status and replay never return unvalidated local receipt fields or redispa
   insertion.result = { ...saved };
   delete insertion.result.reuseDecisions;
   assert.deepEqual((await b.request("requestStatus", insert)).result, insertion.result);
+  assert.equal(b.messages.length, sent);
+});
+
+test("replay checks saved identities against the original request without reopening Zotero or Docs", async t => {
+  let reads = 0;
+  const b = await bridge(t, {
+    fetchExactItem: async selection => { reads++; return { itemKey: selection.itemKey }; },
+    runZoteroCitingCommand: async () => ({ completed: true }),
+  });
+  const refresh = { idempotencyKey: "replay-document-check", documentId };
+  const insert = { selections, documentId, replaceFieldId: inserted.activeFieldId, idempotencyKey: "replay-field-check" };
+  await b.request("refreshCitations", refresh);
+  b.receive((m, c) => c.send({ id: m.id, ok: true, result: { ...inserted,
+    anchor: { source: "existingActiveField", shortLived: false } } }));
+  await b.request("insertCitation", insert);
+  const sent = b.messages.length;
+  const wrong = { ...document, idHash: stableHash("other-document") };
+  const integration = b.store[stableHash(refresh.idempotencyKey)];
+  const insertion = b.store[stableHash(insert.idempotencyKey)];
+  integration.result.document = wrong;
+  await assert.rejects(b.request("refreshCitations", refresh), { code: "IDEMPOTENCY_STORE_CORRUPT" });
+  const original = structuredClone(insertion.result);
+  const decision = original.reuseDecisions[0];
+  const other = { ...decision.requested, libraryType: "groups" };
+  const changed = { requested: other, used: other, reason: "noDoi" };
+  for (const patch of [
+    { document: wrong }, { activeFieldId: "Other1" }, { reuseDecisions: [changed] },
+    { reuseDecisions: [decision, changed] }, { reuseDecisions: [{ ...decision, reason: "reuseDisabled" }] },
+    { reuseDecisions: [{ ...decision, reason: "documentSelection" }] },
+  ]) {
+    insertion.result = { ...original, ...patch };
+    await assert.rejects(b.request("insertCitation", insert), { code: "IDEMPOTENCY_STORE_CORRUPT" });
+  }
+  insertion.result = original;
+  assert.equal((await b.request("insertCitation", insert)).idempotentReplay, true);
+  assert.equal(reads, 1);
   assert.equal(b.messages.length, sent);
 });
 
