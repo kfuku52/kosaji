@@ -357,6 +357,11 @@ function expirePendingAnchor(allowUndo = true) {
   return false;
 }
 
+function visibleEditorElement(element) {
+  return element.isConnected !== false && !element.closest?.('[hidden], [inert], [aria-hidden="true" i]') &&
+    element.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) !== false;
+}
+
 function selectFieldLink(linkUrl, documentId, deadlineAt) {
   if (
     typeof linkUrl !== "string"
@@ -364,9 +369,7 @@ function selectFieldLink(linkUrl, documentId, deadlineAt) {
   ) {
     return false;
   }
-  const matches = link => link.href === linkUrl && link.isConnected !== false &&
-    !link.closest?.('[hidden], [inert], [aria-hidden="true" i]') &&
-    link.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) !== false;
+  const matches = link => link.href === linkUrl && visibleEditorElement(link);
   function uniqueLink() {
     let candidate;
     for (const root of [document, safeEditorDocument()]) {
@@ -450,8 +453,14 @@ function showZoteroAlert(message) {
     const cancelChoice = choices.find((choice) => choice.cancel)?.value;
     activeAlert = { dialog, finish, cancelChoice };
     timer = setTimeout(() => finish(), message.deadlineAt - Date.now());
-    const intact = () => dialog.open && dialog.parentNode === document.body &&
-      text.parentNode === dialog && text.textContent === message.dialogText && actions.parentNode === dialog;
+    const controls = [];
+    const showsLabel = (element, label) => element.children.length === 0 && element.textContent === label &&
+      !element.hasAttribute("aria-label") && !element.hasAttribute("aria-labelledby") && visibleEditorElement(element);
+    const intact = () => dialog.open && dialog.parentNode === document.body && dialog.getAttribute("aria-label") === "Zotero" &&
+      dialog.children.length === 3 && dialog.children[0] === heading && dialog.children[1] === text && dialog.children[2] === actions &&
+      showsLabel(heading, "Zotero") && showsLabel(text, message.dialogText) &&
+      actions.children.length === controls.length && controls.every(({ button, label }, index) =>
+        actions.children[index] === button && !button.disabled && showsLabel(button, label));
     for (const choice of choices) {
       const button = document.createElement("button");
       button.type = "button";
@@ -461,13 +470,14 @@ function showZoteroAlert(message) {
       if (choice.primary) button.className = "kosaji-zotero-alert-primary";
       button.addEventListener("click", event => {
         if (!event.isTrusted) return;
-        finish(intact() && button.parentNode === actions && button.textContent === label ? choice.value : undefined);
+        finish(intact() ? choice.value : undefined);
       });
+      controls.push({ button, label });
       actions.append(button);
     }
     dialog.addEventListener("cancel", (event) => {
       event.preventDefault();
-      if (event.isTrusted) finish(intact() ? cancelChoice ?? choices[0].value : undefined);
+      if (event.isTrusted) finish(intact() ? cancelChoice : undefined);
     });
     dialog.addEventListener("close", () => finish(), { once: true });
     dialog.append(heading, text, actions);

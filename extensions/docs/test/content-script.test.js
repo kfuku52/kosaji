@@ -429,6 +429,9 @@ function uiHarness(fieldLink, { rejectModal = false } = {}) {
       this[name] = value;
     }
 
+    getAttribute(name) { return this[name] ?? null; }
+    hasAttribute(name) { return Object.hasOwn(this, name); }
+
     showModal() {
       if (rejectModal) throw new Error("Modal unavailable");
       this.open = true;
@@ -896,7 +899,17 @@ test("only a user gesture on the current unmodified Zotero dialog can confirm a 
   ui.trusted(yes);
   assert.equal((await pending.response).choice, 1);
   for (const change of [
+    dialog => { dialog.children[0].textContent = "Other app"; },
+    dialog => { dialog.setAttribute("aria-label", "Other app"); },
+    dialog => { dialog.children[2].children[1].setAttribute("aria-label", "No"); },
+    dialog => { dialog.children[1].setAttribute("aria-labelledby", "elsewhere"); },
     dialog => { dialog.children[1].textContent = "Changed"; },
+    dialog => { dialog.children[1].checkVisibility = () => false; },
+    dialog => { dialog.children[2].children[0].textContent = "Yes"; },
+    dialog => { dialog.children[2].children[0].disabled = true; },
+    dialog => { dialog.children[2].children.reverse(); },
+    dialog => { dialog.children[2].children[1].closest = () => dialog; },
+    dialog => { dialog.append({}); },
     dialog => { dialog.children[2].children[1].textContent = "No"; },
     dialog => dialog.remove(),
     () => { ui.location.pathname = "/document/d/1OtherDocumentXX/edit"; },
@@ -912,7 +925,7 @@ test("only a user gesture on the current unmodified Zotero dialog can confirm a 
 });
 
 test("an unavailable or dismissed one-button dialog does not acknowledge Zotero", async () => {
-  for (const action of ["rejected", "closed", "cancelled"]) {
+  for (const action of ["rejected", "closed", "cancelled", "escape"]) {
     const ui = uiHarness(undefined, { rejectModal: action === "rejected" });
     const pending = ui.sendAsync({ type: "kosaji.displayAlert", dialogText: "Check", icon: 0, buttons: 0 });
     if (action === "closed") {
@@ -920,6 +933,7 @@ test("an unavailable or dismissed one-button dialog does not acknowledge Zotero"
       pending.dialog.dispatchEvent(new Event("close"));
     }
     if (action === "cancelled") ui.send({ type: "kosaji.cancelAlert" });
+    if (action === "escape") ui.trusted(pending.dialog, "cancel");
     assert.equal((await pending.response).code, "ALERT_UNAVAILABLE");
     assert.equal(ui.body.children.length, 0);
   }
