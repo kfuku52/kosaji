@@ -421,6 +421,78 @@ test("the popup honors Today Deck and Meeting Guard separately on every refresh"
   assert.equal(nodes.get("next-flags").children.length, 2);
 });
 
+test("the Calendar popup rechecks persisted pause and resume after a failed schedule update", async () => {
+  let paused = false;
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.getDashboard") return dashboard({ paused });
+    paused = request.type === "kosaji.pauseToday";
+    return { ok: false, code: "CALENDAR_ACCESS_DENIED", message: "Cannot refresh" };
+  });
+  for (const [type, label] of [["kosaji.pauseToday", "Resume"], ["kosaji.resume", "Pause today"]]) {
+    await nodes.get("pause").trigger("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nodes.get("pause").textContent, label);
+    assert.equal(nodes.get("action-error").textContent, "Cannot refresh");
+    assert.deepEqual(requests.slice(-2).map(r => r.type), [type, "kosaji.getDashboard"]);
+  }
+});
+
+test("a failed Calendar pause readback offers Retry and cannot undo a concurrent disconnect", async () => {
+  for (const disconnect of [false, true]) {
+    let reads = 0;
+    let finish;
+    const { nodes, storageChanged } = await pageHarness("popup", request => {
+      if (request.type === "kosaji.pauseToday") return { ok: false, message: "Pause failed" };
+      if (++reads === 2) return new Promise(resolve => { finish = resolve; });
+      return dashboard();
+    });
+    await nodes.get("pause").trigger("click");
+    await new Promise(resolve => setImmediate(resolve));
+    if (disconnect) storageChanged({ kosajiCalendarState: { newValue: { authorizationDisabled: true } } }, "local");
+    finish(disconnect ? dashboard() : { ok: false, message: "Storage unavailable" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nodes.get("dashboard").hidden, true);
+    assert.equal(nodes.get("retry-load").hidden, disconnect);
+    assert.equal(nodes.get("disconnected").hidden, !disconnect);
+    if (!disconnect) {
+      assert.equal(nodes.get("action-error").textContent, "Storage unavailable");
+      await nodes.get("retry-load").trigger("click");
+      assert.equal(nodes.get("dashboard").hidden, false);
+    }
+  }
+});
+
+test("the Calendar popup coalesces synced setting changes during refresh and honors disconnect", async () => {
+  let latest = dashboard();
+  let finish;
+  const { nodes, requests, storageChanged } = await pageHarness("popup", request =>
+    request.type === "kosaji.refresh" ? new Promise(resolve => { finish = resolve; }) : latest);
+  const sync = patch => {
+    latest = dashboard({ settings: { ...latest.settings, ...patch } });
+    storageChanged({ [Settings.STORAGE_KEY]: { newValue: latest.settings } }, "sync");
+  };
+  sync({ todayDeckEnabled: false });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("today-deck").hidden, true);
+  const refresh = nodes.get("refresh").trigger("click");
+  sync({ todayDeckEnabled: true });
+  sync({ meetingLaunchEnabled: false });
+  finish(dashboard());
+  await refresh;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("today-deck").hidden, false);
+  assert.equal(nodes.get("pause").hidden, true);
+  assert.equal(requests.length, 4);
+  const pending = nodes.get("refresh").trigger("click");
+  sync({ meetingGuardEnabled: false });
+  storageChanged({ kosajiCalendarState: { newValue: { authorizationDisabled: true } } }, "local");
+  finish(latest);
+  await pending;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.equal(requests.length, 5);
+});
+
 test("popup shows cached sync failure instead of ready or disconnected", async () => {
   const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));
   assert.equal(nodes.get("dashboard").hidden, false);

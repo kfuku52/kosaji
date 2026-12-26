@@ -37,6 +37,7 @@
 
   let dashboard = null;
   let accessVersion = 0;
+  let pendingSettings = null;
   let upcomingMeetings = new WeakMap();
   let busy = false;
   let countdownTimer = null;
@@ -75,6 +76,11 @@
     if (selected && dashboard?.connected) joinMeeting(selected);
   });
   chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area === "sync" && changes[KosajiCalendarSettings.STORAGE_KEY]) {
+      if (busy) pendingSettings = KosajiCalendarSettings.normalizeSettings(changes[KosajiCalendarSettings.STORAGE_KEY].newValue);
+      else if (dashboard) load();
+      return;
+    }
     if (area !== "local" || !changes.kosajiCalendarState) return;
     const { oldValue, newValue: state } = changes.kosajiCalendarState;
     // A failed first sign-in has its own feedback. Invalidate pending reads
@@ -133,19 +139,33 @@
     });
   }
 
+  function finishRequest(version) {
+    busy = false;
+    setButtonsDisabled(false);
+    const latest = pendingSettings;
+    pendingSettings = null;
+    if (version === accessVersion && dashboard && latest &&
+        Object.keys(latest).some(key => dashboard.settings?.[key] !== latest[key])) load();
+  }
+
+  async function readDashboard(version) {
+    try {
+      const response = await send("kosaji.getDashboard");
+      if (version === accessVersion) render(response);
+    } catch (error) {
+      if (version === accessVersion) showLoadFailure(error);
+    }
+  }
+
   async function load() {
     if (busy) return;
     const version = accessVersion;
     busy = true;
     setButtonsDisabled(true);
     try {
-      const response = await send("kosaji.getDashboard");
-      if (version === accessVersion) render(response);
-    } catch (error) {
-      if (version === accessVersion) showLoadFailure(error);
+      await readDashboard(version);
     } finally {
-      busy = false;
-      setButtonsDisabled(false);
+      finishRequest(version);
     }
   }
 
@@ -170,14 +190,20 @@
       } else if (!dashboard) {
         showLoadFailure(error);
       } else {
+        // Pause and Resume persist before alarms and calendar data refresh.
+        // Read the actual switch position even on a later scheduling error.
+        if (type === "kosaji.pauseToday" || type === "kosaji.resume") {
+          pendingSettings = null;
+          await readDashboard(version);
+          if (version !== accessVersion || !dashboard) return;
+        }
         if (type === "kosaji.refresh") {
           render({ ...dashboard, lastSyncError: error.message });
         }
         showError(elements.actionError, error.message);
       }
     } finally {
-      busy = false;
-      setButtonsDisabled(false);
+      finishRequest(version);
     }
   }
 
