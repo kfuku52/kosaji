@@ -391,8 +391,10 @@ This read-only tool never starts or retries a mutation.
 
 If the bridge cannot save the initial receipt, it returns `IDEMPOTENCY_WRITE_FAILED`
 before dispatching the document change. Check local storage and request status
-before retrying with the same key. A confirmed Zotero refusal can also return
-this error if the bridge cannot clear the pending record. If the bridge cannot
+before retrying with the same key. If saving the initial receipt exhausts the
+deadline before dispatch, the bridge removes that new pending record.
+Failed removal here or after a confirmed Zotero refusal leaves the record
+indeterminate. If the bridge cannot
 save a completion, it returns `IDEMPOTENCY_INDETERMINATE` and retains the
 pending record. Check the intended document before taking any further action.
 

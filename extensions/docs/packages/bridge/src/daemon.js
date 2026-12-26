@@ -108,7 +108,7 @@ export function startBridge(options = {}) {
           "The operation may have completed. Check the document before retrying because the result could not be saved.");
       }
       throw new KosajiError("IDEMPOTENCY_WRITE_FAILED", entry === undefined
-        ? "Zotero declined the request, but the pending record could not be cleared. Check request status before retrying."
+        ? "The pending record could not be cleared. Check local storage and request status before retrying."
         : "The operation did not start. Check local storage and retry with the same idempotency key.");
     }
     if (pruned) {
@@ -118,6 +118,21 @@ export function startBridge(options = {}) {
     }
     if (entry === undefined) delete idempotency[keyHash];
     else idempotency[keyHash] = entry;
+  }
+
+  function recordIntent(context, keyHash, requestHash, phase) {
+    context.remaining();
+    persistReceipt(keyHash, pendingIdempotency(requestHash));
+    // Local storage can consume the last of the budget. Only this synchronous
+    // check is still before dispatch, so it is safe to undo this new intent.
+    let remaining;
+    try { remaining = context.remaining(); }
+    catch (error) {
+      persistReceipt(keyHash, undefined);
+      throw error;
+    }
+    activeRequests.set(keyHash, phase);
+    return remaining;
   }
 
   const server = createServer((socket) => {
@@ -401,10 +416,7 @@ export function startBridge(options = {}) {
             await callExtension("extension.insertCitation", prepared, context, () => {
               // Large Zotero items can exceed the IPC limit after preparation.
               // Never record an intent for a message that cannot be sent.
-              context.remaining();
-              activeRequests.set(keyHash, undefined);
-              persistReceipt(keyHash, pendingIdempotency(requestHash));
-              context.remaining();
+              recordIntent(context, keyHash, requestHash);
             }),
             prepared.items.length,
           );
@@ -516,13 +528,10 @@ export function startBridge(options = {}) {
           );
           return { documentId: activeId };
         },
-        beforeExecute: async () => {
-          context.remaining();
-          activeRequests.set(keyHash, "zoteroProcessing");
-          persistReceipt(keyHash, pendingIdempotency(requestHash));
-        },
         execute: async ({ documentId: activeId }) => {
-          const citingDeadlineAt = Math.min(context.deadlineAt, Date.now() + ZOTERO_CITING_TIMEOUT_MS);
+          const remaining = recordIntent(context, keyHash, requestHash, "zoteroProcessing");
+          const timeoutMs = Math.min(remaining, ZOTERO_CITING_TIMEOUT_MS);
+          const citingDeadlineAt = Math.min(context.deadlineAt, Date.now() + timeoutMs);
           const citingContext = {
             ...context,
             deadlineAt: citingDeadlineAt,
@@ -542,7 +551,7 @@ export function startBridge(options = {}) {
                 if (confirmation && activeRequests.has(keyHash)) activeRequests.set(keyHash, "zoteroProcessing");
               }
             },
-            { signal: context.signal, timeoutMs: citingContext.remaining() },
+            { signal: context.signal, timeoutMs },
           );
           const fields = sanitizeCitationList(await callExtension("extension.listCitations", { documentId: activeId }, context));
           checkResultDocument(fields, activeId);

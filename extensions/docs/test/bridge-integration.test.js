@@ -431,6 +431,35 @@ test("a failed initial receipt prevents dispatch and allows retry with the same 
   }
 });
 
+test("expiry during receipt storage clears only an undispatched intent and respects failed cleanup", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const method of ["insertCitation", "refreshCitations", "insertBibliography"]) {
+    for (const failCleanup of [false, true]) {
+      let delay = true, commands = 0;
+      const key = { idempotencyKey: "expiry-during-receipt-write" };
+      const hash = stableHash(key.idempotencyKey);
+      const b = await bridge(t, {
+        writeIdempotency(snapshot) {
+          if (delay && snapshot[hash]?.state === "pending") {
+            delay = false;
+            t.mock.timers.tick(2001);
+          }
+          if (failCleanup && !snapshot[hash]) throw new Error("disk unavailable");
+        },
+        runZoteroCitingCommand: async () => { commands++; return { completed: true }; },
+      });
+      const params = method === "insertCitation" ? { ...key, selections } : { ...key, documentId };
+      await assert.rejects(b.request(method, params), { code: "OPERATION_OUTCOME_UNKNOWN" });
+      assert.equal(commands, 0);
+      assert.equal(b.messages.some(m => m.method === "extension.insertCitation"), false);
+      if (method !== "insertCitation") assert.equal(b.messages.at(-1).method, "extension.endIntegration");
+      assert.equal((await b.request("requestStatus", key)).state, failCleanup ? "indeterminate" : "notStarted");
+      if (failCleanup) await assert.rejects(b.request(method, params), { code: "IDEMPOTENCY_INDETERMINATE" });
+      else assert.equal((await b.request(method, params)).idempotentReplay, false);
+    }
+  }
+});
+
 test("an unwritten completion stays indeterminate and cannot be replayed as a success", async (t) => {
   for (const method of ["insertCitation", "refreshCitations"]) {
     const snapshots = [];
