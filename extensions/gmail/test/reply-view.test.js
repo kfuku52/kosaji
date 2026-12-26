@@ -96,6 +96,7 @@ function runRuntime({ observerThrows = false, clearTimeoutThrows = false, withSu
   let storageCallback = null;
   let storageListener = null;
   let observerCallback = null;
+  let observedAttributes = [];
   let nextTimerId = 1;
   const subjectEnablement = [];
   let subjectScans = 0;
@@ -154,7 +155,7 @@ function runRuntime({ observerThrows = false, clearTimeoutThrows = false, withSu
         observerCallback = callback;
       }
 
-      observe() {}
+      observe(_root, options) { observedAttributes = options.attributeFilter; }
     },
     setTimeout(callback, delay) {
       const timer = { id: nextTimerId, callback, delay, cleared: false };
@@ -182,6 +183,7 @@ function runRuntime({ observerThrows = false, clearTimeoutThrows = false, withSu
     timers,
     toggle,
     subjectEnablement,
+    observedAttributes,
     get subjectScans() { return subjectScans; },
     failLoad() {
       context.chrome.runtime.lastError = { message: "storage unavailable" };
@@ -511,4 +513,37 @@ test("reply view scans only mutation-local roots", () => {
   runtime.timers[1].callback();
   assert.equal(runtime.toggle.clickCount, 1);
   assert.equal(runtime.documentQueries, 1);
+});
+
+test("reply view picks up quote controls enabled in place without reinserting the draft", () => {
+  for (const name of ["hidden", "inert", "aria-hidden", "disabled", "aria-disabled"]) {
+    const runtime = runRuntime();
+    assert.ok(runtime.observedAttributes.includes(name), name);
+    const child = new FakeElement({ visible: false });
+    runtime.toggle.child = child;
+    child.closest = selector => selector === ".ajR" ? runtime.toggle : null;
+    runtime.toggle.matches = selector => selector === ".ajR";
+    runtime.completeLoad({ autoEditReplySubject: false });
+    runtime.timers[0].callback();
+    assert.equal(child.clickCount, 0);
+    child.visible = true;
+    runtime.mutate([{ type: "attributes", target: child, attributeName: name }]);
+    runtime.timers[1].callback();
+    assert.equal(child.clickCount, 1);
+    assert.equal(runtime.documentQueries, 1);
+  }
+});
+
+test("reply view recovers from an oversized mutation batch with one bounded document scan", () => {
+  const runtime = runRuntime();
+  runtime.toggle.visible = false;
+  runtime.completeLoad({ autoEditReplySubject: false });
+  runtime.timers[0].callback();
+  runtime.toggle.visible = true;
+  runtime.mutate(Array.from({ length: 101 }, () => ({ addedNodes: [] })));
+  runtime.mutate([{ addedNodes: new Array(301) }]);
+  assert.equal(runtime.timers.length, 2);
+  runtime.timers[1].callback();
+  assert.equal(runtime.toggle.clickCount, 1);
+  assert.equal(runtime.documentQueries, 2);
 });

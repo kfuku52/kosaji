@@ -236,11 +236,12 @@
 
     try {
       observer = new MutationObserver((mutations) => {
-        const roots = scanRootsFromMutations(mutations);
-        if (roots.length || subjectEnabled || hasPendingSubjectCleanup()) scheduleScan(SCAN_DELAY_MS, roots);
+        if (!settingsReady || (!enabled && !hasPendingSubjectCleanup())) return;
+        const roots = quotedTextEnabled ? scanRootsFromMutations(mutations) : [];
+        if (!roots || roots.length || subjectEnabled || hasPendingSubjectCleanup()) scheduleScan(SCAN_DELAY_MS, roots);
       });
       observer.observe(root, { childList: true, subtree: true, attributes: true,
-        attributeFilter: ["data-kosaji-copy-rules-pending"] });
+        attributeFilter: ["data-kosaji-copy-rules-pending", "hidden", "inert", "aria-hidden", "disabled", "aria-disabled"] });
       observerAvailable = true;
       syncStatus();
     } catch (_error) {
@@ -381,16 +382,22 @@
   }
 
   function scanRootsFromMutations(mutations) {
+    // A truncated batch can hide the only draft. Request one bounded document scan.
+    if (readProperty(mutations, "length") > MAX_MUTATION_RECORDS) return undefined;
     const roots = new Set();
     for (const mutation of boundedItems(mutations, MAX_MUTATION_RECORDS)) {
       const target = readProperty(mutation, "target");
+      const addedNodes = readProperty(mutation, "addedNodes");
+      if (readProperty(addedNodes, "length") > MAX_MUTATION_NODES) return undefined;
+      const toggle = safeClosest(target, TRIMMED_CONTENT_SELECTOR);
+      if (toggle) roots.add(toggle);
       if (
         safeMatches(target, TRIMMED_CONTENT_SELECTOR)
         || safeQuery(target, TRIMMED_CONTENT_SELECTOR)
       ) {
         roots.add(target);
       }
-      for (const node of boundedItems(readProperty(mutation, "addedNodes"), MAX_MUTATION_NODES)) {
+      for (const node of boundedItems(addedNodes, MAX_MUTATION_NODES)) {
         if (
           safeMatches(node, TRIMMED_CONTENT_SELECTOR)
           || safeQuery(node, TRIMMED_CONTENT_SELECTOR)
