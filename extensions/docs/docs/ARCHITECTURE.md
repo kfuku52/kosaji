@@ -20,7 +20,7 @@ Kosaji Cite extension
    └──────────────► Google Docs / Drive metadata APIs with drive.file
 ```
 
-The bridge serializes citation operations, keeps status reads on a separate bounded queue, and owns idempotency. The extension owns Chrome authorization and the pinned-tab cursor context. The MCP server exposes only predefined document actions. An explicit document ID finds a loaded Docs tab even when it is behind another tab; a missing ID keeps the foreground-tab default.
+The bridge serializes citation operations and owns idempotency. Separate bounded queues for receipt reads and Zotero health checks keep recovery available during a slow probe or write. The extension owns Chrome authorization and the pinned-tab cursor context. The MCP server exposes only predefined document actions. An explicit document ID finds a loaded Docs tab even when it is behind another tab. A missing ID keeps the foreground-tab default.
 
 With the `drive.file` scope, the extension can create and open a blank Kosaji
 document through the documented Docs API. Existing arbitrary documents are outside

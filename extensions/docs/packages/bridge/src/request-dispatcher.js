@@ -3,10 +3,11 @@ import { exactObject } from "../../core/src/validate.js";
 import { KosajiError, invariant, publicError } from "../../core/src/errors.js";
 import { remainingTime, validateDeadline } from "../../core/src/request-deadline.js";
 
-/** A separate bounded status queue stays responsive during document writes. */
+/** Local receipts must remain readable during writes and Zotero health checks. */
 export function createRequestDispatcher(route, options = {}) {
   const queue = options.queue ?? createBoundedSerialQueue(64);
   const statusQueue = createBoundedSerialQueue(32);
+  const receiptQueue = createBoundedSerialQueue(32);
   const now = options.now ?? Date.now;
 
   return async function dispatch(channel, request, extensionChannel) {
@@ -35,7 +36,8 @@ export function createRequestDispatcher(route, options = {}) {
         new KosajiError("REQUEST_EXPIRED", "The local request expired."),
       ), milliseconds);
       try {
-        const targetQueue = ["status", "requestStatus"].includes(request.method) ? statusQueue : queue;
+        const targetQueue = request.method === "requestStatus" ? receiptQueue
+          : request.method === "status" ? statusQueue : queue;
         await targetQueue.enqueue(async () => {
           try {
             // In particular, never start an expired or disconnected queued write.

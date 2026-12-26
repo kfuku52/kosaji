@@ -594,6 +594,29 @@ test("a normal operation can exceed the former 30-second timeout within the shar
   assert.equal((await b.request("requestStatus", { idempotencyKey: params.idempotencyKey })).state, "completed");
 });
 
+test("receipt lookup bypasses a stalled Zotero probe and status reflects intervening disconnects", async (t) => {
+  const started = Promise.withResolvers();
+  const probe = Promise.withResolvers();
+  const b = await bridge(t, { zoteroStatus() {
+    started.resolve();
+    return probe.promise;
+  } });
+  const key = { idempotencyKey: "check-during-zotero-probe" };
+  await b.request("insertCitation", { selections, ...key });
+  const status = b.request("status", {}, { timeoutMs: 10_000 });
+  try {
+    await started.promise;
+    b.receive(() => b.extension.destroy());
+    await assert.rejects(b.request("previewCitation", { selections }), { code: "EXTENSION_DISCONNECTED" });
+    assert.equal((await b.request("requestStatus", key)).state, "completed");
+  } finally {
+    probe.resolve("unavailable");
+    const result = await status;
+    assert.equal(result.extension, "disconnected");
+    assert.equal(result.zotero, "unavailable");
+  }
+});
+
 test("a disconnected queued write never reaches the extension and status bypasses the queue", async (t) => {
   const b = await bridge(t);
   let unblock;

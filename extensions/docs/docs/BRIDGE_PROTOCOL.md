@@ -214,9 +214,11 @@ Clients send one absolute `deadlineAt` in milliseconds on each request. Citation
 insertion operations default to 150 seconds. Zotero Refresh and bibliography
 operations default to 330 seconds, including queueing, Zotero's bounded
 300-second workflow, extension commands, and result collection. Status
-requests default to five seconds and use a separate bounded queue. The MCP
-server can handle a status call while another call waits for Zotero. Requests that
-are disconnected or expired before their turn never start a write.
+requests default to five seconds. The bridge serves `requestStatus` from
+local receipts on its own bounded queue, even while `status` waits for Zotero
+or a document change waits for confirmation. Queued requests release their
+slots on disconnect or expiry without starting a write. An operation already
+in progress holds its slot until cleanup finishes.
 
 Local setup and the connection handshake consume the same deadline. The
 client checks the clock before sending and on receipt, even if the socket

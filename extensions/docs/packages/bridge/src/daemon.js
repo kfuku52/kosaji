@@ -189,12 +189,14 @@ export function startBridge(options = {}) {
   async function route(method, params, context) {
     if (method === "status") {
       exactObject(params, [], "status params");
+      const zotero = await (options.zoteroStatus ?? zoteroStatus)();
+      context.remaining();
       return {
         bridge: "ready",
         extension: extensionChannel ? "connected" : "disconnected",
         protocolVersion: BRIDGE_PROTOCOL_VERSION,
         productVersion: PRODUCT_VERSION,
-        zotero: await (options.zoteroStatus ?? zoteroStatus)(),
+        zotero,
       };
     }
     if (method === "requestStatus") {
