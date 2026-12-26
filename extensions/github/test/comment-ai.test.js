@@ -699,6 +699,109 @@ function optionControls() {
     [`comment-ai-${name}`, { value: "codex", addEventListener(type, listener) { this[type] = listener; }, setAttribute(name, value) { this[name] = value; } }]));
 }
 
+async function commentSettings() {
+  const fields = optionControls();
+  const node = name => fields["comment-ai-" + name];
+  const stored = { [api.KEY]: "codex", [api.MODEL_KEYS.codex]: "original" };
+  const changes = event(), added = event(), removed = event();
+  const transport = port();
+  transport.postMessage = () => transport.onMessage.send({ ok: true });
+  const chrome = {
+    runtime: { id: extensionId, connect: () => transport },
+    i18n: { getMessage: key => key },
+    permissions: {
+      onAdded: added, onRemoved: removed, contains: async () => true,
+      request: async () => true, remove: async () => true
+    },
+    storage: { onChanged: changes, local: {
+      get: async () => ({ ...stored }),
+      set: async values => { Object.assign(stored, values); },
+      remove: async key => { delete stored[key]; }
+    } }
+  };
+  const timers = new Map();
+  let now = 0;
+  const context = clientContext(chrome, {
+    Date: { now: () => now },
+    setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; },
+    clearTimeout: fn => timers.delete(fn)
+  });
+  context.document = { getElementById: id => fields[id] };
+  const flush = () => new Promise(setImmediate);
+  return {
+    chrome, stored, node, changes, added, removed, transport, timers, flush,
+    async load() { runSource("src/comment-ai/options.js", context); await flush(); },
+    async expire() {
+      await flush();
+      assert.deepEqual([...timers.values()], [5000]);
+      [...timers.keys()][0]();
+      await flush();
+    },
+    sleep() { now += 5000; },
+    edit(value) { node("model").value = value; node("model").input(); },
+    select(value) { node("provider").value = value; node("provider").change(); },
+    save: () => node("model-form").submit({ preventDefault() {} })
+  };
+}
+
+test("Comment AI retries a stalled initial settings or permission check and ignores the old result", async () => {
+  for (const step of ["storage", "permission"]) {
+    const ui = await commentSettings();
+    const owner = step === "storage" ? ui.chrome.storage.local : ui.chrome.permissions;
+    const key = step === "storage" ? "get" : "contains";
+    const read = owner[key];
+    let release;
+    owner[key] = () => new Promise(resolve => { release = resolve; });
+    await ui.load();
+    await ui.expire();
+    assert.equal(ui.node("retry").hidden, false);
+    assert.equal(ui.node("model").disabled, true);
+    owner[key] = read;
+    await ui.node("retry").click();
+    ui.edit("new-draft");
+    release(step === "storage" ? { [api.KEY]: "claude" } : false);
+    await ui.flush();
+    assert.equal(ui.node("settings-status").textContent, "comment_ai_connected");
+    assert.equal(ui.node("model").value, "new-draft");
+    assert.equal(ui.node("disconnect").disabled, false);
+    assert.equal(ui.timers.size, 0);
+  }
+});
+
+test("late permission checks cannot finish a CLI switch or trap the Disconnect button", async () => {
+  for (const step of ["connect", "disconnect", "removal"]) {
+    const ui = await commentSettings();
+    await ui.load();
+    ui.select("claude");
+    let release;
+    ui.chrome.permissions[step === "removal" ? "remove" : "contains"] =
+      () => new Promise(resolve => { release = resolve; });
+    const operation = ui.node(step === "connect" ? "connect" : "disconnect").click();
+    await ui.expire();
+    await operation;
+    release(true);
+    await ui.flush();
+    assert.equal(ui.stored[api.KEY], step === "connect" ? "codex" : undefined);
+    assert.equal(ui.node("disconnect").disabled, false);
+    assert.equal(ui.node("model").disabled, false);
+    assert.equal(ui.timers.size, 0);
+  }
+});
+
+test("overdue Comment AI model reads cannot authorize a write or replace a draft", async () => {
+  const ui = await commentSettings();
+  await ui.load();
+  ui.edit("unsaved");
+  ui.chrome.storage.local.get = async () => { ui.sleep(); return { ...ui.stored }; };
+  await ui.save();
+  assert.equal(ui.stored[api.MODEL_KEYS.codex], "original");
+  assert.equal(ui.node("model-status").textContent, "comment_ai_model_save_failed");
+  await ui.node("model-reload").click();
+  assert.equal(ui.node("model").value, "unsaved");
+  assert.equal(ui.node("model-status").textContent, "comment_ai_model_reload_failed");
+  assert.equal(ui.timers.size, 0);
+});
+
 test("Comment AI settings retry failed reads before enabling changes or using defaults", async () => {
   const nodes = optionControls();
   const stored = { [api.KEY]: "claude", [api.MODEL_KEYS.claude]: "sonnet" };

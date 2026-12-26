@@ -24,8 +24,25 @@
   const modelDrafts = new Map();
   const conflicts = new Map();
 
+  // The user-facing permission prompt has no deadline. A missing response
+  // from a passive Chrome operation must not lock the entire settings panel.
+  async function bounded(start) {
+    const deadline = Date.now() + 5000;
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timeout")), 5000);
+      });
+      const result = await Promise.race([start(), timeout]);
+      if (Date.now() >= deadline) throw new Error("timeout");
+      return result;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function readSettings(keys) {
-    const values = await chrome.storage.local.get(keys);
+    const values = await bounded(() => chrome.storage.local.get(keys));
     if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("unavailable");
     return values;
   }
@@ -128,7 +145,7 @@
       return;
     }
     // Another tab may have disconnected while the helper was starting.
-    granted = await chrome.permissions.contains(api.PERMISSION) === true;
+    granted = await bounded(() => chrome.permissions.contains(api.PERMISSION)) === true;
     if (!granted) {
       connected = "";
       status.textContent = client.errorText("permission_denied");
@@ -142,16 +159,16 @@
   disconnect.addEventListener("click", () => update(async () => {
     await chrome.storage.local.remove(api.KEY);
     connected = "";
-    try { await chrome.permissions.remove(api.PERMISSION); }
+    try { await bounded(() => chrome.permissions.remove(api.PERMISSION)); }
     catch { /* Check the actual grant in case Chrome already removed it. */ }
-    try { granted = (await chrome.permissions.contains(api.PERMISSION)) !== false; }
+    try { granted = (await bounded(() => chrome.permissions.contains(api.PERMISSION))) !== false; }
     catch { granted = true; }
     showConnected();
   }, status, "disconnect_failed"));
 
   async function loadSettings() {
     const values = await readSettings([api.KEY, ...Object.values(api.MODEL_KEYS)]);
-    granted = await chrome.permissions.contains(api.PERMISSION);
+    granted = await bounded(() => chrome.permissions.contains(api.PERMISSION));
     if (typeof granted !== "boolean") throw new Error("unavailable");
     saved = values;
     connected = api.PROVIDERS.includes(saved[api.KEY]) && granted ? saved[api.KEY] : "";
