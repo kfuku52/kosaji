@@ -58,6 +58,12 @@ test("serves protocol metadata and tool schemas without bridge access", async ()
   assert.equal(result.status, 0, result.stderr);
   const responses = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(responses[0].result.protocolVersion, "2026-07-28");
+  const readOnly = responses[1].result.tools.filter(tool => tool.annotations?.readOnlyHint);
+  assert.deepEqual(readOnly.map(tool => tool.name).sort(), [
+    "kosaji_docs_audit_duplicate_items", "kosaji_docs_inspect_document", "kosaji_docs_list_citations",
+    "kosaji_docs_list_documents", "kosaji_docs_preview_citation", "kosaji_docs_request_status", "kosaji_docs_status",
+  ]);
+  assert.ok(readOnly.every(tool => tool.annotations.destructiveHint === false));
   assert.ok(responses[1].result.tools.some((tool) => tool.name === "kosaji_docs_insert_citation"));
   assert.ok(responses[1].result.tools.some((tool) => tool.name === "kosaji_docs_list_citations"));
   const documentsTool = responses[1].result.tools.find((tool) => tool.name === "kosaji_docs_list_documents");
