@@ -325,6 +325,8 @@ test("document selections and duplicate audit never fetch Local API items or sta
   let fetches = 0;
   const b = await bridge(t, { fetchExactItem: async () => { fetches++; throw new Error("Must not fetch."); } });
   const selected = { ...selections[0], source: "document" };
+  b.receive((m, c) => c.send({ id: m.id, ok: true, result: { ...preview,
+    reusedItems: [{ ...reusedItems[0], reason: "documentSelection" }] } }));
   await b.request("previewCitation", { selections: [selected], documentId });
   const prepared = b.messages.find(m => m.method === "extension.preview").params.items[0];
   assert.equal(prepared.source, "document");
@@ -333,6 +335,52 @@ test("document selections and duplicate audit never fetch Local API items or sta
   assert.deepEqual((await b.request("auditDuplicateItems", { documentId })).duplicateGroups, []);
   assert.equal(fetches, 0);
   assert.equal(Object.keys(b.store).length, 0);
+});
+
+test("the bridge reconciles each reuse decision with its selection, source, DOI and opt-out", async t => {
+  const first = selections[0];
+  const other = { ...first, libraryUri: "http://zotero.org/groups/42" };
+  const third = { ...other, itemKey: "BBBB2222" };
+  const b = await bridge(t, { fetchExactItem: async selection => ({
+    itemKey: selection.itemKey, itemData: selection.library.type === "groups" ? { DOI: "doi:10.1234/fixture" } : {},
+  }) });
+  const exact = (identity, reason) => ({ requested: identity, used: identity, reason });
+  const match = { requested: other, used: third, reason: "doiMatch" };
+  const noDoi = exact(first, "noDoi");
+  const cases = [
+    [{ selections }, [exact(other, "noDoi")]],
+    [{ selections }, [exact({ ...first, itemKey: third.itemKey }, "noDoi")]],
+    [{ selections: [first, other] }, [match, noDoi]],
+    [{ selections }, [{ ...match, requested: first }]],
+    [{ selections: [other] }, [exact(other, "noDoi")]],
+    [{ selections: [other], reuseDocumentItems: false }, [match]],
+    [{ selections }, [exact(first, "reuseDisabled")]],
+    [{ selections }, [exact(first, "documentSelection")]],
+    [{ selections: [{ ...first, source: "document" }] }, [noDoi]],
+  ];
+  for (const [index, [args, decisions]] of cases.entries()) {
+    b.receive((m, c) => c.send({ id: m.id, ok: true, result: {
+      ...(m.method === "extension.preview" ? { ...preview, itemCount: decisions.length } : inserted),
+      reusedItems: decisions,
+    } }));
+    await assert.rejects(b.request("previewCitation", args), { code: "INVALID_EXTENSION_RESULT" });
+    const key = { idempotencyKey: "invalid-reuse-result-" + index };
+    await assert.rejects(b.request("insertCitation", { ...args, ...key }), { code: "INVALID_EXTENSION_RESULT" });
+    assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+  }
+  const accepted = [
+    [{ selections: [first, other] }, [noDoi, match]],
+    [{ selections: [other] }, [exact(other, "noDocumentMatch")]],
+    [{ selections: [{ ...first, source: "document" }, other], reuseDocumentItems: false },
+      [exact(first, "documentSelection"), exact(other, "reuseDisabled")]],
+  ];
+  for (const [index, [args, decisions]] of accepted.entries()) {
+    b.receive((m, c) => c.send({ id: m.id, ok: true, result: { ...inserted, reusedItems: decisions } }));
+    const key = { idempotencyKey: "verified-reuse-result-" + index };
+    assert.deepEqual((await b.request("insertCitation", { ...args, ...key })).reusedItems, decisions);
+    assert.deepEqual((await b.request("requestStatus", key)).result.reusedItems, decisions);
+  }
+  assert.doesNotMatch(JSON.stringify(b.store), /10\.1234|fixture|http:/);
 });
 
 test("Cite keeps the submitted style spelling in existing receipts and normalizes it only for Docs", async t => {

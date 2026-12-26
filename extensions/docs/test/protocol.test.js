@@ -68,6 +68,21 @@ test("reuse and duplicate results reject bibliographic metadata and unexpected n
   }
 });
 
+test("only a DOI match may substitute another library item and resolved identities must stay distinct", () => {
+  const requested = { libraryUri: "http://zotero.org/users/123", itemKey: "HVG8QRU8" };
+  const used = { ...requested, libraryUri: "http://zotero.org/groups/123" };
+  const preview = reusedItems => ({ itemCount: reusedItems.length, activeField: true, fallback: "none",
+    replacement: false, existingItemKeys: [], reusedItems });
+  const match = { requested, used, reason: "doiMatch" };
+  const exact = { requested, used: requested, reason: "noDoi" };
+  assert.deepEqual(sanitizePreviewResult(preview([match, exact]), 2), preview([match, exact]));
+  for (const reason of ["documentSelection", "noDoi", "noDocumentMatch", "reuseDisabled"]) {
+    assert.throws(() => sanitizePreviewResult(preview([{ ...match, reason }]), 1), { code: "INVALID_EXTENSION_RESULT" });
+  }
+  assert.throws(() => sanitizePreviewResult(preview([match, { requested: used, used, reason: "documentSelection" }]), 2),
+    { code: "INVALID_EXTENSION_RESULT" });
+});
+
 test("duplicate groups count distinct Zotero identities and list each affected field once", () => {
   const document = { source: "activeGoogleDocsTab", idHash: "a".repeat(64) };
   const first = { libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8", fieldIds: ["First1"] };

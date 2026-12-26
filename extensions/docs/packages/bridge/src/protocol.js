@@ -263,12 +263,16 @@ export function sanitizeInsertionResult(input, expectedItemCount) {
 function sanitizeReusedItems(input, expectedItemCount) {
   invariant(Array.isArray(input) && input.length > 0 && input.length <= 32
     && (expectedItemCount === undefined || input.length === expectedItemCount), "INVALID_EXTENSION_RESULT", "The extension returned invalid reuse decisions.");
+  const resolved = new Set();
   for (const entry of input) {
     const value = exactObject(entry, ["requested", "used", "reason"], "reuse decision");
-    validateItemIdentity(value.requested);
-    validateItemIdentity(value.used);
+    const requested = validateItemIdentity(value.requested);
+    const used = validateItemIdentity(value.used);
     invariant(["doiMatch", "documentSelection", "noDoi", "noDocumentMatch", "reuseDisabled"].includes(/** @type {string} */ (value.reason)),
       "INVALID_EXTENSION_RESULT", "The extension returned an invalid reuse reason.");
+    invariant((requested === used || value.reason === "doiMatch") && !resolved.has(used),
+      "INVALID_EXTENSION_RESULT", "The extension returned inconsistent resolved citation items.");
+    resolved.add(used);
   }
 }
 

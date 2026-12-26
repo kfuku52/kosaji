@@ -195,6 +195,10 @@ Both results include one `reusedItems` decision per selection:
 `{ requested: { libraryUri, itemKey }, used: { libraryUri, itemKey }, reason }`.
 Reasons are `doiMatch`, `documentSelection`, `noDoi`, `noDocumentMatch` and
 `reuseDisabled`. The decisions contain identities only, never DOI or CSL data.
+Before returning a preview or saving a completion, the bridge matches each
+requested identity in order and checks the reason against the source, reuse
+setting and availability of a normalized DOI. Only a DOI match may change the
+identity. Each resolved item must be distinct.
 The read-only MCP tool `kosaji_docs_audit_duplicate_items` (bridge method
 `auditDuplicateItems`) accepts optional `documentId`. Its `duplicateGroups`
 contain `{ group, items: [{ libraryUri, itemKey, fieldIds }] }` only; numbered

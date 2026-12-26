@@ -50,6 +50,7 @@ import {
   exactObject,
   fetchExactItem,
   idempotencyKey,
+  normalizeDoi,
   publicError,
   runZoteroCitingCommand,
   reuseDocumentItems,
@@ -256,6 +257,7 @@ export function startBridge(options = {}) {
       const replacing = target.replaceFieldId !== undefined;
       invariant(preview.replacement === replacing && (preview.existingItemKeys.length > 0) === replacing,
         "INVALID_EXTENSION_RESULT", "The citation preview does not match the requested operation.");
+      checkReuseDecisions(preview.reusedItems, params.selections, items, reuse);
       return { ...preview, itemKeys: items.map((item) => item.itemKey) };
     }
     if (method === "inspectDocument") {
@@ -299,6 +301,19 @@ export function startBridge(options = {}) {
     invariant(expectedId === undefined || result.document.idHash === stableHash(expectedId),
       "DOCUMENT_MISMATCH", "The extension reported a different document. Check the intended document before retrying.");
     return result;
+  }
+
+  function checkReuseDecisions(decisions, selections, items, reuse) {
+    for (const [index, { requested, reason }] of decisions.entries()) {
+      const selection = selections[index];
+      let allowed;
+      if (selection.source === "document") allowed = reason === "documentSelection";
+      else if (!reuse) allowed = reason === "reuseDisabled";
+      else if (normalizeDoi(items[index].itemData?.DOI)) allowed = reason === "doiMatch" || reason === "noDocumentMatch";
+      else allowed = reason === "noDoi";
+      invariant(allowed && requested.libraryUri === selection.libraryUri && requested.itemKey === selection.itemKey,
+        "INVALID_EXTENSION_RESULT", "The extension's item reuse decisions do not match the requested selections.");
+    }
   }
 
   async function prepareItems(params, context) {
@@ -424,6 +439,7 @@ export function startBridge(options = {}) {
             prepared.items.length,
           );
           checkResultDocument(inserted, prepared.documentId);
+          checkReuseDecisions(inserted.reusedItems, params.selections, prepared.items, reuse);
           const source = prepared.replaceFieldId !== undefined ? "existingActiveField"
             : prepared.anchorText !== undefined ? "existingDocumentText" : "currentCursor";
           // Replay reconstructs the number from the request, without retaining
