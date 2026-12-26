@@ -24,8 +24,9 @@
 ## React to a comment
 
 Open a GitHub.com issue or pull request conversation comment notification.
-Kosaji checks the sender and requires the repository link and footer to
-identify the same comment. Quoted mail, ambiguous links, issue descriptions,
+Kosaji checks the sender and requires the visible repository link and footer
+to identify the same comment. It checks the links again when you click.
+Quoted mail, ambiguous links, issue descriptions,
 inline code review comments and Discussions are excluded.
 
 A click adds the selected reaction on GitHub. Clicking a highlighted reaction

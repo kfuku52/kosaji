@@ -3,7 +3,7 @@
   const api = KosajiGitHub, t = KosajiI18n.message;
   const SENDER = '.gD[email="notifications@github.com" i]';
   const MESSAGE = ".adn, [data-message-id], [data-legacy-message-id]";
-  const EXCLUDED = '.gmail_quote, .gmail_extra, blockquote, [type="cite"], [contenteditable="true"]';
+  const EXCLUDED = '.gmail_quote, .gmail_extra, blockquote, [type="cite"], [contenteditable]:not([contenteditable="false"]), [hidden], [aria-hidden="true"], [inert]';
   const controls = new Map();
   const labels = { "+1": "up", "-1": "down" };
   let config, timer, loading = 0;
@@ -19,7 +19,7 @@
       const hash = /^#issuecomment-(\d+)$/.exec(url.hash);
       if (!path || !hash) return;
       const target = api.target({ owner: path[1], repo: path[2], kind: path[3], number: path[4], comment: hash[1] });
-      const label = anchor.textContent.trim().toLowerCase().replace(/^\(|\)$/g, "");
+      const label = (anchor.innerText ?? anchor.textContent).trim().toLowerCase().replace(/^\(|\)$/g, "");
       const header = label === `${target.owner}/${target.repo}#${target.number}`;
       const footer = label === "view it on github" || url.searchParams.get("email_source")?.startsWith("notifications");
       if (header || footer) return { target, header, footer };
@@ -31,11 +31,13 @@
   function notification(body) {
     let header, footer;
     for (const anchor of body.querySelectorAll('a[href*="#issuecomment-"], a[href*="google.com/url" i]')) {
-      if (anchor.closest(EXCLUDED)) continue;
+      if (anchor.closest(EXCLUDED) || anchor.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) continue;
       const parsed = parseLink(anchor);
       if (!parsed) continue;
-      if (parsed.header && !header) header = parsed.target;
-      if (parsed.footer && !parsed.header) {
+      if (parsed.header) {
+        if (header && api.link(header) !== api.link(parsed.target)) return;
+        header = parsed.target;
+      } else if (parsed.footer) {
         if (footer && api.link(footer) !== api.link(parsed.target)) return;
         footer = parsed.target;
       }
@@ -55,7 +57,7 @@
   }
 
   function valid(ui) {
-    if (controls.get(ui.body) !== ui) return false;
+    if (controls.get(ui.body) !== ui || !ui.root.isConnected || ui.body.nextElementSibling !== ui.root) return false;
     const current = source(ui.sender);
     return current?.body === ui.body && current.key === ui.key;
   }
@@ -82,7 +84,12 @@
       });
     } catch { result = null; }
     ui.pending = false;
-    if (!valid(ui)) return;
+    if (!valid(ui)) {
+      // Gmail may move the controls back into place on the next scan.
+      ui.status.textContent = "";
+      draw(ui);
+      return;
+    }
     if (result?.ok) ui.result = result;
     ui.status.textContent = result?.ok ? "" : t(api.errorKey(result?.error));
     draw(ui);
@@ -188,7 +195,7 @@
     if (!config.enabled) return;
     observer.observe(document.body, {
       childList: true, subtree: true, attributes: true,
-      attributeFilter: ["class", "style", "hidden", "email", "href", "data-message-id", "data-legacy-message-id", "contenteditable"]
+      attributeFilter: ["class", "style", "hidden", "aria-hidden", "inert", "email", "href", "data-message-id", "data-legacy-message-id", "contenteditable"]
     });
     schedule();
   }

@@ -67,6 +67,9 @@ async function main() {
       ${mail("pr","pull",8000000002)}
       ${mail("wrong","issues",8000000003,"other@example.test")}
       ${mail("conflict","issues",8000000004).replace("PRIVATE#issuecomment-8000000004", "PRIVATE#issuecomment-7")}
+      ${mail("hidden-footer","issues",8000000006).replace("— Reply directly or <a", "— Reply directly or <a style='opacity:0'")}
+      ${mail("hidden-header","issues",8000000007).replace("comment <a", "comment <a aria-hidden='true'")}
+      ${mail("second-header","issues",8000000008).replace("Private mail", '<a href="https://github.com/Example/Tools/issues/65#issuecomment-10">Example/Tools#65</a>')}
       <div contenteditable="true">${mail("draft","issues",8000000005)}</div>
       <button id="send">Send</button><script>window.sent=0;document.querySelector('#send').onclick=()=>window.sent++;</script>
     </body>` });

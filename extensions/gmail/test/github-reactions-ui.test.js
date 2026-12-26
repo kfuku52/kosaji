@@ -241,6 +241,42 @@ test("Gmail ignores ambiguous, quoted, malformed and foreign URLs but accepts Go
   assert.equal(f.root().isConnected, false);
 });
 
+test("reaction controls require visible, unambiguous links and stay next to the recognized message", async () => {
+  const f = await content({ ...saved, auto: false });
+  const conflicting = anchor(link + "2", "Org/Tool#1");
+  const hidden = { ...footer, checkVisibility: () => false };
+  for (const anchors of [[header, conflicting, footer], [conflicting, header, footer], [header, hidden],
+    [{ ...header, innerText: "another reference" }, footer]]) {
+    f.anchors = anchors;
+    await f.scan();
+    assert.equal(f.root().isConnected, false);
+  }
+  f.anchors = [header, header, footer, footer];
+  await f.scan();
+  const root = f.root();
+  assert.equal(root.isConnected, true);
+  f.body.nextElementSibling = new Element();
+  root.children[1].click();
+  assert.equal(f.calls.length, 0);
+  await f.scan();
+  assert.equal(f.root(), root);
+  f.anchors = [header, hidden];
+  root.children[1].click();
+  assert.equal(f.calls.length, 0);
+  f.anchors = [header, footer];
+  const response = Promise.withResolvers();
+  f.response = response.promise;
+  root.children[1].click();
+  assert.equal(root.children[1].disabled, true);
+  f.body.nextElementSibling = null;
+  response.resolve({ ok: true, ...github });
+  await tick();
+  await f.scan();
+  assert.equal(root.children[1].disabled, false);
+  assert.equal(root.children[8]["aria-pressed"], "false");
+  assert.equal(root.children.at(-1).textContent, "");
+});
+
 test("only message changes, moved notifications and ancestor visibility schedule a Gmail rescan", async () => {
   const f = await content();
   const pane = new Element();
