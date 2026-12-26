@@ -105,7 +105,7 @@
         .catch(() => undefined);
     }
 
-    async function fetchWithTimeout(url, fetchOptions) {
+    async function fetchWithTimeout(url, fetchOptions, mayRetry) {
       const controller = typeof AbortController === "function" ? new AbortController() : null;
       const timeout = controller
         ? setTimeout(() => controller.abort(), requestTimeoutMs)
@@ -115,6 +115,13 @@
           ...fetchOptions,
           ...(controller ? { signal: controller.signal } : {})
         });
+        // Authentication and retries depend only on status and headers.
+        // Never let an unused body hold up recovery or mask a rejected token.
+        const retry = mayRetry && RETRYABLE_STATUSES.has(response.status);
+        if (response.status === 401 || retry) {
+          try { response.body?.cancel().catch(() => {}); } catch (_error) { /* Best effort. */ }
+          return { response, retry };
+        }
         let payload = null;
         try {
           payload = await response.json();
@@ -162,14 +169,15 @@
       while (true) {
         let response;
         let payload;
+        let retry;
         try {
-          ({ response, payload } = await fetchWithTimeout(`${API_ROOT}${path}`, {
+          ({ response, payload, retry } = await fetchWithTimeout(`${API_ROOT}${path}`, {
             method: requestOptions.method || "GET",
             headers: {
               Authorization: `Bearer ${token}`,
               Accept: "application/json"
             }
-          }));
+          }, transientRetries < maxTransientRetries));
         } catch (error) {
           if (transientRetries >= maxTransientRetries) {
             throw error;
@@ -189,7 +197,7 @@
           continue;
         }
 
-        if (RETRYABLE_STATUSES.has(response.status) && transientRetries < maxTransientRetries) {
+        if (retry) {
           const delay = retryDelay(response, transientRetries);
           transientRetries += 1;
           await sleepFn(delay);

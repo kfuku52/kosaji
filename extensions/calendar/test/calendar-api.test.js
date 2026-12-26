@@ -328,6 +328,35 @@ test("a second 401 invalidates the replacement token and asks for reconnection",
   }
 });
 
+test("stalled 401 and transient error bodies cannot prevent token replacement or a scheduled retry", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const chromeApi = chromeMock(["expired", "replacement"]);
+  const removed = [], attempts = [], delays = [], cancelled = [];
+  chromeApi.identity.removeCachedAuthToken = ({ token }, callback) => { removed.push(token); callback(); };
+  const client = CalendarApi.createClient({
+    chromeApi, sleepFn: async delay => delays.push(delay),
+    fetchFn: async (_url, { headers }) => {
+      attempts.push(headers.Authorization);
+      const status = [401, 429, 503][attempts.length - 1];
+      if (!status) return Response.json({ items: [{ id: "recovered" }] });
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new TextEncoder().encode('{"error":')); },
+        cancel() {
+          cancelled.push(status);
+          if (status === 429) throw new Error("private provider failure");
+          return new Promise(() => {});
+        }
+      }), { status, headers: { "Retry-After": "2" } });
+    }
+  });
+  const result = await Promise.race([client.listEvents(), new Promise(resolve => setImmediate(resolve))]);
+  assert.deepEqual(result, [{ id: "recovered" }]);
+  assert.deepEqual(removed, ["expired"]);
+  assert.deepEqual(attempts, ["Bearer expired", "Bearer replacement", "Bearer replacement", "Bearer replacement"]);
+  assert.deepEqual(delays, [2_000, 2_000]);
+  assert.deepEqual(cancelled, [401, 429, 503]);
+});
+
 test("transient Calendar failures retry with bounded delays", async () => {
   let calls = 0;
   const delays = [];
