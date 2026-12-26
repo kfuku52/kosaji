@@ -987,6 +987,24 @@ test("one missing Zotero item stops sibling reads without replacing the original
   assert.deepEqual(b.messages.map(message => message.method), ["extension.capabilities"]);
 });
 
+test("a trashed Local API item cannot reach preview or create a write intent before restoration", async t => {
+  let deleted = 1;
+  const b = await bridge(t, { fetchExactItem: (item, options) => fetchExactItem(item, {
+    ...options, fetch: async () => Response.json({
+      key: item.itemKey, data: { key: item.itemKey, deleted }, library: { id: 123456 },
+      csljson: [{ id: 1, type: "book", title: "Private fixture" }],
+    }, { headers: { "x-zotero-version": "9.0.6" } }),
+  }) });
+  const key = { idempotencyKey: "restorable-citation-item" };
+  await assert.rejects(b.request("previewCitation", { selections }), { code: "ITEM_NOT_FOUND" });
+  await assert.rejects(b.request("insertCitation", { selections, ...key }), { code: "ITEM_NOT_FOUND" });
+  assert.deepEqual(await b.request("requestStatus", key), { state: "notStarted" });
+  assert.deepEqual(b.messages.map(m => m.method), ["extension.capabilities"]);
+  deleted = 0;
+  assert.equal((await b.request("insertCitation", { selections, ...key })).idempotentReplay, false);
+  assert.equal(b.messages.filter(m => m.method === "extension.insertCitation").length, 1);
+});
+
 test("an oversized prepared citation leaves the key available for a corrected local item", async (t) => {
   let title = "文".repeat(350_000);
   const writes = [];

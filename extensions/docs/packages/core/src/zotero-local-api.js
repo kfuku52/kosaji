@@ -70,6 +70,11 @@ export async function fetchExactItem(selection, options = {}) {
     "INVALID_ITEM_DATA", "Zotero returned invalid item data.");
   invariant(value.key === selection.itemKey && (value.data?.key === undefined || value.data.key === selection.itemKey),
     "AMBIGUOUS_ITEM", "Exact-key lookup returned a different item.");
+  for (const deleted of [value.deleted, value.data?.deleted]) {
+    invariant(deleted !== 1 && deleted !== true, "ITEM_NOT_FOUND", "Restore the item in Zotero before citing it.");
+    invariant(deleted === undefined || deleted === 0 || deleted === false,
+      "INVALID_ITEM_DATA", "Zotero returned an invalid deletion flag.");
+  }
   const { id, type } = value.library ?? {};
   const expectedType = selection.library.type === "users" ? "user" : "group";
   invariant(

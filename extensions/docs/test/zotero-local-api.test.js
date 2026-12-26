@@ -81,6 +81,17 @@ test("an error envelope or malformed optional item record cannot supply citation
   assert.deepEqual(await lookupFixture({ data: { key: selection.itemKey }, error: null }), await lookupFixture({}));
 });
 
+test("deleted items cannot contribute stale citation data even with a matching key and CSL entry", async () => {
+  for (const deleted of [1, true]) {
+    await assert.rejects(lookupFixture({ deleted }), { code: "ITEM_NOT_FOUND" });
+    await assert.rejects(lookupFixture({ data: { deleted } }), { code: "ITEM_NOT_FOUND" });
+  }
+  for (const deleted of ["1", [], null, 2]) {
+    await assert.rejects(lookupFixture({ data: { deleted } }), { code: "INVALID_ITEM_DATA" });
+  }
+  assert.deepEqual(await lookupFixture({ deleted: false, data: { deleted: 0 } }), await lookupFixture({}));
+});
+
 test("malformed CSL identifiers and escaped incomplete title characters are never embedded", async () => {
   const malformed = [{ id: " " }, { id: "\ud800" }, { id: 1, title: "bad\udfff" },
     { id: 1, author: [{ family: "bad\ud800" }] }, { id: 1, ["\udfff"]: 1 }, [], null];

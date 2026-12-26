@@ -188,7 +188,9 @@ including the response body, subject to the remaining operation deadline.
 The bridge rejects responses larger than 2 MiB. A stalled lookup returns
 `ZOTERO_TIMEOUT`, and caller cancellation returns `CANCELLED`. An HTTP success
 with an error payload or malformed item record fails with `INVALID_ITEM_DATA`
-before any metadata reaches the document.
+before any metadata reaches the document. A local item marked as deleted returns
+`ITEM_NOT_FOUND`. Restore the item in Zotero and retry with the same key. No
+write intent is recorded for a failed lookup.
 
 Each selection may specify `source: "document"` alongside exact `libraryUri`
 and `itemKey`. This resolves only that embedded identity, without any Local API
