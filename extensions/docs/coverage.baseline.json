@@ -129,6 +129,11 @@
     "functions": 100,
     "branches": 69
   },
+  "packages/core/src/zotero-response.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 93
+  },
   "packages/extension/src/anchor-transaction.js": {
     "lines": 94,
     "functions": 71,

@@ -1,7 +1,7 @@
 import { KosajiError, invariant } from "./errors.js";
+import { readZoteroJson, withZoteroSignal } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 export function localApiItemPath(library, key) {
   const libraryPath = library.type === "users" ? "users/0" : `groups/${library.id}`;
@@ -20,31 +20,39 @@ export async function fetchExactItem(selection, options = {}) {
   const signal = options.signal
     ? AbortSignal.any([options.signal, timeoutController.signal])
     : timeoutController.signal;
-  let response;
+  let value;
+  let zoteroVersion;
   try {
-    response = await request(url, {
+    const response = await withZoteroSignal(() => request(url, {
       headers: { "Zotero-API-Version": "3" },
       signal,
+    }), signal);
+    if (response.status === 404) {
+      throw new KosajiError("ITEM_NOT_FOUND", "The exact Zotero item key was not found.");
+    }
+    invariant(response.ok, "ZOTERO_API_ERROR", `Zotero Local API returned HTTP ${response.status}.`);
+    zoteroVersion = response.headers.get("x-zotero-version");
+    invariant(
+      typeof zoteroVersion === "string" && /^[0-9]+(?:\.[0-9]+){1,3}$/.test(zoteroVersion),
+      "INVALID_ITEM_DATA",
+      "Zotero did not report a valid version.",
+    );
+    value = await readZoteroJson(response, signal, {
+      code: "INVALID_ITEM_DATA",
+      oversized: "Zotero returned oversized item data.",
+      invalidJson: "Zotero returned invalid JSON.",
     });
   } catch (error) {
-    if (timeoutController.signal.aborted && !options.signal?.aborted) {
+    if (options.signal?.aborted) throw new KosajiError("CANCELLED", "The local request was cancelled.");
+    if (timeoutController.signal.aborted) {
       throw new KosajiError("ZOTERO_TIMEOUT", "Zotero Desktop Local API timed out.");
     }
+    timeoutController.abort();
+    if (error instanceof KosajiError) throw error;
     throw new KosajiError("ZOTERO_UNAVAILABLE", "Zotero Desktop Local API is unavailable.");
   } finally {
     clearTimeout(timeoutId);
   }
-  if (response.status === 404) {
-    throw new KosajiError("ITEM_NOT_FOUND", "The exact Zotero item key was not found.");
-  }
-  invariant(response.ok, "ZOTERO_API_ERROR", `Zotero Local API returned HTTP ${response.status}.`);
-  const zoteroVersion = response.headers.get("x-zotero-version");
-  invariant(
-    typeof zoteroVersion === "string" && /^[0-9]+(?:\.[0-9]+){1,3}$/.test(zoteroVersion),
-    "INVALID_ITEM_DATA",
-    "Zotero did not report a valid version.",
-  );
-  const value = await readBoundedJson(response);
   invariant(value && typeof value === "object" && !Array.isArray(value), "INVALID_ITEM_DATA", "Zotero returned invalid item data.");
   invariant(value.key === selection.itemKey, "AMBIGUOUS_ITEM", "Exact-key lookup returned a different item.");
   invariant(
@@ -73,42 +81,4 @@ export async function fetchExactItem(selection, options = {}) {
     itemData,
     options: selection.options,
   };
-}
-
-async function readBoundedJson(response) {
-  const declaredLength = Number(response.headers.get("content-length"));
-  invariant(
-    !Number.isFinite(declaredLength) || declaredLength <= MAX_RESPONSE_BYTES,
-    "INVALID_ITEM_DATA",
-    "Zotero returned oversized item data.",
-  );
-  let text = "";
-  if (response.body?.getReader) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let bytes = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new KosajiError("INVALID_ITEM_DATA", "Zotero returned oversized item data.");
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-  } else {
-    text = await response.text();
-    invariant(
-      new TextEncoder().encode(text).byteLength <= MAX_RESPONSE_BYTES,
-      "INVALID_ITEM_DATA",
-      "Zotero returned oversized item data.",
-    );
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new KosajiError("INVALID_ITEM_DATA", "Zotero returned invalid JSON.");
-  }
 }

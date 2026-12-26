@@ -129,6 +129,11 @@ messages distinguish embedded CSL ID, bibliographic metadata and processor-ID
 disagreements without exposing any values. When the ID is absent, the exact-URI
 fallback is used.
 
+Each exact item lookup through the Zotero Local API has up to 10 seconds,
+including the response body, subject to the remaining operation deadline.
+The bridge rejects responses larger than 2 MiB. A stalled lookup returns
+`ZOTERO_TIMEOUT`, and caller cancellation returns `CANCELLED`.
+
 Each selection may specify `source: "document"` alongside exact `libraryUri`
 and `itemKey`. This resolves only that embedded identity, without any Local API
 lookup, even when automatic reuse is false or DOI is ambiguous. An absent item
