@@ -50,25 +50,32 @@
     try {
       const request = { channel: api.CHANNEL, action };
       if (action === "status") {
-        if (!await chrome.permissions.request({ permissions: ["nativeMessaging"] })) throw new Error("permission");
+        const granted = await chrome.permissions.request({ permissions: ["nativeMessaging"] });
+        if (granted !== true) throw new Error("permission");
       } else {
         request.expected = saved;
         request.next = { enabled: enabled.checked, account: enabled.checked ? verified : null, auto: auto.checked, counts: counts.checked };
       }
       const result = await chrome.runtime.sendMessage(request);
-      if (!result?.ok) throw new Error(result?.error || "helper");
+      if (result?.ok !== true) throw new Error(result?.error || "helper");
       if (action === "status") {
-        if (saved.enabled && result.account.id !== saved.account.id) throw new Error("mismatch");
-        verified = result.account;
+        const account = api.account(result.account);
+        if (saved.enabled && (account.id !== saved.account.id || account.login !== saved.account.login)) {
+          throw new Error("mismatch");
+        }
+        verified = account;
         status.textContent = t("github_verified");
       } else {
-        load(result.settings);
+        if (!result.settings || JSON.stringify(api.settings(result.settings)) !== JSON.stringify(request.next)) {
+          throw new Error("storage");
+        }
+        load(request.next);
         status.textContent = t("reply_draft_saved_the_gmail_buttons_will_update");
       }
     } catch (error) {
-      if (action === "status" || error.message === "mismatch") verified = null;
-      conflict = error.message === "conflict";
-      status.textContent = conflict ? t("github_settings_conflict") : t(api.errorKey(error.message));
+      if (action === "status" || error?.message === "mismatch") verified = null;
+      conflict = error?.message === "conflict";
+      status.textContent = conflict ? t("github_settings_conflict") : t(api.errorKey(error?.message));
     } finally {
       busy = false;
       render();

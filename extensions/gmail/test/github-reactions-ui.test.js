@@ -233,6 +233,51 @@ test("settings conflicts preserve unsaved reaction choices until explicit reload
   assert.equal(get("reload").hidden, true);
 });
 
+test("a renamed login with the same numeric ID requires disabling before rebinding", async () => {
+  const w = worker();
+  const { get } = settingsPage(w);
+  await tick();
+  w.account = { ...account, login: "renamed" };
+  await get("check").click();
+  assert.equal(get("account").textContent, "—");
+  assert.equal(get("save").disabled, true);
+  assert.match(get("status").textContent, /アカウント/);
+  get("enabled").checked = false;
+  get("enabled").events.change();
+  await get("save").click();
+  assert.equal(w.settings.enabled, false);
+  await get("check").click();
+  assert.equal(get("account").textContent, "@renamed");
+});
+
+test("reaction settings require explicit permission, valid status and the exact saved preferences", async () => {
+  const w = worker(api.settings());
+  const { get } = settingsPage(w);
+  await tick();
+  w.permission = "false";
+  let sends = 0;
+  let result = { ok: true, account };
+  w.send = async () => { sends++; return result; };
+  await get("check").click();
+  assert.equal(sends, 0);
+  w.permission = true;
+  for (result of [undefined, { ok: "true", account }, { ok: true, account: { id: -1, login: "private" } }]) {
+    await get("check").click();
+    assert.equal(get("enabled").disabled, true);
+    assert.equal(get("account").textContent, "—");
+  }
+  result = { ok: true, account };
+  await get("check").click();
+  get("enabled").checked = true;
+  get("enabled").events.change();
+  for (result of [{ ok: true }, { ok: true, settings: api.settings() }]) {
+    await get("save").click();
+    assert.equal(get("enabled").checked, true);
+    assert.equal(get("account").textContent, "@fixture");
+    assert.equal(get("status").textContent, require("../_locales/ja/messages.json").reply_draft_could_not_save_try_again.message);
+  }
+});
+
 test("localized settings require explicit permission, display login, and refuse silent rebinding", async () => {
   const w = worker(api.settings());
   const { get } = settingsPage(w);

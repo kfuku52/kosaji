@@ -18,7 +18,8 @@
    Allow the optional Mac helper connection. Verify the displayed login.
 4. Enable the buttons and save. One GitHub account applies to **all Gmail
    tabs in this Chrome profile**. You can leave Reply Draft disabled.
-   To change GitHub accounts, disable and save, switch accounts in GitHub CLI,
+   To change GitHub accounts or reconnect after a login rename, disable and save,
+   select the intended account in GitHub CLI,
    check the connection again, then enable and save.
 
 If settings fail to load, choose **Retry loading settings**. When another

@@ -77,5 +77,5 @@
       && mine.every(c => typeof c === "string" && Object.hasOwn(EMOJI, c) && counts[c] > 0));
     return { mine, counts };
   }
-  return Object.freeze({ KEY, CHANNEL, EMOJI, ERRORS, errorKey, settings, target, link, validate, response });
+  return Object.freeze({ KEY, CHANNEL, EMOJI, ERRORS, errorKey, account, settings, target, link, validate, response });
 });
