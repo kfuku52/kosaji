@@ -30,7 +30,9 @@
 
   function dateTimeValue(value) {
     const text = safeString(value);
-    if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d/iu.test(text)) return null;
+    // Never infer an event's timezone from the device running Chrome.
+    if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d/iu.test(text)
+      || !/(?:Z|[+-]\d{2}:?\d{2})$/iu.test(text)) return null;
     // Date silently rolls February 29 and similar invalid dates forward.
     // Compare the source date before its offset can move it across midnight.
     const day = Number(text.slice(8, 10));
@@ -192,7 +194,8 @@
   }
 
   function normalizeEvent(event, settings = {}) {
-    if (!event || event.status === "cancelled" || !event.start || !event.end) {
+    if (!event || !event.start || !event.end
+      || (event.status !== undefined && event.status !== "confirmed" && event.status !== "tentative")) {
       return null;
     }
     if (event.start.date || event.end.date) {

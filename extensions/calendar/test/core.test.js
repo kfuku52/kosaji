@@ -125,6 +125,27 @@ test("Calendar dates cannot roll an invalid meeting into another day", () => {
   assert.equal(leap.end, "2024-03-01T04:00:00.000Z");
 });
 
+test("an ambiguous time cannot use the computer's timezone or shift through a missing hour", () => {
+  for (const dateTime of ["2026-03-08T02:30:00", "2026-03-08T02:30", "2026-03-08T02:30:00.123"]) {
+    const event = timedEvent({
+      start: { dateTime, timeZone: "America/New_York" },
+      end: { dateTime: "2026-03-10T05:00:00Z" },
+      location: "https://zoom.us/j/123456789"
+    });
+    assert.equal(Core.normalizeEvent(event), null);
+    assert.equal(Core.normalizeEvent({ ...event, start: { dateTime: dateTime + "-05:00" } }).startMs,
+      Date.parse(dateTime + "-05:00"));
+  }
+});
+
+test("unknown or malformed event status never defaults to a confirmed invitation", () => {
+  for (const status of [null, "unknown", "CANCELLED", ["confirmed"], false]) {
+    assert.equal(Core.normalizeEvent(timedEvent({
+      status, location: "https://zoom.us/j/123456789"
+    }), { includeTentative: true }), null);
+  }
+});
+
 test("Zoom extraction prefers structured conference data and keeps meeting passwords", () => {
   const meeting = Core.extractZoomLink(timedEvent({
     conferenceData: {
