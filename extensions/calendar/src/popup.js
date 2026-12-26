@@ -19,6 +19,7 @@
     nextActions: document.getElementById("next-actions"),
     nextFlags: document.getElementById("next-flags"),
     nextHeading: document.getElementById("next-heading"),
+    nextSection: document.getElementById("next-section"),
     nextTime: document.getElementById("next-time"),
     openSettings: document.getElementById("open-settings"),
     pause: document.getElementById("pause"),
@@ -200,7 +201,8 @@
     if (invalidTiming) warnings.push(t("invalid_launch_timing", "When Meeting Launch is enabled, the lead time and late allowance cannot both be zero."));
     if (value.lastSyncError) warnings.push(value.lastSyncError);
     if (warnings.length) showError(elements.actionError, warnings.join(" "));
-    elements.syncStatus.textContent = value.paused
+    const launchEnabled = value.settings?.meetingLaunchEnabled !== false;
+    elements.syncStatus.textContent = launchEnabled && value.paused
       ? t("status_paused", "Meeting Launch paused")
       : invalidTiming
         ? t("status_invalid_launch_timing", "Meeting Launch needs valid timing")
@@ -209,19 +211,22 @@
           : t("status_calendar_ready", "Calendar ready");
     const lastSync = value.lastSyncAt && relativeTime(value.lastSyncAt);
     elements.syncDetail.textContent = lastSync ? t("last_synced", `Updated ${lastSync}`, [lastSync]) : "";
+    elements.pause.hidden = !launchEnabled;
     elements.pause.textContent = value.paused
       ? t("resume_button", "Resume")
       : t("pause_today_button", "Pause today");
-    const todayDeckEnabled = !value.settings || value.settings.todayDeckEnabled;
+    const todayDeckEnabled = value.settings?.todayDeckEnabled !== false;
+    const guardEnabled = value.settings?.meetingGuardEnabled !== false;
     elements.todayDeck.hidden = !todayDeckEnabled;
+    elements.nextSection.hidden = !todayDeckEnabled;
     elements.upcomingSection.hidden = !todayDeckEnabled;
 
-    renderNext(deck.nextEvent);
-    renderGuard(deck.alerts || [], value.settings && value.settings.meetingGuardEnabled);
-    renderUpcoming(deck.events || []);
+    renderNext(todayDeckEnabled ? deck.nextEvent : null, guardEnabled, launchEnabled);
+    renderGuard(deck.alerts || [], guardEnabled);
+    renderUpcoming(todayDeckEnabled ? deck.events || [] : [], guardEnabled);
   }
 
-  function renderNext(event) {
+  function renderNext(event, guardEnabled, launchEnabled) {
     stopCountdown();
     elements.nextFlags.replaceChildren();
     if (!event) {
@@ -234,9 +239,9 @@
 
     elements.nextHeading.textContent = event.title;
     elements.nextTime.textContent = eventTimeRange(event);
-    renderFlags(elements.nextFlags, event);
+    renderFlags(elements.nextFlags, event, guardEnabled);
     elements.nextActions.hidden = !event.meetingUrl;
-    elements.skipNext.hidden = !event.autoOpenEligible;
+    elements.skipNext.hidden = !launchEnabled || !event.autoOpenEligible;
     updateCountdown(event.startMs);
   }
 
@@ -260,7 +265,7 @@
     });
   }
 
-  function renderUpcoming(events) {
+  function renderUpcoming(events, guardEnabled) {
     elements.upcomingList.replaceChildren();
     const visibleEvents = events.slice(0, 6);
     elements.upcomingEmpty.hidden = visibleEvents.length > 0;
@@ -281,7 +286,7 @@
       const detail = document.createElement("small");
       detail.textContent = event.provider
         ? rowLabel("zoom_meeting_label", "Zoom meeting")
-        : event.flags.includes("missing_link")
+        : guardEnabled && event.flags.includes("missing_link")
           ? rowLabel("meeting_link_missing_short", "Meeting link missing")
           : rowLabel("calendar_event_label", "Calendar event");
       copy.append(title, detail);
@@ -300,10 +305,11 @@
     });
   }
 
-  function renderFlags(container, event) {
+  function renderFlags(container, event, guardEnabled) {
     if (event.provider === "zoom") {
       addChip(container, rowLabel("zoom_meeting_label", "Zoom meeting"), "");
     }
+    if (!guardEnabled) return;
     event.flags.forEach((flag) => {
       addChip(
         container,

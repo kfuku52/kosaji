@@ -47,6 +47,7 @@ async function createHarness(options = {}) {
   const notifications = new Map();
   const getEventCalls = [];
   const callLog = [];
+  let badgeText;
   let localState = options.localState === undefined
     ? undefined
     : structuredClone(options.localState);
@@ -76,7 +77,7 @@ async function createHarness(options = {}) {
   const chrome = {
     action: {
       async setBadgeBackgroundColor() {},
-      async setBadgeText() {}
+      async setBadgeText({ text }) { badgeText = text; }
     },
     alarms: {
       clear(name, callback) {
@@ -288,6 +289,7 @@ globalThis.__kosajiTest = {
 
   return {
     alarms,
+    get badgeText() { return badgeText; },
     failNextStateSave() { failStateSave = true; },
     setCalendarEvents(events) {
       listedEvents = events;
@@ -1220,6 +1222,18 @@ test("rapid conflict-notification clicks open only one chooser tab", async () =>
 
   assert.equal(harness.tabs.length, 1);
   assert.equal(new URL(harness.tabs[0].url).searchParams.get("choice"), String((await harness.getState()).pendingChoice.startMs));
+});
+
+test("disabling Meeting Launch hides its pause badge without discarding the pause", async () => {
+  const pausedUntil = new Date(Date.now() + 60 * 60_000).toISOString();
+  const harness = await createHarness({ syncSettings: { pausedUntil } });
+  await harness.send({ type: "kosaji.refresh" });
+  assert.equal(harness.badgeText, "II");
+  for (const meetingLaunchEnabled of [false, true]) {
+    const reply = await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled } });
+    assert.equal(reply.settings.pausedUntil, pausedUntil);
+    assert.equal(harness.badgeText, meetingLaunchEnabled ? "II" : "");
+  }
 });
 
 test("pause, resume, disconnect, and explicit reconnect preserve user intent", async () => {

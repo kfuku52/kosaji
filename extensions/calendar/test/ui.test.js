@@ -149,6 +149,45 @@ test("a choice that expired before opening leaves no stale meeting buttons", asy
   assert.equal(nodes.get("error").textContent, "Expired");
 });
 
+test("the popup honors Today Deck and Meeting Guard separately on every refresh", async () => {
+  const startMs = Date.now() + 60_000;
+  const meeting = {
+    id: "review", title: "Review", flags: ["overlap"], startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    provider: "zoom", meetingUrl: "https://zoom.us/j/123456789", autoOpenEligible: true
+  };
+  const missing = { ...meeting, id: "sync", title: "Sync", provider: null, meetingUrl: null, flags: ["missing_link"] };
+  const value = dashboard({ settings: { ...Settings.DEFAULT_SETTINGS, meetingGuardEnabled: false } });
+  value.deck = { ...value.deck, events: [meeting, missing], nextEvent: meeting, alerts: [meeting, missing] };
+  const { nodes } = await pageHarness("popup", () => value);
+  const detail = () => nodes.get("upcoming-list").children[1].children[1].children[1].textContent;
+  assert.equal(nodes.get("guard-section").hidden, true);
+  assert.deepEqual(nodes.get("next-flags").children.map(chip => chip.textContent), ["Zoom meeting"]);
+  assert.equal(detail(), "Calendar event");
+  assert.equal(nodes.get("next-actions").hidden, false);
+
+  value.settings.meetingGuardEnabled = true;
+  value.settings.todayDeckEnabled = false;
+  await nodes.get("refresh").trigger("click");
+  for (const id of ["today-deck", "next-section", "upcoming-section"]) assert.equal(nodes.get(id).hidden, true);
+  assert.equal(nodes.get("upcoming-list").children.length, 0);
+  assert.equal(nodes.get("next-actions").hidden, true);
+  assert.equal(nodes.get("guard-section").hidden, false);
+  assert.equal(nodes.get("guard-list").children.length, 2);
+
+  value.settings.todayDeckEnabled = true;
+  value.settings.meetingLaunchEnabled = false;
+  value.paused = true;
+  await nodes.get("refresh").trigger("click");
+  assert.equal(nodes.get("sync-status").textContent, "Calendar ready");
+  assert.equal(nodes.get("next-section").hidden, false);
+  assert.equal(nodes.get("next-actions").hidden, false);
+  assert.equal(nodes.get("skip-next").hidden, true);
+  assert.equal(nodes.get("pause").hidden, true);
+  assert.equal(detail(), "Meeting link missing");
+  assert.equal(nodes.get("next-flags").children.length, 2);
+});
+
 test("popup shows cached sync failure instead of ready or disconnected", async () => {
   const { nodes } = await pageHarness("popup", () => dashboard({ lastSyncError: "Could not refresh Google Calendar." }));
   assert.equal(nodes.get("dashboard").hidden, false);

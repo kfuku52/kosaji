@@ -565,7 +565,7 @@ async function updateBadge(state, settings) {
   if (!state.connected) {
     text = "?";
     color = "#5f6368";
-  } else if (Settings.isPaused(settings, new Date())) {
+  } else if (settings.meetingLaunchEnabled && Settings.isPaused(settings, new Date())) {
     text = "II";
     color = "#7c5b18";
   } else if (settings.meetingGuardEnabled) {
