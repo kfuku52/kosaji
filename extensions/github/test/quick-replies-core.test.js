@@ -4,7 +4,7 @@ const test = require("node:test");
 const vm = require("node:vm");
 
 function loadApi() {
-  const context = {};
+  const context = { URL };
   vm.createContext(context);
   runSource("src/quick-replies-core.js", context);
   return context.KosajiGithubQuickRepliesCore;
@@ -90,6 +90,28 @@ test("the main new-comment composer wins over existing and inline comment editor
 
   assert.equal(api.findCommentComposer(documentObject), main);
   assert.equal(api.findCommentComposer({ querySelectorAll: () => [inlineEditor] }), null);
+});
+
+test("a comment form targeting an outgoing conversation cannot outrank the current draft", () => {
+  const api = loadApi();
+  const outgoing = textarea({ id: "new_comment_field", form: { id: "new_comment", action: "/org/project/issues/9/comments" } });
+  const incoming = textarea({ form: { action: "https://github.com/ORG/project/issues/10/comments?via=web" } });
+  const page = { location: { pathname: "/org/project/pull/10/" }, querySelectorAll: () => [outgoing, incoming] };
+  assert.equal(api.findCommentComposer(page), incoming);
+  page.querySelectorAll = () => [outgoing];
+  for (const action of ["/org/other/issues/10/comments", "/org/project/pull/9/comment", "/org/project/issues/9",
+    "/other/project/issues/10/comments", "https://example.test/org/project/issues/10/comments", "https://["]) {
+    outgoing.form = { action };
+    assert.equal(api.findCommentComposer(page), null, action);
+  }
+  outgoing.form.action = "/org/project/pull/10/comment#write";
+  assert.equal(api.findCommentComposer(page), outgoing);
+  outgoing.form.action = "/org/project/pull/10/";
+  assert.equal(api.findCommentComposer(page), outgoing);
+  outgoing.form.action = "/_graphql";
+  assert.equal(api.findCommentComposer(page), outgoing);
+  outgoing.form.action = "";
+  assert.equal(api.findCommentComposer(page), outgoing);
 });
 
 test("the current React comment composer is detected and mounts outside its fieldset", () => {

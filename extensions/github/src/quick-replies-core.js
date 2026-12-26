@@ -105,15 +105,29 @@
       Boolean(closest(textarea, "#react-issue-comment-composer"));
   }
 
-  function isExistingCommentEditor(textarea) {
-    return !isMainCommentComposer(textarea) && Boolean(closest(textarea, EXISTING_COMMENT_SELECTOR));
+  function targetsConversation(textarea, pathname) {
+    // During Turbo navigation the outgoing form can remain visible after the
+    // address bar changes. A PR can post through the corresponding issue URL.
+    const form = textarea.form || closest(textarea, "form");
+    const action = form?.action || readAttribute(form, "action");
+    if (!pathname || !action) return true;
+    try {
+      const target = new URL(action, "https://github.com" + pathname);
+      if (target.origin !== "https://github.com") return false;
+      const match = /^\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)(?:\/comments?)?\/?$/i.exec(target.pathname);
+      if (!match) return true;
+      const page = /^\/([^/]+\/[^/]+)\/(?:issues|pull)\/(\d+)\/?$/i.exec(pathname);
+      return Boolean(page && page[1].toLowerCase() === match[1].toLowerCase() && page[2] === match[2]);
+    } catch (_error) {
+      return false;
+    }
   }
 
-  function composerScore(textarea) {
+  function composerScore(textarea, pathname) {
     if (
       !isEditableTextarea(textarea) ||
       !isMainCommentComposer(textarea) ||
-      isExistingCommentEditor(textarea)
+      !targetsConversation(textarea, pathname)
     ) return -1;
     let score = 0;
     const id = String(textarea.id || readAttribute(textarea, "id") || "");
@@ -142,8 +156,9 @@
     }
     let best = null;
     let bestScore = -1;
+    const pathname = documentObject.location?.pathname || globalThis.location?.pathname;
     candidates.forEach((candidate) => {
-      const score = composerScore(candidate);
+      const score = composerScore(candidate, pathname);
       if (score > bestScore) {
         best = candidate;
         bestScore = score;

@@ -163,6 +163,7 @@ function createRuntime(storageValues = {}, language = "en", loadToolbar = true) 
   };
   const context = {
     console,
+    URL,
     document: documentObject,
     location,
     chrome: {
@@ -289,6 +290,27 @@ test("only user activation on the current conversation may insert a stored reply
   assert.equal(runtime.composer.focusCalls, 0);
   assert.equal(runtime.composer.value, "draft");
   assert.equal(runtime.composer.dispatchedEvents.length, 0);
+});
+
+test("an outgoing form stays inactive until its action catches up with Turbo navigation", () => {
+  const runtime = createRuntime();
+  const find = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+  runtime.runTimers();
+  assert.ok(find());
+  runtime.location.pathname = "/owner/repo/issues/2";
+  runtime.location.href = "https://github.com/owner/repo/issues/2";
+  runtime.navigationListeners["turbo:load"]();
+  runtime.runTimers();
+  assert.equal(find(), null);
+  const form = runtime.composer.form;
+  form.action = "/owner/repo/issues/2/comments";
+  form.querySelector = () => runtime.composer;
+  runtime.mutationObservers[0].callback([{ target: form, attributeName: "action" }]);
+  runtime.runTimers();
+  assert.ok(find());
+  runtime.composer.focus = () => { form.action = "/owner/repo/issues/3/comments"; };
+  find().children[1].listeners.click({ isTrusted: true });
+  assert.equal(runtime.composer.value, "draft");
 });
 
 test("focus handlers cannot redirect a quick reply to a stale or read-only draft", () => {
@@ -1143,6 +1165,9 @@ test("Comment AI repairs controls on the same editor without losing guidance or 
   runtime.location.pathname = "/owner/repo/issues/456";
   runtime.location.href = "https://github.com/owner/repo/issues/456";
   mutate(root());
+  assert.equal(root(), null);
+  runtime.composer.form.action = "/owner/repo/issues/456/comments";
+  mutate(runtime.composer);
   assert.equal(guidance().value, "");
 });
 

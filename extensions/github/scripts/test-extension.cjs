@@ -233,6 +233,10 @@ async function main() {
       }
     }
     await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "manifest content-script toolbar");
+    await issue.evaluate("document.querySelector('form').action = '/kosaji-synthetic/review/issues/2/comments'");
+    await waitFor(() => issue.evaluate("!document.getElementById('kosaji-quick-replies')"), "outgoing comment form retired");
+    await issue.evaluate("document.querySelector('form').action = '/kosaji-synthetic/review/issues/1/comments'");
+    await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "current form recognized");
     await issue.evaluate("document.querySelector('#kosaji-quick-replies button').click()");
     assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "", "script clicks leave the draft alone");
     for (const onFocus of ["field.select()", "field.value = 'Restored'", "document.querySelector('#kosaji-quick-replies button').focus()"]) {
