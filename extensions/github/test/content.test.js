@@ -425,7 +425,7 @@ test("content loader pauses after the configured number of timeline items", () =
   assert.equal(attributes.get("data-kosaji-timeline-item-count"), "100");
 });
 
-function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
+function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) {
   let now = 1000;
   let storageChanged;
   let nextTimerId = 1;
@@ -475,7 +475,13 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
         child.parentElement = this;
         return child;
       },
+      contains(child) {
+        return child === this || this.children.some(item => item.contains(child));
+      },
       remove() {
+        if (this.parentElement) {
+          this.parentElement.children = this.parentElement.children.filter(child => child !== this);
+        }
         this.isConnected = false;
       },
       setAttribute(name, value) {
@@ -565,6 +571,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
         }
       },
       getElementById(id) {
+        if (conflict?.id === id) return conflict;
         return insertedPanel && insertedPanel.isConnected && insertedPanel.id === id
           ? insertedPanel
           : null;
@@ -619,7 +626,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
     get loadClicks() { return loadClicks; },
     get remainingItems() { return remainingItems; },
     set remainingItems(value) { remainingItems = value; },
-    notify() { observerCallback([{ target: activeLoadButton }]); },
+    notify(target = activeLoadButton) { observerCallback([{ target }]); },
     get elapsed() { return now - 1000; },
     get loadButton() { return activeLoadButton; },
     get panel() { return insertedPanel; },
@@ -734,6 +741,37 @@ test("conversation-specific batch edits survive sync and panel replacement but n
   ui.navigation.popstate();
   ui.drain();
   assert.equal(ui.batch.value, "75");
+});
+
+test("a matching page ID belongs to GitHub and must not be removed or reused", () => {
+  const conflict = { id: "kosaji-timeline-controls", remove() { this.removed = true; } };
+  const ui = timelineFixture({ conflict });
+  assert.equal(conflict.removed, undefined);
+  assert.notEqual(ui.panel.id, conflict.id);
+  assert.equal(ui.panel.className, "kosaji-timeline-controls");
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.remainingItems, 0);
+});
+
+test("partial timeline controls are replaced before any stale button can use a detached count", () => {
+  for (const damaged of ["batch", "top", "all", "panel"]) {
+    const ui = timelineFixture();
+    const old = ui.panel, expand = ui.top;
+    ui.editBatch("23");
+    const target = ui[damaged].parentElement || {};
+    ui[damaged].remove();
+    ui.notify(target);
+    expand.listeners.click({ isTrusted: true });
+    ui.drain();
+    assert.equal(ui.loadClicks, 0, damaged);
+    assert.notEqual(old, ui.panel, damaged);
+    assert.equal(old.isConnected, false);
+    assert.equal(ui.batch.value, "23");
+    ui.top.listeners.click({ isTrusted: true });
+    ui.drain();
+    assert.equal(ui.loadClicks, 1);
+  }
 });
 
 test("the emergency timeline limit leaves no enabled expansion actions", () => {

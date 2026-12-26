@@ -1,4 +1,4 @@
-#kosaji-timeline-controls {
+section.kosaji-timeline-controls {
   display: grid;
   gap: 10px;
   box-sizing: border-box;
@@ -12,7 +12,7 @@
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__heading {
+section.kosaji-timeline-controls .kosaji-timeline-controls__heading {
   margin: 0;
   color: inherit;
   font-size: 16px;
@@ -20,27 +20,27 @@
   line-height: 1.4;
 }
 
-#kosaji-timeline-controls p {
+section.kosaji-timeline-controls p {
   margin: 0;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__summary,
-#kosaji-timeline-controls .kosaji-timeline-controls__note {
+section.kosaji-timeline-controls .kosaji-timeline-controls__summary,
+section.kosaji-timeline-controls .kosaji-timeline-controls__note {
   color: var(--fgColor-muted, #59636e);
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__status {
+section.kosaji-timeline-controls .kosaji-timeline-controls__status {
   font-weight: 600;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__actions {
+section.kosaji-timeline-controls .kosaji-timeline-controls__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: end;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__batch {
+section.kosaji-timeline-controls .kosaji-timeline-controls__batch {
   display: grid;
   gap: 4px;
   min-width: 120px;
@@ -48,7 +48,7 @@
   font-size: 12px;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__batch input {
+section.kosaji-timeline-controls .kosaji-timeline-controls__batch input {
   box-sizing: border-box;
   width: 120px;
   min-height: 34px;
@@ -60,7 +60,7 @@
   font: inherit;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__button {
+section.kosaji-timeline-controls .kosaji-timeline-controls__button {
   min-height: 34px;
   padding: 5px 12px;
   border: 1px solid var(--button-default-borderColor-rest, var(--borderColor-default, #d0d7de));
@@ -73,25 +73,25 @@
   font-weight: 600;
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__button:hover:not(:disabled) {
+section.kosaji-timeline-controls .kosaji-timeline-controls__button:hover:not(:disabled) {
   background: var(--button-default-bgColor-hover, #f3f4f6);
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__button--accent {
+section.kosaji-timeline-controls .kosaji-timeline-controls__button--accent {
   color: var(--fgColor-accent, var(--color-accent-fg, #0969da));
 }
 
-#kosaji-timeline-controls .kosaji-timeline-controls__button:disabled,
-#kosaji-timeline-controls input:disabled {
+section.kosaji-timeline-controls .kosaji-timeline-controls__button:disabled,
+section.kosaji-timeline-controls input:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
 @media (max-width: 640px) {
-  #kosaji-timeline-controls .kosaji-timeline-controls__actions,
-  #kosaji-timeline-controls .kosaji-timeline-controls__button,
-  #kosaji-timeline-controls .kosaji-timeline-controls__batch,
-  #kosaji-timeline-controls .kosaji-timeline-controls__batch input {
+  section.kosaji-timeline-controls .kosaji-timeline-controls__actions,
+  section.kosaji-timeline-controls .kosaji-timeline-controls__button,
+  section.kosaji-timeline-controls .kosaji-timeline-controls__batch,
+  section.kosaji-timeline-controls .kosaji-timeline-controls__batch input {
     width: 100%;
   }
 }

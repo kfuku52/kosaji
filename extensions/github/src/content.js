@@ -413,19 +413,20 @@
     return false;
   }
 
+  function panelIsIntact() {
+    const root = panelElements?.root;
+    return Boolean(root && root.isConnected &&
+      Object.values(panelElements).every(element => root.contains(element)));
+  }
+
   function ensureControlPanel() {
     try {
-      if (panelElements && panelElements.root.isConnected !== false) {
-        return panelElements;
-      }
-
-      const existing = document.getElementById(CONTROL_ID);
-      if (existing) {
-        existing.remove();
-      }
+      if (panelIsIntact()) return panelElements;
+      removeControlPanel();
 
       const root = document.createElement("section");
-      root.id = CONTROL_ID;
+      root.className = CONTROL_ID;
+      if (!document.getElementById(CONTROL_ID)) root.id = CONTROL_ID;
       root.setAttribute("role", "region");
       root.setAttribute("aria-label", t("timeline_control_aria_label", "Kosaji timeline controls"));
 
@@ -501,6 +502,8 @@
         allButton,
         batchInput,
         bottomButton,
+        heading,
+        note,
         root,
         status,
         summary,
@@ -511,7 +514,7 @@
         button.addEventListener("click", (event) => {
           if (!event.isTrusted || button.disabled || panelElements?.root !== root ||
             currentUrl !== location.href || !timelineApi.isTimelineElement(root) ||
-            !timelineApi.isTimelineElement(button) || root.contains?.(button) === false) return;
+            !timelineApi.isTimelineElement(button) || !panelIsIntact()) return;
           invalidateLoadButtons();
           startManualOperation(mode);
         });
@@ -948,6 +951,7 @@
       return true;
     }
     if (!isEligiblePage()) return false;
+    if (panelElements && !panelIsIntact()) return true;
     // A truncated batch cannot prove that the timeline was untouched. Fall
     // back to a single scheduled scan instead of ignoring the unexamined tail.
     if (records.length > MUTATION_CHECK_LIMIT) return true;
