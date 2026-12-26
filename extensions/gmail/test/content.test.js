@@ -1271,6 +1271,29 @@ test("content does not hold rows inserted into a hidden Gmail category", () => {
   assert.equal(document.querySelector("[data-kosaji-inbox-guard-new-row-bar=\"true\"]"), null);
 });
 
+test("the first visible Gmail row is the insertion boundary and hidden additions stay out of Load", () => {
+  const document = createDocument();
+  const hidden = document.body.appendChild(createMessageRow("hidden"));
+  hidden.getClientRects = () => [];
+  const visible = document.body.appendChild(createMessageRow("visible"));
+  visible.getClientRects = () => [{}];
+  const runtime = runContentScript(document, { withChrome: true });
+  runtime.storageGets[0].callback({ kosajiInboxGuardOptions: { enabled: true, holdNewRowsUntilLoaded: true } });
+  const incoming = createMessageRow("incoming");
+  incoming.getClientRects = () => [{}];
+  const collapsed = createMessageRow("collapsed");
+  collapsed.getClientRects = () => [];
+  const quoted = createMessageRow("quoted");
+  quoted.closest = selector => selector.includes("blockquote") ? document.body : null;
+  const addedNodes = [incoming, collapsed, quoted];
+  document.body.removeChild(visible);
+  for (const row of [...addedNodes, visible]) document.body.appendChild(row);
+  runtime.observers[0].callback([{ addedNodes }]);
+  assert.deepEqual(addedNodes.map(row => row.getAttribute(heldAttribute)), ["true", null, null]);
+  assert.equal(document.querySelector(countSelector).textContent, "1 new message hidden");
+  assert.deepEqual(Array.from(runtime.rowChanges[0].nodes), [incoming]);
+});
+
 test("content does not hold rows appended after the current inbox baseline", () => {
   const document = createDocument();
   const firstRow = createMessageRow("old-1");

@@ -818,7 +818,7 @@
     for (const group of groupRowsByListContainer(addedRows)) {
       const currentRows = readCurrentMessageRows(group.container);
 
-      if (!currentRows.length || !isMessageRowListVisible(group.container, currentRows)) {
+      if (!currentRows.length) {
         continue;
       }
 
@@ -834,6 +834,7 @@
         if (
           addedRowSet.has(row) &&
           !isHeldNewRow(row) &&
+          isVisibleInboxRow(row) &&
           !baselineRowKeys.has(getMessageRowKey(row))
         ) {
           appendUniqueNode(candidates, row);
@@ -866,28 +867,18 @@
     return readProperty(row, "parentElement") || readProperty(row, "parentNode") || getDocumentBody();
   }
 
-  function isMessageRowListVisible(container, rows) {
-    let hasReliableVisibility = false;
-
-    for (const row of rows) {
-      const visible = readNodeLayoutVisibility(row);
-
-      if (visible === true) {
-        return true;
+  function isVisibleInboxRow(row) {
+    // A visible list may contain collapsed rows. Quoted or editable tables
+    // can also carry copied Gmail row attributes.
+    try {
+      if (row.closest?.('[hidden], [inert], [aria-hidden="true" i], [contenteditable="true"], .a3s, .gmail_quote, blockquote')) {
+        return false;
       }
-
-      if (visible === false) {
-        hasReliableVisibility = true;
-      }
+    } catch (_error) {
+      return false;
     }
-
-    const containerVisible = readNodeLayoutVisibility(container);
-
-    if (containerVisible !== null) {
-      return containerVisible;
-    }
-
-    return !hasReliableVisibility;
+    const visible = readNodeLayoutVisibility(row);
+    return visible ?? (readNodeLayoutVisibility(getMessageRowListContainer(row)) !== false);
   }
 
   function readNodeLayoutVisibility(node) {
@@ -910,7 +901,7 @@
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index];
 
-      if (!isHeldNewRow(row) && baselineRowKeys.has(getMessageRowKey(row))) {
+      if (!isHeldNewRow(row) && baselineRowKeys.has(getMessageRowKey(row)) && isVisibleInboxRow(row)) {
         return index;
       }
     }
@@ -1249,7 +1240,7 @@
     // The original cooldown may have elapsed before Load moved the rows
     // under a stationary pointer, for example after keyboard activation.
     notifyRowListChange(released.filter(row => isNodeConnected(row)
-      && readNodeLayoutVisibility(row) !== false), "noteRowsInserted");
+      && isVisibleInboxRow(row)), "noteRowsInserted");
   }
 
   function updateNewRowHoldBar() {
