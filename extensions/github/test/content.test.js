@@ -1088,6 +1088,37 @@ test("a thrown GitHub click releases the manual panel and preserves a working re
   assert.equal(ui.remainingItems, 0);
 });
 
+test("an initial zero with a live button waits for the first count before requesting items", () => {
+  for (const automatic of [true, false]) {
+    const ui = timelineFixture({ count: 0, settings: { timelineLoaderEnabled: automatic }, onLoad() {} });
+    if (!automatic) {
+      ui.top.listeners.click({ isTrusted: true });
+      ui.runNextTimer();
+    }
+    assert.equal(ui.loadClicks, 0);
+    ui.remainingItems = 200;
+    ui.notify();
+    ui.runNextTimer();
+    assert.equal(ui.loadClicks, 1);
+    ui.remainingItems = 190;
+    ui.drain(32);
+    assert.equal(ui.loadClicks, 2);
+    assert.match(ui.status, /paused/);
+  }
+});
+
+test("a delayed previous response cannot complete a new manual batch before its first click", () => {
+  const ui = timelineFixture({ count: 250, onLoad() {} });
+  ui.top.listeners.click({ isTrusted: true });
+  ui.remainingItems = 200;
+  ui.runNextTimer();
+  assert.equal(ui.loadClicks, 1);
+  ui.remainingItems = 150;
+  ui.drain();
+  assert.equal(ui.loadClicks, 1);
+  assert.match(ui.status, /requested batch/);
+});
+
 test("an unchanged remaining count pauses automatic loading without repeated clicks", () => {
   const ui = timelineFixture({ settings: { timelineLoaderEnabled: true }, onLoad() {} });
   ui.drain(32);

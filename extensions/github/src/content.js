@@ -596,13 +596,13 @@
       // The page can change the input's HTML constraints.
       if (settingsApi.normalizeSettings({ manualBatchSize: targetItems }).manualBatchSize !== targetItems) return;
     }
-    const startRemaining = readRemainingItems();
+    readRemainingItems();
     pauseReason = null;
     resetLoadWait();
     manualOperation = {
       loadCount: 0,
       mode,
-      startRemaining,
+      startRemaining: null,
       targetItems
     };
     clearScheduledScan();
@@ -812,7 +812,7 @@
     }
 
     const nowMs = Date.now();
-    const button = timelineApi.findNextLoadButtonFrom(
+    const button = remainingItems === 0 ? null : timelineApi.findNextLoadButtonFrom(
       readLoadButtons(),
       clickHistory,
       nowMs,
@@ -843,6 +843,7 @@
       unavailableSince = null;
       loadCount += 1;
       if (manualOperation) {
+        if (manualOperation.loadCount === 0) manualOperation.startRemaining = remainingItems;
         manualOperation.loadCount += 1;
       } else if (remainingItems === null) {
         expandedItems += FALLBACK_ITEMS_PER_LOAD;
