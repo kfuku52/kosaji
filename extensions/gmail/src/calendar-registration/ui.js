@@ -2,7 +2,11 @@
   "use strict";
   if (globalThis.__KosajiCalendarUI) return;
   globalThis.__KosajiCalendarUI = true;
-  const api = KosajiCalendar, options = location.protocol === "chrome-extension:", get = id => document.getElementById(`calendar-${id}`);
+  const api = KosajiCalendar, options = location.protocol === "chrome-extension:";
+  const panel = options ? null : document.createElement("details");
+  // Only the extension settings page owns the whole document.
+  const panelControls = new Map();
+  const get = id => options ? document.getElementById(`calendar-${id}`) : panelControls.get(id);
   const { message: t, getUiLocale } = KosajiI18n;
   const locale = getUiLocale();
   const panelHiddenKey = "kosajiCalendarPanelHidden";
@@ -129,8 +133,8 @@
       event.preventDefault();
     });
   }
-  if (!options) {
-    const panel = document.createElement("details"); panel.id = "kosaji-calendar-panel";
+  if (panel) {
+    panel.id = "kosaji-calendar-panel";
     panel.hidden = true;
     panel.lang = locale;
     const summary = document.createElement("summary"); summary.textContent = t("calendar_panel_title"); summary.title = t("calendar_panel_drag"); panel.append(summary);
@@ -142,9 +146,23 @@
     close.title = t("calendar_panel_hide_hint");
     close.addEventListener("pointerdown", event => event.stopPropagation());
     summary.append(close);
-    const status = document.createElement("p"); status.id = "calendar-status"; status.setAttribute("role", "status"); status.textContent = t("calendar_calendar_registration_for_email_labeled_calendar"); panel.append(status);
-    for (const [id, label] of [["run", t("calendar_run")], ["preview", t("calendar_preview")], ["refresh", t("calendar_refresh")], ["settings", t("calendar_settings")]]) { const b = document.createElement("button"); b.id = `calendar-${id}`; b.type = "button"; b.textContent = label; panel.append(b); }
-    const list = document.createElement("ul"); list.id = "calendar-requests"; panel.append(list); document.body.append(panel);
+    function addControl(tag, id) {
+      const control = document.createElement(tag);
+      control.id = `calendar-${id}`;
+      panelControls.set(id, control);
+      panel.append(control);
+      return control;
+    }
+    const status = addControl("p", "status");
+    status.setAttribute("role", "status");
+    status.textContent = t("calendar_calendar_registration_for_email_labeled_calendar");
+    for (const [id, label] of [["run", t("calendar_run")], ["preview", t("calendar_preview")], ["refresh", t("calendar_refresh")], ["settings", t("calendar_settings")]]) {
+      const button = addControl("button", id);
+      button.type = "button";
+      button.textContent = label;
+    }
+    addControl("ul", "requests");
+    document.body.append(panel);
     enablePanelDragging(panel, summary);
     panel.addEventListener("toggle", () => {
       if (!panel.hidden && panel.open) send("status", {}, false);
@@ -324,8 +342,7 @@
       } catch { finish(null); }
     }
   }
-  if (!options) {
-    const panel = document.getElementById("kosaji-calendar-panel");
+  if (panel) {
     const changed = () => {
       if (panel.hidden || !panel.open) return;
       if (currentThread() !== activeThread || currentAccount() !== activeAccount) send("status", {}, false);
@@ -354,5 +371,5 @@
     get("disconnect").addEventListener("click", event => { if (event.isTrusted) send("disconnect"); });
     send("status", {}, false);
   }
-  setInterval(() => { if (document.visibilityState === "visible" && (options || document.getElementById("kosaji-calendar-panel")?.open)) send("status", {}, false); }, 20000);
+  setInterval(() => { if (document.visibilityState === "visible" && (options || (panel.open && !panel.hidden))) send("status", {}, false); }, 20000);
 })();

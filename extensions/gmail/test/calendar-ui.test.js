@@ -42,6 +42,7 @@ function ui(options = {}) {
     }
     return field;
   }, querySelectorAll: () => headings };
+  doc.body.append(...(options.pageElements || []));
   const chrome = { storage: { onChanged: { addListener(fn) { changed = fn; } }, local: {
     get(key, cb) {
       if (key === panelHiddenKey) {
@@ -300,6 +301,26 @@ test("Gmail shows only the open thread, clears switched mail, and ignores late r
   f.headings()[0].excluded = false; const foreign = new Field("h2"); foreign.setAttribute("data-legacy-thread-id", "b2"); f.headings().push(foreign);
   f.get("refresh").fire("click"); assert.equal(f.calls.length, beforeExcluded); assert.equal(f.get("requests").children.length, 0);
 });
+test("the Calendar panel binds its own buttons and results even when page IDs overlap", () => {
+  const pageElements = ["run", "preview", "refresh", "settings", "requests", "status"].map(id => {
+    const node = new Field();
+    node.id = "calendar-" + id;
+    return node;
+  });
+  const f = ui({ gmail: true, pageElements });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  const local = id => panel.children.find(node => node.id === "calendar-" + id);
+  panel.open = true;
+  for (const element of pageElements) element.fire("click");
+  assert.equal(f.calls.length, 0);
+  local("run").fire("click");
+  assert.equal(f.calls[0].request.action, "run");
+  assert.match(local("status").textContent, /owner@example/);
+  assert.equal(local("requests").children.length, 1);
+  assert.equal(f.get("requests").children.length, 0);
+  assert.equal(f.get("status").textContent, "");
+});
+
 test("a Gmail account switch clears Calendar details immediately even when the thread ID is unchanged", () => {
   const record = { threadId: "a1", state: "done", count: 1, updatedAt: 1 };
   const value = { ok: true, calendar: { ...state(), requests: [record] } };

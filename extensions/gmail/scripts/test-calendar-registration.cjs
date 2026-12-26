@@ -145,6 +145,11 @@ async function main() {
     const displayed = await gmail.evaluate("Array.from(document.querySelectorAll('.calendar-event-list > li'),e=>({text:e.textContent,title:e.querySelector('strong').textContent,url:e.querySelector('a').href,target:e.querySelector('a').target,rel:e.querySelector('a').rel,images:e.querySelectorAll('img').length}))");
     assert.equal(displayed[0].title, events[0].title); assert.match(displayed[0].text, /11:00.*12:00.*会議室A/); assert.equal(displayed[0].url, events[0].url); assert.equal(displayed[0].target, "_blank"); assert.equal(displayed[0].rel, "noopener noreferrer"); assert.equal(displayed[0].images, 0);
     assert.match(displayed[1].text, /11\/6\/2026 \(all day\)/); assert.doesNotMatch(displayed[1].text, /11\/7/);
+    await gmail.evaluate(`document.querySelector('.a3s').insertAdjacentHTML("beforeend", '<div id="calendar-requests">Mail text</div>')`);
+    await click(browser, gmail, "#calendar-refresh");
+    await waitFor(() => gmail.evaluate("!document.querySelector('#calendar-refresh').disabled"), "refresh after mail content update");
+    assert.equal(await gmail.evaluate("document.querySelector('.a3s #calendar-requests').textContent"), "Mail text");
+    await gmail.evaluate("document.querySelector('.a3s #calendar-requests').remove()");
     await click(browser, options, "#calendar-refresh");
     await waitFor(() => options.evaluate("document.querySelectorAll('.calendar-event-list > li').length===3"), "settings account-wide registered event summaries");
     await gmail.evaluate(`document.querySelector('[role="main"]').insertAdjacentHTML("beforeend",
