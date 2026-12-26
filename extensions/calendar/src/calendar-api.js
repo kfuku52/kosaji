@@ -220,6 +220,7 @@
         fields: `nextPageToken,items(${EVENT_FIELDS})`
       };
       const events = [];
+      const seenEventIds = new Set();
       const seenPageTokens = new Set();
       let pageToken = "";
 
@@ -237,12 +238,19 @@
         if (
           !payload || typeof payload !== "object" || Array.isArray(payload) || payload.error
           || !Array.isArray(items)
-          || items.some(event => typeof event?.id !== "string" || !event.id.trim())
           || typeof nextPageToken !== "string"
         ) {
           throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned an invalid event page.");
         }
-        for (const event of items) events.push(event);
+        // Schedule edits can shift page boundaries. Do not choose between
+        // versions of the same event when preparing or rechecking an alarm.
+        for (const event of items) {
+          if (typeof event?.id !== "string" || !event.id.trim() || seenEventIds.has(event.id)) {
+            throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar returned a missing or duplicate event ID.");
+          }
+          seenEventIds.add(event.id);
+          events.push(event);
+        }
         if (nextPageToken && seenPageTokens.has(nextPageToken)) {
           throw codedError(
             "CALENDAR_PAGINATION_FAILED",

@@ -127,6 +127,21 @@ test("listEvents never returns a partial schedule after a malformed later page",
   }
 });
 
+test("a single schedule cannot contain two versions of one Calendar event", async () => {
+  const first = { id: "event", summary: "Original" };
+  const changed = { id: first.id, summary: "Replacement" };
+  for (const pages of [
+    [{ items: [first, first] }],
+    [{ items: [first], nextPageToken: "next" }, { items: [changed] }]
+  ]) {
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(["first", "second"]),
+      fetchFn: async () => Response.json(pages.shift())
+    });
+    await assert.rejects(client.listEvents(), { code: "CALENDAR_INVALID_RESPONSE" });
+  }
+});
+
 test("a page with omitted empty items can still lead to a later page", async () => {
   const pages = [{ nextPageToken: "next" }, { items: [{ id: "only" }], nextPageToken: "last" }, {}];
   const client = CalendarApi.createClient({
