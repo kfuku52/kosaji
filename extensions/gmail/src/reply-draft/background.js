@@ -161,7 +161,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         try {
           const meeting = result.zoomMeeting ? KosajiReplyDraft.zoomMeeting(result.zoomMeeting) : undefined;
           const recipientPlan = nativeRequest.recipientGuidance ? KosajiReplyDraft.recipientPlan(result.recipientPlan, nativeRequest.recipientGuidance) : undefined;
-          if (meeting && (!nativeRequest.zoomCreate || !result.body.includes(meeting.join_url) || meeting.passcode && !result.body.includes(meeting.passcode))) throw new Error("invalid_output");
+          if (meeting && (!nativeRequest.zoomCreate || KosajiReplyDraft.zoomDraftAdditions(result.body, meeting))) throw new Error("invalid_output");
           finish({ ok: true, body: result.body, ...(recipientPlan ? { recipientPlan } : {}), ...(nativeRequest.zoomCreate ? { zoomProtocol: 1, ...(meeting ? { zoomMeeting: meeting } : {}) } : {}), ...(nativeRequest.attachmentSearch ? { attachmentProtocol: 1, attachments: attachmentStream.finish(result.attachments) } : {}) });
         }
         catch { finish({ ok: false, error: "invalid_output" }); }

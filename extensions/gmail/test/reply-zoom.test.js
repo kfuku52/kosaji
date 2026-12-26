@@ -45,6 +45,16 @@ test("Zoom intent is authorized only by user preferences and validates its trans
   assert.equal(api.zoomMeeting(plainLink).passcode, "Ab12!Cd34");
   assert.throws(() => api.zoomMeeting({ ...plainLink, password: "bad\ncode" }));
 });
+test("a separately labeled Zoom passcode is literal and case-sensitive in either language", () => {
+  const plain = { ...meeting, join_url: meeting.join_url.split("?")[0], passcode: "aC+2.?" };
+  for (const label of ["Passcode: aC+2.?", "PASSWORD is aC+2.?", "（パスワード：aC+2.?）", "パスコードはaC+2.?。"]) {
+    assert.equal(api.zoomDraftAdditions(plain.join_url + "\r\n" + label, plain), "");
+  }
+  for (const label of ["", "Passcode: AC+2.?", "Passcode: aC+2.?5", "Passcode: aC+2.?-more"]) {
+    assert.equal(api.zoomDraftAdditions(plain.join_url + "\n" + label, plain), "\nパスコード: aC+2.?");
+  }
+});
+
 test("Zoom participant links reject ambiguous IDs, host credentials and duplicate passwords", () => {
   for (const id of [[meeting.id], null, {}, 1.25]) assert.throws(() => api.zoomMeeting({ ...meeting, id }), /invalid_output/);
   const base = "https://example.zoom.us/j/" + meeting.id;
@@ -432,6 +442,11 @@ test("all three providers plan and draft through stdin using only verified parti
       assert.equal(result.zoomMeeting.join_url, meeting.join_url); assert.match(result.body, /参加リンク/); assert.ok(result.body.includes(meeting.join_url));
       await host.runReply(input, config, undefined, { zoom: dep }); assert.equal(dep.calls.filter(call => call.method === "POST").length, 1);
     }
+    // An exact substring of the participant URL is not a separately supplied passcode.
+    const join_url = meeting.join_url.split("?")[0];
+    const dep = fixture({ created: { join_url, passcode: "123456" } });
+    const result = await host.runReply(request(), { executables: { copilot: binary } }, undefined, { zoom: dep });
+    assert.equal(result.body, "参加リンクをご確認ください。\n\nZoom: " + join_url + "\nパスコード: 123456");
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 test("extension worker restricts Zoom connection requests to settings and rejects host URLs and old-helper responses", () => {
@@ -446,6 +461,17 @@ test("extension worker restricts Zoom connection requests to settings and reject
   send(request(), gmail); receive({ id: "zoom-test", ok: true, zoomProtocol: 1, zoomMissing: ["date", "duration"] }); assert.deepEqual([...response.zoomMissing], ["date", "duration"]);
   send(request(), gmail); receive({ id: "zoom-test", ok: true, zoomProtocol: 1, body: meeting.join_url, zoomMeeting: { ...meeting, start_url: "PRIVATE" } }); assert.doesNotMatch(JSON.stringify(response), /PRIVATE/); assert.equal(response.zoomMeeting.join_url, meeting.join_url);
   send(request(), gmail); receive({ id: "zoom-test", ok: true, zoomProtocol: 1, body: "missing link", zoomMeeting: meeting }); assert.equal(response.error, "invalid_output");
+  const plain = { ...meeting, join_url: meeting.join_url.split("?")[0], passcode: "123456" };
+  for (const [suffix, valid] of [
+    ["", false], ["\nID: 12345678901", false], ["\nPasscode: 1234567", false],
+    ["\nURL: https://example.test/?code=123456", false],
+    ["\nパスコード：123456。", true], ["\nPasscode: 123456", true], ["\n123456", true]
+  ]) {
+    send(request(), gmail);
+    receive({ id: "zoom-test", ok: true, zoomProtocol: 1, body: plain.join_url + suffix, zoomMeeting: plain });
+    assert.equal(response.ok, valid, suffix);
+    if (!valid) assert.equal(response.error, "invalid_output");
+  }
 });
 test("Zoom never substitutes another meeting or host when verifying a saved or legacy plan", async () => {
   const other = { id: "11111111111", join_url: "https://example.zoom.us/j/11111111111?pwd=participant-token" };

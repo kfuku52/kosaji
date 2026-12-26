@@ -98,8 +98,7 @@ function finishReply(request, body, files, recipientPlan, meeting) {
     if (body.endsWith(`\n${signature}`)) body = body.slice(0, -signature.length).trimEnd();
     if (!evidencedSignature(request, signature)) signature = "［要確認：署名］";
   }
-  if (meeting && !body.includes(meeting.join_url)) body += `\n\nZoom: ${meeting.join_url}`;
-  if (meeting?.passcode && !body.includes(meeting.passcode)) body += `\nパスコード: ${meeting.passcode}`;
+  if (meeting) body += api.zoomDraftAdditions(body, meeting);
   if (signature) body += `\n\n${signature}`;
   return { body, files, recipientPlan, ...(meeting ? { zoomMeeting: meeting } : {}) };
 }

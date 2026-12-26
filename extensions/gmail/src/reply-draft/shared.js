@@ -29,6 +29,23 @@
     }
     return result;
   }
+  // Meeting IDs and other URLs can contain the same digits. Count only a
+  // separate line or a labeled, case-sensitive participant passcode.
+  function hasZoomPasscode(body, passcode) {
+    for (const line of body.split(/[\r\n]/)) {
+      if (line.trim() === passcode) return true;
+      const codes = line.matchAll(/(?:^|[\s（(、,])(?:passcode|password|パスコード|パスワード)(?:\s*[:：]\s*|\s+is\s+|は\s*|\s+)(\S+)/giu);
+      for (const [, token] of codes) {
+        if (token.startsWith(passcode) && /^[。．、，.,）)」]*$/u.test(token.slice(passcode.length))) return true;
+      }
+    }
+    return false;
+  }
+  function zoomDraftAdditions(body, meeting) {
+    let extra = body.includes(meeting.join_url) ? "" : "\n\nZoom: " + meeting.join_url;
+    if (meeting.passcode && !hasZoomPasscode(body, meeting.passcode)) extra += "\nパスコード: " + meeting.passcode;
+    return extra;
+  }
   function zoomMeeting(value) {
     if (!value || (typeof value.id !== "string" && !Number.isSafeInteger(value.id)) || !/^\d{9,11}$/.test(String(value.id)) ||
         typeof value.join_url !== "string" || value.join_url.length > 2000 || /[\s\x00-\x1f\x7f\\#]/.test(value.join_url) ||
@@ -292,5 +309,5 @@
     }
     return result;
   }
-  return Object.freeze({ HOST, KEY, MAX_NATIVE_BYTES, MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_HISTORY_CHARS, PROVIDERS, MODELS, COPILOT_PLANS, modelCatalog, EFFORT_LABELS, effortChoices, DEFAULTS, settings, validate, draftInstructions, draftMessages, nativeRequest, recipientPlan, attachmentIntent, validateSettings, replyMarkup, replyMarkers, ZOOM_ERRORS, zoomIntent, zoomClientId, zoomPlan, zoomMeeting });
+  return Object.freeze({ HOST, KEY, MAX_NATIVE_BYTES, MAX_MESSAGES, MAX_MESSAGE_CHARS, MAX_HISTORY_CHARS, PROVIDERS, MODELS, COPILOT_PLANS, modelCatalog, EFFORT_LABELS, effortChoices, DEFAULTS, settings, validate, draftInstructions, draftMessages, nativeRequest, recipientPlan, attachmentIntent, validateSettings, replyMarkup, replyMarkers, ZOOM_ERRORS, zoomIntent, zoomClientId, zoomPlan, zoomMeeting, zoomDraftAdditions });
 });
