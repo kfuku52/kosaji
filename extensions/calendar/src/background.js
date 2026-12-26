@@ -718,6 +718,17 @@ async function handleAlarm(alarm) {
   }
 
   const now = Date.now();
+  // An alarm already queued by Chrome can outlive a shorter lead time.
+  // A failed sync may also have left the original alarm as the only one.
+  const earliest = record.startMs - settings.leadTimeMinutes * 60_000;
+  if (now < earliest && (alarm.scheduledTime ?? record.openAtMs) < earliest) {
+    if (record.openAtMs < earliest) {
+      await createAlarm(record.alarmName, { when: earliest });
+      record.openAtMs = earliest;
+      await saveState(state);
+    }
+    return;
+  }
   const maximumLateMs = settings.maximumLateMinutes * 60_000;
   if (now > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale", false, {

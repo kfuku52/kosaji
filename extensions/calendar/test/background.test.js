@@ -324,8 +324,8 @@ globalThis.__kosajiTest = {
       listeners.tabRemoved(tabId);
       await context.__kosajiTest.waitForIdle();
     },
-    async fireAlarm(name) {
-      listeners.alarm({ name });
+    async fireAlarm(name, scheduledTime = alarms.get(name)?.when) {
+      listeners.alarm({ name, scheduledTime });
       await context.__kosajiTest.waitForIdle();
     },
     async getState() {
@@ -648,6 +648,31 @@ test("a selected meeting changed during the group read stays closed", async () =
   await harness.fireAlarm(alarm);
   assert.equal(harness.tabs.length, 0);
   assert.ok((await harness.getState()).skippedKeys.length);
+});
+
+test("an alarm queued before a shorter lead time cannot launch at the old time", async () => {
+  for (const failRefresh of [false, true]) {
+    const event = futureEvent();
+    const options = { listedEvents: [event], eventById: { [event.id]: event }, nowMs: Date.now() };
+    const harness = await createHarness(options);
+    const [record] = Object.values((await harness.getState()).scheduled);
+    options.nowMs = record.openAtMs;
+    options.listFailureStatus = failRefresh ? 403 : 0;
+    await harness.changeSyncedSettings({ leadTimeMinutes: 1 });
+    options.listFailureStatus = 0;
+    await harness.fireAlarm(record.alarmName, record.openAtMs);
+    assert.equal(harness.tabs.length, 0);
+    assert.deepEqual(harness.getEventCalls, []);
+    const updatedTime = record.startMs - 60_000;
+    assert.equal(harness.alarms.get(record.alarmName).when, updatedTime);
+    const state = await harness.getState();
+    assert.equal(state.scheduled[record.alarmName].openAtMs, updatedTime);
+    assert.equal(state.skippedKeys.length, 0);
+    options.nowMs = updatedTime;
+    await harness.fireAlarm(record.alarmName);
+    assert.deepEqual(harness.getEventCalls, [event.id]);
+    assert.equal(harness.tabs.length, 1);
+  }
 });
 
 test("invalid legacy timing rejects even an already persisted alarm", async () => {
