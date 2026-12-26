@@ -430,6 +430,11 @@ process.stdin.on("end", () => {
     await newIssue.evaluate(`${bodyField}.value = ${JSON.stringify(japanese)}; ${bodyField}.dispatchEvent(new Event("input", { bubbles: true })); ${guidance}.value = "短く";`);
     await click(browser, newIssue, "Suggest title");
     await waitFor(() => newIssue.evaluate(`Boolean(${preview})`), "existing title preview");
+    const titleApply = `Array.from(${preview}.querySelectorAll('button')).find(button => button.textContent === 'Apply')`;
+    await newIssue.evaluate(`${titleField}.maxLength = 3`);
+    await waitFor(() => newIssue.evaluate(`${titleApply}.hidden`), "hide Apply after a tighter title limit");
+    await newIssue.evaluate(`${titleField}.removeAttribute('maxlength')`);
+    await waitFor(() => newIssue.evaluate(`!${titleApply}.hidden`), "restore Apply when the same title fits again");
     assert.equal(await newIssue.evaluate(`${titleField}.value`), "Export output is unclear");
     assert.deepEqual(await newIssue.evaluate(`Array.from(${preview}.querySelectorAll("pre"), field => field.textContent)`),
       ["Export output is unclear", "Example の月間コミット数"]);

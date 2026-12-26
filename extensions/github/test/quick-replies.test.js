@@ -1511,6 +1511,35 @@ test("Comment AI keeps oversized drafts and polish proposals available to copy w
   assert.ok(find(root(), "Apply").hidden);
 });
 
+test("the same preview follows changing field limits without resubmitting or reviving stale edits", async () => {
+  const runtime = createCommentAiRuntime();
+  await runtime.flush();
+  const { composer, click, requests, root, find, runTimers, mutationObservers } = runtime;
+  const observer = mutationObservers[0];
+  const limit = max => {
+    composer.maxLength = max;
+    observer.callback([{ target: composer, attributeName: "maxlength" }]);
+    runTimers(0);
+  };
+  click("Polish comment");
+  requests[0].respond({ ok: true, body: "Example" });
+  await runtime.flush();
+  const apply = find(root(), "Apply");
+  assert.equal(apply.hidden, false);
+  limit(6);
+  assert.equal(apply.hidden, true);
+  assert.match(runtime.status(), /too long/);
+  limit(7);
+  assert.equal(apply.hidden, false);
+  assert.equal(find(root(), "Apply"), apply);
+  runtime.compose("Edited");
+  limit(-1);
+  assert.equal(apply.hidden, true);
+  assert.equal(composer.value, "Edited");
+  assert.equal(requests.length, 1);
+  assert.ok(observer.options.attributeFilter.includes("maxlength"));
+});
+
 test("Comment AI waits for guidance composition and recovers committed guidance after a redraw", async () => {
   const runtime = createCommentAiRuntime();
   const { root, find, click, requests, documentObject, runTimers, mutationObservers } = runtime;

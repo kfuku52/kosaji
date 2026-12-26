@@ -282,7 +282,8 @@
     }
 
     function repairPreview() {
-      if (!preview || preview.intact()) return;
+      if (!preview) return;
+      if (preview.intact()) return preview.checkLimit();
       const { snapshot, proposal, retryMessage } = preview;
       dismiss();
       showPreview(snapshot, proposal, retryMessage);
@@ -316,12 +317,16 @@
       function displayed() {
         return active() && text.textContent === proposal && (!original || original.textContent === snapshot.original);
       }
+      const field = snapshot.isTitle ? title : composer;
+      let reviewedLimit;
       function review() {
-        const tooLong = composers.exceedsFieldLimit(snapshot.isTitle ? title : composer, proposal);
+        reviewedLimit = field.maxLength;
+        const tooLong = composers.exceedsFieldLimit(field, proposal);
         const changed = !unchanged(snapshot);
         apply.hidden = tooLong || changed || !sameIssue(snapshot);
         status.textContent = tooLong ? t(snapshot.isTitle ? "title_too_long" : "body_too_long")
           : changed ? errorText("editor_changed") : apply.hidden ? t("history_changed") : t("preview_ready");
+        if (retryMessage) status.textContent = retryMessage + " " + status.textContent;
         render();
       }
       const apply = button("apply", () => {
@@ -367,6 +372,7 @@
       const buttons = [apply, copy, close];
       preview = {
         root: panel, apply, snapshot, proposal, retryMessage,
+        checkLimit() { if (field.maxLength !== reviewedLimit) review(); },
         intact() {
           return panel.parentElement === root && parts.every(part => part.parentElement === panel) &&
             buttons.every(button => button.parentElement === actions);
@@ -379,7 +385,6 @@
         }
       };
       review();
-      if (retryMessage) status.textContent = retryMessage + " " + status.textContent;
     }
 
     function canAutoFill(field) {
