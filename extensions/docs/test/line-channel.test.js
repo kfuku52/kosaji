@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import { LineChannel } from "../packages/bridge/src/line-channel.js";
 
 class FakeSocket extends EventEmitter {
@@ -43,6 +44,71 @@ test("closes oversized and malformed local messages without crashing", () => {
   new LineChannel(malformedSocket);
   malformedSocket.emit("data", "{broken}\n");
   assert.equal(malformedSocket.destroyedWith?.code, "INVALID_JSON");
+});
+
+test("malformed UTF-8 cannot silently change a field or discard an earlier complete line", async () => {
+  const bytes = Buffer.concat([Buffer.from('{"value":"valid"}\n{"value":"'), Buffer.from([0xf0, 0x9f]), Buffer.from('"}\n{"value":"later"}\n')]);
+  for (const size of [1, 4, bytes.length]) {
+    const socket = new PassThrough();
+    const channel = new LineChannel(socket);
+    const messages = [], failures = [];
+    channel.on("message", value => messages.push(value));
+    channel.on("error", error => failures.push(error.code));
+    const closed = new Promise(resolve => socket.once("close", resolve));
+    for (let offset = 0; offset < bytes.length && !socket.destroyed; offset += size) {
+      socket.write(bytes.subarray(offset, offset + size));
+    }
+    if (!socket.destroyed) socket.end();
+    await closed;
+    assert.deepEqual(messages, [{ value: "valid" }]);
+    assert.deepEqual(failures, ["INVALID_JSON"]);
+    assert.equal(channel.closed, true);
+  }
+});
+
+test("byte fragments preserve literal replacement characters and bound incomplete UTF-8", () => {
+  const socket = new FakeSocket();
+  const channel = new LineChannel(socket);
+  const messages = [];
+  channel.on("message", value => messages.push(value));
+  for (const byte of Buffer.from('"日本語🦊�"\n')) socket.emit("data", Buffer.from([byte]));
+  assert.deepEqual(messages, ["日本語🦊�"]);
+  socket.emit("data", Buffer.alloc(1024 * 1024, 0x61));
+  socket.emit("data", Buffer.from([0xf0]));
+  assert.equal(socket.destroyedWith?.code, "MESSAGE_TOO_LARGE");
+  assert.equal(channel.closed, true);
+  const truncated = new FakeSocket();
+  new LineChannel(truncated);
+  truncated.emit("data", Buffer.from([0x22, 0xe3, 0x81]));
+  truncated.emit("end");
+  assert.equal(truncated.destroyedWith?.code, "INVALID_JSON");
+});
+
+test("closing a channel while handling a line discards coalesced and later messages", () => {
+  for (const close of ["close", "destroy"]) {
+    const socket = new FakeSocket();
+    const channel = new LineChannel(socket);
+    const messages = [];
+    channel.on("message", value => { messages.push(value); channel[close](); });
+    socket.emit("data", "1\n2\n");
+    socket.emit("data", "3\n");
+    assert.deepEqual(messages, [1]);
+    assert.throws(() => channel.send({}), { code: "BRIDGE_DISCONNECTED" });
+  }
+});
+
+test("a synchronous response cannot overtake unread lines or split a pending character", () => {
+  const socket = new FakeSocket();
+  const channel = new LineChannel(socket);
+  const messages = [];
+  const bytes = Buffer.from('1\n2\n"🦊"\n');
+  channel.on("message", value => {
+    messages.push(value);
+    if (value === 1) socket.emit("data", bytes.subarray(7));
+  });
+  socket.emit("data", bytes.subarray(0, 7));
+  assert.deepEqual(messages, [1, 2, "🦊"]);
+  assert.equal(socket.destroyed, undefined);
 });
 
 test("supports graceful close and forced shutdown", () => {

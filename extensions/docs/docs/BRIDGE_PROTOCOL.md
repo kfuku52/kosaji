@@ -4,6 +4,11 @@ Protocol 3 adds shared operation deadlines, a document-bound integration session
 and safe cursor-anchor recovery. All local connections still require the private
 capability, and extension connections must match an explicitly installed origin.
 
+Each local socket message is a UTF-8 JSON line of at most 1 MiB before
+the newline. A character may span packets. Invalid UTF-8, malformed JSON
+or an oversized line closes the connection before that message or any later
+message can be dispatched.
+
 Each queued request stays with the extension connection that was active when
 the bridge received it. A replacement connection cannot inherit prepared items,
 Zotero commands or session cleanup. After a connection change, check request
