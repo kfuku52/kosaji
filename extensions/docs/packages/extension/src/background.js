@@ -64,7 +64,7 @@ const SAFE_DOCS_REQUEST_FIELDS = new Set((
 ).split(" "));
 // With includeTabsContent=true, document content lives under tabs. Keep childTabs
 // unmasked so deeper nested tabs retain the same content needed by the reader.
-const DOCUMENT_FIELDS = "revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)";
+const DOCUMENT_FIELDS = "documentId,revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)";
 let nativePort;
 let bridgeInfo;
 let bridgeHandshake;
@@ -814,13 +814,18 @@ async function freshGoogleToken() {
   return googleToken(true);
 }
 
-function getDocument(documentId, token, options) {
-  return docsRequest(
+async function getDocument(documentId, token, options) {
+  const document = await docsRequest(
     `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}`
       + `?includeTabsContent=true&fields=${encodeURIComponent(DOCUMENT_FIELDS)}`,
     token,
     options,
   );
+  requireRequestedDocument(document, documentId);
+  if (!Array.isArray(document.tabs) || !document.tabs.length) {
+    throw codedError("DOCS_API_ERROR", "Google Docs returned a document without tabs.");
+  }
+  return document;
 }
 
 async function verifyDocumentAccess(documentId, token, options) {
@@ -829,8 +834,15 @@ async function verifyDocumentAccess(documentId, token, options) {
     token,
     options,
   ), options);
+  requireRequestedDocument(document, documentId);
+}
+
+function requireRequestedDocument(document, documentId) {
   if (document?.documentId !== documentId) {
     throw codedError("DOCUMENT_MISMATCH", "Google Docs did not confirm the requested document.");
+  }
+  if (document.error != null) {
+    throw codedError("DOCS_API_ERROR", "Google Docs returned a document with an error.");
   }
 }
 

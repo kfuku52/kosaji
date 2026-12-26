@@ -204,7 +204,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
         cursorTrace.push({ kind: "get", tabId: 7 });
         cursorReadHook?.(getCount);
         const snapshot = cursorSnapshots.shift() ?? { document: baseDocument };
-        return new Response(JSON.stringify(snapshot.document ?? {}), {
+        return new Response(JSON.stringify({ documentId, ...snapshot.document }), {
           status: snapshot.status ?? 200, headers: { "content-type": "application/json" },
         });
       }
@@ -242,7 +242,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
         : scenario === "marker-missing" ? baseDocument
         : scenario === "marker-no-revision" ? { ...markerDocument, revisionId: undefined }
         : anchoredDocument);
-      return new Response(JSON.stringify(value), {
+      return new Response(JSON.stringify({ documentId, ...value }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
@@ -340,7 +340,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   const documentReadUrl = new URL(requests.find((entry) => (entry.init.method ?? "GET") === "GET").url);
   assert.equal(documentReadUrl.searchParams.get("includeTabsContent"), "true");
   assert.equal(documentReadUrl.searchParams.get("fields"),
-    "revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)");
+    "documentId,revisionId,tabs(tabProperties(tabId,index),documentTab(body,headers,footers,footnotes,namedRanges),childTabs)");
   assert.match(success.result.document.idHash, /^[a-f0-9]{64}$/);
   assert.equal(tabMessages.some((message) => message.type === "kosaji.commitAnchor"), true);
   const insertionBody = JSON.parse(requests.find((entry) => entry.init.method === "POST").init.body);
@@ -1035,6 +1035,30 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
       documentOverride.tabs[0].documentTab.namedRanges[name].namedRanges[0].ranges =
         snapshot.tabs[0].documentTab.namedRanges[name].namedRanges[0].ranges;
     }
+  });
+  await t.test("replacement preview and writing require a confirmed snapshot of the requested document", async () => {
+    const snapshot = documentOverride;
+    const before = postCount;
+    try {
+      for (const [index, [override, expected]] of [
+        [{ documentId: undefined }, "DOCUMENT_MISMATCH"],
+        [{ documentId: "other-private-document" }, "DOCUMENT_MISMATCH"],
+        [{ documentId: [documentId] }, "DOCUMENT_MISMATCH"],
+        [{ tabs: {} }, "DOCS_API_ERROR"],
+        [{ tabs: [] }, "DOCS_API_ERROR"],
+        [{ error: { message: "private information" } }, "DOCS_API_ERROR"],
+      ].entries()) {
+        documentOverride = { ...snapshot, ...override };
+        for (const method of ["extension.preview", "extension.insertCitation"]) {
+          const id = `bad-snapshot-${index}-${method}`;
+          await bridgeListener({ id, method, params: { documentId, items: [localItem], replaceFieldId: "Reuse1" }, deadlineAt: Date.now() + 150_000 });
+          const response = bridgeMessages.find(m => m.id === id);
+          assert.equal(response.error?.code, expected);
+          assert.doesNotMatch(JSON.stringify(response), /private|10\.1234/i);
+        }
+      }
+      assert.equal(postCount, before);
+    } finally { documentOverride = snapshot; }
   });
   await t.test("replacement preview and writing reject a tab without an identity", async () => {
     const tab = documentOverride.tabs[0];
