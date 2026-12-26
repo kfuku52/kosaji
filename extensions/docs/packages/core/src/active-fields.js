@@ -861,20 +861,40 @@ function mergeRuns(runs) {
   return result;
 }
 
+// The extension worker has no DOM parser. Decode common references in names,
+// titles and scientific notation once, after tokenizing the markup.
+const BASIC_ENTITIES = { amp: "&", apos: "'", gt: ">", lt: "<", nbsp: "\u00a0", quot: '"' };
+const CITATION_ENTITIES = {
+  ensp: "\u2002", emsp: "\u2003", thinsp: "\u2009", hairsp: "\u200a", shy: "\u00ad",
+  hyphen: "‐", ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", sbquo: "‚", ldquo: "“", rdquo: "”", bdquo: "„",
+  laquo: "«", raquo: "»", lsaquo: "‹", rsaquo: "›", hellip: "…", middot: "·", bull: "•", dagger: "†", Dagger: "‡",
+  sect: "§", para: "¶", copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", yen: "¥", cent: "¢",
+  Agrave: "À", Aacute: "Á", Acirc: "Â", Atilde: "Ã", Auml: "Ä", Aring: "Å", AElig: "Æ", Ccedil: "Ç",
+  Egrave: "È", Eacute: "É", Ecirc: "Ê", Euml: "Ë", Igrave: "Ì", Iacute: "Í", Icirc: "Î", Iuml: "Ï",
+  ETH: "Ð", Ntilde: "Ñ", Ograve: "Ò", Oacute: "Ó", Ocirc: "Ô", Otilde: "Õ", Ouml: "Ö", Oslash: "Ø",
+  Ugrave: "Ù", Uacute: "Ú", Ucirc: "Û", Uuml: "Ü", Yacute: "Ý", THORN: "Þ", Yuml: "Ÿ", OElig: "Œ", Scaron: "Š",
+  agrave: "à", aacute: "á", acirc: "â", atilde: "ã", auml: "ä", aring: "å", aelig: "æ", ccedil: "ç",
+  egrave: "è", eacute: "é", ecirc: "ê", euml: "ë", igrave: "ì", iacute: "í", icirc: "î", iuml: "ï",
+  eth: "ð", ntilde: "ñ", ograve: "ò", oacute: "ó", ocirc: "ô", otilde: "õ", ouml: "ö", oslash: "ø",
+  ugrave: "ù", uacute: "ú", ucirc: "û", uuml: "ü", yacute: "ý", thorn: "þ", yuml: "ÿ", oelig: "œ", scaron: "š", szlig: "ß",
+  Alpha: "Α", Beta: "Β", Gamma: "Γ", Delta: "Δ", Epsilon: "Ε", Zeta: "Ζ", Eta: "Η", Theta: "Θ",
+  Iota: "Ι", Kappa: "Κ", Lambda: "Λ", Mu: "Μ", Nu: "Ν", Xi: "Ξ", Omicron: "Ο", Pi: "Π",
+  Rho: "Ρ", Sigma: "Σ", Tau: "Τ", Upsilon: "Υ", Phi: "Φ", Chi: "Χ", Psi: "Ψ", Omega: "Ω",
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ",
+  iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", omicron: "ο", pi: "π",
+  rho: "ρ", sigma: "σ", sigmaf: "ς", tau: "τ", upsilon: "υ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  minus: "−", plusmn: "±", times: "×", divide: "÷", micro: "µ", deg: "°", permil: "‰", prime: "′", Prime: "″",
+  sup1: "¹", sup2: "²", sup3: "³", frac14: "¼", frac12: "½", frac34: "¾", radic: "√", infin: "∞",
+  le: "≤", ge: "≥", ne: "≠", asymp: "≈", equiv: "≡", sim: "∼", rarr: "→", larr: "←", harr: "↔",
+};
+
 function decodeEntities(value) {
-  const named = {
-    amp: "&",
-    apos: "'",
-    gt: ">",
-    lt: "<",
-    nbsp: "\u00a0",
-    quot: '"',
-  };
-  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity) => {
+  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]*);/gi, (match, entity) => {
     if (/^#x/i.test(entity)) return safeCodePoint(Number.parseInt(entity.slice(2), 16), match);
     if (entity.startsWith("#")) return safeCodePoint(Number.parseInt(entity.slice(1), 10), match);
+    if (Object.hasOwn(CITATION_ENTITIES, entity)) return CITATION_ENTITIES[entity];
     const key = entity.toLowerCase();
-    return Object.hasOwn(named, key) ? named[key] : match;
+    return Object.hasOwn(BASIC_ENTITIES, key) ? BASIC_ENTITIES[key] : match;
   });
 }
 

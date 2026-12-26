@@ -337,6 +337,24 @@ test("empty formatting tags and void elements do not style following bibliograph
   assert.deepEqual(parseSafeHtml(html), { text: "Plain", runs: [] });
 });
 
+test("citation entities preserve author names, page ranges and scientific units before computing styles", () => {
+  const html = "M&uuml;ller &amp; &Eacute;vrard, &ldquo;A&ndash;B&rdquo; &mdash; "
+    + "<i>🧪&Delta;&thinsp;&le;&thinsp;&minus;3&deg;C</i> &alpha;/&Alpha; &micro;m&sup2; &times; &frac12;";
+  const text = "Müller & Évrard, “A–B” — 🧪Δ\u2009≤\u2009−3°C α/Α µm² × ½";
+  const field = fixtureField();
+  for (const batch of [buildReplaceFieldTextRequests(field, html), buildInsertRichTextRequests(field.range, html)]) {
+    assert.equal(batch.text, text);
+    assert.equal(batch.range.endIndex, field.range.startIndex + text.length);
+    const italics = batch.requests.find(r => r.updateTextStyle?.textStyle.italic).updateTextStyle;
+    assert.deepEqual(italics.range, {
+      ...field.range, startIndex: field.range.startIndex + text.indexOf("🧪"),
+      endIndex: field.range.startIndex + text.indexOf("C ") + 1,
+    });
+  }
+  assert.equal(parseSafeHtml("&amp;ndash; &Eacute; &eacute; &eACUTE; &micro; &mu;").text, "&ndash; É é &eACUTE; µ μ");
+  assert.deepEqual(parseSafeHtml("&LT;i&GT;&amp;alpha;&lt;/i&gt;"), { text: "<i>&alpha;</i>", runs: [] });
+});
+
 test("unknown HTML entities are preserved literally without resolving object properties", () => {
   assert.equal(parseSafeHtml("&constructor; &unknown; &amp; &quot;").text, '&constructor; &unknown; & "');
 });
