@@ -54,6 +54,15 @@ test("document discovery reports an extension update for older capabilities or a
   await assert.rejects(stale.request("listDocuments"), { code: "EXTENSION_UPDATE_REQUIRED" });
 });
 
+test("the bridge distinguishes missing parameters from an explicit null document request", async t => {
+  const b = await bridge(t);
+  for (const method of ["listCitations", "listDocuments", "inspectDocument", "auditDuplicateItems"]) {
+    await assert.rejects(b.request(method, null), { code: "INVALID_REQUEST" });
+  }
+  assert.deepEqual(b.messages, []);
+  assert.deepEqual((await b.request("listCitations")).citations, []);
+});
+
 test("document inspection is read-only, forwards exact or foreground targets, and shares its deadline with the capability probe", async (t) => {
   const audits = [], writes = [];
   const b = await bridge(t, { appendAudit: value => audits.push(value), writeIdempotency: value => writes.push(value) });

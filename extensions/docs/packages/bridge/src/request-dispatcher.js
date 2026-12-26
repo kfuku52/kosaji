@@ -39,7 +39,7 @@ export function createRequestDispatcher(route, options = {}) {
           try {
             // In particular, never start an expired or disconnected queued write.
             context.remaining();
-            const result = await route(request.method, request.params ?? {}, context);
+            const result = await route(request.method, request.params === undefined ? {} : request.params, context);
             respond({ id, ok: true, result });
           } catch (error) {
             respond({ id, ok: false, error: publicError(error) });

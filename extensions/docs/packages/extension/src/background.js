@@ -199,7 +199,7 @@ async function handleBridgeMessage(message) {
     const deadlineAt = validateDeadline(message.deadlineAt);
     if (!bridgeInfo) throw codedError("VERSION_MISMATCH", "A compatible Kosaji bridge handshake is required.");
     remainingTime(deadlineAt);
-    const result = await route(message.method, message.params ?? {}, deadlineAt, controller.signal);
+    const result = await route(message.method, message.params === undefined ? {} : message.params, deadlineAt, controller.signal);
     respond({ id: message.id, ok: true, result });
   } catch (error) {
     respond({
@@ -258,6 +258,8 @@ async function route(method, params, deadlineAt, signal) {
 }
 
 async function insertCitation(params, deadlineAt, signal) {
+  exactObject(params, ["items", "citationNumber", "styleId", "superscript", "documentTabId", "documentId",
+    "replaceFieldId", "anchorText", "reuseDocumentItems"], "citation insertion params");
   checkDocumentReusePeer(params);
   if (params.anchorText !== undefined) {
     if (params.replaceFieldId !== undefined) {
@@ -468,6 +470,7 @@ async function replaceCitation(context, token, document, params, deadlineAt, sig
 }
 
 async function previewCitation(params, options) {
+  exactObject(params, ["items", "replaceFieldId", "documentId", "reuseDocumentItems"], "citation preview params");
   checkDocumentReusePeer(params);
   const itemCount = Array.isArray(params.items) ? params.items.length : 0;
   let document;
@@ -513,6 +516,7 @@ function resolveItemsInDocument(params, document) {
 }
 
 async function auditDuplicateItems(params, options) {
+  exactObject(params, ["documentId"], "duplicate audit params");
   if (!bridgeInfo?.capabilities.includes(DOCUMENT_ITEM_REUSE_CAPABILITY)) {
     throw codedError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion before auditing duplicate items.");
   }
@@ -524,6 +528,7 @@ async function auditDuplicateItems(params, options) {
 }
 
 async function listCitations(params, options) {
+  exactObject(params, ["documentId"], "citation list params");
   const documentId = await resolveReadDocumentId(params.documentId, options);
   const token = await withinDeadline(() => googleToken(false), options);
   const fields = listActiveFields(await getDocument(documentId, token, options));

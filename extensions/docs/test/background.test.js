@@ -300,6 +300,17 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
   }
   await bridgeListener({ type: "kosaji.bridgeReady", productVersion: PRODUCT_VERSION, protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES });
 
+  await t.test("malformed bridge targets never default to foreground Docs or touch a cursor", async () => {
+    const before = { messages: tabMessages.length, requests: requests.length };
+    for (const method of ["listCitations", "auditDuplicateItems", "preview", "insertCitation", "beginIntegration", "inspectDocument"]) {
+      for (const [params, code] of [[null, "INVALID_REQUEST"], [[], "INVALID_REQUEST"], [{ documentID: "WrongLevelDocumentId" }, "UNEXPECTED_PROPERTY"]]) {
+        await bridgeListener({ id: "invalid-target", method: "extension." + method, params, deadlineAt: Date.now() + 150_000 });
+        assert.equal(bridgeMessages.pop().error?.code, code, method);
+      }
+    }
+    assert.deepEqual({ messages: tabMessages.length, requests: requests.length }, before);
+  });
+
   await bridgeListener({
     deadlineAt: Date.now() + 150_000,
     id: "success",
