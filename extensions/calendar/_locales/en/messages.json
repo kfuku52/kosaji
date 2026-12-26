@@ -93,6 +93,7 @@
   "export_diagnostics_button": { "message": "Export diagnostics" },
   "account_connected": { "message": "Connected to the primary calendar." },
   "account_disconnected": { "message": "Google Calendar is not connected." },
+  "calendar_disconnect_pending": { "message": "Calendar stopped syncing. Choose Disconnect again to finish removing Calendar data from Chrome." },
   "calendar_not_connected": { "message": "Google Calendar is not connected." },
   "calendar_reconnect_required": { "message": "Google Calendar authorization expired. Reconnect to continue." },
   "calendar_connect_failed": { "message": "Could not connect to Google Calendar. Check your Google account and try again." },

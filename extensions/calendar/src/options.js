@@ -122,11 +122,18 @@
   }
 
   function renderAccount(state) {
+    controls.connect.hidden = Boolean(state.connected);
+    controls.disconnect.hidden = !state.connected && !state.disconnectPending;
+    if (state.disconnectPending) {
+      showAccountStatus(t(
+        "calendar_disconnect_pending",
+        "Calendar stopped syncing. Choose Disconnect again to finish removing Calendar data from Chrome."
+      ), true);
+      return;
+    }
     showAccountStatus(state.connected
       ? t("account_connected", "Connected to the primary calendar.")
       : t("account_disconnected", "Google Calendar is not connected."));
-    controls.connect.hidden = Boolean(state.connected);
-    controls.disconnect.hidden = !state.connected;
   }
 
   async function save(event) {
@@ -171,7 +178,8 @@
     try {
       renderAccount(await send(type));
     } catch (error) {
-      showAccountStatus(error.message, true);
+      if (error.code === "DISCONNECT_CLEANUP_PENDING") renderAccount({ connected: false, disconnectPending: true });
+      else showAccountStatus(error.message, true);
     } finally {
       setBusy(false);
     }

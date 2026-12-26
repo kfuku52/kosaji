@@ -95,6 +95,7 @@ function emptyState() {
   return {
     connected: false,
     authorizationDisabled: false,
+    disconnectPending: false,
     lastSyncAt: null,
     lastSyncAttemptAt: null,
     lastSyncError: null,
@@ -118,6 +119,7 @@ function normalizeState(value) {
   return {
     connected: Boolean(value.connected),
     authorizationDisabled: Boolean(value.authorizationDisabled),
+    disconnectPending: Boolean(value.authorizationDisabled && value.disconnectPending),
     lastSyncAt: typeof value.lastSyncAt === "string" ? value.lastSyncAt : null,
     lastSyncAttemptAt: typeof value.lastSyncAttemptAt === "string"
       ? value.lastSyncAttemptAt
@@ -337,7 +339,7 @@ async function ensureSyncAlarm() {
 
 async function clearMeetingAlarms() {
   const alarms = await getAllAlarms();
-  await Promise.all(
+  await finishCleanup(
     alarms
       .filter((alarm) => alarm.name.startsWith(MEETING_ALARM_PREFIX))
       .map((alarm) => clearAlarm(alarm.name))
@@ -1101,25 +1103,38 @@ async function updateSettings(patch, expectedSettings) {
 async function disconnect() {
   const state = emptyState();
   state.authorizationDisabled = true;
+  // A worker restart between stopping sync and clearing Chrome data must
+  // leave the user a way to retry cleanup without signing back in.
+  state.disconnectPending = true;
   await saveState(state);
   recentManualLaunches.clear();
   lastChoicePageId = null;
-  // Finish independent cleanup before allowing another queued sign-in.
-  const results = await Promise.allSettled([
-    calendar.disconnect(),
-    clearMeetingAlarms(),
-    clearMeetingNotifications(),
-    updateBadge(state, Settings.DEFAULT_SETTINGS)
-  ]);
+  try {
+    await finishCleanup([
+      calendar.disconnect(),
+      clearMeetingAlarms(),
+      clearMeetingNotifications(),
+      updateBadge(state, Settings.DEFAULT_SETTINGS)
+    ]);
+    state.disconnectPending = false;
+    await saveState(state);
+  } catch (_error) {
+    throw CalendarApi.codedError("DISCONNECT_CLEANUP_PENDING", "Calendar stopped syncing. Choose Disconnect again to finish cleanup.");
+  }
+}
+
+// Finish every removal before allowing another queued sign-in.
+async function finishCleanup(tasks) {
+  const results = await Promise.allSettled(tasks);
   const failure = results.find(result => result.status === "rejected");
   if (failure) throw failure.reason;
 }
 
 async function clearMeetingNotifications() {
   const notifications = await chrome.notifications.getAll();
-  await Promise.all(Object.keys(notifications)
+  await finishCleanup(Object.keys(notifications)
     .filter(id => id.startsWith(CONFLICT_NOTIFICATION_PREFIX) || id.startsWith(CHANGE_NOTIFICATION_PREFIX))
-    .map(clearNotification));
+    .map(id => clearNotification(id, true)));
 }
 
 async function exportDiagnostics() {
@@ -1290,10 +1305,14 @@ async function skipPendingChoice(choiceId, expectedKeys) {
   await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
 }
 
-function clearNotification(id) {
-  return new Promise((resolve) => {
+function clearNotification(id, requireSuccess = false) {
+  return new Promise((resolve, reject) => {
     chrome.notifications.clear(id, (cleared) => {
-      void chrome.runtime.lastError;
+      const error = chrome.runtime.lastError;
+      if (error && requireSuccess) {
+        reject(new Error("Could not clear a Calendar notification."));
+        return;
+      }
       resolve(cleared);
     });
   });

@@ -93,6 +93,7 @@
   "export_diagnostics_button": { "message": "診断情報をエクスポート" },
   "account_connected": { "message": "メインカレンダーに接続済みです。" },
   "account_disconnected": { "message": "Google Calendarに接続されていません。" },
+  "calendar_disconnect_pending": { "message": "同期を停止しました。Chromeに残っているカレンダーデータを削除するには、もう一度「接続を解除」を選んでください。" },
   "calendar_not_connected": { "message": "Google Calendarに接続されていません。" },
   "calendar_reconnect_required": { "message": "Google Calendarの認証期限が切れました。再接続してください。" },
   "calendar_connect_failed": { "message": "Google Calendarに接続できませんでした。Googleアカウントを確認して、もう一度お試しください。" },

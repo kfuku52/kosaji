@@ -420,6 +420,32 @@ test("account actions update the Calendar account panel and preserve pending set
   assert.equal(requests.filter(request => request.type === "kosaji.getSettings").length, 1);
 });
 
+test("Calendar settings keep incomplete disconnect cleanup visible and retryable after reload", async () => {
+  let pending = false;
+  const respond = request => {
+    if (request.type === "kosaji.getSettings") {
+      return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: !pending, disconnectPending: pending } };
+    }
+    if (!pending) {
+      pending = true;
+      return { ok: false, code: "DISCONNECT_CLEANUP_PENDING", message: "Partial cleanup" };
+    }
+    return dashboard({ connected: false });
+  };
+  const initial = await pageHarness("options", respond);
+  await initial.nodes.get("disconnect").trigger("click");
+  const reloaded = await pageHarness("options", respond);
+  for (const { nodes } of [initial, reloaded]) {
+    assert.match(nodes.get("account-status").textContent, /Disconnect again/);
+    assert.equal(nodes.get("disconnect").hidden, false);
+    assert.equal(nodes.get("disconnect").disabled, false);
+  }
+  await reloaded.nodes.get("disconnect").trigger("click");
+  assert.equal(reloaded.nodes.get("disconnect").hidden, true);
+  assert.equal(reloaded.nodes.get("connect").hidden, false);
+  assert.doesNotMatch(reloaded.nodes.get("account-status").textContent, /Disconnect again/);
+});
+
 test("Calendar settings submit only edits, preserve conflicts and reload only on request", async () => {
   let saved = { ...Settings.DEFAULT_SETTINGS };
   const { nodes, requests } = await pageHarness("options", request => {

@@ -132,6 +132,12 @@ async function createHarness(options = {}) {
         return Object.fromEntries([...notifications.keys()].map(id => [id, true]));
       },
       clear(id, callback) {
+        if (options.notificationClearFailure === id) {
+          chrome.runtime.lastError = { message: "Notification cleanup failed" };
+          callback(false);
+          chrome.runtime.lastError = null;
+          return;
+        }
         const existed = notifications.delete(id);
         if (callback) {
           callback(existed);
@@ -406,8 +412,8 @@ test("manual completion failure retains both its durable claim and sibling suppr
   assert.equal(Object.keys((await restarted.getState()).scheduled).length, 0);
 });
 
-test("disconnect intent remains durable when alarm or token cleanup fails", async () => {
-  for (const failure of ["alarms", "tokens"]) {
+test("disconnect leaves a durable retry when alarm, notification or token cleanup fails", async () => {
+  for (const failure of ["alarms", "notifications", "tokens"]) {
     const event = futureEvent();
     const options = { listedEvents: [event], eventById: { [event.id]: event } };
     const harness = await createHarness(options);
@@ -416,17 +422,42 @@ test("disconnect intent remains durable when alarm or token cleanup fails", asyn
     harness.notifications.set("kosaji.change.123", {});
     harness.notifications.set("other", {});
     if (failure === "alarms") harness.failNextAlarmRead();
+    else if (failure === "notifications") options.notificationClearFailure = "kosaji.conflict.100";
     else options.clearTokensFailure = true;
-    assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, false);
+    const result = await harness.send({ type: "kosaji.disconnect" });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "DISCONNECT_CLEANUP_PENDING");
     assert.equal((await harness.getState()).authorizationDisabled, true);
-    assert.deepEqual([...harness.notifications.keys()], ["other"]);
-    if (failure === "tokens") assert.equal(harness.alarms.has(alarm), false);
+    assert.deepEqual([...harness.notifications.keys()], failure === "notifications" ? ["kosaji.conflict.100", "other"] : ["other"]);
+    if (failure !== "alarms") assert.equal(harness.alarms.has(alarm), false);
     assert.equal(harness.alarms.has("kosaji.calendar.sync"), true);
     await harness.fireAlarm(alarm);
     await harness.fireAlarm("kosaji.calendar.sync");
     assert.equal(harness.tabs.length, 0);
     assert.equal((await harness.getState()).connected, false);
+    assert.equal((await harness.getState()).disconnectPending, true);
+    const restarted = await createHarness({ localState: await harness.getState() });
+    assert.equal((await restarted.send({ type: "kosaji.getSettings" })).state.disconnectPending, true);
+    assert.equal(restarted.listRequestCount, 0);
+
+    options.clearTokensFailure = false;
+    options.notificationClearFailure = "";
+    assert.equal((await harness.send({ type: "kosaji.disconnect" })).ok, true);
+    assert.deepEqual([...harness.notifications.keys()], ["other"]);
+    assert.equal(harness.alarms.has(alarm), false);
+    assert.equal((await harness.getState()).disconnectPending, false);
+    assert.equal((await harness.getState()).authorizationDisabled, true);
   }
+});
+
+test("initial disconnect storage failure never reports that background access was stopped", async () => {
+  const harness = await createHarness({ listedEvents: [futureEvent()] });
+  harness.failNextStateSave();
+  const response = await harness.send({ type: "kosaji.disconnect" });
+  assert.equal(response.ok, false);
+  assert.notEqual(response.code, "DISCONNECT_CLEANUP_PENDING");
+  assert.equal((await harness.getState()).connected, true);
+  assert.equal((await harness.getState()).disconnectPending, false);
 });
 
 test("a failed explicit reconnect cannot silently re-enable background synchronization", async () => {
