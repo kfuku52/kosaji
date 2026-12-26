@@ -3,6 +3,10 @@ const http = require("node:http"), crypto = require("node:crypto"), { execFileSy
 const protocol = require("../extension/calendar-shared.js");
 const SCOPES = ["openid", "email", "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar.events.owned", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
 const roleScopes = role => role === "gmail" ? SCOPES.slice(0, 3) : [...SCOPES.slice(0, 2), ...SCOPES.slice(3)];
+function confirmedAccount(user, account) {
+  return user?.email_verified === true && user.error == null && protocol.email(user.email)
+    && user.email.toLowerCase() === account && typeof user.sub === "string" && user.sub.trim().length > 0;
+}
 const retryable = (error, signal) => !signal?.aborted && (error.httpStatus === 429 || error.httpStatus >= 500 || error.message === "timeout" || error.message === "unavailable" && !error.httpStatus);
 async function readResponse(url, options, dependencies) {
   const response = await (dependencies.fetch || fetch)(url, { ...options, redirect: "error" });
@@ -114,10 +118,10 @@ class Google {
     const token = await this.token(role);
     const user = await request("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: `Bearer ${token}` } }, this.dependencies);
     const stored = this.vault(undefined, role);
-    if (!user.email_verified || !protocol.email(user.email) || user.email.toLowerCase() !== this.account(role) || !stored?.subject || user.sub !== stored.subject) throw new Error("account_mismatch");
+    if (!confirmedAccount(user, this.account(role)) || user.sub !== stored?.subject) throw new Error("account_mismatch");
     if (role === "gmail") {
       const profile = await this.call("GET", `/gmail/v1/users/${encodeURIComponent(this.config.account)}/profile`);
-      if (profile.emailAddress?.toLowerCase() !== this.config.account) throw new Error("account_mismatch");
+      if (!protocol.email(profile?.emailAddress) || profile.error != null || profile.emailAddress.toLowerCase() !== this.config.account) throw new Error("account_mismatch");
       return;
     }
     const calendars = [], seen = new Set(); let pageToken;
@@ -136,7 +140,7 @@ class Google {
     // Rejected reauthorization must not poison an otherwise valid cached grant.
     const candidate = new Google(this.config, { ...this.dependencies, cached: undefined }), token = candidate.cache(result, role);
     const user = await request("https://openidconnect.googleapis.com/v1/userinfo", { headers: { Authorization: `Bearer ${token}` } }, this.dependencies);
-    if (!user.email_verified || !protocol.email(user.email) || user.email.toLowerCase() !== this.account(role) || typeof user.sub !== "string") throw new Error("account_mismatch");
+    if (!confirmedAccount(user, this.account(role))) throw new Error("account_mismatch");
     // Validate the new identity and owner access before replacing the old grant.
     const credentials = { clientId, clientSecret, refreshToken: result.refresh_token, account: this.account(role), subject: user.sub };
     candidate.vault = () => credentials;

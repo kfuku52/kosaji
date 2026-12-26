@@ -31,6 +31,24 @@ test("dedicated Google connection pins stable subject, Gmail account, primary ca
   await assert.rejects(googleFixture({ role: "writer" }).google.identity(), /access_denied/);
   f.vault(null); f.google.cached = null; await assert.rejects(f.google.token(), /auth_required/); f.google.disconnect();
 });
+test("Mail requires an explicit verified Google identity before checking either service", async () => {
+  for (const profile of [null, { emailAddress: [config.account] }, { emailAddress: config.account, error: "private" }]) {
+    const f = googleFixture();
+    f.google.dependencies.fetch = (url, options) => url.includes("/profile") ? response(profile) : f.fetch(url, options);
+    await assert.rejects(f.google.identityRole("gmail"), /^Error: account_mismatch$/);
+  }
+  for (const role of ["gmail", "calendar"]) {
+    for (const bad of [null, { email_verified: "false" }, { email_verified: 1 }, { email_verified: [true] },
+      { sub: " " }, { email: [config.account] }, { error: { message: "private" } }]) {
+      const f = googleFixture();
+      f.google.dependencies.fetch = (url, options) => url.includes("userinfo")
+        ? response(bad && { email_verified: true, email: config.account, sub: "subject-id", ...bad })
+        : f.fetch(url, options);
+      await assert.rejects(f.google.identityRole(role), /^Error: account_mismatch$/);
+      assert.ok(f.calls.every(call => call.url.endsWith("/token")));
+    }
+  }
+});
 test("transient refresh failures retry once while authentication failures require reconnection", async () => {
   const transient = googleFixture({ failures: [503, 0] }); assert.equal(await transient.google.token(), "access-secret"); assert.equal(transient.calls.length, 2);
   const denied = googleFixture({ failures: [401] }); await assert.rejects(denied.google.token(), /auth_required/); assert.equal(denied.calls.length, 1);
