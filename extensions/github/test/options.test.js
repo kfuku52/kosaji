@@ -426,6 +426,19 @@ test("options page grants and removes the optional download permission with the 
   assert.equal(checkbox.checked, false);
 });
 
+test("unreadable settings never unlock a Repo options form with default values", () => {
+  for (const mode of ["sync", "local", "permission"]) {
+    const runtime = runOptionsPage();
+    const { chrome } = runtime.context;
+    if (mode === "local") chrome.storage.local.get = (_key, done) => done(null);
+    if (mode === "permission") chrome.permissions.contains = (_details, done) => done(undefined);
+    runtime.pendingGets.shift().callback(mode === "sync" ? [] : {});
+    assert.equal(runtime.elements.save.disabled, true, mode);
+    assert.equal(runtime.elements.reset.disabled, true, mode);
+    assert.equal(runtime.elements.status.textContent, "Could not load settings.");
+  }
+});
+
 test("options page keeps attachment filenames off when permission is denied", () => {
   const runtime = runOptionsPage({ permissionRequestGranted: false });
   finishLoad(runtime);

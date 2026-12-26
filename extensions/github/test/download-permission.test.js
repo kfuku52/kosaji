@@ -38,7 +38,7 @@ function loadApi(results = {}) {
   };
   vm.createContext(context);
   runSource("src/download-permission.js", context);
-  return { api: context.KosajiGithubDownloadPermission, calls, permissions: context.chrome.permissions };
+  return { api: context.KosajiGithubDownloadPermission, calls, permissions: context.chrome.permissions, chrome: context.chrome };
 }
 
 test("download permission is requested only through the declared optional capability", () => {
@@ -77,5 +77,48 @@ test("removal succeeds only when Chrome confirms downloads are no longer permitt
     let removed;
     runtime.api.remove(value => { removed = value; });
     assert.equal(removed, result === false);
+  }
+});
+
+test("the attachment setting and optional permission must both be readable", () => {
+  const { api, chrome } = loadApi();
+  const key = "attachment";
+  const read = () => {
+    const results = [];
+    api.readState(key, value => results.push(value));
+    assert.equal(results.length, 1);
+    return results[0];
+  };
+  for (const result of [null, [], "bad", undefined, { attachment: 1 }]) {
+    chrome.storage = { local: { get(_key, done) { done(result); } } };
+    assert.equal(read(), null);
+  }
+  chrome.storage.local.get = () => { throw new Error("unavailable"); };
+  assert.equal(read(), null);
+  chrome.storage.local.get = (_key, done) => done({});
+  assert.equal(read().granted, false);
+  chrome.storage.local.get = (_key, done) => done({ attachment: true });
+  chrome.permissions.contains = (_details, done) => done(true);
+  assert.equal(read().local.attachment, true);
+  assert.equal(read().granted, true);
+  for (const result of [null, undefined, 0, "true"]) {
+    chrome.permissions.contains = (_details, done) => done(result);
+    assert.equal(read(), null);
+  }
+  chrome.permissions.contains = () => { throw new Error("unavailable"); };
+  assert.equal(read(), null);
+  chrome.runtime.lastError = { message: "read failed" };
+  assert.equal(read(), null);
+});
+
+test("a permission callback followed by an API error cannot trigger duplicate writes", () => {
+  const { api, permissions } = loadApi();
+  for (const method of ["request", "remove", "contains"]) {
+    const original = permissions[method];
+    permissions[method] = (_details, callback) => { callback(true); throw new Error("late failure"); };
+    const outcomes = [];
+    api[method](result => outcomes.push(result));
+    assert.deepEqual(outcomes, [true]);
+    permissions[method] = original;
   }
 });

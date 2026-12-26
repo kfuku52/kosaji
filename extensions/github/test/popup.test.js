@@ -136,6 +136,22 @@ test("popup reports a rejected settings tab request and lets the user retry", as
   assert.equal(open.disabled, false);
 });
 
+test("popup retries malformed storage and permission responses without saving defaults", () => {
+  for (const mode of ["sync", "local", "permission"]) {
+    const { elements, context, writes } = loadPopup({ storageReadFails: true });
+    const { storage, permissions } = context.chrome;
+    storage.sync.get = (_key, done) => done(mode === "sync" ? [] : {});
+    storage.local.get = (_key, done) => done(mode === "local" ? null : {});
+    permissions.contains = (_details, done) => done(mode === "permission" ? undefined : true);
+    elements["retry-load"].listeners.click();
+    assert.equal(elements["retry-load"].hidden, false, mode);
+    assert.equal(elements["timeline-enabled"].disabled, true);
+    assert.equal(elements["popup-status"].textContent, "Could not load settings.");
+    elements["timeline-enabled"].listeners.change();
+    assert.equal(writes.length, 0);
+  }
+});
+
 test("popup grants optional download permission before enabling filename preservation", () => {
   const runtime = loadPopup();
   const checkbox = runtime.elements["attachment-filename-enabled"];

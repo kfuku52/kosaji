@@ -313,59 +313,57 @@
     try {
       chrome.storage.sync.get(null, (result) => {
         if (loadId !== settingsLoadId || unavailable) return;
-        if (chrome.runtime.lastError) {
+        if (chrome.runtime.lastError || !result || typeof result !== "object" || Array.isArray(result)) {
           setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
           return;
         }
-        const storageValues = result || {};
-        chrome.storage.local.get(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (localResult) => {
+        const storageValues = result;
+        downloadPermissionApi.readState(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (state) => {
           if (loadId !== settingsLoadId || unavailable) return;
-          if (chrome.runtime.lastError) {
+          if (!state) {
             setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
             return;
           }
-          downloadPermissionApi.contains((granted) => {
-            if (loadId !== settingsLoadId || unavailable) return;
-            if (formRevision !== loadRevision || hasPendingLocalChanges()
-              || lastSavedSettings !== savedSettingsAtLoad) {
-              showSyncConflict();
+          const { local, granted } = state;
+          if (formRevision !== loadRevision || hasPendingLocalChanges()
+            || lastSavedSettings !== savedSettingsAtLoad) {
+            showSyncConflict();
+            return;
+          }
+          try {
+            const snapshot = settingsApi.readQuickReplySnapshot(storageValues, uiLanguage());
+            if (!snapshot) {
+              lastSavedSettings = null;
+              syncControlStates();
+              setStatus(t(
+                "status_quick_reply_sync_incomplete",
+                "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
+              ), true);
               return;
             }
-            try {
-              const snapshot = settingsApi.readQuickReplySnapshot(storageValues, uiLanguage());
-              if (!snapshot) {
-                lastSavedSettings = null;
-                syncControlStates();
-                setStatus(t(
-                  "status_quick_reply_sync_incomplete",
-                  "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
-                ), true);
-                return;
-              }
-              downloadPermissionGranted = granted;
-              lastSavedSettings = settingsApi.settingsFromStorage(
-                storageValues,
-                localResult || {}
-              );
-              if (!granted) {
-                lastSavedSettings.attachmentFilenamePreservationEnabled = false;
-              }
-              lastSavedQuickReplyRefs = snapshot.references;
-              const replies = snapshot.replies;
-              lastSavedQuickReplies = replies.map((reply) => ({ ...reply }));
-              // Unreferenced bodies may belong to a newer index still in transit.
-              knownQuickReplyStorageKeys = [
-                ...settingsApi.storedQuickReplyStorageKeys(storageValues),
-                ...Object.keys(storageValues).filter(key =>
-                  key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX) && storageValues[key] === null)
-              ];
-              savedFormRevision = formRevision;
-              render(lastSavedSettings, replies);
-              syncControlStates();
-            } catch (_error) {
-              setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+            downloadPermissionGranted = granted;
+            lastSavedSettings = settingsApi.settingsFromStorage(
+              storageValues,
+              local
+            );
+            if (!granted) {
+              lastSavedSettings.attachmentFilenamePreservationEnabled = false;
             }
-          });
+            lastSavedQuickReplyRefs = snapshot.references;
+            const replies = snapshot.replies;
+            lastSavedQuickReplies = replies.map((reply) => ({ ...reply }));
+            // Unreferenced bodies may belong to a newer index still in transit.
+            knownQuickReplyStorageKeys = [
+              ...settingsApi.storedQuickReplyStorageKeys(storageValues),
+              ...Object.keys(storageValues).filter(key =>
+                key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX) && storageValues[key] === null)
+            ];
+            savedFormRevision = formRevision;
+            render(lastSavedSettings, replies);
+            syncControlStates();
+          } catch (_error) {
+            setUnavailable(t("status_could_not_load_settings", "Could not load settings."));
+          }
         });
       });
     } catch (_error) {
@@ -734,7 +732,7 @@
     const beforeRead = syncRevision;
     try {
       chrome.storage.sync.get(null, values => {
-        if (chrome.runtime.lastError || !values) {
+        if (chrome.runtime.lastError || !values || typeof values !== "object" || Array.isArray(values)) {
           restoreAfterWriteFailure(failureMessage);
           return;
         }

@@ -100,23 +100,20 @@
 
     try {
       chrome.storage.sync.get(settingsApi.syncStorageGetKeys(), (result) => {
-        if (chrome.runtime.lastError) {
+        if (chrome.runtime.lastError || !result || typeof result !== "object" || Array.isArray(result)) {
           failLoad();
           return;
         }
-        syncResult = result || {};
+        syncResult = result;
         finishLoadPart();
       });
-      chrome.storage.local.get(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (result) => {
-        if (chrome.runtime.lastError) {
+      downloadPermissionApi.readState(settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY, (state) => {
+        if (!state) {
           failLoad();
           return;
         }
-        localResult = result || {};
-        finishLoadPart();
-      });
-      downloadPermissionApi.contains((granted) => {
-        permissionResult = granted;
+        localResult = state.local;
+        permissionResult = state.granted;
         finishLoadPart();
       });
     } catch (_error) {

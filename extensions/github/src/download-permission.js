@@ -17,50 +17,61 @@
     }
   }
 
-  function callPermissionMethod(methodName, callback, resultIsSuccess) {
-    try {
-      chrome.permissions[methodName](DOWNLOAD_PERMISSION, (result) => {
-        const runtimeError = chrome.runtime.lastError;
-        callback(!runtimeError && resultIsSuccess(result));
-      });
-    } catch (_error) {
-      callback(false);
+  function callChrome(start, callback) {
+    let settled = false;
+    function finish(value) {
+      const error = chrome.runtime.lastError;
+      if (settled) return;
+      settled = true;
+      callback(error ? null : value);
     }
+    try {
+      start(finish);
+    } catch (_error) {
+      if (settled) return;
+      settled = true;
+      callback(null);
+    }
+  }
+
+  function readPermission(callback) {
+    callChrome(done => chrome.permissions.contains(DOWNLOAD_PERMISSION, done), callback);
   }
 
   function contains(callback) {
-    callPermissionMethod("contains", callback, (result) => result === true);
+    readPermission(result => callback(result === true));
+  }
+
+  function readState(key, callback) {
+    callChrome(done => chrome.storage.local.get(key, done), local => {
+      if (!local || typeof local !== "object" || Array.isArray(local) ||
+          (local[key] !== undefined && typeof local[key] !== "boolean")) {
+        callback(null);
+        return;
+      }
+      readPermission(granted => callback(typeof granted === "boolean" ? { local, granted } : null));
+    });
   }
 
   function request(callback) {
-    callPermissionMethod("request", callback, (result) => result === true);
+    callChrome(done => chrome.permissions.request(DOWNLOAD_PERMISSION, done),
+      result => callback(result === true));
   }
 
   function remove(callback) {
-    try {
-      chrome.permissions.remove(DOWNLOAD_PERMISSION, () => {
-        const removeError = chrome.runtime.lastError;
-        if (removeError) {
-          callback(false);
-          return;
-        }
-        try {
-          chrome.permissions.contains(DOWNLOAD_PERMISSION, (stillGranted) => {
-            const containsError = chrome.runtime.lastError;
-            callback(!containsError && stillGranted === false);
-          });
-        } catch (_error) {
-          callback(false);
-        }
-      });
-    } catch (_error) {
-      callback(false);
-    }
+    callChrome(done => chrome.permissions.remove(DOWNLOAD_PERMISSION, done), result => {
+      if (result === null) {
+        callback(false);
+        return;
+      }
+      readPermission(granted => callback(granted === false));
+    });
   }
 
   const api = Object.freeze({
     DOWNLOAD_PERMISSION,
     contains,
+    readState,
     remove,
     request
   });
