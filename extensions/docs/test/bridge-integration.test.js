@@ -10,6 +10,7 @@ import { bridgeRequest } from "../packages/bridge/src/client.js";
 import { LineChannel } from "../packages/bridge/src/line-channel.js";
 import { ANCHOR_TEXT_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, DOCUMENT_ITEM_REUSE_CAPABILITY, DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BRIDGE_CAPABILITIES, BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION } from "../packages/core/src/version.js";
 import { stableHash, canonicalJson } from "../packages/bridge/src/audit.js";
+import { IDEMPOTENCY_MAX_COMPLETED_ENTRIES, pendingIdempotency } from "../packages/bridge/src/idempotency.js";
 import { runZoteroCitingCommand } from "../packages/core/src/zotero-citing-client.js";
 
 const capability = "synthetic-bridge-capability";
@@ -356,6 +357,35 @@ test("failed preflight pruning preserves the last saved state and blocks dispatc
   fail = false;
   assert.equal((await b.request("insertCitation", params)).idempotentReplay, false);
   assert.equal(b.store[oldKey], undefined);
+});
+
+test("each completion enforces the receipt limit in the same write without evicting pending keys", async (t) => {
+  const key = { idempotencyKey: "completion-at-capacity" };
+  const newKey = stableHash(key.idempotencyKey);
+  const pendingKey = stableHash("unresolved request");
+  const oldestKey = "0".repeat(64);
+  const now = Date.now();
+  for (const fail of [false, true]) {
+    let saved;
+    const b = await bridge(t, { writeIdempotency(value) {
+      if (fail && value[newKey]?.state === "completed") throw new Error("cannot save");
+      saved = value;
+    } });
+    b.store[pendingKey] = pendingIdempotency(stableHash("unconfirmed"));
+    for (let i = 0; i < IDEMPOTENCY_MAX_COMPLETED_ENTRIES; i++) {
+      b.store[i.toString(16).padStart(64, "0")] = {
+        requestHash: stableHash("prior"), result: {}, at: new Date(now - 10000 + i).toISOString(),
+      };
+    }
+    const operation = b.request("insertCitation", { selections, ...key });
+    if (fail) await assert.rejects(operation, { code: "IDEMPOTENCY_INDETERMINATE" });
+    else await operation;
+    assert.equal(Object.values(saved).filter(entry => entry.state !== "pending").length, IDEMPOTENCY_MAX_COMPLETED_ENTRIES);
+    assert.equal(Object.hasOwn(saved, oldestKey), fail);
+    assert.equal(saved[pendingKey].state, "pending");
+    assert.equal(saved[newKey].state, fail ? "pending" : "completed");
+    assert.deepEqual(b.store, saved);
+  }
 });
 
 test("a failed initial receipt prevents dispatch and allows retry with the same key", async (t) => {

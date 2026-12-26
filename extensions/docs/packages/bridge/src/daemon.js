@@ -13,6 +13,7 @@ import {
 import {
   completedIdempotency,
   ensureIdempotencyCapacity,
+  IDEMPOTENCY_MAX_COMPLETED_ENTRIES,
   pendingIdempotency,
   pruneIdempotencyStore,
   replayIdempotency,
@@ -71,7 +72,7 @@ export function startBridge(options = {}) {
   const recordAudit = options.appendAudit ?? appendAudit;
   const getExactItem = options.fetchExactItem ?? fetchExactItem;
   const runCitingCommand = options.runZoteroCitingCommand ?? runZoteroCitingCommand;
-  const pruneReceipts = () => pruneIdempotencyStore(idempotency, Date.now(), persistIdempotency);
+  const pruneReceipts = () => pruneIdempotencyStore(idempotency, Date.now(), { write: persistIdempotency });
   try { pruneReceipts(); }
   catch (error) { releaseOwner(); throw error; }
   const pendingExtension = new Map();
@@ -92,6 +93,10 @@ export function startBridge(options = {}) {
   // writer acknowledges it. An unconfirmed completion retains the intent.
   function persistReceipt(keyHash, entry) {
     const snapshot = { ...idempotency };
+    // Reserve space while the current key is still pending, so even a clock
+    // adjustment cannot remove the new result during its own commit.
+    const pruned = entry?.state === "completed" && Object.keys(snapshot).length > IDEMPOTENCY_MAX_COMPLETED_ENTRIES
+      && pruneIdempotencyStore(snapshot, Date.now(), { reserveCompletion: true });
     if (entry === undefined) delete snapshot[keyHash];
     else snapshot[keyHash] = entry;
     try {
@@ -104,6 +109,11 @@ export function startBridge(options = {}) {
       throw new KosajiError("IDEMPOTENCY_WRITE_FAILED", entry === undefined
         ? "Zotero declined the request, but the pending record could not be cleared. Check request status before retrying."
         : "The operation did not start. Check local storage and retry with the same idempotency key.");
+    }
+    if (pruned) {
+      for (const key of Object.keys(idempotency)) {
+        if (!Object.hasOwn(snapshot, key)) delete idempotency[key];
+      }
     }
     if (entry === undefined) delete idempotency[keyHash];
     else idempotency[keyHash] = entry;

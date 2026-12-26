@@ -59,10 +59,11 @@ export function replayIdempotency(store, keyHash, requestHash) {
   return entry.result;
 }
 
-export function pruneIdempotencyStore(store, now = Date.now(), write) {
+export function pruneIdempotencyStore(store, now = Date.now(), { write, reserveCompletion = false } = {}) {
   validateIdempotencyStore(store);
   invariant(Number.isFinite(now), "INVALID_TIME", "A valid pruning time is required.");
   const cutoff = now - IDEMPOTENCY_COMPLETED_RETENTION_MS;
+  const limit = IDEMPOTENCY_MAX_COMPLETED_ENTRIES - (reserveCompletion ? 1 : 0);
   const completed = Object.entries(store)
     .filter(([, entry]) => (entry.state ?? "completed") === "completed")
     .sort(([leftKey, left], [rightKey, right]) => (
@@ -70,7 +71,7 @@ export function pruneIdempotencyStore(store, now = Date.now(), write) {
     ));
   const remove = new Set(
     completed
-      .filter(([, entry], index) => Date.parse(entry.at) < cutoff || index >= IDEMPOTENCY_MAX_COMPLETED_ENTRIES)
+      .filter(([, entry], index) => Date.parse(entry.at) < cutoff || index >= limit)
       .map(([key]) => key),
   );
   if (remove.size && write) {
@@ -102,7 +103,7 @@ export function startIdempotencyPruning(store, write, options = {}) {
   const setIntervalFn = options.setIntervalFn ?? setInterval;
   const clearIntervalFn = options.clearIntervalFn ?? clearInterval;
   const timer = setIntervalFn(() => {
-    try { pruneIdempotencyStore(store, Date.now(), write); }
+    try { pruneIdempotencyStore(store, Date.now(), { write }); }
     catch {
       // Keep the last confirmed receipts available during a storage outage.
       process.emitWarning("Kosaji Cite could not prune local receipts. Cleanup will be retried.");
