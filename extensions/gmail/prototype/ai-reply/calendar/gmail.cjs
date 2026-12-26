@@ -50,21 +50,37 @@ class Mailbox {
   constructor(google, config) { this.google = google; this.config = config; this.root = `/gmail/v1/users/${encodeURIComponent(config.account)}`; }
   async labels() {
     const result = await this.google.call("GET", `${this.root}/labels`);
-    const find = name => { const items = (result.labels || []).filter(l => l.name === name); if (items.length > 1) throw new Error("invalid_request"); return items[0]?.id; };
-    this.requestLabel = find("Calendar"); this.doneLabel = find("Calendared"); return this;
+    p.assert(Array.isArray(result?.labels), "invalid_source");
+    const ids = new Set(), byName = new Map();
+    for (const label of result.labels) {
+      p.assert(typeof label?.id === "string" && label.id.trim() && typeof label.name === "string" && label.name
+        && !ids.has(label.id) && !byName.has(label.name), "invalid_source");
+      ids.add(label.id);
+      byName.set(label.name, label.id);
+    }
+    this.requestLabel = byName.get("Calendar");
+    this.doneLabel = byName.get("Calendared");
+    return this;
   }
   async queue() {
-    const threads = new Map(), seen = new Set(); let pageToken, count = 0;
+    const threads = new Map(), owners = new Map(), seen = new Set(); let pageToken;
     do {
       const page = await this.google.call("GET", `${this.root}/messages`, { q: protocol.QUERY, includeSpamTrash: false, maxResults: 100, ...(pageToken ? { pageToken } : {}) });
-      p.assert(page.messages === undefined || Array.isArray(page.messages));
+      p.assert(page && typeof page === "object" && !Array.isArray(page)
+        && (page.messages === undefined || Array.isArray(page.messages)), "invalid_source");
       for (const item of page.messages || []) {
-        p.assert(typeof item.id === "string" && typeof item.threadId === "string" && p.IDS.test(item.id) && p.IDS.test(item.threadId));
+        p.assert(typeof item?.id === "string" && typeof item.threadId === "string" && p.IDS.test(item.id) && p.IDS.test(item.threadId), "invalid_source");
+        if (owners.has(item.id)) {
+          p.assert(owners.get(item.id) === item.threadId, "invalid_source");
+          continue;
+        }
+        owners.set(item.id, item.threadId);
+        p.assert(owners.size <= 5000, "too_large");
         if (!threads.has(item.threadId)) threads.set(item.threadId, []);
-        const targets = threads.get(item.threadId);
-        if (!targets.includes(item.id)) { targets.push(item.id); if (++count > 5000) throw new Error("too_large"); }
+        threads.get(item.threadId).push(item.id);
       }
       pageToken = page.nextPageToken;
+      p.assert(pageToken === undefined || (typeof pageToken === "string" && pageToken.trim()), "invalid_source");
       p.assert(seen.size < 100 && (!pageToken || !seen.has(pageToken)), "too_large"); seen.add(pageToken);
     } while (pageToken);
     return threads;

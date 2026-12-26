@@ -380,6 +380,35 @@ test("protocol restricts settings, commands, paths, and persisted AI configurati
   assert.equal(hash("same"), hash("same"));
   for (const code of ["model_unavailable", "invalid_output", "cli_failed", "not_authenticated"]) { assert.equal(safeError(new Error(code)), code); assert.match(protocol.reason(code), /AI/); }
 });
+test("Mail calendar registration rejects ambiguous label mappings before scanning or creating labels", async t => {
+  const request = { id: "request", name: "Calendar" };
+  for (const labels of [undefined, "Calendar", [request, request], [request, { ...request, name: "Calendared" }],
+    [request, { ...request, name: "Other" }], [request, { ...request, id: "other" }],
+    [{ ...request, id: ["request"] }], [{ name: "Calendar" }]]) {
+    const f = fixture(t);
+    const call = f.google.call;
+    f.google.call = async (...args) => args[0] === "GET" && args[1].endsWith("/labels") ? { labels } : call(...args);
+    assert.equal((await f.engine().run({ threadId: "t1", requestLabel: true })).error, "invalid_source");
+    assert.equal(f.stats().reads + f.stats().aiCalls, 0);
+    assert.ok(!f.calls.some(c => c.method === "POST"));
+  }
+});
+
+test("a malformed queue page or the same Gmail message in two threads cannot authorize a sweep", async t => {
+  for (const page of [{ messages: "invalid" }, { messages: [{ id: "m1", threadId: "t2" }] },
+    { messages: [{ id: ["m1"], threadId: "t1" }] }, { messages: [], nextPageToken: 0 }]) {
+    const f = fixture(t);
+    const call = f.google.call;
+    f.google.call = async (method, resource, params, data) => {
+      if (resource.endsWith("/messages")) return params.pageToken ? page
+        : { messages: [{ id: "m1", threadId: "t1" }], nextPageToken: "last" };
+      return call(method, resource, params, data);
+    };
+    assert.equal((await f.engine().run()).error, "invalid_source");
+    assert.equal(f.stats().reads + f.stats().posts + f.stats().labelWrites, 0);
+  }
+});
+
 test("Gmail MIME reads preserve active HTML targets, exclude quoted URLs/drafts and paginate outside the inbox", async () => {
   const { Mailbox } = require("../prototype/ai-reply/calendar/gmail.cjs"); let pages = 0;
   const html = '<div>Confirmed <a href="https://join.example.test/?x=1&amp;pwd=secret)">Join</a><a href="javascript:alert(1)">ignore</a><a href="not a URL">ignore</a></div><blockquote>Old <a href="https://old.example.test/">old</a></blockquote>';

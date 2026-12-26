@@ -340,12 +340,14 @@ test("scoped actions and previews cannot postpone an already due account-wide sw
   let queues = 0;
   const google = { identity: async () => {}, async call(_method, resource) {
     if (resource.endsWith("/labels")) return { labels: [] };
-    if (resource.endsWith("/threads/t1")) return { id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: String(due), labelIds: [] }] };
+    if (resource.endsWith("/threads/t1")) return { id: "t1", messages: [{ id: "m1", threadId: "t1", internalDate: String(due),
+      labelIds: [], payload: { mimeType: "text/plain", body: { data: Buffer.from("Unlabeled").toString("base64url") } } }] };
     assert.ok(resource.endsWith("/messages")); queues++; return { messages: [] };
   } };
   const service = new Service(store, {}, { google: () => google });
   await service.handle(req("preview"));
-  await service.handle(req("run", { threadId: "t1" }));
+  const selected = await service.handle(req("run", { threadId: "t1" }));
+  assert.equal(selected.run.results[0].reason, "not_requested");
   assert.equal(queues, 1);
   assert.equal(store.load().status.lastSweepAttempt, due);
   await service.tick(); await service.tick();
