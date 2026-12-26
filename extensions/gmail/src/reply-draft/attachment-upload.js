@@ -68,21 +68,34 @@
     function checkEditor() {
       if (!context.current() || compose(editor) !== root) throw new Error("cancelled");
     }
+    // Check the full selection before Gmail receives the first file. A later
+    // failure cannot safely undo a file already added to the user's draft.
+    const names = new Set(), pending = new Map();
+    checkEditor();
     for (const item of files) {
-      checkEditor();
+      if (names.has(item.filename)) throw new Error("attachment_already_present");
+      names.add(item.filename);
       const previous = matchingRow(root, editor, item.filename);
       if (previous) {
         const known = context.uploaded.get(item.sha256 + ":" + item.filename);
         if (confirmed(previous, known)) { completed.push(item); continue; }
         throw new Error("attachment_already_present");
       }
-      const file = await decode(item, environment);
-      // Digest verification and Gmail's drag handlers can both change the draft.
-      function checkTarget() {
-        checkEditor();
-        if (completed.length) verify(editor, completed, context.uploaded);
+      pending.set(item, null);
+    }
+    for (const item of pending.keys()) {
+      checkEditor();
+      pending.set(item, await decode(item, environment));
+    }
+    // Digest verification and Gmail's drag handlers can both change the draft.
+    function checkTarget() {
+      checkEditor();
+      if (completed.length) verify(editor, completed, context.uploaded);
+      for (const item of pending.keys()) {
         if (matchingRow(root, editor, item.filename)) throw new Error("attachment_already_present");
       }
+    }
+    for (const [item, file] of pending) {
       checkTarget();
       const transfer = new environment.DataTransfer(); transfer.items.add(file);
       transfer.effectAllowed = "copy"; transfer.dropEffect = "copy";
@@ -120,10 +133,11 @@
       }
       if (!uploaded) throw new Error("attachment_upload_failed");
       context.uploaded.set(item.sha256 + ":" + item.filename, { row: uploaded, identity: identity(uploaded) });
+      pending.delete(item);
       completed.push(item);
     }
     verify(editor, completed, context.uploaded);
-    return completed.map(item => item.filename);
+    return files.map(item => item.filename);
   }
   return Object.freeze({ compose, matches, ready, decode, attach, verify });
 });

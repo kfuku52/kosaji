@@ -285,6 +285,36 @@ test("a download link inside an uploading row cannot confirm completion ahead of
   assert.equal(ui.row.querySelector('[role="progressbar"]'), null);
 });
 
+test("a later invalid or conflicting file prevents all uploads, including during digest verification", async () => {
+  for (const input of [true, false]) {
+    for (const reason of ["digest", "duplicate", "existing", "new", "removed"]) {
+      const ui = composeFixture({ input });
+      const second = { ...file, key: messageId + ":2", filename: "additional.pdf" };
+      if (reason === "digest") second.sha256 = "0".repeat(64);
+      if (reason === "duplicate") second.filename = file.filename;
+      if (reason === "existing") ui.addRow({ name: second.filename, type: second.mimeType });
+      if (reason === "removed") {
+        await upload.attach(ui.editor, [second], ui.context, environment);
+        ui.received.length = 0;
+      }
+      const pending = upload.attach(ui.editor, [file, second], ui.context, environment);
+      if (reason === "new") ui.addRow({ name: second.filename, type: second.mimeType });
+      if (reason === "removed") ui.row.remove();
+      const error = reason === "digest" ? /attachment_changed/ : reason === "removed" ? /attachment_upload_failed/ : /attachment_already_present/;
+      await assert.rejects(pending, error, reason);
+      assert.deepEqual(ui.received, [], reason);
+    }
+  }
+});
+
+test("retrying with an existing later attachment preserves selection order without a second upload", async () => {
+  const ui = composeFixture();
+  const second = { ...file, key: messageId + ":2", filename: "additional.pdf" };
+  await upload.attach(ui.editor, [second], ui.context, environment);
+  assert.deepEqual(await upload.attach(ui.editor, [file, second], ui.context, environment), [file.filename, second.filename]);
+  assert.deepEqual(ui.received.map(item => item.name), [second.filename, file.filename]);
+});
+
 test("every completed upload must still belong to the same draft after later files arrive", async () => {
   const second = { ...file, key: messageId + ":2", filename: "additional.pdf" };
   for (const change of ["remove", "progress", "rename", "replace", "move", "duplicate"]) {
