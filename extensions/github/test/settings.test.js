@@ -275,6 +275,34 @@ test("quick reply validation rejects blank, oversized, duplicate, and excess ent
   }]).reason, "body-too-long");
 });
 
+test("quick reply limits never split a supplementary character in a label or Markdown body", () => {
+  const api = loadApi();
+  const label = "あ".repeat(39);
+  const body = "b".repeat(1999);
+  const [reply] = api.normalizeQuickReplies([{ id: "one", label: label + "🙂", body: body + "🌿" }]);
+  assert.equal(reply.label, label);
+  assert.equal(reply.body, body);
+  const exact = { id: "two", label: "🙂".repeat(20), body: "🌿".repeat(1000) };
+  assert.equal(api.validateQuickReplies([exact]).valid, true);
+  const stored = api.quickReplyStorageEntries([exact]);
+  assert.equal(api.readQuickReplySnapshot(stored).replies[0].body, exact.body);
+});
+
+test("malformed quick replies cannot silently change on their way through Chrome Sync", () => {
+  const api = loadApi();
+  const valid = { id: "example", label: "こんにちは", body: "👩‍💻\n\n\t日本語" };
+  for (const field of ["label", "body"]) {
+    for (const text of ["x\ud800", "\udc00y", "x\u0000y"]) {
+      const broken = { ...valid, [field]: text };
+      assert.equal(api.validateQuickReplies([broken]).reason, field + "-invalid");
+      assert.equal(api.normalizeQuickReplies([broken]).length, 0);
+      const stored = api.quickReplyStorageEntries([valid]);
+      stored[api.quickReplyStorageKey(valid.id)][field] = text;
+      assert.equal(api.readQuickReplySnapshot(stored), null);
+    }
+  }
+});
+
 test("ten maximum-length Japanese replies remain below Chrome sync's total quota", () => {
   const api = loadApi();
   const replies = Array.from({ length: api.MAX_QUICK_REPLIES }, (_, index) => ({

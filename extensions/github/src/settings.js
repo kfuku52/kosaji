@@ -130,7 +130,12 @@
   }
 
   function sliceTextUnits(value, maximum) {
-    return String(value).slice(0, maximum);
+    // The editor limits UTF-16 units. Keep a pair together at the boundary.
+    return String(value).slice(0, maximum).replace(/[\ud800-\udbff]$/u, "");
+  }
+
+  function invalidReplyText(value) {
+    return /[\u0000\ud800-\udfff]/u.test(value);
   }
 
   function utf8ByteLength(value) {
@@ -214,12 +219,14 @@
       if (textUnitLength(label.trim()) > MAX_QUICK_REPLY_LABEL_LENGTH) {
         return { valid: false, reason: "label-too-long", index };
       }
+      if (invalidReplyText(label)) return { valid: false, reason: "label-invalid", index };
       if (typeof body !== "string" || !body.trim()) {
         return { valid: false, reason: "body-required", index };
       }
       if (textUnitLength(body) > MAX_QUICK_REPLY_BODY_LENGTH) {
         return { valid: false, reason: "body-too-long", index };
       }
+      if (invalidReplyText(body)) return { valid: false, reason: "body-invalid", index };
       if (quickReplyItemBytes({ id, label: label.trim(), body }) > MAX_QUICK_REPLY_ITEM_BYTES) {
         return { valid: false, reason: "item-too-large", index };
       }
@@ -237,7 +244,8 @@
     value.slice(0, MAX_QUICK_REPLIES).forEach((reply, index) => {
       const labelValue = readProperty(reply, "label");
       const bodyValue = readProperty(reply, "body");
-      if (typeof labelValue !== "string" || typeof bodyValue !== "string") {
+      if (typeof labelValue !== "string" || typeof bodyValue !== "string"
+        || invalidReplyText(labelValue) || invalidReplyText(bodyValue)) {
         return;
       }
       const label = sliceTextUnits(labelValue.trim(), MAX_QUICK_REPLY_LABEL_LENGTH);
