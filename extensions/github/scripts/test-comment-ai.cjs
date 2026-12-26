@@ -132,6 +132,13 @@ process.stdin.on("end", () => {
     await waitFor(() => options.evaluate("document.getElementById('comment-ai-model-status').textContent.includes('sonnet')"), "Claude model saved");
     await click(browser, options, "Connect CLI", "#comment-ai");
     await waitFor(() => options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => value.kosajiGithubCommentAiProvider === 'claude')"), "CLI connection");
+    await options.evaluate(`new Promise((ready, reject) => {
+      window.pendingSave = navigator.locks.request('kosajiGithubCommentAiProvider', () =>
+        new Promise(release => { window.finishSave = release; ready(true); })).catch(reject);
+    })`);
+    await click(browser, stale, "Disconnect", "#comment-ai");
+    await waitFor(() => stale.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('Another tab') && !document.getElementById('comment-ai-disconnect').disabled"), "busy CLI settings allow retry");
+    await options.evaluate("window.finishSave(); window.pendingSave");
     await click(browser, stale, "Disconnect", "#comment-ai");
     await waitFor(() => stale.evaluate("document.getElementById('comment-ai-provider').value === 'claude' && !document.getElementById('comment-ai-disconnect').disabled"), "stale disconnect stops at the new CLI");
     assert.match(await stale.evaluate("document.getElementById('comment-ai-settings-status').textContent"), /saved CLI changed.*Claude Code/);

@@ -463,6 +463,9 @@
       }
     }
   },
+  "comment_ai_settings_busy": {
+    "message": "別のタブでこの設定を更新中です。完了してからもう一度お試しください。"
+  },
   "comment_ai_connection_changed": {
     "message": "保存済みの CLI 設定が変わりました。現在の接続先を確認してから、もう一度お試しください。"
   },

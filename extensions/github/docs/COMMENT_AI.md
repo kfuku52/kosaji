@@ -29,7 +29,7 @@ If npm reports `ENOENT` for a `package.json` in your home directory, use the ful
 
 If the helper cannot find a CLI, append an override such as `claude=/absolute/path/to/claude` to the install command. Run the same command after an update to the helper. If Chrome grants access but the native messaging API is still unavailable, reload Kosaji from `chrome://extensions` and connect again.
 
-The connection message names the CLI used for Issues. Choosing a different CLI lets you edit its model without switching the connection. If Kosaji detects that another tab changed the connection, it shows the current setting and keeps your model drafts. Review the connection before trying again.
+The connection message names the CLI used for Issues. Choosing a different CLI lets you edit its model without switching the connection. If another settings tab is still updating the same setting, wait for it to finish and try again. If Kosaji detects that another tab changed the connection, it shows the current setting and keeps your model drafts. Review the connection before trying again.
 
 **Disconnect** clears the selected CLI and asks Chrome to revoke native messaging access once the extension confirms the CLI setting is gone. If Chrome does not acknowledge a change, the extension checks the saved setting before reporting the result. If removal is still unconfirmed, choose **Disconnect** again. Disconnecting or switching CLIs cancels pending requests in the extension. It cannot recall content already sent to an AI service. Saved model preferences are kept.
 

@@ -119,6 +119,16 @@
     return true;
   }
 
+  // Keep the final read and mutation together across settings tabs. Never
+  // queue a stale click or hold a lock while waiting for consent or the CLI.
+  function withSettingLock(key, output, change) {
+    if (!globalThis.navigator?.locks) return change();
+    return navigator.locks.request(key, { ifAvailable: true }, lock => {
+      if (lock) return change();
+      output.textContent = client.t("settings_busy");
+    });
+  }
+
   async function update(action, output = status, errorKey = "host_unavailable") {
     if (busy || (!saved && action !== loadSettings)) return;
     busy = true;
@@ -147,16 +157,18 @@
         modelStatus.textContent = client.errorText("invalid_model");
         return;
       }
-      const latest = await readModel(key);
-      const reviewed = conflicts.get(key) ?? (api.validModel(saved[key]) ? saved[key] : "");
-      if (latest !== reviewed && latest !== next) {
-        conflicts.set(key, latest);
-        showConflict(key);
-        return;
-      }
-      await saveSetting(key, next);
-      acceptModel(key, next);
-      modelStatus.textContent = client.t("model_saved", next || client.t("model_default"));
+      await withSettingLock(key, modelStatus, async () => {
+        const latest = await readModel(key);
+        const reviewed = conflicts.get(key) ?? (api.validModel(saved[key]) ? saved[key] : "");
+        if (latest !== reviewed && latest !== next) {
+          conflicts.set(key, latest);
+          showConflict(key);
+          return;
+        }
+        await saveSetting(key, next);
+        acceptModel(key, next);
+        modelStatus.textContent = client.t("model_saved", next || client.t("model_default"));
+      });
     }, modelStatus, "model_save_failed");
   });
 
@@ -176,20 +188,22 @@
       status.textContent = client.errorText(result.error, { provider: selected });
       return;
     }
-    // Another tab may have disconnected while the helper was starting.
-    granted = await bounded(() => chrome.permissions.contains(api.PERMISSION)) === true;
-    if (!granted) {
-      connected = "";
-      status.textContent = client.errorText("permission_denied");
-      return;
-    }
-    if (connectionChanged(storedProvider(await readSettings(api.KEY)))) return;
-    await saveSetting(api.KEY, selected);
-    setConnection(selected);
-    showConnected();
+    await withSettingLock(api.KEY, status, async () => {
+      // Another tab may have disconnected while the helper was starting.
+      granted = await bounded(() => chrome.permissions.contains(api.PERMISSION)) === true;
+      if (!granted) {
+        connected = "";
+        status.textContent = client.errorText("permission_denied");
+        return;
+      }
+      if (connectionChanged(storedProvider(await readSettings(api.KEY)))) return;
+      await saveSetting(api.KEY, selected);
+      setConnection(selected);
+      showConnected();
+    });
   }, status, "connection_failed"));
 
-  disconnect.addEventListener("click", () => update(async () => {
+  async function disconnectProvider() {
     const latest = storedProvider(await readSettings(api.KEY));
     if (latest !== undefined) {
       if (connectionChanged(latest)) return;
@@ -207,7 +221,10 @@
     try { granted = (await bounded(() => chrome.permissions.contains(api.PERMISSION))) !== false; }
     catch { granted = true; }
     showConnected();
-  }, status, "disconnect_failed"));
+  }
+
+  disconnect.addEventListener("click", () =>
+    update(() => withSettingLock(api.KEY, status, disconnectProvider), status, "disconnect_failed"));
 
   async function loadSettings() {
     const values = await readSettings([api.KEY, ...Object.values(api.MODEL_KEYS)]);

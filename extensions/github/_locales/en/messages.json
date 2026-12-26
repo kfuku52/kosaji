@@ -463,6 +463,9 @@
       }
     }
   },
+  "comment_ai_settings_busy": {
+    "message": "Another tab is updating this setting. Wait for it to finish and try again."
+  },
   "comment_ai_connection_changed": {
     "message": "The saved CLI changed. Review the current connection before trying again."
   },

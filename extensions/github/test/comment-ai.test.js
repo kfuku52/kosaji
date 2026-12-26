@@ -699,21 +699,20 @@ function optionControls() {
     [`comment-ai-${name}`, { value: "codex", addEventListener(type, listener) { this[type] = listener; }, setAttribute(name, value) { this[name] = value; } }]));
 }
 
-async function commentSettings() {
+async function commentSettings(locks) {
   const fields = optionControls();
   const node = name => fields["comment-ai-" + name];
   const stored = { [api.KEY]: "codex", [api.MODEL_KEYS.codex]: "original" };
-  const changes = event(), added = event(), removed = event();
   const transport = port();
   transport.postMessage = () => transport.onMessage.send({ ok: true });
   const chrome = {
     runtime: { id: extensionId, connect: () => transport },
     i18n: { getMessage: key => key },
     permissions: {
-      onAdded: added, onRemoved: removed, contains: async () => true,
+      contains: async () => true,
       request: async () => true, remove: async () => true
     },
-    storage: { onChanged: changes, local: {
+    storage: { local: {
       get: async () => ({ ...stored }),
       set: async values => { Object.assign(stored, values); },
       remove: async key => { delete stored[key]; }
@@ -722,6 +721,7 @@ async function commentSettings() {
   const timers = new Map();
   let now = 0;
   const context = clientContext(chrome, {
+    navigator: { locks },
     Date: { now: () => now },
     setTimeout: (fn, ms) => { timers.set(fn, ms); return fn; },
     clearTimeout: fn => timers.delete(fn)
@@ -729,7 +729,7 @@ async function commentSettings() {
   context.document = { getElementById: id => fields[id] };
   const flush = () => new Promise(setImmediate);
   return {
-    chrome, stored, node, changes, added, removed, transport, timers, flush,
+    chrome, stored, node, transport, timers, flush,
     async load() { runSource("src/comment-ai/options.js", context); await flush(); },
     async expire() {
       await flush();
@@ -870,6 +870,42 @@ test("a newer CLI before or during disconnect keeps its settings and native acce
     assert.equal(ui.node("disconnect").disabled, false);
     assert.equal(ui.timers.size, 0);
   }
+});
+
+test("concurrent Comment AI writes stop before touching a busy setting and allow a fresh retry", async () => {
+  const held = new Set([api.KEY, api.MODEL_KEYS.codex]);
+  const locks = { async request(key, options, action) {
+    assert.equal(options.ifAvailable, true);
+    return action(held.has(key) ? null : { name: key });
+  } };
+  const ui = await commentSettings(locks);
+  await ui.load();
+  ui.edit("local-draft");
+  await ui.save();
+  assert.equal(ui.stored[api.MODEL_KEYS.codex], "original");
+  assert.equal(ui.node("model-status").textContent, "comment_ai_settings_busy");
+  ui.select("claude");
+  ui.edit("unrelated");
+  await ui.save();
+  assert.equal(ui.stored[api.MODEL_KEYS.claude], "unrelated");
+  let revocations = 0;
+  ui.chrome.permissions.remove = async () => { revocations++; return true; };
+  for (const action of ["disconnect", "connect"]) {
+    await ui.node(action).click();
+    assert.equal(ui.node("settings-status").textContent, "comment_ai_settings_busy");
+    assert.equal(ui.stored[api.KEY], "codex");
+    assert.equal(revocations, 0);
+  }
+  held.clear();
+  await ui.node("connect").click();
+  assert.equal(ui.stored[api.KEY], "claude");
+  ui.select("codex");
+  assert.equal(ui.node("model").value, "local-draft");
+  await ui.save();
+  assert.equal(ui.stored[api.MODEL_KEYS.codex], "local-draft");
+  await ui.node("disconnect").click();
+  assert.equal(revocations, 1);
+  assert.equal(ui.timers.size, 0);
 });
 
 test("overdue Comment AI model reads cannot authorize a write or replace a draft", async () => {
