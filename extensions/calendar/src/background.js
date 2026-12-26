@@ -841,12 +841,15 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     return;
   }
   try {
+    if (manual && Date.now() >= record.endMs) throw meetingChangedError();
     const tab = await chrome.tabs.create({ url, active: true });
     onCommitted();
     if (manual) recentManualLaunches.set(record.key, { at: Date.now(), tabId: tab.id });
   } catch (error) {
     delete state.launchClaims[record.key];
-    await saveState(state);
+    // The manual caller restores the choice and sibling alarms together with
+    // the claim. Never persist a failed selection with its siblings skipped.
+    if (!manual) await saveState(state);
     throw error;
   }
   await finishRecord(state, record, source, true, {
