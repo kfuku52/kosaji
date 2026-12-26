@@ -314,6 +314,7 @@
       copy.className = "event-copy";
       const title = document.createElement("strong");
       title.textContent = event.title;
+      title.title = event.title;
       const detail = document.createElement("small");
       detail.textContent = event.provider
         ? rowLabel("zoom_meeting_label", "Zoom meeting")
@@ -330,6 +331,7 @@
         join.dataset.eventId = event.id;
         join.dataset.startMs = String(event.startMs);
         join.textContent = rowLabel("join_button", "Join");
+        join.ariaLabel = `${join.textContent} · ${title.textContent} · ${time.textContent}`;
         row.append(join);
       }
       elements.upcomingList.append(row);

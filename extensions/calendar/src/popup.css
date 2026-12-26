@@ -37,6 +37,7 @@ main {
   display: grid;
   gap: 14px;
   padding: 16px;
+  overflow-wrap: anywhere;
 }
 
 h1,
@@ -62,7 +63,10 @@ button {
   padding: 7px 11px;
   background: var(--surface);
   color: var(--text);
-  font: 650 12px/1.2 inherit;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
   cursor: pointer;
 }
 
@@ -392,6 +396,10 @@ button.text-button {
   border-radius: 50%;
   background: var(--warning);
   content: "";
+}
+
+.upcoming-section {
+  min-width: 0;
 }
 
 .upcoming-section h2 {

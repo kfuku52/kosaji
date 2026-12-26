@@ -136,6 +136,7 @@
       button.dataset.choiceKey = record.key;
       displayed.set(button, record);
       button.textContent = t("open_this_meeting_button", "Open this meeting");
+      button.ariaLabel = `${button.textContent} · ${title.textContent} · ${detail.textContent}`;
       row.append(copy, button);
       choiceList.append(row);
     });

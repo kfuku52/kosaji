@@ -116,6 +116,29 @@ test("Join and chooser actions identify their displayed meetings without putting
     ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
 });
 
+test("repeated meeting actions identify the event and its time for assistive technology", async () => {
+  const startMs = Date.now() + 60_000;
+  const events = ["Planning", "Review"].map((title, index) => ({
+    id: String(index), key: String(index), title, startMs, start: new Date(startMs).toISOString(),
+    end: new Date(startMs + 60_000).toISOString(), flags: [], meetingUrl: "https://zoom.us/j/123456789"
+  }));
+  const value = dashboard();
+  value.deck.events = events;
+  const popup = await pageHarness("popup", () => value);
+  const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice: { id: "group", records: events } }));
+  for (const list of [popup.nodes.get("upcoming-list"), chooser.nodes.get("choice-list")]) {
+    assert.equal(list.children.length, 2);
+    list.children.forEach((row, index) => {
+      const button = row.children.at(-1);
+      const time = row.children[0].tag === "time" ? row.children[0] : row.children[0].children[1];
+      assert.ok(button.ariaLabel.startsWith(button.textContent));
+      assert.ok(button.ariaLabel.includes(events[index].title));
+      assert.ok(button.ariaLabel.includes(time.textContent));
+      assert.doesNotMatch(button.ariaLabel, /zoom\.us/);
+    });
+  }
+});
+
 test("invalid chooser links never fall back to the first pending group", async () => {
   for (const search of ["?choice=", "?choice=123&choice=456", "?choice=constructor", "?choice=%20"]) {
     const { nodes, requests } = await pageHarness("chooser", () => ({ ok: true, pendingChoice: null }),
