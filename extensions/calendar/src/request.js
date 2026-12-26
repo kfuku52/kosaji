@@ -17,7 +17,8 @@
         chrome.runtime.sendMessage(opensTab ? { ...message, launchDeadlineMs: deadline } : message, response => {
           const runtimeError = chrome.runtime.lastError;
           if (Date.now() >= deadline) fail(true);
-          else if (runtimeError || typeof response?.ok !== "boolean") fail(false);
+          else if (runtimeError || typeof response?.ok !== "boolean"
+            || (opensTab && response.ok && response.launchConfirmed === false)) fail(false);
           else {
             clearTimeout(timer);
             resolve(response);

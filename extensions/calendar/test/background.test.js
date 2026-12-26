@@ -2363,6 +2363,7 @@ test("a launch claim recovered after interruption prevents a duplicate Zoom tab"
   });
 
   assert.equal(response.ok, true);
+  assert.equal(response.launchConfirmed, false);
   assert.equal(harness.tabs.length, 0);
   const finalState = await harness.getState();
   assert.equal(Object.keys(finalState.launchClaims).length, 0);

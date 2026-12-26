@@ -1096,7 +1096,9 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
   if (state.launchClaims[record.key]) {
     onCommitted();
     await finishRecord(state, record, "recovered_claim", true);
-    return;
+    // Suppressing a duplicate resolves the scheduling request, but cannot
+    // confirm that Chrome opened the original tab.
+    return { launchConfirmed: false };
   }
 
   state.launchClaims[record.key] = Date.now();
@@ -1244,8 +1246,8 @@ async function routeMessage(request) {
     return getDashboard();
   }
   if (type === "kosaji.openNow") {
-    await openNow(request);
-    return getDashboard();
+    const launch = await openNow(request);
+    return { ...await getDashboard(), ...launch };
   }
   if (type === "kosaji.skipOnce") {
     await skipOnce(request);
@@ -1281,8 +1283,7 @@ async function routeMessage(request) {
     return { pendingChoice: choice && { ...choice, expiresAtMs: choiceDeadline(choice) } };
   }
   if (type === "kosaji.openChoice") {
-    await openChoice(request);
-    return {};
+    return openChoice(request);
   }
   if (type === "kosaji.skipPendingChoice") {
     await skipPendingChoice(request.choiceId, request.expectedKeys, request.expectedRecords);
@@ -1354,7 +1355,7 @@ async function openNow(request) {
     throw CalendarApi.codedError("MEETING_NOT_AVAILABLE", "This meeting can no longer be opened.");
   }
   const freshRecord = await recheckManualRecord(state, record, settings, false, request);
-  await openSelectedMeeting(state, freshRecord, "manual", request.launchDeadlineMs);
+  return openSelectedMeeting(state, freshRecord, "manual", request.launchDeadlineMs);
 }
 
 function matchesDisplayedMeeting(event, { expectedTitle, expectedMeetingUrl, expectedEndMs }) {
@@ -1607,7 +1608,7 @@ async function openChoice(request) {
     ));
   }
   const freshRecord = await recheckManualRecord(state, record, settings, true, request);
-  await openSelectedMeeting(state, freshRecord, "manual_choice", request.launchDeadlineMs);
+  return openSelectedMeeting(state, freshRecord, "manual_choice", request.launchDeadlineMs);
 }
 
 async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
@@ -1632,8 +1633,9 @@ async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
   const choice = state.pendingChoices[String(record.startMs)];
   if (choice) removeChoice(state, choice.id);
   let committed = false;
+  let launch;
   try {
-    await openMeetingRecord(state, record, source, {
+    launch = await openMeetingRecord(state, record, source, {
       launchDeadlineMs,
       choice: source === "manual_choice" ? choice : null,
       onCommitted: () => { committed = true; }
@@ -1660,6 +1662,7 @@ async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
   await saveState(state);
   await clearCompletedAlarms(state, completed);
   await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${record.startMs}`);
+  return launch;
 }
 
 function meetingChangedError() {

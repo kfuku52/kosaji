@@ -1387,6 +1387,34 @@ test("popup reads release lost replies, reject incomplete decks and keep interac
   assert.equal(requests.at(-1).type, "kosaji.authorize");
 });
 
+test("a recovered launch claim does not tell a popup or chooser that a meeting opened", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = { id: "review", title: "Review", flags: [], startMs, endMs: startMs + 600_000,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 600_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789" };
+  const value = dashboard();
+  value.deck.events = [event];
+  value.deck.nextEvent = event;
+  const popup = await pageHarness("popup", request => request.type === "kosaji.openNow"
+    ? { ...value, launchConfirmed: false } : value);
+  await popup.nodes.get("join-next").trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(popup.nodes.get("dashboard").hidden, true);
+  assert.match(popup.nodes.get("action-error").textContent, /tabs/);
+  assert.equal(popup.nodes.get("retry-load").hidden, false);
+  await popup.nodes.get("retry-load").trigger("click");
+  assert.equal(popup.requests.filter(r => r.type === "kosaji.openNow").length, 1);
+  const chooser = await pageHarness("chooser", request => request.type === "kosaji.getPendingChoice"
+    ? { ok: true, pendingChoice: { id: "group", records: [{ ...event, key: "a" }] } }
+    : { ok: true, launchConfirmed: false });
+  const list = chooser.nodes.get("choice-list");
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length, 0);
+  assert.equal(chooser.nodes.get("retry-load").hidden, false);
+  assert.match(chooser.nodes.get("error").textContent, /tabs/);
+});
+
 test("a popup Join with no confirmation stops offering the stale action and never launches twice", async () => {
   const now = Date.now();
   const { clock, pending } = popupClock(() => now);
