@@ -1,8 +1,11 @@
 // @ts-check
 import { exactObject } from "../../core/src/validate.js";
-import { invariant } from "../../core/src/errors.js";
+import { invariant, KosajiError } from "../../core/src/errors.js";
 import { compatibleBridgePeer } from "../../core/src/version.js";
 import { timingSafeEqual } from "node:crypto";
+
+const MAX_CITATIONS = 1000;
+const MAX_BIBLIOGRAPHIES = 64;
 
 /** @param {unknown} value */
 export function validBridgeError(value) {
@@ -130,9 +133,9 @@ export function sanitizeCitationList(input) {
   validateDocumentResult(value.document);
   invariant(
     Array.isArray(value.citations)
-      && value.citations.length <= 1000
+      && value.citations.length <= MAX_CITATIONS
       && Array.isArray(value.bibliographies)
-      && value.bibliographies.length <= 64
+      && value.bibliographies.length <= MAX_BIBLIOGRAPHIES
       && (value.unmanagedCitationCount === undefined
         || (typeof value.unmanagedCitationCount === "number"
           && Number.isSafeInteger(value.unmanagedCitationCount)
@@ -225,6 +228,19 @@ export function sanitizeInsertionResult(input, expectedItemCount) {
     "The extension returned invalid rendered citation text.",
   );
   invariant(
+    Array.isArray(value.warnings)
+      && value.warnings.length <= 10
+      && value.warnings.every((warning) => typeof warning === "string" && warning.length <= 256),
+    "INVALID_EXTENSION_RESULT",
+    "The extension returned invalid warnings.",
+  );
+  validateInsertionFields(value);
+  return value;
+}
+
+/** @param {Record<string, unknown>} value */
+function validateInsertionFields(value) {
+  invariant(
     typeof value.activeFieldId === "string" && /^[A-Za-z0-9]{6}$/.test(value.activeFieldId),
     "INVALID_EXTENSION_RESULT",
     "The extension returned an invalid active field ID.",
@@ -235,13 +251,6 @@ export function sanitizeInsertionResult(input, expectedItemCount) {
       && (compatibility.state === "pending" || compatibility.state === "verified"),
     "INVALID_EXTENSION_RESULT",
     "The extension returned invalid compatibility state.",
-  );
-  invariant(
-    Array.isArray(value.warnings)
-      && value.warnings.length <= 10
-      && value.warnings.every((warning) => typeof warning === "string" && warning.length <= 256),
-    "INVALID_EXTENSION_RESULT",
-    "The extension returned invalid warnings.",
   );
   invariant(
     typeof value.bibliographyUpdated === "boolean",
@@ -256,7 +265,55 @@ export function sanitizeInsertionResult(input, expectedItemCount) {
       "The extension returned invalid write control.",
     );
   }
-  return value;
+}
+
+/** @param {unknown} input */
+function restoreIdentity(input) {
+  const item = exactObject(input, ["libraryType", "libraryId", "itemKey"]);
+  invariant((item.libraryType === "users" || item.libraryType === "groups") && typeof item.libraryId === "string"
+    && /^[1-9][0-9]*$/.test(item.libraryId), "INVALID_RECEIPT", "Invalid stored library.");
+  return { libraryUri: `http://zotero.org/${item.libraryType}/${item.libraryId}`, itemKey: item.itemKey };
+}
+
+/**
+ * Check a stored result at the point of disclosure. A damaged result must not
+ * hide other receipts or cause the original request to run a second time.
+ * @param {Record<string, unknown>} result
+ * @param {"insertion" | "integration"} [expected]
+ */
+export function restoreReceiptResult(result, expected) {
+  try {
+    const insertion = Object.hasOwn(result, "activeFieldId");
+    invariant(!expected || insertion === (expected === "insertion"), "INVALID_RECEIPT", "Unexpected operation.");
+    if (!insertion) {
+      exactObject(result, ["document", "citationCount", "bibliographyCount", "officialZoteroCompleted", "outcome"]);
+      validateDocumentResult(result.document);
+      const { citationCount, bibliographyCount, officialZoteroCompleted, outcome } = result;
+      invariant(typeof citationCount === "number" && Number.isInteger(citationCount) && citationCount >= 0 && citationCount <= MAX_CITATIONS
+        && typeof bibliographyCount === "number" && Number.isInteger(bibliographyCount) && bibliographyCount >= 0 && bibliographyCount <= MAX_BIBLIOGRAPHIES
+        && typeof officialZoteroCompleted === "boolean"
+        && (outcome === undefined || (!officialZoteroCompleted && (outcome === "cancelled" || outcome === "regenerationNotConfirmed"))),
+      "INVALID_RECEIPT", "Invalid stored Zotero result.");
+      return result;
+    }
+    // Keep compact field-ID receipts readable.
+    if (Object.keys(result).length === 1 && typeof result.activeFieldId === "string" && /^[A-Za-z0-9]{6}$/.test(result.activeFieldId)) return result;
+    exactObject(result, ["document", "activeFieldId", "compatibility", "bibliographyUpdated", "writeControl", "reuseDecisions"]);
+    validateDocumentResult(result.document);
+    validateInsertionFields(result);
+    const { reuseDecisions, ...rest } = result;
+    if (reuseDecisions === undefined) return rest;
+    invariant(Array.isArray(reuseDecisions) && reuseDecisions.length <= 32, "INVALID_RECEIPT", "Invalid stored decisions.");
+    const reusedItems = reuseDecisions.map(entry => {
+      const decision = exactObject(entry, ["requested", "used", "reason"]);
+      return { requested: restoreIdentity(decision.requested), used: restoreIdentity(decision.used), reason: decision.reason };
+    });
+    sanitizeReusedItems(reusedItems);
+    return { ...rest, reusedItems };
+  } catch {
+    throw new KosajiError("IDEMPOTENCY_STORE_CORRUPT",
+      "The saved result is invalid. Check the document before retrying. Do not bypass the original request key.");
+  }
 }
 
 /** @param {unknown} input @param {number} [expectedItemCount] */

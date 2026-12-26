@@ -22,6 +22,7 @@ import {
 import { LineChannel } from "./line-channel.js";
 import {
   auditItemKeys,
+  restoreReceiptResult,
   sanitizeCitationList,
   sanitizeInsertionResult,
   sanitizePreviewResult,
@@ -222,7 +223,7 @@ export function startBridge(options = {}) {
       const state = !entry ? "notStarted" : entry.state === "pending"
         ? activeRequests.has(keyHash) ? "running" : "indeterminate" : "completed";
       return { state, ...(state === "running" && activeRequests.get(keyHash)
-        ? { phase: activeRequests.get(keyHash) } : {}), ...(entry?.result ? { result: restoreReuseDecisions(entry.result) } : {}) };
+        ? { phase: activeRequests.get(keyHash) } : {}), ...(entry?.result ? { result: restoreReceiptResult(entry.result) } : {}) };
     }
     if (method === "listDocuments") {
       exactObject(params, ["pageToken"], "listDocuments params");
@@ -409,7 +410,7 @@ export function startBridge(options = {}) {
     const replay = replayIdempotency(idempotency, keyHash, requestHash);
     if (replay) {
       return {
-        ...restoreReuseDecisions(replay),
+        ...restoreReceiptResult(replay, "insertion"),
         itemKeys,
         renderedCitation: String(insertion.citationNumber),
         idempotentReplay: true,
@@ -515,7 +516,7 @@ export function startBridge(options = {}) {
       ...(exactAnchorText === undefined ? {} : { anchorText: exactAnchorText }),
     }));
     const replay = replayIdempotency(idempotency, keyHash, requestHash);
-    if (replay) return { ...replay, idempotentReplay: true };
+    if (replay) return { ...restoreReceiptResult(replay, "integration"), idempotentReplay: true };
     pruneReceipts();
     ensureIdempotencyCapacity(idempotency);
     const auditId = randomUUID();
@@ -654,13 +655,6 @@ export function startBridge(options = {}) {
   function durableItemIdentity(identity) {
     const [, libraryType, libraryId] = /^http:\/\/zotero\.org\/(users|groups)\/([1-9][0-9]*)$/.exec(identity.libraryUri);
     return { libraryType, libraryId, itemKey: identity.itemKey };
-  }
-
-  function restoreReuseDecisions(result) {
-    if (!result.reuseDecisions) return result;
-    const { reuseDecisions, ...rest } = result;
-    const identity = item => ({ libraryUri: `http://zotero.org/${item.libraryType}/${item.libraryId}`, itemKey: item.itemKey });
-    return { ...rest, reusedItems: reuseDecisions.map(entry => ({ requested: identity(entry.requested), used: identity(entry.used), reason: entry.reason })) };
   }
 
   // Another Chrome profile can connect while a request waits in the queue,

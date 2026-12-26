@@ -428,6 +428,11 @@ This read-only tool never starts or retries a mutation.
 | `completed` | Return the retained minimal result. Replaying the original request with the same key returns it without writing again. |
 | `indeterminate` | Execution may have changed the document. Inspect the intended document and list active citations before deciding what to do. Do not use a new key just to bypass the retry guard. |
 
+Before returning a retained result, the bridge checks its fields and any stored
+item identities. A damaged result returns `IDEMPOTENCY_STORE_CORRUPT` without
+disclosing the invalid data or repeating the write. The receipt remains in
+place. Check the intended document and keep the original request key.
+
 If the bridge cannot save the initial receipt, it returns `IDEMPOTENCY_WRITE_FAILED`
 before dispatching the document change. Check local storage and request status
 before retrying with the same key. If saving the initial receipt exhausts the

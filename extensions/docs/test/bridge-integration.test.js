@@ -562,6 +562,58 @@ test("real socket transport commits a write once and returns its persisted outco
   await assert.rejects(b.request("status", {}, { capability: "wrong-capability" }), { code: "UNAUTHENTICATED" });
 });
 
+test("status and replay never return unvalidated local receipt fields or redispatch a damaged completion", async t => {
+  const b = await bridge(t, { runZoteroCitingCommand: async () => ({ completed: true }) });
+  const insert = { idempotencyKey: "damaged-insertion-001" };
+  const refresh = { idempotencyKey: "damaged-refresh-001" };
+  await b.request("insertCitation", { ...insert, selections });
+  await b.request("refreshCitations", refresh);
+  const sent = b.messages.length;
+  const insertion = b.store[stableHash(insert.idempotencyKey)];
+  const integration = b.store[stableHash(refresh.idempotencyKey)];
+  const saved = structuredClone(insertion.result);
+  const counts = structuredClone(integration.result);
+  const decision = saved.reuseDecisions[0];
+  const invalid = error => error.code === "IDEMPOTENCY_STORE_CORRUPT" && !error.message.includes("private");
+  for (const result of [
+    { ...saved, note: "private" }, { ...saved, activeFieldId: ["ABCDEF"] },
+    { ...saved, document: { ...document, title: "private" } },
+    { ...saved, compatibility: { ...saved.compatibility, extra: "private" } },
+    { ...saved, writeControl: { note: "private" } }, { ...saved, reuseDecisions: null },
+    { ...saved, reuseDecisions: [{ ...decision, reason: "private" }] },
+    { ...saved, reuseDecisions: [{ ...decision, requested: { ...decision.requested, libraryId: ["123456"] } }] },
+    { ...saved, reuseDecisions: [{ ...decision, used: { ...decision.used, libraryType: "private" } }] },
+  ]) {
+    insertion.result = result;
+    await assert.rejects(b.request("requestStatus", insert), invalid);
+    await assert.rejects(b.request("insertCitation", { ...insert, selections }), invalid);
+    assert.deepEqual(insertion.result, result);
+    assert.deepEqual((await b.request("requestStatus", refresh)).result, counts);
+  }
+  insertion.result = counts;
+  await assert.rejects(b.request("insertCitation", { ...insert, selections }), invalid);
+  insertion.result = saved;
+  for (const result of [
+    { ...counts, note: "private" }, { ...counts, citationCount: -1 }, { ...counts, bibliographyCount: 65 },
+    { ...counts, outcome: "cancelled" }, { ...counts, officialZoteroCompleted: false, outcome: "private" },
+    { ...counts, document: { ...document, idHash: "private" } },
+  ]) {
+    integration.result = result;
+    await assert.rejects(b.request("requestStatus", refresh), invalid);
+    await assert.rejects(b.request("refreshCitations", refresh), invalid);
+  }
+  integration.result = saved;
+  await assert.rejects(b.request("refreshCitations", refresh), invalid);
+  integration.result = { ...counts, officialZoteroCompleted: false, outcome: "regenerationNotConfirmed" };
+  assert.deepEqual((await b.request("requestStatus", refresh)).result, integration.result);
+  insertion.result = { activeFieldId: "Legacy" };
+  assert.deepEqual((await b.request("requestStatus", insert)).result, insertion.result);
+  insertion.result = { ...saved };
+  delete insertion.result.reuseDecisions;
+  assert.deepEqual((await b.request("requestStatus", insert)).result, insertion.result);
+  assert.equal(b.messages.length, sent);
+});
+
 test("returns only an aggregate count for citations without exact identities", async (t) => {
   const b = await bridge(t);
   b.receive((message, channel) => {
