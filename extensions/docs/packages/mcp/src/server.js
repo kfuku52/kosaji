@@ -232,6 +232,12 @@ async function route(request) {
 async function callTool(params) {
   const method = methodsByName.get(params?.name);
   if (!method) throw protocolError(-32602, "Unknown tool");
+  // Dropping a misplaced documentId could redirect a write to the foreground tab.
+  if (Object.keys(params).some(key => !["name", "arguments", "_meta"].includes(key))
+    || [params.arguments, params._meta].some(value => value !== undefined &&
+      (value === null || typeof value !== "object" || Array.isArray(value)))) {
+    throw protocolError(-32602, "Pass tool inputs in the arguments object.");
+  }
   const result = await bridgeRequest(method, params.arguments ?? {});
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],

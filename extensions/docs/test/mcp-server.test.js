@@ -122,6 +122,28 @@ test("document inspection MCP calls forward exact and omitted targets and return
   ]);
 });
 
+test("MCP never silently substitutes the foreground document for malformed tool arguments", async t => {
+  const adapter = syntheticBridge(t, "return { ok: true };");
+  const name = "kosaji_docs_refresh_citations";
+  const args = { idempotencyKey: "synthetic-refresh-key" };
+  const invalid = [
+    ...[null, false, "", 1, []].map(value => ({ name, arguments: value })),
+    { name, arguments: args, documentId: "WrongLevelDocumentId" },
+    { name, arguments: args, args: { documentId: "WrongLevelDocumentId" } },
+    { name: "kosaji_docs_inspect_document", documentId: "WrongLevelDocumentId" },
+    { name, arguments: args, _meta: [] },
+  ];
+  const input = [...invalid, { name, arguments: args, _meta: { progressToken: 1 } }]
+    .map((params, id) => JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params })).join("\n");
+  const result = await adapter.run(input);
+  assert.equal(result.status, 0, result.stderr);
+  const replies = result.stdout.trim().split("\n").map(JSON.parse);
+  assert.equal(replies.filter(reply => reply.error?.code === -32602).length, invalid.length);
+  assert.equal(replies.find(reply => reply.id === invalid.length).result.structuredContent.ok, true);
+  assert.doesNotMatch(result.stdout + result.stderr, /WrongLevelDocumentId|synthetic-refresh-key/);
+  assert.deepEqual(adapter.calls(), [{ method: "refreshCitations", params: args }]);
+});
+
 test("every advertised MCP action dispatches its exact companion method and arguments", async (t) => {
   const id = "FixtureDocumentId";
   const selections = [{ libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8" }];

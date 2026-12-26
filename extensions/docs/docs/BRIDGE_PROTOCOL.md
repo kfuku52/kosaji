@@ -10,6 +10,10 @@ Messages without IDs are notifications and never start a tool call. This
 keeps document changes tied to a response that can report their outcome.
 The request ID identifies the response. For a document write, supply a
 separate `idempotencyKey` in the tool arguments for recovery.
+Put `documentId` and all other tool inputs inside `params.arguments`.
+The server accepts `params.name`, optional object-valued `params.arguments`
+and optional `params._meta`. A misplaced document ID or a null arguments
+value fails before the bridge can select a foreground document.
 
 Send one UTF-8 JSON object per line, up to 1 MiB excluding the LF or CRLF
 terminator. The MCP server rejects malformed UTF-8 or JSON without forwarding
