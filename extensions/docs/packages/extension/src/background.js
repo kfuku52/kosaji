@@ -69,6 +69,7 @@ let bridgeHandshake;
 let reconnectTimer;
 let bridgeRequestActive;
 let pendingDocumentCreation;
+let pendingPicker;
 const integration = new GoogleDocsIntegration({
   chromeApi: chrome,
   getContext: (expected) => expected ? pinnedDocumentContext(expected) : activeDocumentContext(),
@@ -105,7 +106,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "kosaji.openPicker") {
-    openPicker()
+    // Another setup surface can request the Picker while consent is still open.
+    // Share the token refresh, selection and tab changes until the flow settles.
+    pendingPicker ??= openPicker().finally(() => { pendingPicker = undefined; });
+    pendingPicker
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse(safeFailure(error, "PICKER_OPEN_FAILED", "Could not open Google Drive Picker.")));
     return true;

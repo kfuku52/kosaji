@@ -92,6 +92,25 @@ test("authorized document discovery and multi-selection preserve exact targets a
     denied = undefined;
   });
 
+  await t.test("simultaneous popup and setup requests share one Picker flow and can retry after cancellation", async () => {
+    const flowCount = flows.length, tabCount = created.length, tokenCount = tokenCalls.length;
+    selected = [];
+    callbackOverride = url => {
+      url.searchParams.set("error", "cancelled");
+      return url.toString();
+    };
+    const cancelled = await Promise.all([picker(), picker()]);
+    callbackOverride = undefined;
+    assert.deepEqual(cancelled.map(result => result.code), ["PICKER_CANCELLED", "PICKER_CANCELLED"]);
+    assert.equal(flows.length, flowCount + 1);
+    assert.equal(tokenCalls.length, tokenCount + 2);
+    assert.equal(created.length, tabCount);
+    selected = [closed];
+    assert.deepEqual(await Promise.all([picker(), picker()]), [{ ok: true }, { ok: true }]);
+    assert.equal(flows.length, flowCount + 2);
+    assert.equal(created.length, tabCount + 1);
+  });
+
   await t.test("access checks verify every returned identity before opening or focusing any document", async () => {
     const counts = [created.length, focused.length];
     selected = [closed, second];
