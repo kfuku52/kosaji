@@ -1565,6 +1565,23 @@ async function twoChoiceGroups() {
   return { h, events, first: records.find(record => record.eventId === "a"), second: records.find(record => record.eventId === "c") };
 }
 
+test("unknown chooser IDs and notification buttons cannot act on pending groups", async () => {
+  const { h, first } = await twoChoiceGroups();
+  await h.fireAlarm(first.alarmName);
+  for (const choiceId of ["constructor", "toString", "__proto__", "", [String(first.startMs)]]) {
+    const result = await h.send({ type: "kosaji.getPendingChoice", choiceId });
+    assert.equal(result.pendingChoice, null);
+    assert.equal((await h.send({ type: "kosaji.skipPendingChoice", choiceId })).code, "CHOICE_NOT_FOUND");
+  }
+  for (const index of [-1, 2, "1"]) {
+    await h.clickNotificationButton(`kosaji.conflict.${first.startMs}`, index);
+  }
+  const state = await h.getState();
+  assert.equal(state.pendingChoice.id, String(first.startMs));
+  assert.equal(state.skippedKeys.length, 0);
+  assert.equal(h.tabs.length, 0);
+});
+
 test("pending groups survive restart and old notification buttons target only their group", async () => {
   const { h, events, first, second } = await twoChoiceGroups();
   await h.fireAlarm(first.alarmName);

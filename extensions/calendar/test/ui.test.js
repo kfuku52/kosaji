@@ -115,6 +115,26 @@ test("Join and chooser actions identify their displayed meetings without putting
     ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
 });
 
+test("invalid chooser links never fall back to the first pending group", async () => {
+  for (const search of ["?choice=", "?choice=123&choice=456", "?choice=constructor", "?choice=%20"]) {
+    const { nodes, requests } = await pageHarness("chooser", () => ({ ok: true, pendingChoice: null }),
+      undefined, { window: { location: { search } } });
+    assert.equal(requests.length, 0, search);
+    assert.equal(nodes.get("empty").hidden, false);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+  }
+  const { nodes, requests } = await pageHarness("chooser", () => ({
+    ok: true, pendingChoice: {
+      id: "456", records: [{ key: "a", title: "Other group", start: "2026-01-02T12:00:00Z" }]
+    }
+  }), undefined, { window: { location: { search: "?choice=123" } } });
+  assert.equal(requests[0].choiceId, "123");
+  assert.equal(nodes.get("choice-panel").hidden, true);
+  assert.equal(nodes.get("choice-list").children.length, 0);
+  await nodes.get("retry-load").trigger("click");
+  assert.equal(requests[1].choiceId, "123");
+});
+
 test("chooser load failures leave a retry instead of an empty group or raw browser error", async () => {
   let attempts = 0;
   const { nodes } = await pageHarness("chooser", () => {

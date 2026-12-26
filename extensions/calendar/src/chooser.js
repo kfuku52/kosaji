@@ -12,7 +12,13 @@
   let refreshNeeded = false;
   let displayed = new WeakMap();
   let records = [];
-  let choiceId = new URLSearchParams(window.location.search).get("choice") || undefined;
+  const ids = new URLSearchParams(window.location.search).getAll("choice");
+  let choiceId = ids[0];
+  // Only an unscoped chooser may request the first pending group.
+  if (ids.length > 1 || (choiceId !== undefined && !/^\d+$/u.test(choiceId))) {
+    render(null);
+    return;
+  }
 
   choiceList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-choice-key]");
@@ -65,6 +71,7 @@
       }
       const { pendingChoice } = await send("kosaji.getPendingChoice");
       if (pendingChoice !== null && (!Array.isArray(pendingChoice?.records)
+        || (choiceId !== undefined && pendingChoice.id !== choiceId)
         || pendingChoice.records.some(record => !record?.key || !Number.isFinite(Date.parse(record.start))))) {
         throw requestError();
       }

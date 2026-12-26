@@ -72,7 +72,7 @@ chrome.notifications.onButtonClicked.addListener((notificationId, buttonIndex) =
   }
   if (buttonIndex === 0) {
     runSerialized(() => openChoicePage(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
-  } else {
+  } else if (buttonIndex === 1) {
     runSerialized(() => skipPendingChoice(notificationId.slice(CONFLICT_NOTIFICATION_PREFIX.length))).catch(() => undefined);
   }
 });
@@ -159,7 +159,9 @@ function setChoices(state, choices) {
 
 function findChoice(state, id) {
   if (!state.connected || state.authorizationDisabled) return null;
-  return id === undefined ? state.pendingChoice : state.pendingChoices[String(id)] || null;
+  if (id === undefined) return state.pendingChoice;
+  if (typeof id !== "string" && !Number.isSafeInteger(id)) return null;
+  return Object.hasOwn(state.pendingChoices, id) ? state.pendingChoices[id] : null;
 }
 
 function removeChoice(state, id) {
