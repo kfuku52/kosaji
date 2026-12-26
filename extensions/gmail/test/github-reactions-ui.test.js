@@ -311,12 +311,14 @@ const footer = anchor(link.replace("#", "?email_source=notifications_mention&ema
 async function content(settings = saved) {
   let changed, schedule, mutate;
   const msg = new Element(), body = new Element(), sender = new Element();
-  const state = { body, sender, senders: [sender], anchors: [header, footer], calls: [], response: { ok: true, ...github } };
+  const state = { body, msg, bodies: [body], sender, senders: [sender], anchors: [header, footer], calls: [], response: { ok: true, ...github } };
   sender.matches = () => !state.wrong;
   sender.closest = selector => selector === ".adn" ? msg : null;
-  msg.querySelector = () => body;
+  msg.querySelectorAll = () => state.bodies;
   body.closest = selector => selector.includes(".adn") ? msg : null;
-  body.querySelectorAll = () => state.anchors;
+  body.querySelectorAll = () => state.anchors.map(a => ({
+    ...a, closest: selector => sender.closest(selector) || a.closest(selector)
+  }));
   const context = vm.createContext({
     KosajiGitHub: api, document: { body, querySelectorAll: () => state.senders, createElement: () => new Element() },
     chrome: {
@@ -423,6 +425,43 @@ test("Gmail ignores ambiguous, quoted, malformed and foreign URLs but accepts Go
   f.body.hidden = true;
   await f.scan();
   assert.equal(f.root().isConnected, false);
+});
+
+test("a GitHub sender cannot authorize a nested or ambiguous Gmail body during a redraw", async () => {
+  const f = await content({ ...saved, auto: false });
+  const original = f.root();
+  const duplicate = new Element();
+  duplicate.closest = f.body.closest;
+  duplicate.querySelectorAll = f.body.querySelectorAll;
+  f.bodies.push(duplicate);
+  original.children[1].click();
+  assert.equal(f.calls.length, 0);
+  await f.scan();
+  assert.equal(original.isConnected, false);
+  await f.scan();
+  assert.equal(duplicate.nextElementSibling, undefined);
+  f.body.hidden = true;
+  await f.scan();
+  assert.ok(duplicate.nextElementSibling.isConnected);
+  const previous = duplicate.nextElementSibling;
+  const nested = new Element();
+  duplicate.closest = selector => selector.includes(".adn") ? nested : null;
+  previous.children[1].click();
+  await f.scan();
+  assert.equal(f.calls.length, 0);
+  assert.equal(previous.isConnected, false);
+  f.body.hidden = false;
+  f.body.checkVisibility = () => false;
+  await f.scan();
+  assert.equal(f.root().isConnected, false);
+  f.sender.closest = () => null;
+  f.body.checkVisibility = () => true;
+  await f.scan();
+  assert.equal(f.root().isConnected, false);
+  f.sender.closest = selector => selector.includes("[data-message-id]") ? f.msg : null;
+  f.body.closest = f.sender.closest;
+  await f.scan();
+  assert.equal(f.root().isConnected, true);
 });
 
 test("reaction controls require visible, unambiguous links and stay next to the recognized message", async () => {

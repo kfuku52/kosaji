@@ -70,6 +70,14 @@ async function main() {
       ${mail("hidden-footer","issues",8000000006).replace("— Reply directly or <a", "— Reply directly or <a style='opacity:0'")}
       ${mail("hidden-header","issues",8000000007).replace("comment <a", "comment <a aria-hidden='true'")}
       ${mail("hidden-sender","issues",8000000009).replace('class="gD"', 'class="gD" style="opacity:0"')}
+      ${mail("mixed-hidden","issues",8000000010).replace('class="gD"', 'class="gD" aria-hidden="True"')}
+      <div class="adn"><span class="gD" email="notifications@github.com">Outer</span>
+        ${mail("nested","issues",8000000011,"other@example.test")}
+      </div>
+      ${mail("ambiguous-body","issues",8000000012).replace("</div>", '</div><div class="a3s">Other content</div>')}
+      <div class="adn"><span class="gD" email="notifications@github.com">Outer</span><div class="a3s">
+        ${mail("nested-links","issues",8000000013,"other@example.test")}
+      </div></div>
       ${mail("second-header","issues",8000000008).replace("Private mail", '<a href="https://github.com/Example/Tools/issues/65#issuecomment-10">Example/Tools#65</a>')}
       <div contenteditable="true">${mail("draft","issues",8000000005)}</div>
       <button id="send">Send</button><script>window.sent=0;document.querySelector('#send').onclick=()=>window.sent++;</script>

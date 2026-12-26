@@ -3,7 +3,7 @@
   const api = KosajiGitHub, t = KosajiI18n.message;
   const SENDER = '.gD[email="notifications@github.com" i]';
   const MESSAGE = ".adn, [data-message-id], [data-legacy-message-id]";
-  const EXCLUDED = '.gmail_quote, .gmail_extra, blockquote, [type="cite"], [contenteditable]:not([contenteditable="false"]), [hidden], [aria-hidden="true"], [inert]';
+  const EXCLUDED = '.gmail_quote, .gmail_extra, blockquote, [type="cite" i], [contenteditable]:not([contenteditable="false" i]), [hidden], [aria-hidden="true" i], [inert]';
   const controls = new Map();
   const labels = { "+1": "up", "-1": "down" };
   let config, timer, loading = 0;
@@ -26,12 +26,17 @@
     } catch { /* Ignore malformed and unsupported links. */ }
   }
 
+  function messageOf(el) {
+    return el.closest(".adn") || el.closest("[data-message-id], [data-legacy-message-id]");
+  }
+
   // The author's comment can itself contain links to other comments. Match
   // the notification's repository label and footer, never just the first URL.
-  function notification(body) {
+  function notification(body, message) {
     let header, footer;
     for (const anchor of body.querySelectorAll('a[href*="#issuecomment-"], a[href*="google.com/url" i]')) {
-      if (anchor.closest(EXCLUDED) || anchor.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) continue;
+      if (messageOf(anchor) !== message || anchor.closest(EXCLUDED) ||
+          anchor.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) continue;
       const parsed = parseLink(anchor);
       if (!parsed) continue;
       if (parsed.header) {
@@ -48,10 +53,17 @@
   function source(sender) {
     if (!sender.isConnected || !sender.matches(SENDER) || sender.closest(".a3s, " + EXCLUDED)) return;
     if (sender.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) return;
-    const message = sender.closest(".adn") || sender.closest("[data-message-id], [data-legacy-message-id]");
-    const body = message?.querySelector(".a3s");
-    if (!body || body.closest(EXCLUDED) || !body.getClientRects().length || getComputedStyle(body).visibility === "hidden") return;
-    const target = notification(body);
+    const message = messageOf(sender);
+    let body;
+    for (const candidate of message?.querySelectorAll(".a3s") ?? []) {
+      if (messageOf(candidate) !== message || candidate.closest(EXCLUDED) || !candidate.getClientRects().length ||
+          getComputedStyle(candidate).visibility === "hidden" ||
+          candidate.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) continue;
+      if (body) return;
+      body = candidate;
+    }
+    if (!body) return;
+    const target = notification(body, message);
     if (!target) return;
     const id = message.getAttribute("data-legacy-message-id") || message.getAttribute("data-message-id");
     return { sender, body, target, key: JSON.stringify([location.href, id, api.link(target)]) };
