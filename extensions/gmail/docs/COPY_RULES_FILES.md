@@ -29,7 +29,13 @@ Gmail account and does not need a recipient address. An optional `accountEmail`
 restricts the rule to that account; omission or blank applies everywhere. If the
 account cannot be recognized, Self and account-scoped rules cannot be applied.
 Addresses retain local-part spelling, but duplicate comparisons are
-case-insensitive. IDs are internal rule identities, not Gmail message IDs:
+case-insensitive. A `mailto:` link must resolve to one distinct address across
+its main address and any `to`, `cc` and `bcc` fields. Both `+` and `%2B` retain
+plus tags such as `archive+work@example.com`. Check previously saved rules if
+you pasted a tagged address from a link, as a missing tag cannot be recovered
+automatically.
+
+IDs are internal rule identities, not Gmail message IDs:
 missing, duplicate or invalid IDs are replaced. Valid IDs contain 1–80 ASCII
 letters, digits, underscores or hyphens.
 
