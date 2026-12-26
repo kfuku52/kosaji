@@ -185,6 +185,34 @@ function responseForRecovery(command) {
   return new Response(JSON.stringify(command), { status: 200, headers: { "content-type": "application/json" } });
 }
 
+test("the bridge never answers commands without its exact document prefix, even during cleanup", async t => {
+  for (const [stage, next] of [
+    ["first", { command: "Field.delete", arguments: ["OtherDocumentId", "Ab3xY9"] }],
+    ["unprefixed", { command: "Document.displayAlert", arguments: ["Synthetic", 2, 1] }],
+    ["truncated", { command: "Document.displayAlert", arguments: [documentId, 2, 1] }],
+    ["after", { command: "Document.setDocumentData", arguments: [null, "{}"] }],
+    ["complete", { command: "Document.complete", arguments: [] }],
+    ["cleanup", { command: "Field.setCode", arguments: ["Ab3xY9", "synthetic"] }],
+  ]) {
+    const commands = [];
+    if (stage === "after") commands.push({ command: "Document.getFields", arguments: [documentId, "Http"] });
+    if (stage === "cleanup") commands.push({ command: "Document.unknown", arguments: [documentId] });
+    commands.push(next, { command: "Document.complete", arguments: [documentId] });
+    let posts = 0;
+    const b = await bridge(t, { runZoteroCitingCommand: (command, id, adapter, options) => runZoteroCitingCommand(command, id, adapter,
+      { ...options, fetch: async () => { posts++; return responseForRecovery(commands.shift()); } }) });
+    const params = { documentId, idempotencyKey: `zotero-wrong-prefix-${stage}` };
+    const code = stage === "cleanup" ? "UNSUPPORTED_ZOTERO_COMMAND"
+      : stage === "truncated" ? "INVALID_ZOTERO_PROTOCOL" : "DOCUMENT_MISMATCH";
+    await assert.rejects(b.request("refreshCitations", params), { code });
+    assert.equal(posts, ["after", "cleanup"].includes(stage) ? 2 : 1);
+    assert.deepEqual(b.messages.filter(m => m.method === "extension.integrationCommand").map(m => m.params.command),
+      stage === "after" ? ["Document.getFields"] : []);
+    assert.equal((await b.request("requestStatus", { idempotencyKey: params.idempotencyKey })).state, "indeterminate");
+    assert.equal(b.messages.at(-1).method, "extension.endIntegration");
+  }
+});
+
 test("cancelled Zotero workflows persist truthful outcomes and never replay the mutation", async (t) => {
   const b = await bridge(t, { runZoteroCitingCommand: async () => ({ completed: false, outcome: "cancelled" }) });
   const params = { documentId, idempotencyKey: "zotero-cancelled-0001" };

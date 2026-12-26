@@ -599,7 +599,7 @@ export function startBridge(options = {}) {
                 if (confirmation && activeRequests.has(keyHash)) activeRequests.set(keyHash, "zoteroProcessing");
               }
             },
-            { signal: context.signal, timeoutMs },
+            { signal: context.signal, timeoutMs, requireDocumentId: true },
           );
           const fields = sanitizeCitationList(await callExtension("extension.listCitations", { documentId: activeId }, context));
           checkResultDocument(fields, activeId);

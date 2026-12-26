@@ -40,6 +40,11 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   invariant(typeof adapter === "function", "INVALID_ADAPTER", "A document adapter is required.");
   const request = options.fetch ?? globalThis.fetch;
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+  // The Desktop bridge receives prefixed commands. Standalone adapters may
+  // also use the unprefixed arguments from Zotero's parameter tables.
+  const requiredId = options.requireDocumentId ? documentId : undefined;
+  const respond = async (result, signal) =>
+    parseProcessorCommand(await postJson(request, `${baseUrl}/respond`, result ?? null, signal), requiredId);
   const timeoutMs = options.timeoutMs ?? ZOTERO_CITING_TIMEOUT_MS;
   const signal = options.signal
     ? AbortSignal.any([options.signal, AbortSignal.timeout(timeoutMs)])
@@ -54,7 +59,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   try {
     const initial = await postJson(request, `${baseUrl}/execCommand`, { command, docId: documentId }, signal,
       () => { started = true; }, () => { dispatchAttempted = true; });
-    pendingCommand = parseProcessorCommand(initial);
+    pendingCommand = parseProcessorCommand(initial, requiredId);
     for (let step = 0; step < MAX_STEPS; step += 1) {
       const parsed = pendingCommand;
       const alert = parsed.command === "Document.displayAlert";
@@ -122,8 +127,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       // Clear ownership before dispatch so failure cannot answer a new native
       // transaction using a stale command from this one.
       pendingCommand = undefined;
-      const next = await postJson(request, `${baseUrl}/respond`, result ?? null, signal);
-      pendingCommand = parseProcessorCommand(next);
+      pendingCommand = await respond(result, signal);
       if (stop || cancelled || (alert && adapterFailure)) {
         // Deliver the user's choice once, then give the bounded cleanup loop
         // sole ownership of subsequent commands, even if a write follows.
@@ -131,7 +135,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           : stop ? new KosajiError("ZOTERO_UPDATE_FAILED", "Zotero reported that the document update failed.")
             : new KosajiError("CANCELLED", "The Zotero command was cancelled.");
         cleanupHandled = true;
-        const steps = await drainTransaction(request, baseUrl, adapter, failure, pendingCommand, documentId);
+        const steps = await drainTransaction(respond, adapter, failure, pendingCommand, documentId);
         if (!steps || adapterFailure || stop) throw failure;
         return { completed: false, outcome: "cancelled", steps: step + 1 + steps };
       }
@@ -141,7 +145,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
     if (!started && error?.code === "ZOTERO_BUSY") {
       error.details = { zoteroTransactionStarted: false };
     }
-    if (started && !cleanupHandled) await drainTransaction(request, baseUrl, adapter, error, pendingCommand, documentId);
+    if (started && !cleanupHandled) await drainTransaction(respond, adapter, error, pendingCommand, documentId);
     else if (!started && dispatchAttempted && error?.code !== "ZOTERO_BUSY") {
       markCleanupIncomplete(error);
     }
@@ -149,7 +153,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
   }
 }
 
-async function drainTransaction(request, baseUrl, adapter, failure, pendingCommand, documentId) {
+async function drainTransaction(respond, adapter, failure, pendingCommand, documentId) {
   // This independent cleanup budget also works after the operation expires.
   // Refuse all document mutation commands while draining an invalid workflow.
   const signal = AbortSignal.timeout(20_000);
@@ -185,8 +189,7 @@ async function drainTransaction(request, baseUrl, adapter, failure, pendingComma
       // Only a known command still awaiting our response can be drained. Do
       // not redispatch after an ambiguous HTTP or JSON result.
       pending = undefined;
-      const next = await postJson(request, `${baseUrl}/respond`, result, signal);
-      pending = parseProcessorCommand(next);
+      pending = await respond(result, signal);
     }
   } catch { /* Preserve the first failure; the bridge also releases its session. */ }
   markCleanupIncomplete(failure);
@@ -229,7 +232,7 @@ function cleanupAlertChoice(args) {
   return args[2] === 0 ? 1 : 0;
 }
 
-function parseProcessorCommand(value) {
+function parseProcessorCommand(value, requiredId) {
   let parsed = value;
   if (typeof value === "string") {
     try {
@@ -248,6 +251,12 @@ function parseProcessorCommand(value) {
     "INVALID_ZOTERO_PROTOCOL",
     "Zotero returned an invalid citing command.",
   );
+  if (requiredId && /^(Document|Field)\./.test(parsed.command)) {
+    invariant(parsed.arguments[0] === requiredId, "DOCUMENT_MISMATCH",
+      "Zotero did not address the pinned document.");
+    invariant(parsed.command !== "Document.displayAlert" || parsed.arguments.length === 4,
+      "INVALID_ZOTERO_PROTOCOL", "Zotero returned invalid alert arguments.");
+  }
   return parsed;
 }
 

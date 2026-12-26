@@ -277,7 +277,10 @@ before issuing a `Document.displayAlert` command; these are outside Chrome and
 the user must answer them in Zotero. Zotero Desktop prefixes
 every `Document.*` and `Field.*` command with the document ID returned by
 `Application.getActiveDocument`; Kosaji requires that prefix to match the pinned
-document before any document access. A failed Zotero workflow reports the first
+document before any document access. The bridge checks the prefix again for
+every command received during cleanup. A missing or mismatched prefix stops
+the exchange without sending a reply to a potentially different session.
+A failed Zotero workflow reports the first
 failing command name, and argument or document-data validation errors describe
 only type, syntax class and length. Navigation or closure of the pinned
 tab invalidates the session. A Zotero STOP-icon alert returns
