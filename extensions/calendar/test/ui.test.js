@@ -453,6 +453,38 @@ test("a second chooser keeps its choices if another tab fails to finish a launch
   assert.equal(list.children.length, 0);
 });
 
+test("chooser changes during an initial read or a failed action supersede the older response", async () => {
+  for (const stage of ["load", "join", "skip"]) {
+    const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
+    const pending = Promise.withResolvers();
+    const { nodes, storageChanged } = await pageHarness("chooser", request =>
+      stage !== "load" && request.type === "kosaji.getPendingChoice" ? { ok: true, pendingChoice } : pending.promise);
+    const list = nodes.get("choice-list");
+    if (stage === "join") await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+    const skipping = stage === "skip" && nodes.get("skip-all").trigger("click");
+    storageChanged({ kosajiCalendarState: { newValue: { connected: true, pendingChoices: {} } } }, "local");
+    pending.resolve(stage === "load" ? { ok: true, pendingChoice } : { ok: false, message: "Failed" });
+    await skipping;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(list.children.length, 0, stage);
+    assert.equal(nodes.get("empty").hidden, false);
+    assert.equal(nodes.get("error").hidden, true);
+  }
+});
+
+test("a chooser clears private details even when Chrome leaves the tab open after Join", async () => {
+  const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };
+  const { nodes, requests } = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
+  const list = nodes.get("choice-list");
+  const button = list.children[0].children.at(-1);
+  await list.trigger("click", { closest: () => button });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("empty").hidden, false);
+  await list.trigger("click", { closest: () => button });
+  assert.equal(requests.length, 2);
+});
+
 test("a chooser read that finishes after disconnect cannot restore private titles", async () => {
   let finish;
   const pendingChoice = { id: "group", records: [{ key: "a", title: "Private title", start: "2026-01-02T12:00:00Z" }] };

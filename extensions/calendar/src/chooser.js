@@ -11,6 +11,7 @@
   let busy = false;
   let accessVersion = 0;
   let refreshNeeded = false;
+  let pendingUpdate;
   let displayed = new WeakMap();
   let records = [];
   let expiresAtMs;
@@ -36,11 +37,14 @@
     const state = changes.kosajiCalendarState.newValue;
     if (!state?.connected || state.authorizationDisabled) {
       accessVersion += 1;
+      pendingUpdate = null;
       refreshNeeded = false;
       offerReload(state?.lastSyncAt && !state.authorizationDisabled
         ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
         : t("calendar_not_connected", "Google Calendar is not connected."));
-    } else if (!busy) {
+    } else if (busy) {
+      pendingUpdate = { pendingChoices: state.pendingChoices, launchClaims: state.launchClaims };
+    } else {
       reconcileChoice(state);
     }
   });
@@ -136,6 +140,7 @@
   function expireChoice() {
     if (expiresAtMs === undefined || Date.now() < expiresAtMs) return false;
     accessVersion++;
+    pendingUpdate = null;
     render(null);
     error.hidden = true;
     return true;
@@ -194,10 +199,11 @@
       await send("kosaji.openChoice", {
         key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl
       });
-      if (version === accessVersion) window.close();
-      else setBusy(false);
+      if (version === accessVersion) {
+        render(null);
+        window.close();
+      }
     } catch (caught) {
-      setBusy(false);
       if (version !== accessVersion) return;
       if (caught.code === "MEETING_CHANGED") {
         refreshNeeded = true;
@@ -205,6 +211,8 @@
       } else {
         showActionError(caught);
       }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -244,6 +252,11 @@
     document.querySelectorAll("button").forEach((button) => {
       button.disabled = value;
     });
+    if (!value && pendingUpdate) {
+      const state = pendingUpdate;
+      pendingUpdate = null;
+      reconcileChoice(state);
+    }
   }
 
   function showError(message) {
