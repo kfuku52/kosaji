@@ -446,6 +446,7 @@
       );
       const batchInput = document.createElement("input");
       batchInput.type = "number";
+      batchInput.required = true;
       batchInput.min = "1";
       batchInput.max = "5000";
       batchInput.step = "1";
@@ -559,15 +560,6 @@
     setDisabled(panel.bottomButton, busy || !timelineApi.hasLoadButtonIn(available, "bottom"));
   }
 
-  function readManualBatchSize() {
-    if (!panelElements) {
-      return activeSettings.manualBatchSize;
-    }
-    return settingsApi.normalizeSettings({
-      manualBatchSize: panelElements.batchInput.value
-    }).manualBatchSize;
-  }
-
   function startManualOperation(mode) {
     if (manualOperation || loadCount >= HARD_LOAD_LIMIT || !hasLoadButton("any")) {
       return;
@@ -577,6 +569,14 @@
       return;
     }
 
+    let targetItems = null;
+    if (mode !== "all") {
+      const input = panelElements.batchInput;
+      if (!input.reportValidity()) return;
+      targetItems = Number(input.value);
+      // The page can change the input's HTML constraints.
+      if (settingsApi.normalizeSettings({ manualBatchSize: targetItems }).manualBatchSize !== targetItems) return;
+    }
     const startRemaining = readRemainingItems();
     loadPaused = false;
     resetLoadWait();
@@ -584,7 +584,7 @@
       loadCount: 0,
       mode,
       startRemaining,
-      targetItems: mode === "all" ? null : readManualBatchSize()
+      targetItems
     };
     clearScheduledScan();
     showControlPanel(mode === "all" ? "loading-all" : `loading-${mode}`);

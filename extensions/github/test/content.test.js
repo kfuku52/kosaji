@@ -460,6 +460,12 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
       listeners: {},
       tagName: String(tagName).toUpperCase(),
       textContent: "",
+      reportValidity() {
+        const n = Number(this.value);
+        this.invalid = this.value === "" ? this.required
+          : n < Number(this.min) || n > Number(this.max) || n % Number(this.step) !== 0;
+        return !this.invalid;
+      },
       addEventListener(name, callback) {
         this.listeners[name] = callback;
       },
@@ -608,6 +614,8 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
     get elapsed() { return now - 1000; },
     get loadButton() { return activeLoadButton; },
     get panel() { return insertedPanel; },
+    get batch() { return createdElements.findLast(element => element.tagName === "INPUT"); },
+    get top() { return createdElements.findLast(element => element.textContent === "Expand from top"); },
     get all() { return createdElements.findLast(element => element.textContent === "Expand all remaining"); },
     get status() { return createdElements.findLast(element => element.role === "status")?.textContent; },
     drain(limit = 16) {
@@ -656,6 +664,34 @@ test("manual timeline expansion accepts only user activation on the current pane
   ui.all.listeners.click({ isTrusted: true });
   ui.drain();
   assert.equal(ui.loadClicks, 2);
+});
+
+test("only a valid manual count starts a directional batch and Expand all ignores the count", () => {
+  const ui = timelineFixture({ count: 250 });
+  for (const value of ["", "0", "-1", "1.5", "5001"]) {
+    ui.batch.value = value;
+    ui.top.listeners.click({ isTrusted: true });
+    ui.drain();
+    assert.equal(ui.loadClicks, 0, value);
+    assert.equal(ui.batch.invalid, true);
+    assert.equal(ui.batch.disabled, false);
+    assert.equal(ui.batch.value, value);
+  }
+  ui.batch.max = "9000";
+  ui.top.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 0, "page edits to the input limits cannot raise the batch cap");
+  ui.batch.max = "5000";
+  ui.batch.value = "51";
+  ui.top.listeners.click({ isTrusted: true });
+  ui.drain();
+  assert.equal(ui.loadClicks, 2);
+  assert.equal(ui.batch.invalid, false);
+  assert.equal(ui.batch.disabled, false);
+  ui.batch.value = "";
+  ui.all.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.remainingItems, 0);
 });
 
 test("the emergency timeline limit leaves no enabled expansion actions", () => {
