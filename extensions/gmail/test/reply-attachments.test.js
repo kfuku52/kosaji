@@ -210,6 +210,39 @@ test("attachment upload verifies bytes, uses only the selected compose, waits fo
   assert.deepEqual(await upload.attach(ui.editor, [file], ui.context, environment), [candidate.filename]); assert.equal(ui.received.length, 1);
   ui.context.uploaded.clear(); await assert.rejects(upload.attach(ui.editor, [file], ui.context, environment), /attachment_already_present/);
 });
+test("attachment verification cannot outlive the selected compose or race a same-name file", async () => {
+  for (const change of ["move", "duplicate", "editor", "cancel"]) {
+    const ui = composeFixture();
+    const pending = upload.attach(ui.editor, [file], ui.context, environment);
+    if (change === "move") {
+      const other = ui.doc.createElement("form");
+      ui.doc.body.append(other);
+      other.append(ui.editor);
+    } else if (change === "duplicate") ui.addRow({ name: file.filename, type: file.mimeType });
+    else if (change === "editor") ui.root.append(ui.doc.createElement("div", { contenteditable: "true", g_editable: "true" }));
+    else ui.cancel();
+    await assert.rejects(pending, change === "duplicate" ? /attachment_already_present/ : /cancelled|attachment_editor_changed/);
+    assert.equal(ui.received.length, 0);
+  }
+});
+
+test("file uploads reject disabled and unrelated inputs and check each drag step", async () => {
+  for (const change of ["disabled", "nested", "form", "dragenter", "dragover"]) {
+    const ui = composeFixture({ input: !change.startsWith("drag") });
+    const input = ui.root.querySelector("input");
+    if (change === "disabled") input.disabled = true;
+    else if (change === "nested") {
+      const nested = ui.doc.createElement("div", { role: "dialog" });
+      ui.root.append(nested);
+      nested.append(input);
+    } else if (change === "form") input.form = ui.doc.createElement("form");
+    else ui.root.addEventListener(change, () => ui.cancel());
+    await assert.rejects(upload.attach(ui.editor, [file], ui.context, environment), /attachment_editor_changed|cancelled/);
+    assert.equal(ui.received.length, 0);
+    assert.equal(input?.files, undefined);
+  }
+});
+
 test("Gmail file-drop fallback is scoped, and changed files, edits, missing receipts and ambiguous inputs stop body insertion", async () => {
   const dropped = composeFixture({ input: false }); await upload.attach(dropped.editor, [file], dropped.context, environment); assert.equal(dropped.received.length, 1);
   const bad = composeFixture(); await assert.rejects(upload.attach(bad.editor, [{ ...file, sha256: "0".repeat(64) }], bad.context, environment), /attachment_changed/); assert.equal(bad.received.length, 0);

@@ -5,15 +5,21 @@
   else root.KosajiReplyAttachmentUpload = api;
 })(globalThis, function (editorSelector) {
   "use strict";
+  const COMPOSE = 'form, [role="dialog"], .M9, .AD, .h7';
   function compose(editor) {
-    const root = editor.closest('form, [role="dialog"], .M9, .AD, .h7') || editor.parentElement;
+    const root = editor.closest(COMPOSE) || editor.parentElement;
     if (!root?.isConnected) throw new Error("attachment_editor_changed");
     const editors = [...root.querySelectorAll(editorSelector)].filter(candidate => !candidate.closest(".a3s"));
     if (editors.length !== 1 || editors[0] !== editor) throw new Error("attachment_editor_changed");
     return root;
   }
+  function inCompose(root, element) {
+    const owner = element.closest(COMPOSE);
+    return root.contains(element) && (!owner || owner === root);
+  }
   function rows(root, editor) {
-    return [...root.querySelectorAll('a[download_url], .dL, .a1V, [data-attachment-id]')].filter(row => !editor.contains(row) && !row.closest(".a3s"));
+    return [...root.querySelectorAll('a[download_url], .dL, .a1V, [data-attachment-id]')]
+      .filter(row => inCompose(root, row) && !editor.contains(row) && !row.closest(".a3s"));
   }
   function matches(row, filename) {
     if (row.getAttribute("data-filename") === filename || row.getAttribute("title") === filename || row.textContent.trim() === filename) return true;
@@ -39,8 +45,11 @@
   }
   async function attach(editor, files, context, environment = globalThis) {
     const root = compose(editor), completed = [];
-    for (const item of files) {
+    function checkEditor() {
       if (!context.current() || compose(editor) !== root) throw new Error("cancelled");
+    }
+    for (const item of files) {
+      checkEditor();
       const previous = rows(root, editor).find(row => matches(row, item.filename));
       if (previous) {
         const known = context.uploaded.get(item.sha256 + ":" + item.filename);
@@ -48,7 +57,12 @@
         throw new Error("attachment_already_present");
       }
       const file = await decode(item, environment);
-      if (!context.current()) throw new Error("cancelled");
+      // Digest verification and Gmail's drag handlers can both change the draft.
+      function checkTarget() {
+        checkEditor();
+        if (rows(root, editor).some(row => matches(row, item.filename))) throw new Error("attachment_already_present");
+      }
+      checkTarget();
       const transfer = new environment.DataTransfer(); transfer.items.add(file);
       transfer.effectAllowed = "copy"; transfer.dropEffect = "copy";
       // Never follow controls inside an email body. Prefer an existing native
@@ -57,18 +71,28 @@
       if (inputs.length > 1) throw new Error("attachment_editor_changed");
       context.dispatch(() => {
         if (inputs.length === 1) {
-          inputs[0].files = transfer.files;
-          inputs[0].dispatchEvent(new environment.Event("change", { bubbles: true }));
+          const input = inputs[0];
+          if (!inCompose(root, input) || input.disabled || (input.form && !input.form.contains(editor))) {
+            throw new Error("attachment_editor_changed");
+          }
+          input.files = transfer.files;
+          input.dispatchEvent(new environment.Event("change", { bubbles: true }));
         } else {
           const target = root;
           const bounds = target.getBoundingClientRect();
-          for (const type of ["dragenter", "dragover", "drop"]) target.dispatchEvent(new environment.DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true, clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2 }));
+          for (const type of ["dragenter", "dragover", "drop"]) {
+            checkTarget();
+            target.dispatchEvent(new environment.DragEvent(type, {
+              dataTransfer: transfer, bubbles: true, cancelable: true,
+              clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2
+            }));
+          }
         }
       });
       const deadline = (context.now || Date.now)() + (context.timeoutMs || 45000);
       let uploaded;
       while ((context.now || Date.now)() < deadline) {
-        if (!context.current() || compose(editor) !== root) throw new Error("cancelled");
+        checkEditor();
         uploaded = rows(root, editor).find(row => matches(row, item.filename) && ready(row));
         if (uploaded) break;
         await (context.delay || (ms => new Promise(resolve => setTimeout(resolve, ms))))(100);
