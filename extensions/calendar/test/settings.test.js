@@ -15,7 +15,9 @@ test("malformed stored launch controls cannot turn on automatic opening by defau
   for (const value of [
     null, false, [], "unexpected",
     { meetingLaunchEnabled: "false" }, { meetingLaunchEnabled: 0 }, { meetingLaunchEnabled: null },
-    { pausedUntil: "not a date" }, { pausedUntil: 1 },
+    { pausedUntil: "not a date" }, { pausedUntil: 1 }, { pausedUntil: "0" },
+    { pausedUntil: "2026-02-29T00:00:00Z" }, { pausedUntil: "2026-12-27T00:00:00" },
+    { pausedUntil: "2026-12-27T24:00:00Z" },
     { leadTimeMinutes: [3] }, { maximumLateMinutes: { toString: false } }, { maximumLateMinutes: true }
   ]) {
     const settings = Settings.normalizeSettings(value);
@@ -68,6 +70,7 @@ test("pauseUntilTomorrow pauses only until the next local day", () => {
 test("pause dates normalize independently of whether the pause has expired", () => {
   const now = new Date("2026-09-22T03:00:00.000Z");
   for (const [value, expected, paused] of [
+    ["2028-02-29T00:00:00+09:00", "2028-02-28T15:00:00.000Z", true],
     ["2026-09-21T12:00:00+09:00", "2026-09-21T03:00:00.000Z", false],
     ["2026-09-22T12:00:00+09:00", "2026-09-22T03:00:00.000Z", false],
     ["2026-09-23T12:00:00+09:00", "2026-09-23T03:00:00.000Z", true],
