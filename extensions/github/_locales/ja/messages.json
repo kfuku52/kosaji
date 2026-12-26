@@ -207,19 +207,60 @@
     "message": "ボタンのラベルとコメント本文を入力してください。"
   },
   "status_quick_reply_label_required": {
-    "message": "定型コメントにボタンのラベルが必要です。"
+    "message": "定型コメント $number$ のボタンラベルを入力してください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_body_required": {
-    "message": "定型コメントにコメント本文が必要です。"
+    "message": "定型コメント $number$ の本文を入力してください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_label_too_long": {
-    "message": "定型コメントのボタンラベルが長すぎます。"
+    "message": "定型コメント $number$ のボタンラベルは40文字以内で入力してください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_body_too_long": {
-    "message": "定型コメントの本文が長すぎます。"
+    "message": "定型コメント $number$ の本文は2,000文字以内で入力してください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_item_too_large": {
-    "message": "定型コメントが大きすぎるためChrome経由で同期できません。"
+    "message": "定型コメント $number$ のデータが大きすぎて同期できません。本文を短くしてください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "status_quick_reply_label_invalid": {
+    "message": "定型コメント $number$ のボタンラベルに無効な文字があります。ラベルを入力し直してください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "status_quick_reply_body_invalid": {
+    "message": "定型コメント $number$ の本文に無効な文字があります。該当箇所を入力し直してください。",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_invalid": {
     "message": "定型コメントの内容が不正です。"

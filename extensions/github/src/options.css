@@ -152,10 +152,20 @@ select,
 
 .quick-reply-field {
   display: grid;
+  align-content: start;
   gap: 5px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 650;
+}
+
+.quick-reply-field [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.quick-reply-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 
 .settings-actions--form {

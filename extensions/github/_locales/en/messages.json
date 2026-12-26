@@ -207,19 +207,60 @@
     "message": "Enter a button label and comment text."
   },
   "status_quick_reply_label_required": {
-    "message": "A quick reply needs a button label."
+    "message": "Enter a button label for reply $number$.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_body_required": {
-    "message": "A quick reply needs comment text."
+    "message": "Enter comment text for reply $number$.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_label_too_long": {
-    "message": "A quick reply button label is too long."
+    "message": "Shorten the button label for reply $number$ to 40 characters or fewer.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_body_too_long": {
-    "message": "A quick reply comment is too long."
+    "message": "Shorten reply $number$ to 2,000 characters or fewer.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_item_too_large": {
-    "message": "A quick reply is too large to sync through Chrome."
+    "message": "Shorten reply $number$ so it fits in Chrome Sync.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "status_quick_reply_label_invalid": {
+    "message": "Reply $number$ has an invalid character in the button label. Retype the label.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "status_quick_reply_body_invalid": {
+    "message": "Reply $number$ contains an invalid character. Retype the affected text.",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
   },
   "status_quick_reply_invalid": {
     "message": "A quick reply is invalid."

@@ -36,6 +36,7 @@
   let lastSavedQuickReplyRefs = [];
   let knownQuickReplyStorageKeys = [];
   let quickRepliesDraft = [];
+  let replyError = null;
   let autoSaveTimer = null;
   let formRevision = 0;
   let savedFormRevision = 0;
@@ -68,9 +69,9 @@
     return;
   }
 
-  function t(messageName, fallback) {
+  function t(messageName, fallback, substitutions) {
     try {
-      return globalThis.KosajiI18n.t(messageName, undefined, fallback);
+      return globalThis.KosajiI18n.t(messageName, substitutions, fallback);
     } catch (_error) {
       return fallback;
     }
@@ -85,6 +86,12 @@
   }
 
   function setStatus(message, isError = false) {
+    if (replyError) {
+      replyError.control.removeAttribute("aria-invalid");
+      replyError.control.removeAttribute("aria-describedby");
+      replyError.note.parentElement?.removeChild(replyError.note);
+      replyError = null;
+    }
     status.textContent = message;
     status.classList.toggle("is-error", isError);
   }
@@ -652,6 +659,8 @@
   function validationStatus(validation) {
     const replyNumber = validation.index >= 0 ? validation.index + 1 : "";
     const messages = {
+      "body-invalid": ["status_quick_reply_body_invalid", `Reply ${replyNumber} contains invalid text. Retype the affected part.`],
+      "label-invalid": ["status_quick_reply_label_invalid", `Reply ${replyNumber} has an invalid button label. Retype the label.`],
       "body-required": ["status_quick_reply_body_required", `Reply ${replyNumber} needs comment text.`],
       "body-too-long": ["status_quick_reply_body_too_long", `Reply ${replyNumber} is too long.`],
       "invalid-id": ["status_quick_reply_invalid", `Reply ${replyNumber} is invalid.`],
@@ -662,7 +671,24 @@
       "too-many": ["status_quick_reply_too_many", "Too many quick replies are configured."]
     };
     const entry = messages[validation.reason] || messages["not-array"];
-    return t(entry[0], entry[1]);
+    return t(entry[0], entry[1], replyNumber ? [String(replyNumber)] : undefined);
+  }
+
+  function showReplyError(validation, focus) {
+    const message = validationStatus(validation);
+    setStatus(message, true);
+    const field = validation.reason.startsWith("label-") ? "label" : "body";
+    const control = quickReplyControl(validation.index, field);
+    if (!control) return;
+    // Keep the explanation visible next to the field even when the live
+    // status at the end of the form is several screens away.
+    const note = createTextElement("span", "quick-reply-error", message);
+    note.setAttribute("aria-hidden", "true");
+    control.parentElement.appendChild(note);
+    control.setAttribute("aria-invalid", "true");
+    control.setAttribute("aria-describedby", "status");
+    replyError = { control, note };
+    if (focus) control.focus();
   }
 
   function generateQuickReplyStorageToken() {
@@ -866,7 +892,7 @@
     }));
   }
 
-  function saveNow() {
+  function saveNow(explicit = false) {
     if (unavailable || !lastSavedSettings) return;
     if (writeInProgress) {
       saveQueued = true;
@@ -881,7 +907,7 @@
       const quickReplies = readQuickRepliesForm();
       const validation = settingsApi.validateQuickReplies(quickReplies);
       if (!validation.valid) {
-        setStatus(validationStatus(validation), true);
+        showReplyError(validation, explicit);
         return;
       }
       setWriteInProgress(true);
@@ -907,7 +933,7 @@
     if (unavailable || !lastSavedSettings) return;
     clearAutoSaveTimer();
     saveQueued = true;
-    saveNow();
+    saveNow(true);
   }
 
   function generateQuickReplyId() {

@@ -57,6 +57,9 @@ function createElement(initial = {}) {
       this.children.forEach(visit);
       return result;
     },
+    removeAttribute(name) {
+      if (this.attributes) delete this.attributes[name];
+    },
     setAttribute(name, value) {
       if (!this.attributes) this.attributes = {};
       this.attributes[name] = String(value);
@@ -1010,6 +1013,36 @@ test("quick replies can be reordered and deleted with stale sync entries removed
   assert.deepEqual(Array.from(runtime.pendingRemoves.at(-1)), [
     api.quickReplyStorageKey("two", reorderedRefs[0].token)
   ]);
+});
+
+test("invalid Quick Replies identify the field and take focus only on explicit Save", () => {
+  const runtime = runOptionsPage();
+  finishLoad(runtime);
+  const form = runtime.elements["options-form"];
+  const submit = () => form.listeners.submit({ preventDefault() {} });
+  for (const field of ["label", "body"]) {
+    const control = quickReplyInput(runtime, 1, field);
+    const good = control.value;
+    const focusCount = runtime.focusHistory.length;
+    control.value = "broken\ud800";
+    form.listeners.input({ target: control });
+    latestActiveTimer(runtime, 5000).callback();
+    assert.equal(runtime.pendingSets.length, 0);
+    assert.equal(runtime.focusHistory.length, focusCount);
+    assert.equal(control.attributes?.["aria-invalid"], "true");
+    assert.equal(control.attributes["aria-describedby"], "status");
+    assert.match(runtime.elements.status.textContent, /Reply 2/);
+    assert.equal(control.parentElement.children.at(-1).textContent, runtime.elements.status.textContent);
+    submit();
+    assert.equal(runtime.focusHistory.at(-1), control);
+    control.value = good;
+    form.listeners.input({ target: control });
+    assert.equal(control.attributes["aria-invalid"], undefined);
+    assert.equal(control.attributes["aria-describedby"], undefined);
+    assert.equal(control.parentElement.children.length, 2);
+  }
+  submit();
+  assert.equal(runtime.pendingSets.length, 1);
 });
 
 test("adding a reply requires both fields before auto-save can persist it", () => {
