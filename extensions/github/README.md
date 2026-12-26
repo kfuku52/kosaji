@@ -4,4 +4,6 @@ Load this directory as an unpacked extension, then refresh an issue or pull requ
 
 Chrome Sync can deliver the Quick Replies list and its text separately. While the list is incomplete, settings stay read-only and open GitHub tabs keep the last complete list. Editing resumes automatically when all the replies arrive.
 
+Before saving or resetting, Kosaji rechecks the synchronized settings and reply text. If another tab or device changed them, the page keeps your draft and stops the write. Copy any edits you want to keep before reloading.
+
 Filename preservation requires optional download access. [Comment AI](docs/COMMENT_AI.md) requires a separate local native messaging helper and a CLI you configure. Review text before submitting it. [Privacy](PRIVACY.md)

@@ -59,6 +59,29 @@ async function main() {
     await waitFor(() => options.evaluate("document.querySelector('#status').classList.contains('is-error') && document.querySelector('#save').disabled"), "external settings conflict");
     assert.equal(await options.evaluate("document.querySelector('#auto-expand-item-limit').value"), "777");
     assert.equal(await options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.autoExpandItemLimit').then(value => value['kosajiGithubSettings.autoExpandItemLimit'])"), 321);
+    // Deliver an older pre-save snapshot after the other page commits a change.
+    await waitFor(() => otherOptions.evaluate("document.querySelector('#manual-batch-size').value === '75'"), "second page settings updated");
+    await otherOptions.evaluate(`(() => {
+      const get = chrome.storage.sync.get.bind(chrome.storage.sync);
+      chrome.storage.sync.get = (keys, callback) => get(keys, result => {
+        chrome.storage.sync.get = get;
+        window.releaseSaveRead = () => callback(result);
+      });
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'sync' && changes['kosajiGithubSettings.manualBatchSize']) window.sawNewBatchSize = true;
+      });
+      const field = document.querySelector('#quick-replies-list textarea');
+      field.value = 'Pending reply';
+      field.dispatchEvent(new Event('input', {bubbles:true}));
+      document.querySelector('#save').click();
+    })()`);
+    await waitFor(() => otherOptions.evaluate("typeof window.releaseSaveRead === 'function'"), "pre-save snapshot");
+    await options.evaluate("chrome.storage.sync.set({'kosajiGithubSettings.manualBatchSize':88})");
+    await waitFor(() => otherOptions.evaluate("window.sawNewBatchSize === true"), "external change during save");
+    await otherOptions.evaluate("window.releaseSaveRead()");
+    await waitFor(() => otherOptions.evaluate("document.querySelector('#status').classList.contains('is-error') && document.querySelector('#save').disabled"), "stale save blocked");
+    assert.equal(await otherOptions.evaluate("document.querySelector('#quick-replies-list textarea').value"), "Pending reply");
+    assert.equal(await otherOptions.evaluate("chrome.storage.sync.get(null).then(values => !Object.values(values).some(item => item?.body === 'Pending reply'))"), true);
     const url = "https://github.com/kosaji-synthetic/review/issues/1";
     const html = '<!doctype html><html><body><form class="js-new-comment-form"><textarea id="new_comment_field" name="comment[body]" aria-label="Comment body"></textarea></form></body></html>';
     const issue = await browser.page(url, { [url]: html });
