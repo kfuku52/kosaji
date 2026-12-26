@@ -427,6 +427,7 @@ test("content loader pauses after the configured number of timeline items", () =
 
 function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
   let now = 1000;
+  let storageChanged;
   let nextTimerId = 1;
   let loadClicks = 0;
   let remainingItems = count;
@@ -539,7 +540,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
     chrome: {
       runtime: { lastError: null },
       storage: {
-        onChanged: { addListener() {} },
+        onChanged: { addListener(listener) { storageChanged = listener; } },
         sync: {
           get(_key, callback) {
             callback({ kosajiGithubSettings: settings });
@@ -607,6 +608,14 @@ function timelineFixture({ count = 100, settings = {}, onLoad } = {}) {
   assert.equal(runNextTimer(), true);
   return {
     attributes, statusHistory, runNextTimer, navigation, location: context.location,
+    updateSettings(values) {
+      Object.assign(settings, values);
+      storageChanged({ kosajiGithubSettings: { newValue: settings } }, "sync");
+    },
+    editBatch(value) {
+      this.batch.value = value;
+      this.batch.listeners.input?.({ isTrusted: true });
+    },
     get loadClicks() { return loadClicks; },
     get remainingItems() { return remainingItems; },
     set remainingItems(value) { remainingItems = value; },
@@ -692,6 +701,39 @@ test("only a valid manual count starts a directional batch and Expand all ignore
   ui.all.listeners.click({ isTrusted: true });
   ui.drain(32);
   assert.equal(ui.remainingItems, 0);
+});
+
+test("conversation-specific batch edits survive sync and panel replacement but not navigation", () => {
+  const ui = timelineFixture({ count: 350 });
+  ui.updateSettings({ manualBatchSize: 25 });
+  ui.drain();
+  assert.equal(ui.batch.value, "25");
+  ui.editBatch("");
+  ui.updateSettings({ loadDelayMs: 500 });
+  ui.drain();
+  assert.equal(ui.batch.value, "", "allow an unfinished edit");
+  ui.editBatch("105");
+  ui.updateSettings({ manualBatchSize: 75 });
+  ui.drain();
+  assert.equal(ui.batch.value, "105");
+  const previous = ui.batch;
+  ui.panel.remove();
+  ui.notify();
+  ui.drain();
+  assert.notEqual(ui.batch, previous);
+  assert.equal(ui.batch.value, "105");
+  ui.top.listeners.click({ isTrusted: true });
+  ui.drain(32);
+  assert.equal(ui.loadClicks, 3);
+  ui.location.href += "#issuecomment-888";
+  ui.navigation.hashchange();
+  ui.drain();
+  assert.equal(ui.batch.value, "105");
+  ui.location.pathname = "/owner/repo/issues/99";
+  ui.location.href = "https://github.com" + ui.location.pathname;
+  ui.navigation.popstate();
+  ui.drain();
+  assert.equal(ui.batch.value, "75");
 });
 
 test("the emergency timeline limit leaves no enabled expansion actions", () => {

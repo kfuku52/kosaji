@@ -4,6 +4,8 @@ Load this directory as an unpacked extension, then refresh an issue or pull requ
 
 Following a comment link on the same page keeps the automatic expansion limit and any manual batch in progress. Opening a different conversation starts a new count.
 
+For **Expand from top** or **Expand from bottom**, enter a whole number from 1 to 5,000. GitHub may load a few extra items to finish a batch. The value you enter stays with that conversation in the current tab. **Expand all remaining** ignores the count.
+
 Scroll with the mouse wheel, touch or keyboard while the timeline is loading to keep your reading position. Expansion continues without jumping to the latest comment or returning to the linked comment.
 
 If GitHub's remaining count stops decreasing or its Load more control stays disabled for five seconds, Kosaji pauses expansion. Check the timeline and use the manual controls to retry when GitHub is ready.

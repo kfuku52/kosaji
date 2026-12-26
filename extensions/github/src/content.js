@@ -57,6 +57,7 @@
   let lastRemainingItems = null;
   let loadCount = 0;
   let loadButtonSnapshot = null;
+  let manualBatchOverride = null;
   let manualOperation = null;
   let panelElements = null;
   let paginationElementSnapshot = null;
@@ -172,6 +173,7 @@
     lastRemainingItems = null;
     loadCount = 0;
     loadButtonSnapshot = null;
+    manualBatchOverride = null;
     manualOperation = null;
     resetLoadWait();
     loadPaused = false;
@@ -450,8 +452,12 @@
       batchInput.min = "1";
       batchInput.max = "5000";
       batchInput.step = "1";
-      batchInput.value = String(activeSettings.manualBatchSize);
+      batchInput.value = manualBatchOverride ?? String(activeSettings.manualBatchSize);
       batchInput.setAttribute("inputmode", "numeric");
+      batchInput.addEventListener("input", event => {
+        if (!event.isTrusted || panelElements?.batchInput !== batchInput || currentUrl !== location.href) return;
+        manualBatchOverride = batchInput.value === String(activeSettings.manualBatchSize) ? null : batchInput.value;
+      });
       appendChildren(batchLabel, [batchLabelText, batchInput]);
 
       const topButton = createTextElement(
@@ -847,7 +853,7 @@
             scrollFollowActive = false;
             setScrollStatus("disabled");
           }
-          if (panelElements && !manualOperation) {
+          if (panelElements && manualBatchOverride === null) {
             panelElements.batchInput.value = String(activeSettings.manualBatchSize);
           }
           clearScheduledScan();
