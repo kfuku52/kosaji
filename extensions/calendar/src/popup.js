@@ -424,13 +424,17 @@
     elements.upcomingEmpty.hidden = visibleEvents.length > 0;
     elements.upcomingList.hidden = visibleEvents.length === 0;
 
-    visibleEvents.forEach((event) => {
+    visibleEvents.forEach((event, index) => {
       const row = document.createElement("li");
       row.className = "event-row";
 
       const time = document.createElement("time");
       time.dateTime = event.start;
-      time.textContent = formatTime(event.start);
+      // The deck is sorted by start, including rows beyond Show more.
+      const simultaneous = events[index - 1]?.startMs === event.startMs || events[index + 1]?.startMs === event.startMs;
+      const range = event.end ? eventTimeRange(event) : formatTime(event.start);
+      time.textContent = simultaneous ? range : formatTime(event.start);
+      time.title = range;
 
       const copy = document.createElement("div");
       copy.className = "event-copy";
@@ -443,8 +447,6 @@
 
       row.append(time, copy);
       if (event.meetingUrl) {
-        const range = event.end ? eventTimeRange(event) : time.textContent;
-        time.title = range;
         const addAction = (type, label, className) => {
           const button = document.createElement("button");
           button.type = "button";

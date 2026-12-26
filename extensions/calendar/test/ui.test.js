@@ -246,6 +246,24 @@ test("repeated meeting actions identify the event and its time for assistive tec
   }
 });
 
+test("Upcoming distinguishes simultaneous meetings by end time before a join or skip", async () => {
+  const startMs = Date.now() + 60_000;
+  const value = dashboard();
+  value.deck.events = [30, 60].map(minutes => ({
+    id: String(minutes), title: "Review", flags: [], startMs, start: new Date(startMs).toISOString(),
+    end: new Date(startMs + minutes * 60_000).toISOString(), autoOpenEligible: true,
+    meetingUrl: "https://zoom.us/j/123456789"
+  }));
+  const { nodes } = await pageHarness("popup", () => value);
+  const [short, long] = nodes.get("upcoming-list").children;
+  assert.notEqual(short.children[0].textContent, long.children[0].textContent);
+  for (const row of [short, long]) {
+    const time = row.children[0].textContent;
+    assert.match(time, /–/);
+    for (const button of row.children.slice(-2)) assert.ok(button.ariaLabel.includes(time));
+  }
+});
+
 test("same-name meetings starting together show distinct end times in the chooser and its action labels", async () => {
   const start = "2026-01-02T12:00:00Z";
   const records = [30, 60].map(minutes => ({
