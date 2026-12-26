@@ -773,8 +773,14 @@
     // Do not replace an unrelated address the user is still typing.
     const pendingValue = safeGetValue(input).trim();
     if (pendingValue && !inputValueMatchesRecipient(input, recipient)) return "failed";
-    if ((!pendingValue && !dispatchRecipientInput(input, recipient, recipient)) || !pressEnter(input)) {
-      return "failed";
+    if (!pendingValue && !dispatchRecipientInput(input, recipient, recipient)) return "failed";
+    // Gmail can commit a chip, replace the field or change its value in an
+    // input handler. Never confirm or blur a different pending recipient.
+    const stillPending = () => input.isConnected !== false && inputValueMatchesRecipient(input, recipient)
+      && findRecipientInput(root, mode) === input;
+    if (!shouldContinue()) return "cancelled";
+    if (!recipientExistsForMode(root, mode, recipient)) {
+      if (!stillPending() || !pressEnter(input, () => shouldContinue() && stillPending())) return "failed";
     }
 
     if (focusPrimaryRecipient && shouldRestoreFocus()) {
@@ -796,7 +802,7 @@
 
     let recipientCommitted = recipientExistsForMode(root, mode, recipient);
 
-    if (!recipientCommitted && inputValueHasRecipient(input, recipient)) {
+    if (!recipientCommitted && stillPending()) {
       safeBlur(input);
       await sleep(160);
 
@@ -807,9 +813,12 @@
       recipientCommitted = recipientExistsForMode(root, mode, recipient);
     }
 
+    // A successful commit can collapse the whole row. Clear the residual
+    // address only if the original input is still part of this draft.
     if (
-      recipientCommitted &&
+      recipientCommitted && input.isConnected !== false &&
       inputValueMatchesRecipient(input, recipient) &&
+      safeQuerySelectorAll(root, "textarea, input").includes(input) &&
       !clearRecipientInput(input)
     ) {
       return "failed";
@@ -1901,12 +1910,6 @@
     return best;
   }
 
-  function inputValueHasRecipient(input, recipient) {
-    const target = emailComparisonKey(recipient);
-    return extractEmails(safeGetValue(input))
-      .some((value) => emailComparisonKey(value) === target);
-  }
-
   function inputValueMatchesRecipient(input, recipient) {
     return emailComparisonKey(safeGetValue(input)) === emailComparisonKey(recipient);
   }
@@ -1962,9 +1965,10 @@
     }
   }
 
-  function pressEnter(element) {
+  function pressEnter(element, shouldContinue = alwaysContinue) {
     try {
       for (const type of ["keydown", "keypress", "keyup"]) {
+        if (!shouldContinue()) break;
         element.dispatchEvent(new KeyboardEvent(type, {
           bubbles: true,
           cancelable: true,

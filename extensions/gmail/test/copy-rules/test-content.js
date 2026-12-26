@@ -1588,6 +1588,35 @@ async function runAsyncTests() {
   assert.equal(oneShotInput.value, "someone-else@example.com");
   assert.equal(oneShotInput.dispatchedEvents.length, pendingEvents);
 
+  for (const change of ["input", "keydown", "move", "commit", "cancel"]) {
+    const field = new FakeElement({ tagName: "textarea", attributes: { name: "bcc" } });
+    const row = new FakeElement({ attributes: { name: "bcc" }, children: [field] });
+    const root = new FakeElement({ children: [row] });
+    let current = true;
+    const calls = [];
+    field.blur = () => calls.push("blur");
+    field.dispatchEvent = event => {
+      calls.push(event.type);
+      if (event.type === change) field.value = "copy@example.com, still typing";
+      if (event.type === "input") {
+        if (change === "cancel") current = false;
+        if (change === "move") row.children = [];
+        if (change === "commit") {
+          row.appendChild(new FakeElement({ tagName: "span", attributes: { email: field.value } }));
+          field.value = "";
+        }
+      }
+      return true;
+    };
+    const result = await content.ensureRecipient(root, "bcc", "copy@example.com", () => current, false, () => false);
+    assert.equal(result, change === "commit" ? "added" : change === "cancel" ? "cancelled" : "failed", change);
+    assert.equal(calls.includes("keydown"), change === "keydown", change);
+    assert.equal(calls.includes("keypress"), false, change);
+    assert.equal(calls.includes("keyup"), false, change);
+    assert.equal(calls.includes("blur"), false, change);
+    if (change === "input" || change === "keydown") assert.equal(field.value, "copy@example.com, still typing");
+  }
+
   const reopenedDraftRoot = new FakeElement();
   const reopenedDraftDisclosure = new FakeElement({
     attributes: { class: "aoD hl", tabindex: "1" },
