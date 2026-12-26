@@ -2,6 +2,9 @@
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawn } = require("node:child_process"), { createHash } = require("node:crypto");
 const attachments = require("./extension/attachments.js");
 const IDS = /^[a-zA-Z0-9_-]{1,100}$/;
+function validMessageId(value) {
+  return typeof value === "string" && IDS.test(value);
+}
 function parseJson(value) {
   try { return JSON.parse(value.trim()); } catch { throw new Error("invalid_output"); }
 }
@@ -64,17 +67,18 @@ class GmailReader {
     return { email: this.email };
   }
   async message(id) {
-    if (!IDS.test(id)) throw new Error("invalid_output");
+    if (!validMessageId(id)) throw new Error("invalid_output");
     const message = await this.call("users messages", "get", { userId: this.email, id, format: "full", fields: `id,payload(${partFields(10)})` }, 2 * 1024 * 1024);
-    if (message.id !== id) throw new Error("attachment_changed");
+    if (message?.id !== id) throw new Error("attachment_changed");
     return message;
   }
   async search(queries) {
     const ids = new Set(); let truncated = false;
     for (const query of queries) {
       const result = await this.call("users messages", "list", { userId: this.email, q: `has:attachment (${query})`, maxResults: 15, includeSpamTrash: false, fields: "messages/id,nextPageToken" }, 65536);
-      if (result?.messages !== undefined && !Array.isArray(result.messages)) throw new Error("invalid_output");
-      for (const item of result.messages || []) { if (!IDS.test(item?.id)) throw new Error("invalid_output"); ids.add(item.id); }
+      if (!result || typeof result !== "object" || Array.isArray(result)
+        || (result.messages !== undefined && !Array.isArray(result.messages))) throw new Error("invalid_output");
+      for (const item of result.messages || []) { if (!validMessageId(item?.id)) throw new Error("invalid_output"); ids.add(item.id); }
       truncated ||= Boolean(result.nextPageToken);
     }
     return this.inspect([...ids], truncated);
@@ -97,17 +101,21 @@ class GmailReader {
         function visit(part, depth = 0) {
           if (!part || depth > 10) return;
           if (part.filename && (part.body?.attachmentId || typeof part.body?.data === "string")) {
+            if (typeof part.filename !== "string" || (part.partId !== undefined && typeof part.partId !== "string")) throw new Error("invalid_output");
             const partId = part.partId || "0";
             const candidate = attachments.metadata({ key: `${message.id}:${partId}`, filename: String(part.filename).replace(/[\\/\x00-\x1f\x7f]/g, "_").slice(0, 260), mimeType: part.mimeType || "application/octet-stream", size: part.body.size,
               subject: header("subject").slice(0, 1000), sender: header("from").slice(0, 500), date: header("date").slice(0, 100) });
             if (!wanted || wanted.has(candidate.key)) {
+              // Selection uses the first matching metadata. Never let a later
+              // MIME part overwrite the byte source for that same key.
+              if (sources.has(candidate.key)) throw new Error("attachment_changed");
               if (candidates.length < attachments.MAX_CANDIDATES) { candidates.push(candidate); sources.set(candidate.key, { messageId: message.id, attachmentId: part.body.attachmentId, inlineData: part.body.data }); }
               else truncated = true;
             }
           }
           for (const child of part.parts || []) visit(child, depth + 1);
         }
-        if (!IDS.test(message.id) || !message.payload) throw new Error("invalid_output");
+        if (!message.payload) throw new Error("invalid_output");
         visit(message.payload);
       }
     }

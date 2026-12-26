@@ -88,6 +88,38 @@ test("search and download use only readonly Gmail methods, the matching account,
   assert.equal(prompts.length, 2); assert.doesNotMatch(prompts.join("\n"), /PRIVATE|Synthetic recruitment attachment/); assert.match(prompts[1], /untrusted/);
   const reader = new gmail.GmailReader("/gws", "owner@example.test"); assert.throws(() => reader.call("users messages", "send", {}), /invalid_request/);
 });
+test("ambiguous MIME part IDs never pair one attachment's metadata with another file's bytes", async () => {
+  for (const manual of [false, true]) {
+    for (const partId of ["1", ["1"], 1]) {
+      const mock = mockGmail(), prompts = [];
+      const runGws = async (...args) => {
+        const result = await mock.runGws(...args);
+        if (result.payload) {
+          const parts = result.payload.parts;
+          parts.push({ parts: [{ ...parts[0], partId, filename: "other.pdf", body: { attachmentId: "other", size: bytes.length } }] });
+        }
+        return result;
+      };
+      const input = manual ? { ...request(), attachmentSelection: [key] } : request();
+      await assert.rejects(gmail.prepare(input, { binary: "/gws", runText: planner({ prompts }), dependencies: { runGws } }),
+        /attachment_changed|invalid_output/);
+      assert.equal(mock.calls.some(call => call.method.endsWith("attachments get")), false);
+      assert.doesNotMatch(prompts.join(" "), /other\.pdf/);
+    }
+  }
+});
+
+test("Gmail search rejects missing or coerced message IDs before reading the message", async () => {
+  for (const id of [undefined, null, [messageId], 123456, {}]) {
+    let calls = 0;
+    const reader = new gmail.GmailReader("/gws", "owner@example.test", undefined, {
+      async runGws() { calls++; return { messages: [{ id }] }; }
+    });
+    await assert.rejects(reader.search(["fixture"]), /invalid_output/);
+    assert.equal(calls, 1);
+  }
+});
+
 test("negative instructions, wrong accounts, missing results and invalid plans never download unrelated files", async () => {
   const mock = mockGmail();
   assert.deepEqual(await gmail.prepare({ ...request(), instructions: "添付しないで" }, { runText: planner({ queries: [] }), dependencies: mock }), { files: [] }); assert.equal(mock.calls.length, 0);
