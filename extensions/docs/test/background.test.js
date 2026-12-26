@@ -168,6 +168,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
       },
       async create(value) {
         createdTabs.push(value);
+        return { id: 100 + createdTabs.length, active: value.active ?? true, windowId: 1 };
       },
     },
     identity: {

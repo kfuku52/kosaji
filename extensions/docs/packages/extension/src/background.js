@@ -729,12 +729,27 @@ async function createKosajiDocument() {
     throw codedError("DOCUMENT_CREATE_UNCONFIRMED", "Check Google Drive for a new Kosaji Cite document before trying again.");
   }
   try {
-    await withinDeadline(() => chrome.tabs.create({
-      url: `https://docs.google.com/document/d/${document.documentId}/edit`,
-    }), options);
+    await openDocumentTab(document.documentId, {}, options);
   } catch {
     throw codedError("DOCUMENT_OPEN_FAILED", "The document was created. Check open tabs or open it from Google Drive.");
   }
+}
+
+function confirmedTab(tab, active) {
+  return Number.isSafeInteger(tab?.id) && tab.id >= 0
+    && Number.isSafeInteger(tab.windowId) && tab.windowId >= 0
+    && tab.active === active && !tab.discarded;
+}
+
+async function openDocumentTab(documentId, placement, options) {
+  const tab = await withinDeadline(() => chrome.tabs.create({
+    url: `https://docs.google.com/document/d/${encodeURIComponent(documentId)}/edit`,
+    ...placement,
+  }), options);
+  // No tabs permission is required to check creation and activation. The
+  // content script may not yet be available in a newly opened document.
+  if (!confirmedTab(tab, placement.active ?? true)) throw new Error("Could not confirm the new document tab.");
+  return tab;
 }
 
 async function googleToken(interactive) {
@@ -1103,10 +1118,7 @@ async function openPickerTabs(documentIds, options) {
       }
       continue;
     }
-    await withinDeadline(() => chrome.tabs.create({
-      url: `https://docs.google.com/document/d/${encodeURIComponent(documentId)}/edit`,
-      ...(documentIds.length === 1 ? {} : { active: index === 0 }),
-    }), options);
+    await openDocumentTab(documentId, documentIds.length === 1 ? {} : { active: index === 0 }, options);
   }
 }
 

@@ -29,7 +29,10 @@ test("authorized document discovery and multi-selection preserve exact targets a
         const documentId = contexts.get(tabId);
         return documentId ? { ok: true, documentId } : { ok: false };
       },
-      async create(value) { created.push(value); },
+      async create(value) {
+        created.push(value);
+        return { id: 100 + created.length, active: value.active ?? true, windowId: 1 };
+      },
       async update(tabId, options) { focused.push({ tabId, options }); activeId = tabId; return { id: tabId }; },
     },
     identity: {
@@ -202,6 +205,38 @@ test("authorized document discovery and multi-selection preserve exact targets a
       } finally {
         chrome.tabs[operation] = original;
       }
+    }
+  });
+
+  await t.test("missing or inconsistent tab confirmations stop a selection and never repeat a document write", async () => {
+    const { create } = chrome.tabs;
+    try {
+      const tab = { id: 101, active: true, windowId: 1 };
+      for (const result of [undefined, null, {}, { ...tab, id: -1 }, { ...tab, id: "private" },
+        { ...tab, windowId: -1 }, { ...tab, active: false }, { ...tab, discarded: true }]) {
+        selected = [closed, "6NewDocumentId"];
+        const opened = created.length;
+        chrome.tabs.create = async value => { created.push(value); return result; };
+        const selection = await picker();
+        assert.equal(selection.code, "PICKER_TABS_FAILED");
+        assert.equal(created.length, opened + 1);
+        const before = calls.length;
+        fetchOverride = () => Response.json({ documentId: closed });
+        const creation = await message("kosaji.createDocument");
+        fetchOverride = undefined;
+        assert.equal(creation.code, "DOCUMENT_OPEN_FAILED");
+        assert.equal(calls.length, before + 1);
+        assert.equal(created.length, opened + 2);
+        assert.doesNotMatch(JSON.stringify([selection, creation]), /private|3ClosedDocumentId/);
+      }
+      const opened = created.length;
+      selected = [closed, "6NewDocumentId", "7MoreDocumentId"];
+      chrome.tabs.create = async value => { created.push(value); return { ...tab, id: 100 + created.length }; };
+      assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+      assert.equal(created.length, opened + 2, "an unexpected foreground tab stops the batch");
+    } finally {
+      chrome.tabs.create = create;
+      fetchOverride = undefined;
     }
   });
 
