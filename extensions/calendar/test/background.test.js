@@ -577,7 +577,8 @@ test("alarm conflict detection uses the current Calendar group, including new me
 });
 
 test("an alarm recheck stops if the event became tentative or lost its attendee information", async () => {
-  for (const change of [{ status: "tentative" }, { attendeesOmitted: true }]) {
+  for (const change of [{ status: "tentative" }, { attendeesOmitted: true },
+    { attendees: [{ self: "true", responseStatus: "declined" }] }]) {
     const event = futureEvent();
     const harness = await createHarness({ listedEvents: [event] });
     const [alarm] = Object.keys((await harness.getState()).scheduled);

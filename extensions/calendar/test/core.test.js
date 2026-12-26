@@ -357,7 +357,13 @@ test("omitted, incomplete or conflicting responses cannot grant automatic launch
   const self = { self: true, responseStatus: "accepted" };
   for (const fields of [
     { attendees: [], attendeesOmitted: true },
+    { attendees: [], attendeesOmitted: 0 },
     { attendees: {} },
+    { attendees: [null] },
+    { attendees: ["invalid"] },
+    { attendees: [{ self: "true", responseStatus: "declined" }] },
+    { attendees: [self, { self: 1, responseStatus: "declined" }] },
+    { attendees: [{ self: null, responseStatus: "tentative" }, self] },
     { attendees: [{ self: true }] },
     { attendees: [self, { ...self, responseStatus: "needsAction" }] },
     { attendees: [{ ...self, responseStatus: "unknown" }] },
@@ -369,10 +375,11 @@ test("omitted, incomplete or conflicting responses cannot grant automatic launch
     assert.deepEqual(event.flags, ["needs_action"]);
   }
   const declined = { ...self, responseStatus: "declined" };
-  for (const attendees of [[self, declined], [declined, self]]) {
+  for (const attendees of [[self, declined], [declined, self], [null, declined], [declined, { self: 1 }]]) {
     assert.equal(Core.normalizeEvent(timedEvent({ attendees })).responseStatus, "declined");
   }
-  for (const fields of [{ attendees: [self], attendeesOmitted: true }, { attendees: [] }]) {
+  for (const fields of [{ attendees: [self], attendeesOmitted: true }, { attendees: [] },
+    { attendees: [{ self: false, responseStatus: "declined" }] }, { attendees: [{ resource: true }] }]) {
     assert.equal(Core.normalizeEvent(timedEvent(fields)).responseStatus, "accepted");
   }
 });

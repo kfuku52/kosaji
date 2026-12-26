@@ -139,7 +139,14 @@
     const attendees = Array.isArray(event.attendees) ? event.attendees : [];
     let response;
     for (const attendee of attendees) {
-      if (attendee?.self !== true) continue;
+      // An ambiguous identity must not fall back to organizer acceptance.
+      // Continue looking for an explicit decline, which takes precedence.
+      if (!attendee || typeof attendee !== "object" || Array.isArray(attendee)
+        || (attendee.self !== undefined && typeof attendee.self !== "boolean")) {
+        response = "needsAction";
+        continue;
+      }
+      if (attendee.self !== true) continue;
       const status = attendee.responseStatus;
       if (status === "declined") return status;
       if ((response && response !== status) || (status !== "accepted" && status !== "tentative")) {
@@ -149,7 +156,8 @@
       }
     }
     if (response) return response;
-    if (event.attendeesOmitted || (event.attendees !== undefined && !Array.isArray(event.attendees))) return "needsAction";
+    if ((event.attendeesOmitted !== undefined && event.attendeesOmitted !== false)
+      || (event.attendees !== undefined && !Array.isArray(event.attendees))) return "needsAction";
     if (event.organizer?.self === true) return "accepted";
     return attendees.length ? "needsAction" : "accepted";
   }
