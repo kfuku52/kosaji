@@ -209,8 +209,10 @@ does not embed them. No attendee/invitation API is used. Host start URLs
 and raw API errors never leave the helper. Zoom receives meeting facts only.
 
 An encrypted journal associates an operation hash and normalized plan with the
-created meeting. A retry verifies and reuses it, even after a CLI failure or
-helper restart. Changed/deleted meetings stop reuse. A timed-out/unknown create
+created meeting. A retry checks the meeting ID, schedule and returned host
+before reusing it, even after a CLI failure or helper restart. If the connected
+host changes during planning, check the account and start the draft again.
+Changed/deleted meetings stop reuse. A timed-out/unknown create
 outcome is recorded before POST and never automatically repeated: check
 [Zoom meetings](https://zoom.us/meeting#/upcoming), then provide its existing
 participant link in the instructions. Completed records expire after 90 days;

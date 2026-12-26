@@ -148,6 +148,23 @@ test("changed Zoom instructions can agree a new plan while request history stays
   await assert.rejects(zoom.prepare(request(), planner(), null, full), /zoom_storage_failed/);
   assert.equal(full.calls.filter(call => call.method === "POST").length, 0);
 });
+test("a Zoom plan cannot cross a host switch while the model runs outside the storage lock", async () => {
+  for (const initial of ["host-fixture", null]) {
+    const dep = fixture({ user: { id: "second-host" } }), original = dep.store.load();
+    if (!initial) dep.store.save({ records: {} });
+    const changeHost = async () => {
+      await dep.store.locked(async () => {
+        original.credentials.user.id = "second-host";
+        dep.store.save(original);
+      });
+      return planner()();
+    };
+    await assert.rejects(zoom.prepare(request(), changeHost, null, dep), /zoom_auth_required/);
+    assert.equal(dep.calls.length, 0);
+    assert.deepEqual(dep.store.value().records, {});
+    assert.deepEqual(await zoom.prepare(request(), planner(), null, dep), { meeting });
+  }
+});
 test("new Zoom creation stops if its start time passes while authentication is being checked", async () => {
   const dep = fixture(); let current = time;
   const fetch = dep.fetch;

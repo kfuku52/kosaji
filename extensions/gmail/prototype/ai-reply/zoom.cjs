@@ -231,8 +231,10 @@ async function prepare(request, runText, signal, dependencies = {}) {
     if (user.id !== data.credentials.user.id) throw new Error("zoom_auth_required");
     return readBack(previous, meeting, user.id, accessToken);
   }
+  let planningHost;
   const remembered = await store.locked(async () => {
     const data = store.load(), previous = rememberedRecord(data);
+    planningHost = data.credentials?.user.id;
     return previous ? verified(data, previous, previous.plan) : null;
   });
   if (remembered) return remembered;
@@ -256,6 +258,8 @@ async function prepare(request, runText, signal, dependencies = {}) {
   if (meeting.type === 2 && Date.parse(meeting.start_time) <= time) throw new Error("zoom_invalid_plan");
   return store.locked(async () => {
     const data = store.load();
+    // Another helper may have connected a different account during generation.
+    if (!planningHost || data.credentials?.user.id !== planningHost) throw new Error("zoom_auth_required");
     const existing = rememberedRecord(data);
     if (existing) return verified(data, existing, existing.plan);
     const accessToken = await access(store, data, signal, dependencies);
