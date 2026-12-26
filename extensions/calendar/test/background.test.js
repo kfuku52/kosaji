@@ -1033,8 +1033,31 @@ test("a meeting choice expires after two hours even while the event cache is cur
     records: [record]
   };
 
+  harness.notifications.set(`kosaji.conflict.${record.startMs}`, {});
   await harness.setState(state);
   assert.equal((await harness.getState()).pendingChoice, null);
+  assert.equal(harness.notifications.size, 0);
+});
+
+test("expiring a choice clears its persistent notification only after storage commits", async () => {
+  const now = Date.now();
+  const first = futureEvent({ id: "choice-a" });
+  const second = { ...first, id: "choice-b" };
+  const options = { nowMs: now, listedEvents: [first, second], eventById: { [first.id]: first, [second.id]: second } };
+  const harness = await createHarness(options);
+  await harness.fireAlarm(Object.keys((await harness.getState()).scheduled)[0]);
+  const choice = (await harness.getState()).pendingChoice;
+  const notification = `kosaji.conflict.${choice.id}`;
+  harness.notifications.set("kosaji.change.other", {});
+  assert.equal(harness.notifications.has(notification), true);
+  options.nowMs += 2 * 60 * 60_000;
+  harness.failNextStateSave();
+  await assert.rejects(harness.getState(), /Local storage write failed/);
+  assert.equal(harness.notifications.has(notification), true);
+  const after = await harness.getState();
+  assert.equal(after.pendingChoice, null);
+  assert.equal(after.events.length, 2);
+  assert.deepEqual([...harness.notifications.keys()], ["kosaji.change.other"]);
 });
 
 test("diagnostic retention removes expired and implausibly future records", async () => {
@@ -1332,6 +1355,20 @@ test("pending groups survive restart and old notification buttons target only th
   const stale = await restarted.send({ type: "kosaji.openChoice", key: second.key, choiceId: String(first.startMs) });
   assert.equal(stale.code, "CHOICE_NOT_FOUND");
   assert.equal((await restarted.send({ type: "kosaji.skipPendingChoice" })).code, "CHOICE_NOT_FOUND");
+});
+
+test("retention clears only expired meeting prompts and clears all when the cache expires", async () => {
+  const { h, first, second } = await twoChoiceGroups();
+  await h.fireAlarm(first.alarmName);
+  await h.fireAlarm(second.alarmName);
+  const state = await h.getState();
+  state.pendingChoices[String(first.startMs)].createdAt = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+  await h.setState(state);
+  assert.deepEqual([...h.notifications.keys()], [`kosaji.conflict.${second.startMs}`]);
+  const remaining = await h.getState();
+  remaining.lastSyncAt = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+  await h.setState(remaining);
+  assert.equal(h.notifications.size, 0);
 });
 
 test("choice save failure preserves earlier choices and new group alarms", async () => {

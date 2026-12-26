@@ -253,14 +253,22 @@ async function loadState() {
   const state = normalizeState(await localGet(STATE_KEY));
   const retention = pruneStateForRetention(state, Date.now());
   if (retention.changed) {
-    await localSet(retention.state);
+    await writeRetainedState(retention);
   }
   return retention.state;
 }
 
 async function saveState(state) {
   const normalized = normalizeState(state);
-  await localSet(pruneStateForRetention(normalized, Date.now()).state);
+  await writeRetainedState(pruneStateForRetention(normalized, Date.now()));
+}
+
+async function writeRetainedState({ state, expiredChoiceIds }) {
+  await localSet(state);
+  // Conflict notifications require interaction and can outlive the worker.
+  for (const id of expiredChoiceIds) {
+    await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${id}`);
+  }
 }
 
 async function loadSettings() {
@@ -362,14 +370,15 @@ function pendingChoiceIsExpired(choice, nowMs) {
   return (
     !createdAtMs
     || createdAtMs > nowMs + CACHE_FRESHNESS_MS
-    || nowMs - createdAtMs > CHOICE_RETENTION_MS
+    || nowMs - createdAtMs >= CHOICE_RETENTION_MS
     || !Number.isFinite(startMs)
-    || nowMs > startMs + CHOICE_RETENTION_MS
+    || nowMs >= startMs + CHOICE_RETENTION_MS
   );
 }
 
 function pruneStateForRetention(state, nowMs) {
   let changed = false;
+  const previousChoices = state.pendingChoices;
   const cacheExpired = eventCacheIsExpired(state, nowMs);
   if (cacheExpired && (
     state.events.length
@@ -435,7 +444,8 @@ function pruneStateForRetention(state, nowMs) {
     changed = true;
   }
 
-  return { cacheExpired, changed, state };
+  const expiredChoiceIds = Object.keys(previousChoices).filter(id => !state.pendingChoices[id]);
+  return { changed, state, expiredChoiceIds };
 }
 
 async function refreshSchedule(interactive) {
