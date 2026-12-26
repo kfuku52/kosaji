@@ -678,6 +678,28 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal(flows.length, count);
   });
 
+  await t.test("empty and rejected Drive pages do not ask tabs for document identities", async () => {
+    const original = page, query = chrome.tabs.query;
+    let queries = 0;
+    chrome.tabs.query = async filter => { queries++; return query(filter); };
+    try {
+      page = { files: [], nextPageToken: "more" };
+      assert.deepEqual((await request("extension.listDocuments")).result, {
+        documents: [], nextPageToken: "more", incompleteSearch: false,
+      });
+      assert.equal(queries, 0);
+      for (const invalid of [original.files[0], { ...original.files[1], name: false }, null]) {
+        page = { files: [original.files[0], invalid] };
+        const result = await request("extension.listDocuments");
+        assert.equal(result.error.code, "INVALID_GOOGLE_RESPONSE");
+        assert.equal(queries, 0);
+      }
+    } finally {
+      page = original;
+      chrome.tabs.query = query;
+    }
+  });
+
   await t.test("invalid page tokens and malformed provider results fail without exposing raw data", async () => {
     const count = calls.length;
     for (const params of [{ pageToken: "" }, { pageToken: 5 }, { pageToken: "\ud800" }, { pageToken: "x".repeat(4097) }, { q: "private" }]) {

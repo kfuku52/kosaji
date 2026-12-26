@@ -638,20 +638,26 @@ async function listDocuments(params, options) {
   if (page.nextPageToken !== undefined && page.nextPageToken === params.pageToken) {
     throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned the same document list page token.");
   }
-  const contexts = await loadedDocumentContexts(options);
-  const activeTab = await withinDeadline(queryActiveTab, options);
   const documents = page.files.map((file) => {
     if (typeof file?.id !== "string" || !DOCUMENT_ID.test(file.id)
       || !isUnicodeText(file.name) || file.name.length > 1024
       || typeof file.capabilities?.canEdit !== "boolean") {
       throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned invalid document metadata.");
     }
-    const matches = contexts.filter((context) => context?.documentId === file.id);
-    return { documentId: file.id, title: file.name, canEdit: file.capabilities.canEdit,
-      open: matches.length > 0, active: matches.some((context) => context.chromeTabId === activeTab?.id) };
+    return { documentId: file.id, title: file.name, canEdit: file.capabilities.canEdit, open: false, active: false };
   });
   if (new Set(documents.map((document) => document.documentId)).size !== documents.length) {
     throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned duplicate document identities.");
+  }
+  // Only ask loaded tabs for document identities when there is a verified page to annotate.
+  if (documents.length) {
+    const contexts = await loadedDocumentContexts(options);
+    const activeTab = await withinDeadline(queryActiveTab, options);
+    for (const entry of documents) {
+      const matches = contexts.filter(context => context?.documentId === entry.documentId);
+      entry.open = matches.length > 0;
+      entry.active = matches.some(context => context.chromeTabId === activeTab?.id);
+    }
   }
   return { documents, incompleteSearch: page.incompleteSearch ?? false,
     ...(page.nextPageToken === undefined ? {} : { nextPageToken: page.nextPageToken }) };
