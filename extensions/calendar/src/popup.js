@@ -266,8 +266,6 @@
         : value.lastSyncError
           ? t("status_using_saved_calendar", "Using saved Calendar data")
           : t("status_calendar_ready", "Calendar ready");
-    const lastSync = value.lastSyncAt && relativeTime(value.lastSyncAt);
-    elements.syncDetail.textContent = lastSync ? t("last_synced", `Updated ${lastSync}`, [lastSync]) : "";
     elements.pause.hidden = !launchEnabled;
     elements.pause.textContent = value.paused
       ? t("resume_button", "Resume")
@@ -281,7 +279,7 @@
     renderNext(todayDeckEnabled ? deck.nextEvent : null, guardEnabled, launchEnabled);
     renderGuard(deck.alerts || [], guardEnabled);
     renderUpcoming(todayDeckEnabled ? deck.events || [] : [], guardEnabled);
-    scheduleDeckRefresh(deck, value.settings);
+    scheduleDeckRefresh(deck, value.settings, Date.parse(value.lastSyncAt));
   }
 
   function stopDeckTimer() {
@@ -289,9 +287,12 @@
     deckTimer = null;
   }
 
-  function scheduleDeckRefresh(deck, settings) {
+  function scheduleDeckRefresh(deck, settings, lastSyncMs) {
     const snapshot = Date.parse(deck.now);
-    if (!Number.isFinite(snapshot)) return;
+    if (!Number.isFinite(snapshot)) {
+      updateSyncDetail(lastSyncMs, Date.now());
+      return;
+    }
     // A shorter overlapping meeting may finish before the one on the Next card.
     const midnight = new Date(snapshot);
     let boundary = midnight.setHours(24, 0, 0, 0);
@@ -306,7 +307,8 @@
       const now = Date.now();
       const remaining = expiries.filter(expiry => expiry > now);
       elements.freeCount.textContent = String(remaining.length);
-      const next = Math.min(boundary, remaining[0] ?? boundary);
+      const nextMinute = updateSyncDetail(lastSyncMs, now);
+      const next = Math.min(boundary, remaining[0] ?? boundary, nextMinute);
       deckTimer = setTimeout(refresh, Math.max(0, next - now));
     }
     function refresh() {
@@ -522,12 +524,17 @@
     return result;
   }
 
-  function relativeTime(value) {
-    const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60_000));
-    if (minutes < 1) {
-      return t("just_now", "just now");
+  function updateSyncDetail(lastSyncMs, now) {
+    if (!Number.isFinite(lastSyncMs)) {
+      elements.syncDetail.textContent = "";
+      return Infinity;
     }
-    return t("minutes_ago", `${minutes}m ago`, [String(minutes)]);
+    const minutes = Math.max(0, Math.floor((now - lastSyncMs) / 60_000));
+    const age = minutes < 1
+      ? t("just_now", "just now")
+      : t("minutes_ago", `${minutes}m ago`, [String(minutes)]);
+    elements.syncDetail.textContent = t("last_synced", `Updated ${age}`, [age]);
+    return lastSyncMs + (minutes + 1) * 60_000;
   }
 
   function clearDeck() {

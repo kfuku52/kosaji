@@ -715,6 +715,35 @@ test("the popup drops free blocks only after the remaining time falls below the 
   assert.equal(pending.size, 0);
 });
 
+test("the popup updates the sync age locally on whole minutes and catches up after sleep", async () => {
+  let now = new Date(2026, 9, 23, 10, 0, 50).getTime();
+  const pending = new Map();
+  const clock = {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
+    clearTimeout(callback) { pending.delete(callback); }
+  };
+  const lastSyncAt = new Date(now - 50_000).toISOString();
+  const { nodes, requests, storageChanged } = await pageHarness("popup", () => dashboard({
+    lastSyncAt, deck: Core.buildTodayDeck([], new Date(now))
+  }), undefined, clock);
+  const detail = nodes.get("sync-detail");
+  assert.equal(detail.textContent, "Updated just now");
+  for (const [delay, late, minutes] of [[10_000, 0, 1], [60_000, 195_000, 5], [45_000, 0, 6]]) {
+    assert.equal(pending.size, 1);
+    const [[callback, due]] = pending;
+    assert.equal(due, delay);
+    pending.delete(callback);
+    now += due + late;
+    await callback();
+    assert.equal(detail.textContent, `Updated ${minutes}m ago`);
+  }
+  assert.equal(requests.length, 1);
+  storageChanged({ kosajiCalendarState: { newValue: { authorizationDisabled: true } } }, "local");
+  assert.equal(detail.textContent, "");
+  assert.equal(pending.size, 0);
+});
+
 test("an open popup updates at each meeting end and at local midnight without polling", async () => {
   let now = new Date(2026, 9, 23, 23, 55).getTime();
   const pending = new Map();
@@ -740,7 +769,8 @@ test("an open popup updates at each meeting end and at local midnight without po
       callback();
       deferred = [...pending.values()];
     }
-    return dashboard({ deck: Core.buildTodayDeck(events, new Date(now)) });
+    // Isolate meeting boundaries from the separate relative sync label.
+    return dashboard({ lastSyncAt: null, deck: Core.buildTodayDeck(events, new Date(now)) });
   }, undefined, clock);
   async function advance(minutes) {
     assert.equal(pending.size, 1);
