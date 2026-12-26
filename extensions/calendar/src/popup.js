@@ -16,6 +16,8 @@
     joinNext: document.getElementById("join-next"),
     loading: document.getElementById("loading"),
     meetingTime: document.getElementById("meeting-time"),
+    moreAlerts: document.getElementById("more-alerts"),
+    moreEvents: document.getElementById("more-events"),
     nextActions: document.getElementById("next-actions"),
     nextFlags: document.getElementById("next-flags"),
     nextHeading: document.getElementById("next-heading"),
@@ -35,6 +37,9 @@
     upcomingSection: document.getElementById("upcoming-section")
   });
 
+  const batchSize = 6;
+  let eventLimit = batchSize;
+  let alertLimit = batchSize;
   let dashboard = null;
   let accessVersion = 0;
   let pendingSettings = null;
@@ -76,6 +81,27 @@
     const selected = upcomingMeetings.get(button);
     if (selected && dashboard?.connected) joinMeeting(selected);
   });
+  elements.moreEvents.addEventListener("click", () => {
+    if (!dashboard || busy || elements.moreEvents.hidden) return;
+    const firstNew = elements.upcomingList.children.length;
+    eventLimit += batchSize;
+    renderUpcoming(dashboard.deck.events, dashboard.settings?.meetingGuardEnabled !== false);
+    focusRow(elements.upcomingList, firstNew);
+  });
+  elements.moreAlerts.addEventListener("click", () => {
+    if (!dashboard || busy || elements.moreAlerts.hidden) return;
+    const firstNew = elements.guardList.children.length;
+    alertLimit += batchSize;
+    renderGuard(dashboard.deck.alerts, true);
+    focusRow(elements.guardList, firstNew);
+  });
+
+  function focusRow(list, index) {
+    const row = list.children[index];
+    row.tabIndex = -1;
+    row.focus();
+  }
+
   chrome.storage?.onChanged.addListener((changes, area) => {
     if (area === "sync" && changes[KosajiCalendarSettings.STORAGE_KEY]) {
       if (busy) pendingSettings = KosajiCalendarSettings.normalizeSettings(changes[KosajiCalendarSettings.STORAGE_KEY].newValue);
@@ -226,7 +252,9 @@
     stopDeckTimer();
     timeFormatter = null;
     datedTimeFormatter = null;
-    today = new Date(Date.now());
+    const date = new Date(Date.now());
+    if (date.toDateString() !== today?.toDateString()) eventLimit = alertLimit = batchSize;
+    today = date;
     formattedTimes.clear();
     labels.clear();
     dashboard = value;
@@ -350,12 +378,14 @@
     elements.guardList.replaceChildren();
     const visible = enabled && alerts.length > 0;
     elements.guardSection.hidden = !visible;
+    elements.moreAlerts.hidden = !visible || alerts.length <= alertLimit;
     if (!visible) {
+      alertLimit = batchSize;
       return;
     }
     const itemCount = alerts.reduce((count, alert) => count + alert.flags.length, 0);
     elements.alertCount.textContent = String(itemCount);
-    alerts.slice(0, 6).forEach((alert) => {
+    alerts.slice(0, alertLimit).forEach((alert) => {
       alert.flags.forEach((flag) => {
         const item = document.createElement("li");
         const copy = document.createElement("span");
@@ -378,7 +408,9 @@
   function renderUpcoming(events, guardEnabled) {
     upcomingMeetings = new WeakMap();
     elements.upcomingList.replaceChildren();
-    const visibleEvents = events.slice(0, 6);
+    if (!events.length) eventLimit = batchSize;
+    elements.moreEvents.hidden = events.length <= eventLimit;
+    const visibleEvents = events.slice(0, eventLimit);
     elements.upcomingEmpty.hidden = visibleEvents.length > 0;
     elements.upcomingList.hidden = visibleEvents.length === 0;
 

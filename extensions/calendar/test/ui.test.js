@@ -29,6 +29,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
       async trigger(type, target) { await listeners[type]({ preventDefault() {}, target }); },
       replaceChildren(...children) { this.children = children; },
       append(...children) { this.children.push(...children); },
+      focus() { this.focused = true; },
       setCustomValidity(value) { this.validationMessage = value; }
     };
   }
@@ -178,6 +179,41 @@ test("a detached Upcoming button cannot join a replacement meeting after refresh
   assert.equal(requests.length, 2);
   await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
   assert.equal(requests.at(-1).expectedMeetingUrl, "https://zoom.us/j/987654321");
+});
+
+test("the popup reveals additional meetings and warnings in independent batches without another request", async () => {
+  const events = Array.from({ length: 13 }, (_, index) => {
+    const startMs = Date.now() + (index + 1) * 60_000;
+    return { id: String(index), title: "Meeting " + index, flags: ["tentative", "overlap"], startMs,
+      start: new Date(startMs).toISOString(), meetingUrl: "https://zoom.us/j/123456789" };
+  });
+  const value = dashboard();
+  Object.assign(value.deck, { events, alerts: events });
+  const { nodes, requests, storageChanged } = await pageHarness("popup", () => value);
+  const meetings = nodes.get("upcoming-list"), alerts = nodes.get("guard-list");
+  assert.equal(meetings.children.length, 6);
+  assert.equal(alerts.children.length, 12);
+  assert.equal(nodes.get("alert-count").textContent, "26");
+  for (const [button, list, rows] of [["more-events", meetings, 1], ["more-alerts", alerts, 2]]) {
+    assert.equal(nodes.get(button).hidden, false);
+    await nodes.get(button).trigger("click");
+    assert.equal(list.children.length, 12 * rows);
+    assert.ok(list.children[6 * rows].focused);
+    await nodes.get(button).trigger("click");
+    assert.equal(list.children.length, 13 * rows);
+    assert.equal(nodes.get(button).hidden, true);
+  }
+  assert.equal(requests.length, 1);
+  const join = meetings.children[12].children.at(-1);
+  await meetings.trigger("click", { closest: () => join });
+  assert.equal(requests.at(-1).eventId, "12");
+  assert.equal(meetings.children.length, 13);
+  storageChanged({ kosajiCalendarState: { newValue: { authorizationDisabled: true } } }, "local");
+  assert.equal(meetings.children.length, 0);
+  assert.equal(alerts.children.length, 0);
+  await nodes.get("connect").trigger("click");
+  assert.equal(meetings.children.length, 6);
+  assert.equal(alerts.children.length, 12);
 });
 
 test("repeated meeting actions identify the event and its time for assistive technology", async () => {

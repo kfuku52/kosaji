@@ -26,6 +26,8 @@ If Google returns an incomplete schedule or more than 20 pages, Kosaji keeps the
 
 Set **Minimum free block** to any whole number of minutes from 15 to 120. For example, choose 25 to count gaps long enough for a 25-minute work session. The popup stops counting a gap as soon as fewer than 25 minutes remain.
 
+On busy days, use **Show more events** or **Show more alerts** to review six more meetings at a time. Each list expands independently using the current schedule.
+
 If a meeting title or link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining or skipping it. When you select **Skip all** in the chooser and the list has changed, Kosaji reloads the choices and waits for you to review them before skipping anything.
 
 An open settings page follows connection changes and updates saved values from other tabs or devices. If you are editing a field, Kosaji keeps the form as you left it and shows a notice.

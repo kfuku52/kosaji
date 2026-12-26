@@ -42,6 +42,8 @@
   "meeting_link_missing_short": { "message": "Meeting link missing" },
   "calendar_event_label": { "message": "Calendar event" },
   "join_button": { "message": "Join" },
+  "more_events": { "message": "Show more events" },
+  "more_alerts": { "message": "Show more alerts" },
   "flag_missing_link": { "message": "Meeting link missing" },
   "flag_needs_action": { "message": "Response needed" },
   "flag_overlap": { "message": "Overlapping event" },

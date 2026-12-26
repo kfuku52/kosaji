@@ -42,6 +42,8 @@
   "meeting_link_missing_short": { "message": "会議リンクなし" },
   "calendar_event_label": { "message": "カレンダー予定" },
   "join_button": { "message": "参加" },
+  "more_events": { "message": "予定をさらに表示" },
+  "more_alerts": { "message": "注意事項をさらに表示" },
   "flag_missing_link": { "message": "会議リンクがありません" },
   "flag_needs_action": { "message": "出欠の回答が必要です" },
   "flag_overlap": { "message": "別の予定と重複しています" },
