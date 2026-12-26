@@ -910,6 +910,11 @@
   }
   function startOperation(source, ui, event, kind) {
     if (!event.isTrusted || operation || !loaded || !config.enabled || (ui.restoring && kind !== "insert")) return;
+    if (controls.get(source) !== ui || ui.root.parentElement !== source.parentElement || !visible(source) ||
+        !ui.root.contains(ui.instructions) || !ui.root.contains(event.target)) {
+      scheduleScan();
+      return;
+    }
     const account = ownAccount();
     if (guidanceIdentity(source, account) !== ui.identity) { scheduleScan(); return; }
     // Reloading an extension leaves its injected DOM and event handlers in
@@ -1116,18 +1121,23 @@
     const pending = operation;
     const account = loaded && config.enabled ? ownAccount() : "";
     if (pending) checkDraftContext(pending, account);
+    const bodies = new Set(loaded && config.enabled ? receivedBodies() : []);
     for (const [body, ui] of controls) {
       if (!body.isConnected || !config.enabled || ui.identity !== guidanceIdentity(body, account)) {
         clearReply(ui);
         ui.root.remove(); controls.delete(body);
       }
-      // Gmail may remove injected siblings while keeping the message body.
-      // Reattach the same field so the user's unsaved guidance stays intact.
-      else if (!ui.root.isConnected && visible(body)) body.after(ui.root);
+      // Gmail may collapse the body alone or move injected controls elsewhere.
+      // Keep guidance off other messages and preserve the original input.
+      else if (!bodies.has(body)) ui.root.remove();
+      else if (ui.root.parentElement !== body.parentElement) {
+        ui.root.remove();
+        body.after(ui.root);
+      }
     }
     if (!loaded || !config.enabled) return;
     const restorations = [];
-    for (const body of receivedBodies()) {
+    for (const body of bodies) {
       if (controls.has(body)) continue;
       const root = document.createElement("div"); root.className = "kosaji-draft-tools"; root.lang = locale;
       const guidance = document.createElement("label"); guidance.className = "kosaji-draft-guidance";

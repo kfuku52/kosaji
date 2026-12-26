@@ -81,6 +81,14 @@ async function main() {
     const initial = await contents();
     const footer = ".gmail_signature_prefix, .gmail_signature, .gmail_attr, .gmail_quote";
     await evaluate(`window.footer = [...document.querySelectorAll(${JSON.stringify(footer)})]; true`);
+    await waitFor(ready, "original reply controls");
+    await evaluate(`window.tools = document.querySelector('.kosaji-draft-tools');
+      document.body.append(window.tools); true`);
+    await waitFor(() => evaluate("document.querySelector('.adn > .kosaji-draft-tools') === window.tools"), "moved controls return to the original message");
+    await evaluate("document.querySelector('.a3s').hidden = true");
+    await waitFor(() => evaluate("!window.tools.isConnected"), "collapsed message hides reply tools");
+    await evaluate("document.querySelector('.a3s').hidden = false");
+    await waitFor(() => evaluate("window.tools.isConnected"), "expanded message restores the same reply tools");
     await start();
     const request = await workerEval("globalThis.latest");
     assert.equal(request.type, "polish");

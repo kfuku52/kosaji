@@ -645,6 +645,37 @@ test("Gmail removing the injected controls restores the same guidance field with
   assert.equal(field.value, "Keep this per-reply direction");
 });
 
+test("misplaced Reply Draft controls cannot start requests and return to their own message with guidance intact", async () => {
+  const ui = await contentUI(), button = ui.controls.querySelector("button");
+  const field = ui.controls.querySelector("textarea"), parent = ui.body.parentElement;
+  field.value = "Personal guidance";
+  const other = ui.doc.createElement("div", { class: "adn" });
+  ui.doc.body.append(other);
+  other.append(ui.controls);
+  clickDraft(button);
+  await ui.settle();
+  assert.equal(ui.records.length, 0);
+  assert.equal(ui.controls.parentElement === parent, true);
+  assert.equal(other.contains(ui.controls), false);
+  other.remove();
+  ui.body.setAttribute("hidden", "");
+  ui.mutate([{ type: "attributes", target: ui.body, attributeName: "hidden" }]);
+  await ui.settle();
+  assert.equal(ui.controls.isConnected, false);
+  clickDraft(button);
+  await ui.settle();
+  assert.equal(ui.records.length, 0);
+  ui.body.removeAttribute("hidden");
+  ui.mutate([{ type: "attributes", target: ui.body, attributeName: "hidden" }]);
+  await ui.settle();
+  assert.equal(ui.controls.isConnected, true);
+  assert.equal(ui.controls.querySelector("textarea") === field, true);
+  clickDraft(button);
+  await ui.settle();
+  assert.equal(ui.records.length, 1);
+  assert.equal(ui.records[0].request.replyInstructions, "Personal guidance");
+});
+
 test("badge, draft editor and Kosaji status updates skip discovery while relevant mail changes still cancel drafting", async () => {
   const ui = await contentUI(), button = ui.controls.querySelector("button");
   button.dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} }); await ui.settle();
