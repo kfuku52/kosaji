@@ -23,12 +23,29 @@
     workStart: document.getElementById("work-start")
   });
 
+  const fields = Object.entries({
+    todayDeckEnabled: controls.todayDeckEnabled,
+    meetingGuardEnabled: controls.meetingGuardEnabled,
+    meetingLaunchEnabled: controls.meetingLaunchEnabled,
+    leadTimeMinutes: controls.leadTime,
+    maximumLateMinutes: controls.lateLimit,
+    includeTentative: controls.includeTentative,
+    workingDayStart: controls.workStart,
+    workingDayEnd: controls.workEnd,
+    minimumFreeBlockMinutes: controls.freeBlockMinimum
+  });
   let busy = false;
   let savedSettings = null;
+  let pendingSettings = null;
   let accountVersion = 0;
   let displayedAccount = null;
 
   chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area === "sync" && changes[KosajiCalendarSettings.STORAGE_KEY]) {
+      pendingSettings = KosajiCalendarSettings.normalizeSettings(changes[KosajiCalendarSettings.STORAGE_KEY].newValue);
+      reconcileSettings();
+      return;
+    }
     if (area !== "local" || !changes.kosajiCalendarState) return;
     const state = changes.kosajiCalendarState.newValue ?? { connected: false };
     if (displayedAccount === accountMode(state)) return;
@@ -96,20 +113,42 @@
   }
 
   function applySettings(settings) {
-    controls.todayDeckEnabled.checked = Boolean(settings.todayDeckEnabled);
-    controls.meetingGuardEnabled.checked = Boolean(settings.meetingGuardEnabled);
-    controls.meetingLaunchEnabled.checked = Boolean(settings.meetingLaunchEnabled);
-    controls.leadTime.value = String(settings.leadTimeMinutes);
-    controls.lateLimit.value = String(settings.maximumLateMinutes);
-    controls.includeTentative.checked = Boolean(settings.includeTentative);
-    controls.workStart.value = settings.workingDayStart;
-    controls.workEnd.value = settings.workingDayEnd;
-    controls.freeBlockMinimum.value = String(settings.minimumFreeBlockMinutes);
+    for (const [key, control] of fields) {
+      if (typeof settings[key] === "boolean") control.checked = settings[key];
+      else control.value = String(settings[key]);
+    }
     validateSettings();
     savedSettings = settings;
     controls.settingsForm.hidden = false;
     controls.retrySettings.hidden = true;
     controls.reloadSettings.hidden = true;
+  }
+
+  function editedFields() {
+    const edits = {};
+    for (const [key, control] of fields) {
+      const saved = savedSettings[key];
+      const value = typeof saved === "boolean" ? control.checked
+        : typeof saved === "number" && control.value !== "" ? Number(control.value) : control.value;
+      if (value !== saved) edits[key] = value;
+    }
+    return edits;
+  }
+
+  function reconcileSettings() {
+    if (busy || !pendingSettings) return;
+    const latest = pendingSettings;
+    pendingSettings = null;
+    if (!savedSettings || fields.every(([key]) => savedSettings[key] === latest[key])) return;
+    if (Object.keys(editedFields()).length) {
+      if (controls.reloadSettings.hidden) {
+        controls.reloadSettings.hidden = false;
+        showStatus(t("settings_pending", "Settings changed elsewhere. Save to merge your edits or reload to discard them."));
+      }
+      return;
+    }
+    applySettings(latest);
+    showStatus(t("settings_synced", "Updated settings from another tab or device."));
   }
 
   function validateSettings() {
@@ -171,19 +210,7 @@
     setBusy(true);
     showStatus(t("status_saving", "Saving…"));
     try {
-      const fields = {
-        todayDeckEnabled: controls.todayDeckEnabled.checked,
-        meetingGuardEnabled: controls.meetingGuardEnabled.checked,
-        meetingLaunchEnabled: controls.meetingLaunchEnabled.checked,
-        leadTimeMinutes: Number(controls.leadTime.value),
-        maximumLateMinutes: Number(controls.lateLimit.value),
-        includeTentative: controls.includeTentative.checked,
-        workingDayStart: controls.workStart.value,
-        workingDayEnd: controls.workEnd.value,
-        minimumFreeBlockMinutes: Number(controls.freeBlockMinimum.value)
-      };
-      const settings = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== savedSettings[key]));
-      const response = await send("kosaji.updateSettings", { settings, expectedSettings: savedSettings });
+      const response = await send("kosaji.updateSettings", { settings: editedFields(), expectedSettings: savedSettings });
       applySettings(response.settings);
       if (response.state && version === accountVersion) renderAccount(response.state);
       showStatus(t("status_saved", "Saved."));
@@ -264,6 +291,7 @@
 
   function setBusy(value) {
     busy = value;
+    if (!busy) reconcileSettings();
     document.querySelectorAll("button, input").forEach((element) => {
       element.disabled = value;
     });

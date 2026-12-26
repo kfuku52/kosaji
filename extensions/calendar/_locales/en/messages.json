@@ -104,6 +104,8 @@
   "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
   "status_saved": { "message": "Saved." },
+  "settings_pending": { "message": "Settings changed elsewhere. Save to merge your edits or reload to discard them." },
+  "settings_synced": { "message": "Updated settings from another tab or device." },
   "settings_refresh_failed": { "message": "Settings saved, but the meeting schedule could not refresh. Save again to retry." },
   "diagnostics_exported": { "message": "Diagnostics exported." },
   "chooser_page_title": { "message": "Choose a meeting — Kosaji" },

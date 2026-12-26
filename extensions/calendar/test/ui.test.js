@@ -850,6 +850,55 @@ test("Calendar settings submit only edits, preserve conflicts and reload only on
   assert.equal(nodes.get("reload-settings").hidden, true);
 });
 
+test("synced settings update an idle Calendar form and leave partial edits untouched", async () => {
+  let saved = { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: 0 };
+  const { nodes, requests, storageChanged } = await pageHarness("options", request => {
+    if (request.type === "kosaji.getSettings") return { ok: true, settings: saved, state: { connected: true } };
+    saved = { ...saved, ...request.settings };
+    return { ok: true, settings: saved };
+  });
+  const sync = patch => {
+    saved = { ...saved, ...patch };
+    storageChanged({ [Settings.STORAGE_KEY]: { newValue: saved } }, "sync");
+  };
+  sync({ meetingGuardEnabled: false, workingDayEnd: "20:30" });
+  assert.equal(nodes.get("meeting-guard-enabled").checked, false);
+  assert.equal(nodes.get("work-end").value, "20:30");
+  assert.equal(nodes.get("reload-settings").hidden, true);
+  nodes.get("lead-time").value = "";
+  sync({ pausedUntil: new Date(Date.now() + 60000).toISOString() });
+  assert.equal(nodes.get("reload-settings").hidden, true);
+  sync({ workingDayEnd: "21:00" });
+  assert.equal(nodes.get("lead-time").value, "");
+  assert.equal(nodes.get("work-end").value, "20:30");
+  assert.equal(nodes.get("reload-settings").hidden, false);
+  assert.match(nodes.get("save-status").textContent, /edits/);
+  nodes.get("lead-time").value = "2";
+  await nodes.get("settings-form").trigger("submit");
+  assert.deepEqual({ ...requests.at(-1).settings }, { leadTimeMinutes: 2 });
+  assert.equal(nodes.get("work-end").value, "21:00");
+  assert.equal(nodes.get("reload-settings").hidden, true);
+});
+
+test("a newer Calendar settings notification wins over a late save response", async () => {
+  let finish;
+  const first = Settings.DEFAULT_SETTINGS;
+  const { nodes, storageChanged } = await pageHarness("options", request => request.type === "kosaji.getSettings"
+    ? { ok: true, settings: first, state: { connected: true } }
+    : new Promise(resolve => { finish = resolve; }));
+  nodes.get("lead-time").value = "9";
+  const saving = nodes.get("settings-form").trigger("submit");
+  for (const leadTimeMinutes of [9, 4]) {
+    storageChanged({ [Settings.STORAGE_KEY]: { newValue: { ...first, leadTimeMinutes } } }, "sync");
+  }
+  assert.equal(nodes.get("lead-time").value, "9");
+  finish({ ok: true, settings: { ...first, leadTimeMinutes: 9 } });
+  await saving;
+  assert.equal(nodes.get("lead-time").value, "4");
+  assert.notEqual(nodes.get("save-status").textContent, "Saved.");
+  assert.equal(nodes.get("reload-settings").hidden, true);
+});
+
 test("options distinguish a persisted save from a failed refresh and can undo that save", async () => {
   for (const language of ["en", "ja"]) {
     const messages = JSON.parse(read(`_locales/${language}/messages.json`));
