@@ -115,6 +115,8 @@
   "calendar_request_timeout": { "message": "Google Calendar did not respond in time. Try again." },
   "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
+  "join_unconfirmed": { "message": "Could not confirm that the meeting opened. Check your tabs before trying again." },
+  "skip_all_unconfirmed": { "message": "Could not confirm Skip all. Reload the list to check which meetings remain." },
   "options_read_timeout": { "message": "Kosaji Calendar did not respond. Try again." },
   "disconnect_unconfirmed": { "message": "Could not confirm disconnection. Check the account status before trying again." },
   "launch_expired": { "message": "The request expired before opening a tab. Check your schedule and try again." },

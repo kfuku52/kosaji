@@ -352,6 +352,43 @@ test("chooser load failures leave a retry instead of an empty group or raw brows
   assert.equal(retry.hidden, true);
 });
 
+test("stalled chooser reads and actions retire stale buttons and retry only the displayed group", async () => {
+  for (const action of ["kosaji.getPendingChoice", "kosaji.openChoice", "kosaji.skipPendingChoice"]) {
+    const now = Date.now();
+    const { clock, pending } = popupClock(() => now);
+    let finish;
+    const pendingChoice = { id: "123", records: [{ key: "a", title: "Fixture", start: new Date(now).toISOString() }] };
+    const { nodes, requests } = await pageHarness("chooser", request => {
+      if (request.type === action && !finish) return new Promise(resolve => { finish = resolve; });
+      return { ok: true, pendingChoice };
+    }, undefined, { ...clock, window: { location: { search: "?choice=123" }, close() { assert.fail("unexpected close"); } } });
+    const list = nodes.get("choice-list");
+    const oldButton = list.children[0]?.children.at(-1);
+    const click = action === "kosaji.skipPendingChoice" ? nodes.get("skip-all").trigger("click")
+      : action === "kosaji.openChoice" ? list.trigger("click", { closest: () => oldButton }) : undefined;
+    assert.equal(pending.size, 1);
+    const [timer, delay] = pending.entries().next().value;
+    assert.equal(delay, action === "kosaji.openChoice" ? 60_000 : 30_000);
+    if (action === "kosaji.openChoice") assert.equal(requests.at(-1).launchDeadlineMs, now + delay);
+    timer();
+    await click;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(list.children.length, 0);
+    assert.equal(nodes.get("retry-load").disabled, false);
+    assert.equal(nodes.get("retry-load").hidden, false);
+    assert.match(nodes.get("error").textContent, action === "kosaji.openChoice" ? /tabs/ : /respond|skip/i);
+    await nodes.get("retry-load").trigger("click");
+    finish({ ok: true, pendingChoice: null });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(list.children.length, 1);
+    if (oldButton) await list.trigger("click", { closest: () => oldButton });
+    assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
+    assert.equal(requests.at(-1).choiceId, "123");
+    assert.equal(requests.length, oldButton ? 3 : 2);
+    assert.equal(pending.size, 0);
+  }
+});
+
 test("a failed chooser reload clears previous actions and retries only the same group", async () => {
   let reads = 0;
   const { nodes, requests } = await pageHarness("chooser", request => {

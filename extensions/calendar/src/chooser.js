@@ -88,15 +88,23 @@
     return new Error(t("generic_error", "Request failed."));
   }
 
+  function missingReply(type, expired) {
+    if (type !== "kosaji.openChoice" && type !== "kosaji.skipPendingChoice") {
+      return expired ? new Error(t("options_read_timeout", "Kosaji Calendar did not respond. Try again.")) : requestError();
+    }
+    const failure = new Error(type === "kosaji.openChoice"
+      ? t("join_unconfirmed", "Could not confirm that the meeting opened. Check your tabs before trying again.")
+      : t("skip_all_unconfirmed", "Could not confirm Skip all. Reload the list to check which meetings remain."));
+    failure.code = "CHOICE_UNCONFIRMED";
+    return failure;
+  }
+
   async function send(type, payload = {}) {
-    const response = await new Promise(resolve => {
-      chrome.runtime.sendMessage({ type, choiceId, ...payload }, result => {
-        resolve(chrome.runtime.lastError ? null : result);
-      });
-    }).catch(() => null);
-    if (response?.ok !== true) {
-      const failure = response?.message ? new Error(response.message) : requestError();
-      failure.code = response?.code;
+    const timeoutMs = type === "kosaji.openChoice" || type === "kosaji.refresh" ? 60_000 : 30_000;
+    const response = await KosajiCalendarRequest({ type, choiceId, ...payload }, missingReply, timeoutMs);
+    if (!response.ok) {
+      const failure = response.message ? new Error(response.message) : requestError();
+      failure.code = response.code;
       throw failure;
     }
     return response;
@@ -251,6 +259,10 @@
   }
 
   function showActionError(caught) {
+    if (caught.code === "CHOICE_UNCONFIRMED") {
+      offerReload(caught.message);
+      return;
+    }
     if (caught.code === "CHOICE_NOT_FOUND" || caught.code === "AUTH_REQUIRED") render(null);
     showError(caught.message);
   }

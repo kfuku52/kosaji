@@ -115,6 +115,8 @@
   "calendar_request_timeout": { "message": "Google Calendarの応答がないため、処理を中断しました。もう一度お試しください。" },
   "calendar_refresh_failed": { "message": "Google Calendarの予定を更新できませんでした。もう一度お試しください。" },
   "status_saving": { "message": "保存しています…" },
+  "join_unconfirmed": { "message": "会議が開いたか確認できませんでした。もう一度試す前にブラウザのタブを確認してください。" },
+  "skip_all_unconfirmed": { "message": "すべての会議をスキップできたか確認できませんでした。一覧を再読み込みして残っている会議を確認してください。" },
   "options_read_timeout": { "message": "Kosaji Calendarから応答がありません。もう一度お試しください。" },
   "disconnect_unconfirmed": { "message": "接続を解除できたか確認できませんでした。もう一度試す前にアカウントの接続状態を確認してください。" },
   "launch_expired": { "message": "タブを開く前にリクエストの期限が切れました。予定を確認してもう一度お試しください。" },
