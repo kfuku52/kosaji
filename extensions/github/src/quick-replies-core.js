@@ -62,7 +62,7 @@
       !element.readOnly &&
       !element.hidden &&
       readAttribute(element, "aria-hidden") !== "true" &&
-      !closest(element, '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert]') &&
+      !closest(element, '[hidden], [aria-hidden="true"], [aria-disabled="true"], [inert], .markdown-body, [data-testid="markdown-body"]') &&
       isRendered(element);
   }
 
@@ -81,9 +81,12 @@
 
   function isRendered(element) {
     try {
+      if (typeof element.checkVisibility === "function") {
+        return element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true });
+      }
       return typeof element.getClientRects !== "function" || element.getClientRects().length > 0;
     } catch (_error) {
-      return true;
+      return false;
     }
   }
 
@@ -141,9 +144,12 @@
     let bestScore = -1;
     candidates.forEach((candidate) => {
       const score = composerScore(candidate);
-      if (score >= bestScore && score >= 0) {
+      if (score > bestScore) {
         best = candidate;
         bestScore = score;
+      } else if (score === bestScore) {
+        // GitHub may briefly render both the outgoing and incoming editor.
+        best = null;
       }
     });
     return best;

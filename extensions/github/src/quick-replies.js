@@ -332,7 +332,7 @@
         if (shouldScanAfterMutations(mutations, commentAi?.issueFormSelector(true))) scheduleScan();
       });
       observer.observe(document, {
-        attributeFilter: ["aria-disabled", "aria-hidden", "aria-selected", "class", "disabled", "hidden", "inert", "readonly"],
+        attributeFilter: ["aria-disabled", "aria-hidden", "aria-selected", "class", "disabled", "hidden", "inert", "readonly", "style"],
         attributes: true,
         childList: true,
         subtree: true

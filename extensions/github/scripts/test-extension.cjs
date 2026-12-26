@@ -177,6 +177,16 @@ async function main() {
       assert.equal(await issue.evaluate("document.querySelector('textarea').value"), onFocus.includes("Restored") ? "Restored" : "Draft");
     }
     await issue.evaluate("document.querySelector('textarea').value = ''");
+    for (const style of ["visibility:hidden", "opacity:0", "content-visibility:hidden"]) {
+      await issue.evaluate(`document.querySelector('form').style.cssText = '${style}'`);
+      await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${style}`);
+      await issue.evaluate("document.querySelector('form').style.cssText = ''");
+      await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies')"), "restore toolbar after styling");
+    }
+    await issue.evaluate("document.querySelector('form').append(document.querySelector('textarea').cloneNode())");
+    await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), "ambiguous composers");
+    await issue.evaluate("document.querySelectorAll('textarea')[1].remove()");
+    await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies')"), "one composer remains");
     for (const attribute of ["inert", "aria-disabled", "aria-hidden"]) {
       await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', 'true')`);
       await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${attribute}`);

@@ -33,6 +33,7 @@ function textarea(options = {}) {
       return null;
     },
     closest(selector) {
+      if (selector.includes("markdown-body") && options.markdown) return {};
       if (selector === "form") return form;
       if (selector === "fieldset") return fieldset;
       if (selector.includes("data-testid") && selector.includes("comment-composer")) {
@@ -124,6 +125,26 @@ test("disabled, readonly, hidden, and existing-comment textareas are rejected", 
   ];
 
   assert.equal(api.findCommentComposer({ querySelectorAll: () => candidates }), null);
+});
+
+test("ambiguous composers stay inactive until there is one best visible editor", () => {
+  const api = loadApi();
+  const fields = [textarea({ id: "new_comment_field" }), textarea({ id: "new_comment_field" })];
+  const find = () => api.findCommentComposer({ querySelectorAll: () => fields });
+  assert.equal(find(), null);
+  const primary = textarea({ id: "new_comment_field", reactComposer: {} });
+  fields.push(primary);
+  assert.equal(find(), primary);
+  fields.reverse();
+  assert.equal(find(), primary);
+  primary.checkVisibility = () => false;
+  assert.equal(find(), null);
+  fields.pop();
+  assert.equal(find(), fields[1]);
+  fields.push(textarea({ id: "new_comment_field", markdown: true, reactComposer: {} }));
+  assert.equal(find(), fields[1]);
+  fields[1].getClientRects = () => { throw new Error("no layout"); };
+  assert.equal(find(), null);
 });
 
 test("insertion replaces the selection, preserves surrounding draft text, and emits input", () => {
