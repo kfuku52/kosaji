@@ -121,6 +121,64 @@ test("listEvents follows every Calendar page token", async () => {
   assert.equal(requests[1].searchParams.get("pageToken"), "page-2");
 });
 
+test("each Calendar list uses one token across pages and gets a new one on the next read", async () => {
+  const calls = [];
+  const client = CalendarApi.createClient({
+    chromeApi: chromeMock(["first", "second"]),
+    fetchFn: async (url, { headers }) => {
+      calls.push(headers.Authorization);
+      return Response.json(new URL(url).searchParams.has("pageToken") ? {} : { nextPageToken: "next" });
+    }
+  });
+  assert.deepEqual(await client.listEvents(), []);
+  assert.deepEqual(await client.listEvents(), []);
+  assert.deepEqual(calls, ["Bearer first", "Bearer first", "Bearer second", "Bearer second"]);
+});
+
+test("replacing a token restarts pagination without reusing the previous account's cursor or events", async () => {
+  const chromeApi = chromeMock(["initial", "replacement"]);
+  const removed = [];
+  chromeApi.identity.removeCachedAuthToken = ({ token }, callback) => { removed.push(token); callback(); };
+  const calls = [];
+  const client = CalendarApi.createClient({
+    chromeApi,
+    fetchFn: async (url, { headers }) => {
+      const page = new URL(url).searchParams.get("pageToken");
+      calls.push([headers.Authorization, page]);
+      if (page === "old") return new Response(null, { status: 401 });
+      if (page === "new") return Response.json({ items: [{ id: "last" }] });
+      const initial = headers.Authorization === "Bearer initial";
+      return Response.json({ items: [{ id: initial ? "discard" : "keep" }], nextPageToken: initial ? "old" : "new" });
+    }
+  });
+  assert.deepEqual(await client.listEvents({ interactive: true }), [{ id: "keep" }, { id: "last" }]);
+  assert.deepEqual(removed, ["initial"]);
+  assert.deepEqual(calls, [
+    ["Bearer initial", null], ["Bearer initial", "old"],
+    ["Bearer replacement", null], ["Bearer replacement", "new"]
+  ]);
+});
+
+test("an authorization restart cannot reset the page or transient retry limits", async () => {
+  for (const failure of ["pages", "retries"]) {
+    let calls = 0;
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(Array(25).fill("token")),
+      maxTransientRetries: 1, sleepFn: async () => {},
+      fetchFn: async () => {
+        calls++;
+        if (calls === 2) return new Response(null, { status: 401 });
+        if (failure === "retries") return new Response(null, { status: 503 });
+        return Response.json({ nextPageToken: "next-" + calls });
+      }
+    });
+    await assert.rejects(client.listEvents(), {
+      code: failure === "pages" ? "CALENDAR_PAGINATION_FAILED" : "CALENDAR_REQUEST_FAILED"
+    });
+    assert.equal(calls, failure === "pages" ? 21 : 3);
+  }
+});
+
 test("listEvents rejects a repeated page token instead of looping", async () => {
   const client = CalendarApi.createClient({
     chromeApi: chromeMock(["token-1", "token-2"]),

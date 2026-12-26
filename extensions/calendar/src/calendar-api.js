@@ -191,49 +191,52 @@
       return Math.min(2_000, 250 * (2 ** retryIndex));
     }
 
-    async function request(path, requestOptions = {}) {
-      const interactive = Boolean(requestOptions.interactive);
-      let token = await getToken(interactive);
-      let authorizationRetried = false;
-      let transientRetries = 0;
+    async function authorizedRead(interactive, read) {
+      const session = { token: await getToken(interactive), transientRetries: 0, pages: 0 };
+      try {
+        return await read(session);
+      } catch (error) {
+        if (error.code !== "AUTH_REQUIRED") throw error;
+        // A replacement credential may represent another primary calendar.
+        // Restart once without carrying over a page token or partial results.
+        session.token = await getToken(interactive);
+        return read(session);
+      }
+    }
 
+    async function request(path, session) {
       while (true) {
         let response;
         let payload;
         let retry;
         try {
           ({ response, payload, retry } = await fetchWithTimeout(`${API_ROOT}${path}`, {
-            method: requestOptions.method || "GET",
+            method: "GET",
             cache: "no-store",
             credentials: "omit",
             redirect: "manual",
             headers: {
-              Authorization: `Bearer ${token}`,
+              Authorization: `Bearer ${session.token}`,
               Accept: "application/json"
             }
-          }, transientRetries < maxTransientRetries));
+          }, session.transientRetries < maxTransientRetries));
         } catch (error) {
-          if (transientRetries >= maxTransientRetries) {
+          if (session.transientRetries >= maxTransientRetries) {
             throw error;
           }
-          await sleepFn(250 * (2 ** transientRetries));
-          transientRetries += 1;
+          await sleepFn(250 * (2 ** session.transientRetries));
+          session.transientRetries += 1;
           continue;
         }
 
         if (response.status === 401) {
-          await removeToken(token);
-          if (authorizationRetried) {
-            throw codedError("AUTH_REQUIRED", "Google Calendar authorization expired. Reconnect to continue.");
-          }
-          token = await getToken(interactive);
-          authorizationRetried = true;
-          continue;
+          await removeToken(session.token);
+          throw codedError("AUTH_REQUIRED", "Google Calendar authorization expired. Reconnect to continue.");
         }
 
         if (retry) {
-          const delay = retryDelay(response, transientRetries);
-          transientRetries += 1;
+          const delay = retryDelay(response, session.transientRetries);
+          session.transientRetries += 1;
           await sleepFn(delay);
           continue;
         }
@@ -245,6 +248,7 @@
             payload
           );
         }
+        session.transientRetries = 0;
         return payload;
       }
     }
@@ -265,6 +269,10 @@
         maxResults: "2500",
         fields: `nextPageToken,items(${EVENT_FIELDS})`
       };
+      return authorizedRead(params.interactive, session => listPages(baseQuery, session));
+    }
+
+    async function listPages(baseQuery, session) {
       const events = [];
       const seenEventIds = new Set();
       const seenPageTokens = new Set();
@@ -275,9 +283,8 @@
         if (pageToken) {
           query.set("pageToken", pageToken);
         }
-        const payload = await request(`/calendars/primary/events?${query}`, {
-          interactive: params.interactive
-        });
+        const payload = await request(`/calendars/primary/events?${query}`, session);
+        session.pages++;
         // Empty item collections may be omitted. A malformed page must never
         // turn a partial result into the complete set of meeting candidates.
         const { items = [], nextPageToken = "" } = payload ?? {};
@@ -305,7 +312,7 @@
         }
         if (nextPageToken) {
           seenPageTokens.add(nextPageToken);
-          if (seenPageTokens.size >= MAX_EVENT_PAGES) {
+          if (session.pages >= MAX_EVENT_PAGES) {
             throw codedError("CALENDAR_PAGINATION_FAILED", "Google Calendar exceeded the event page limit.");
           }
         }
@@ -322,10 +329,8 @@
       const query = new URLSearchParams({
         fields: EVENT_FIELDS
       });
-      const event = await request(
-        `/calendars/primary/events/${encodeURIComponent(eventId)}?${query}`,
-        { interactive: params.interactive }
-      );
+      const path = `/calendars/primary/events/${encodeURIComponent(eventId)}?${query}`;
+      const event = await authorizedRead(params.interactive, session => request(path, session));
       if (event?.id !== eventId || event.error) {
         throw codedError("CALENDAR_INVALID_RESPONSE", "Google Calendar did not return the requested event.");
       }

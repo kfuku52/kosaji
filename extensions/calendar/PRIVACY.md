@@ -42,6 +42,10 @@ Calendar requests are sent directly from Chrome to Google APIs. Kosaji sends
 the authorization token without cookies, bypasses the HTTP cache and does not
 follow redirects on these requests.
 
+Each schedule read uses the same authorization token for all pages. If Google
+rejects it, Kosaji discards the partial list and starts again once with a fresh
+token. It never sends the previous page token with the new authorization.
+
 The optional setup links open Google Cloud Console in a new tab. They do
 not include your extension ID or calendar data.
 
