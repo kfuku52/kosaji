@@ -548,6 +548,44 @@ test("authorized document discovery and multi-selection preserve exact targets a
     fetchOverride = undefined;
   });
 
+  await t.test("Create distinguishes a stalled Google write from a stalled Chrome tab and never retries either", async t => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const { create } = chrome.tabs;
+    const start = calls.length, opened = created.length;
+    for (const phase of ["write", "tab"]) {
+      const pending = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      fetchOverride = async () => {
+        t.mock.timers.tick(8_000);
+        if (phase === "write") {
+          started.resolve();
+          await pending.promise;
+        }
+        return Response.json({ documentId: first });
+      };
+      chrome.tabs.create = async tab => {
+        await create(tab);
+        started.resolve();
+        await pending.promise;
+      };
+      const result = message("kosaji.createDocument");
+      try {
+        await started.promise;
+        t.mock.timers.tick(12_000);
+        const failure = await Promise.race([result, new Promise(resolve => setImmediate(resolve))]);
+        assert.equal(failure?.code, phase === "write" ? "DOCUMENT_CREATE_UNCONFIRMED" : "DOCUMENT_OPEN_FAILED");
+      } finally {
+        pending.resolve();
+        await result;
+        chrome.tabs.create = create;
+        fetchOverride = undefined;
+      }
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(created.length, opened + (phase === "write" ? 0 : 1));
+    }
+    assert.equal(calls.length, start + 2);
+  });
+
   await t.test("overlapping Create actions share one document and recover after an uncertain result", async () => {
     const create = () => message("kosaji.createDocument");
     const start = calls.length;

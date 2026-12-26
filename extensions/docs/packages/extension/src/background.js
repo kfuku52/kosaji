@@ -727,13 +727,15 @@ async function authorizeGoogle() {
 
 async function createKosajiDocument() {
   const token = await googleToken(true);
+  // Start the budget after consent. Never resume tab creation from a late POST.
+  const options = { deadlineAt: Date.now() + DOCS_TIMEOUT_MS };
   let document;
   try {
-    document = await docsRequest(
+    document = await withinDeadline(() => docsRequest(
       "https://docs.googleapis.com/v1/documents",
       token,
-      { method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
-    );
+      { ...options, method: "POST", body: JSON.stringify({ title: "Kosaji Cite" }) },
+    ), options);
   } catch (error) {
     if (["GOOGLE_AUTH_REQUIRED", "DOCS_API_NOT_ENABLED", "DOCUMENT_ACCESS_DENIED"].includes(error?.code)) throw error;
     // Losing the response does not imply that Google rejected the write.
@@ -742,9 +744,11 @@ async function createKosajiDocument() {
     throw codedError("DOCUMENT_CREATE_UNCONFIRMED", "Check Google Drive for a new Kosaji Cite document before trying again.");
   }
   try {
-    await chrome.tabs.create({ url: `https://docs.google.com/document/d/${document.documentId}/edit` });
+    await withinDeadline(() => chrome.tabs.create({
+      url: `https://docs.google.com/document/d/${document.documentId}/edit`,
+    }), options);
   } catch {
-    throw codedError("DOCUMENT_OPEN_FAILED", "The document was created. Open it from Google Drive.");
+    throw codedError("DOCUMENT_OPEN_FAILED", "The document was created. Check open tabs or open it from Google Drive.");
   }
 }
 

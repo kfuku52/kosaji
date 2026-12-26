@@ -12,6 +12,6 @@ Setup checks have a 20-second time limit. If Chrome cannot finish a check, reope
 
 If Google rejects the current authorization, grant access again. If the setup page reports that the Docs API is disabled, enable it in the project that issued your OAuth client ID. An **unverified** document in diagnostics means Kosaji could not confirm access. Open the intended document and check access again.
 
-If you lose the connection after choosing **Create a Kosaji document**, check Google Drive for a new document named **Kosaji Cite** before trying again. Overlapping creation requests from the popup and setup page share a single operation.
+If you lose the connection after choosing **Create a Kosaji document**, check Google Drive for a new document named **Kosaji Cite** before trying again. If creation was confirmed but the tab did not appear, open the document from Drive. Overlapping creation requests from the popup and setup page share a single operation. Kosaji never retries creation automatically.
 
 [Privacy](PRIVACY.md) · [Architecture](docs/ARCHITECTURE.md) · [Protocol](docs/BRIDGE_PROTOCOL.md) · [Provenance](docs/PROVENANCE.md)

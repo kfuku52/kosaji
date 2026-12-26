@@ -23,7 +23,7 @@
   "docs_api_disabled": { "message": "Enable the Google Docs API in the Google Cloud project for this extension, then check access again." },
   "document_check_failed": { "message": "Could not verify document access. Check your connection and try again." },
   "document_create_unconfirmed": { "message": "Creation could not be confirmed. Check Google Drive for a new “Kosaji Cite” document before trying again." },
-  "document_open_failed": { "message": "Google created the document, but Chrome could not open it. Open “Kosaji Cite” from Google Drive." },
+  "document_open_failed": { "message": "Google created the document. Check your tabs for “Kosaji Cite” or open it from Google Drive." },
   "picker_not_configured": { "message": "This development build does not include Google Picker configuration." },
   "operation_working": { "message": "Working…" },
   "document_created": { "message": "A Kosaji-authorized document was opened." },

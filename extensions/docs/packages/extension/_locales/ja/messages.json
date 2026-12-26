@@ -23,7 +23,7 @@
   "docs_api_disabled": { "message": "この拡張機能の Google Cloud プロジェクトで Google Docs API を有効にし、アクセスを再確認してください。" },
   "document_check_failed": { "message": "文書へのアクセスを確認できませんでした。接続を確認してからやり直してください。" },
   "document_create_unconfirmed": { "message": "文書を作成できたか確認できませんでした。再試行する前に、Google ドライブで新しい「Kosaji Cite」文書を探してください。" },
-  "document_open_failed": { "message": "文書は作成されましたが、Chrome で開けませんでした。Google ドライブから「Kosaji Cite」を開いてください。" },
+  "document_open_failed": { "message": "文書を作成しました。タブに「Kosaji Cite」が見当たらない場合は、Google ドライブから開いてください。" },
   "picker_not_configured": { "message": "この開発ビルドにはGoogle Picker設定がありません。" },
   "operation_working": { "message": "処理しています…" },
   "document_created": { "message": "Kosajiが認可された文書を開きました。" },
