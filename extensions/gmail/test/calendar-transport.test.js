@@ -351,12 +351,35 @@ test("scoped actions and previews cannot postpone an already due account-wide sw
   await service.tick(); await service.tick();
   assert.equal(queues, 2);
 });
-test("IPC timeout leaves daemon-owned work running; malformed and oversized requests are rejected", async t => {
-  const store = new Store(temporary(t)).open(); let release, finished = false;
+test("IPC timeout leaves daemon-owned work running", { timeout: 5000 }, async t => {
+  const store = new Store(temporary(t)).open();
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  let finished = false;
   store.update(s => { s.config = config; });
-  const runtime = start(store, {}, { google: () => ({ async identity() { await new Promise(resolve => { release = resolve; }); finished = true; } }) });
+  const runtime = start(store, {}, { google: () => ({ async identity() {
+    started.resolve();
+    await release.promise;
+    finished = true;
+  } }) });
   await new Promise(resolve => runtime.server.once("listening", resolve)); t.after(() => runtime.close());
-  await assert.rejects(client(req("check"), store.root, { timeoutMs: 5 }), /timeout/); assert.equal(runtime.service.busy, true); release(); await new Promise(resolve => setImmediate(resolve)); assert.equal(finished, true);
+  // Keep the real socket. Advance the deadline only after the daemon owns the request.
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+  const pending = client(req("check"), store.root, { timeoutMs: 5 });
+  await Promise.race([started.promise, pending]);
+  assert.equal(runtime.service.busy, true);
+  t.mock.timers.tick(5);
+  await assert.rejects(pending, /timeout/);
+  assert.equal(runtime.service.busy, true);
+  assert.equal(finished, false);
+  release.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, true);
+  assert.equal(runtime.service.busy, false);
+});
+test("Calendar IPC rejects malformed and oversized requests", async t => {
+  const runtime = start(new Store(temporary(t)).open());
+  const { store } = runtime.service;
+  await new Promise(resolve => runtime.server.once("listening", resolve)); t.after(() => runtime.close());
   const connection = net.connect(path.join(store.root, "service.sock")); let output = ""; connection.setEncoding("utf8"); connection.on("data", chunk => { output += chunk; });
   await new Promise(resolve => connection.once("connect", resolve)); connection.write("invalid-json\n"); await new Promise(resolve => connection.once("end", resolve)); assert.match(output, /unavailable/);
   const big = net.connect(path.join(store.root, "service.sock")); await new Promise(resolve => big.once("connect", resolve)); big.write("x".repeat(17000)); await new Promise(resolve => big.once("close", resolve));
