@@ -315,6 +315,13 @@ This read-only tool never starts or retries a mutation.
 | `completed` | Return the retained minimal result. Replaying the original request with the same key returns it without writing again. |
 | `indeterminate` | Execution may have changed the document. Inspect the intended document and list active citations before deciding what to do. Do not use a new key just to bypass the retry guard. |
 
+If the bridge cannot save the initial receipt, it returns `IDEMPOTENCY_WRITE_FAILED`
+before dispatching the document change. Check local storage and request status
+before retrying with the same key. A confirmed Zotero refusal can also return
+this error if the bridge cannot clear the pending record. If the bridge cannot
+save a completion, it returns `IDEMPOTENCY_INDETERMINATE` and retains the
+pending record. Check the intended document before taking any further action.
+
 If cleanup reports `ROLLBACK_INCOMPLETE`, inspect the intended document for a
 visible Kosaji cursor anchor and the intended active field. Do not use editor
 Undo to guess the API outcome. Follow the manual failure/recovery checks in

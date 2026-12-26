@@ -87,6 +87,27 @@ export function startBridge(options = {}) {
   const connections = new Set();
   const stopIdempotencyPruning = startIdempotencyPruning(idempotency, persistIdempotency);
 
+  // Status and replay must only observe a receipt after the synchronous
+  // writer acknowledges it. An unconfirmed completion retains the intent.
+  function persistReceipt(keyHash, entry) {
+    const snapshot = { ...idempotency };
+    if (entry === undefined) delete snapshot[keyHash];
+    else snapshot[keyHash] = entry;
+    try {
+      persistIdempotency(snapshot);
+    } catch {
+      if (entry?.state === "completed") {
+        throw new KosajiError("IDEMPOTENCY_INDETERMINATE",
+          "The operation may have completed. Check the document before retrying because the result could not be saved.");
+      }
+      throw new KosajiError("IDEMPOTENCY_WRITE_FAILED", entry === undefined
+        ? "Zotero declined the request, but the pending record could not be cleared. Check request status before retrying."
+        : "The operation did not start. Check local storage and retry with the same idempotency key.");
+    }
+    if (entry === undefined) delete idempotency[keyHash];
+    else idempotency[keyHash] = entry;
+  }
+
   const server = createServer((socket) => {
     if (connections.size >= MAX_CONNECTIONS) {
       socket.destroy();
@@ -348,15 +369,14 @@ export function startBridge(options = {}) {
         beforeExecute: async () => {
           context.remaining();
           activeRequests.set(keyHash, undefined);
-          idempotency[keyHash] = pendingIdempotency(requestHash);
-          persistIdempotency(idempotency);
+          persistReceipt(keyHash, pendingIdempotency(requestHash));
         },
         execute: async (prepared) => sanitizeInsertionResult(
           await callExtension("extension.insertCitation", prepared, context),
           prepared.items.length,
         ),
         commit: async (result) => {
-          idempotency[keyHash] = completedIdempotency(requestHash, {
+          persistReceipt(keyHash, completedIdempotency(requestHash, {
             document: result.document,
             activeFieldId: result.activeFieldId,
             compatibility: result.compatibility,
@@ -364,8 +384,7 @@ export function startBridge(options = {}) {
             writeControl: result.writeControl,
             reuseDecisions: result.reusedItems.map(entry => ({ requested: durableItemIdentity(entry.requested),
               used: durableItemIdentity(entry.used), reason: entry.reason })),
-          });
-          persistIdempotency(idempotency);
+          }));
         },
       });
       const auditRecorded = tryAppendAudit({
@@ -463,8 +482,7 @@ export function startBridge(options = {}) {
         beforeExecute: async () => {
           context.remaining();
           activeRequests.set(keyHash, "zoteroProcessing");
-          idempotency[keyHash] = pendingIdempotency(requestHash);
-          persistIdempotency(idempotency);
+          persistReceipt(keyHash, pendingIdempotency(requestHash));
         },
         execute: async ({ documentId: activeId }) => {
           const citingDeadlineAt = Math.min(context.deadlineAt, Date.now() + ZOTERO_CITING_TIMEOUT_MS);
@@ -499,8 +517,7 @@ export function startBridge(options = {}) {
           };
         },
         commit: async (value) => {
-          idempotency[keyHash] = completedIdempotency(requestHash, value);
-          persistIdempotency(idempotency);
+          persistReceipt(keyHash, completedIdempotency(requestHash, value));
         },
         release: async () => {
           if (integrationStarted) {
@@ -525,10 +542,10 @@ export function startBridge(options = {}) {
     } catch (error) {
       // Only the initial, confirmed 503 is known not to have started. A busy
       // response after adapter dispatch or a lost HTTP response stays pending.
-      if (!adapterDispatched && error?.code === "ZOTERO_BUSY"
+      if (!adapterDispatched && idempotency[keyHash]?.state === "pending" && error?.code === "ZOTERO_BUSY"
         && error.details?.zoteroTransactionStarted === false) {
-        delete idempotency[keyHash];
-        persistIdempotency(idempotency);
+        try { persistReceipt(keyHash, undefined); }
+        catch (writeError) { error = writeError; }
       }
       if (integrationStarted) {
         try {

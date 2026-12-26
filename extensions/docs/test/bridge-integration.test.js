@@ -340,6 +340,66 @@ test("a new native proxy cannot claim reuse support for an old running extension
   assert.equal(Object.keys(b.store).length, 0);
 });
 
+test("a failed initial receipt prevents dispatch and allows retry with the same key", async (t) => {
+  for (const method of ["insertCitation", "refreshCitations"]) {
+    let fail = true, commands = 0;
+    const b = await bridge(t, {
+      writeIdempotency() { if (fail) throw new Error("private storage path"); },
+      runZoteroCitingCommand: async () => { commands++; return { completed: true }; },
+    });
+    const key = { idempotencyKey: "initial-receipt-failure" };
+    const params = method === "insertCitation" ? { ...key, selections } : { ...key, documentId };
+    await assert.rejects(b.request(method, params), error =>
+      error.code === "IDEMPOTENCY_WRITE_FAILED" && !error.message.includes("private"));
+    assert.deepEqual(await b.request("requestStatus", key), { state: "notStarted" });
+    assert.equal(b.messages.some(message => message.method === "extension.insertCitation"), false);
+    if (method === "refreshCitations") assert.equal(b.messages.at(-1).method, "extension.endIntegration");
+    assert.equal(commands, 0);
+    fail = false;
+    assert.equal((await b.request(method, params)).idempotentReplay, false);
+    assert.equal((await b.request("requestStatus", key)).state, "completed");
+  }
+});
+
+test("an unwritten completion stays indeterminate and cannot be replayed as a success", async (t) => {
+  for (const method of ["insertCitation", "refreshCitations"]) {
+    const snapshots = [];
+    let commands = 0;
+    const b = await bridge(t, {
+      writeIdempotency(value) {
+        if (snapshots.length) throw new Error("completion unavailable");
+        snapshots.push(structuredClone(value));
+      },
+      runZoteroCitingCommand: async () => { commands++; return { completed: true }; },
+    });
+    const key = { idempotencyKey: "completion-receipt-failure" };
+    const params = method === "insertCitation" ? { ...key, selections } : { ...key, documentId };
+    await assert.rejects(b.request(method, params), { code: "IDEMPOTENCY_INDETERMINATE" });
+    assert.deepEqual(b.store, snapshots[0]);
+    assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+    const count = b.messages.length;
+    await assert.rejects(b.request(method, params), { code: "IDEMPOTENCY_INDETERMINATE" });
+    assert.equal(b.messages.length, count);
+    assert.equal(commands + b.messages.filter(m => m.method === "extension.insertCitation").length, 1);
+  }
+});
+
+test("a failed pending-record removal after a confirmed Zotero refusal preserves the retry guard", async (t) => {
+  const audit = [];
+  const b = await bridge(t, {
+    writeIdempotency(value) { if (!Object.keys(value).length) throw new Error("removal failed"); },
+    appendAudit: entry => audit.push(entry),
+    runZoteroCitingCommand: async () => {
+      throw Object.assign(new Error("busy"), { code: "ZOTERO_BUSY", details: { zoteroTransactionStarted: false } });
+    },
+  });
+  const key = { idempotencyKey: "busy-receipt-failure" };
+  await assert.rejects(b.request("refreshCitations", { ...key, documentId }), { code: "IDEMPOTENCY_WRITE_FAILED" });
+  assert.deepEqual(await b.request("requestStatus", key), { state: "indeterminate" });
+  assert.equal(b.messages.at(-1).method, "extension.endIntegration");
+  assert.equal(audit.at(-1).errorCode, "IDEMPOTENCY_WRITE_FAILED");
+});
+
 test("real socket transport commits a write once and returns its persisted outcome", async (t) => {
   const b = await bridge(t);
   const params = { selections, idempotencyKey: "transport-commit-0001" };
