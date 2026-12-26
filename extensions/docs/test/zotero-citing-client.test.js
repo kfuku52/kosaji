@@ -298,6 +298,26 @@ test("Cancel is not confirmed after lost cleanup, foreign commands or failed loc
   }
 });
 
+test("a missing or impossible confirmation cannot be forwarded as a real user choice", async () => {
+  for (const [buttons, choice] of [[0, 0], [1, 2], [2, null], [2, "1"], [3, undefined], [3, false], [3, 1.5], [3, 3]]) {
+    const commands = [
+      { command: "Document.displayAlert", arguments: [documentId, "Synthetic prompt", 1, buttons] },
+      { command: "Document.displayAlert", arguments: [documentId, "Retry?", 1, 3] },
+      { command: "Field.delete", arguments: [documentId, "Ab3xY9"] },
+      { command: "Document.complete", arguments: [documentId] },
+    ];
+    const calls = [], bodies = [];
+    await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      return command === "Document.displayAlert" ? choice : null;
+    }, { fetch: async (_url, init) => { bodies.push(JSON.parse(init.body)); return response(commands.shift()); } }),
+    { code: "ALERT_UNAVAILABLE" });
+    assert.deepEqual(calls, ["Document.displayAlert", "Document.complete"]);
+    assert.deepEqual(bodies.slice(1, 3), [buttons === 0 ? 1 : 0, 0]);
+    assert.equal(bodies[3].error, "ALERT_UNAVAILABLE");
+  }
+});
+
 test("No to a Yes/No question leaves subsequent processor commands active", async () => {
   const commands = [
     { command: "Document.displayAlert", arguments: [documentId, "Synthetic prompt", 2, 2] },

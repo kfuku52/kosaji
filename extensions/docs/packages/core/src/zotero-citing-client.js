@@ -84,7 +84,12 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
           result = await withZoteroSignal(() => adapter(parsed.command, parsed.arguments), signal);
           if (parsed.command === "Field.setText") regenerated = true;
         }
-        cancelled = [1, 3].includes(alertArgs?.[2]) && result === 0;
+        if (alertArgs) {
+          const buttons = alertArgs[2];
+          invariant(result === 1 || (buttons !== 0 && result === 0) || (buttons === 3 && result === 2),
+            "ALERT_UNAVAILABLE", "The document adapter did not confirm a valid Zotero alert choice.");
+          cancelled = [1, 3].includes(buttons) && result === 0;
+        }
       } catch (error) {
         if (signal.aborted) throw new KosajiError("ZOTERO_TIMEOUT", "Zotero citing transaction timed out.");
         if (!adapterFailure) {
@@ -119,7 +124,7 @@ export async function runZoteroCitingCommand(command, documentId, adapter, optio
       pendingCommand = undefined;
       const next = await postJson(request, `${baseUrl}/respond`, result ?? null, signal);
       pendingCommand = parseProcessorCommand(next);
-      if (stop || cancelled) {
+      if (stop || cancelled || (alert && adapterFailure)) {
         // Deliver the user's choice once, then give the bounded cleanup loop
         // sole ownership of subsequent commands, even if a write follows.
         const failure = adapterFailure ? adapterCommandFailure(adapterFailure, adapterFailureCommand)

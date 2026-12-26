@@ -291,6 +291,8 @@ or a STOP alert, Kosaji switches to bounded cleanup. Later processor requests
 cannot read or change the document, move focus or open another prompt. The
 cancelled outcome requires confirmation of both native and local completion.
 No in a non-STOP YES/NO prompt still allows the workflow to continue.
+The bridge verifies the selected button against the offered choices. If the
+answer is missing or invalid, it reports a failure and uses passive cleanup.
 A native preferences dialog does not
 expose its button choice over this protocol. If `setDocPrefs` ends without a
 successful `Field.setText`, the result instead reports
