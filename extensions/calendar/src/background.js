@@ -1170,8 +1170,9 @@ async function openNow(request) {
   await openSelectedMeeting(state, freshRecord, "manual");
 }
 
-function matchesDisplayedMeeting(event, { expectedTitle, expectedMeetingUrl }) {
+function matchesDisplayedMeeting(event, { expectedTitle, expectedMeetingUrl, expectedEndMs }) {
   return (expectedTitle === undefined || expectedTitle === event.title)
+    && (expectedEndMs === undefined || expectedEndMs === event.endMs)
     && (expectedMeetingUrl === undefined || expectedMeetingUrl === event.meetingUrl);
 }
 
@@ -1433,7 +1434,7 @@ function meetingChangedError() {
 
 async function recheckManualRecord(state, record, settings, requireAutoOpenEligibility, request) {
   checkLaunchConnection();
-  // A sync may have replaced the cached title or URL since the user saw the meeting.
+  // A sync may have changed the cached meeting since the user saw it.
   // Only the rechecked Calendar record can supply the URL to open.
   if (!matchesDisplayedMeeting(record, request)) {
     throw meetingChangedError();
@@ -1478,7 +1479,8 @@ function matchesDisplayedChoices(records, expectedKeys, expectedRecords) {
   const displayed = new Map(expectedRecords.map(record => [record?.key, record]));
   return displayed.size === records.length && records.every(record => {
     const previous = displayed.get(record.key);
-    return previous && previous.title === record.title && previous.meetingUrl === record.meetingUrl;
+    return previous && previous.title === record.title && previous.meetingUrl === record.meetingUrl
+      && (previous.endMs === undefined || previous.endMs === record.endMs);
   });
 }
 

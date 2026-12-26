@@ -801,7 +801,22 @@ test("Skip once leaves a renamed or relinked meeting scheduled until reviewed", 
   assert.equal(harness.alarms.has(Core.alarmName(before)), false);
 });
 
-test("Skip all checks the displayed titles and links even when every event key is unchanged", async () => {
+test("an end time change requires review before a manual join or skip", async () => {
+  const first = futureEvent({ id: "first" });
+  const endMs = Date.parse(first.end.dateTime);
+  const extended = { ...first, end: { dateTime: new Date(endMs + 60_000).toISOString() } };
+  const harness = await createHarness({ listedEvents: [first], eventById: { first } });
+  const action = { type: "kosaji.openNow", eventId: first.id, startMs: Date.parse(first.start.dateTime), expectedEndMs: endMs };
+  harness.setCalendarEvents([extended]);
+  assert.equal((await harness.send(action)).code, "MEETING_CHANGED");
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.equal((await harness.send({ ...action, type: "kosaji.skipOnce" })).code, "MEETING_CHANGED");
+  assert.deepEqual((await harness.getState()).skippedKeys, []);
+  assert.equal(harness.tabs.length, 0);
+  assert.equal((await harness.send({ ...action, expectedEndMs: endMs + 60_000 })).ok, true);
+});
+
+test("Skip all checks the displayed titles, links and end times even when every event key is unchanged", async () => {
   const first = futureEvent({ id: "first" });
   const second = { ...first, id: "second" };
   const harness = await createHarness({ listedEvents: [first, second], eventById: { first, second } });
@@ -812,7 +827,8 @@ test("Skip all checks the displayed titles and links even when every event key i
     expectedKeys: before.records.map(record => record.key), expectedRecords: before.records
   };
   const relinked = { ...second, description: "https://zoom.us/j/987654321", conferenceData: undefined };
-  for (const changed of [{ ...second, summary: "Replacement" }, relinked]) {
+  const extended = { ...second, end: { dateTime: new Date(Date.parse(second.end.dateTime) + 60_000).toISOString() } };
+  for (const changed of [{ ...second, summary: "Replacement" }, relinked, extended]) {
     harness.setCalendarEvents([first, changed]);
     await harness.fireAlarm("kosaji.calendar.sync");
     assert.equal((await harness.send(request)).code, "CHOICE_CHANGED");

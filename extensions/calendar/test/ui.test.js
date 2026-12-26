@@ -84,7 +84,7 @@ function dashboard(overrides = {}) {
 test("Join and chooser actions identify their displayed meetings without putting URLs in the DOM", async () => {
   const startMs = Date.now() + 60_000;
   const event = {
-    id: "test", title: "Planning", flags: [], startMs,
+    id: "test", title: "Planning", flags: [], startMs, endMs: startMs + 60_000,
     start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
     meetingUrl: "https://zoom.us/j/123456789"
   };
@@ -101,10 +101,12 @@ test("Join and chooser actions identify their displayed meetings without putting
   await list.trigger("click", { closest: () => join });
   assert.equal(popup.requests.length, 3);
   assert.equal(popup.requests.at(-1).type, "kosaji.openNow");
+  assert.equal(popup.requests.at(-1).expectedEndMs, event.endMs);
   assert.equal(popup.requests.at(-1).expectedTitle, event.title);
   assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
   await popup.nodes.get("skip-next").trigger("click");
   assert.equal(popup.requests.at(-1).type, "kosaji.skipOnce");
+  assert.equal(popup.requests.at(-1).expectedEndMs, event.endMs);
   assert.equal(popup.requests.at(-1).expectedTitle, event.title);
   assert.equal(popup.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
 
@@ -117,12 +119,13 @@ test("Join and chooser actions identify their displayed meetings without putting
   assert.equal(chooser.requests.at(-1).expectedTitle, event.title);
   assert.equal(chooser.requests.at(-1).expectedMeetingUrl, event.meetingUrl);
   assert.equal(chooser.requests.at(-1).key, "b");
+  assert.equal(chooser.requests.at(-1).expectedEndMs, event.endMs);
   const skip = await pageHarness("chooser", () => ({ ok: true, pendingChoice }));
   await skip.nodes.get("skip-all").trigger("click");
   assert.equal(skip.requests.at(-1).choiceId, pendingChoice.id);
   assert.deepEqual(Array.from(skip.requests.at(-1).expectedKeys), ["a", "b"]);
   assert.deepEqual(Array.from(skip.requests.at(-1).expectedRecords, record => ({ ...record })),
-    ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
+    ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl, endMs: event.endMs })));
 });
 
 test("untitled meetings use localized labels without substituting them in Join requests", async () => {
@@ -237,6 +240,17 @@ test("repeated meeting actions identify the event and its time for assistive tec
       assert.doesNotMatch(button.ariaLabel, /zoom\.us/);
     });
   }
+});
+
+test("same-name meetings starting together show distinct end times in the chooser and its action labels", async () => {
+  const start = "2026-01-02T12:00:00Z";
+  const records = [30, 60].map(minutes => ({
+    key: String(minutes), title: "Review", start, endMs: Date.parse(start) + minutes * 60_000
+  }));
+  const { nodes } = await pageHarness("chooser", () => ({ ok: true, pendingChoice: { id: "1", records } }));
+  const [short, long] = nodes.get("choice-list").children;
+  assert.notEqual(short.children[0].children[1].textContent, long.children[0].children[1].textContent);
+  assert.notEqual(short.children.at(-1).ariaLabel, long.children.at(-1).ariaLabel);
 });
 
 test("invalid chooser links never fall back to the first pending group", async () => {

@@ -8,6 +8,9 @@
   const loading = document.getElementById("loading");
   const retryLoad = document.getElementById("retry-load");
   const skipAll = document.getElementById("skip-all");
+  const meetingTime = new Intl.DateTimeFormat(undefined, {
+    weekday: "short", hour: "2-digit", minute: "2-digit"
+  });
   let busy = false;
   let accessVersion = 0;
   let refreshNeeded = false;
@@ -171,11 +174,9 @@
       const title = document.createElement("strong");
       title.textContent = record.title || t("untitled_event", "Untitled event");
       const detail = document.createElement("small");
-      detail.textContent = new Intl.DateTimeFormat(undefined, {
-        weekday: "short",
-        hour: "2-digit",
-        minute: "2-digit"
-      }).format(new Date(record.start));
+      const start = Date.parse(record.start);
+      const end = Number.isSafeInteger(record.endMs) ? new Date(record.endMs).getTime() : NaN;
+      detail.textContent = end > start ? meetingTime.formatRange(start, end) : meetingTime.format(start);
       copy.append(title, detail);
       const button = document.createElement("button");
       button.className = "primary";
@@ -197,7 +198,7 @@
     const version = accessVersion;
     try {
       await send("kosaji.openChoice", {
-        key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl
+        key: record.key, expectedTitle: record.title, expectedMeetingUrl: record.meetingUrl, expectedEndMs: record.endMs
       });
       if (version === accessVersion) {
         render(null);
@@ -225,7 +226,7 @@
     try {
       await send("kosaji.skipPendingChoice", {
         expectedKeys: records.map(record => record.key),
-        expectedRecords: records.map(({ key, title, meetingUrl }) => ({ key, title, meetingUrl }))
+        expectedRecords: records.map(({ key, title, meetingUrl, endMs }) => ({ key, title, meetingUrl, endMs }))
       });
       if (version === accessVersion) render(null);
     } catch (caught) {

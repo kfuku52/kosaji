@@ -72,7 +72,7 @@
     if (event) {
       runAction("kosaji.skipOnce", {
         eventId: event.id, startMs: event.startMs,
-        expectedTitle: event.title, expectedMeetingUrl: event.meetingUrl
+        expectedTitle: event.title, expectedMeetingUrl: event.meetingUrl, expectedEndMs: event.endMs
       });
     }
   });
@@ -135,6 +135,7 @@
       eventId: event.id,
       startMs: event.startMs,
       expectedTitle: event.title,
+      expectedEndMs: event.endMs,
       expectedMeetingUrl: event.meetingUrl
     });
   }

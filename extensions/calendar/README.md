@@ -28,7 +28,7 @@ Set **Minimum free block** to any whole number of minutes from 15 to 120. For ex
 
 On busy days, use **Show more events** or **Show more alerts** to review six more meetings at a time. Each list expands independently using the current schedule.
 
-If a meeting title or link changes while the popup is open, refresh the schedule and review the meeting before joining or skipping it. When a sync changes an open chooser’s list, choose **Review meetings** to see the new list for that start time. If the update arrives as you select **Skip all**, Kosaji reloads the choices and waits for you to review them before skipping anything.
+The meeting chooser shows start and end times so you can tell apart meetings with the same title. If a meeting title, link or end time changes while the popup is open, refresh the schedule and review the meeting before joining or skipping it. When a sync changes an open chooser’s list, choose **Review meetings** to see the new list for that start time. If the update arrives as you select **Skip all**, Kosaji reloads the choices and waits for you to review them before skipping anything.
 
 The meeting chooser expires two hours after the prompt or the meeting start, whichever comes first. An expired chooser clears its meeting details. To join a meeting that is still in progress, use the Calendar popup.
 
