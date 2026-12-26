@@ -938,7 +938,7 @@ async function routeMessage(request) {
     return { settings: await loadSettings(), state: await loadState() };
   }
   if (type === "kosaji.updateSettings") {
-    return { settings: await updateSettings(request.settings), state: await loadState() };
+    return { settings: await updateSettings(request.settings, request.expectedSettings), state: await loadState() };
   }
   if (type === "kosaji.testZoom") {
     await chrome.tabs.create({ url: "https://zoom.us/test", active: true });
@@ -1052,8 +1052,17 @@ async function resume() {
   await refreshSchedule(false);
 }
 
-async function updateSettings(patch) {
+async function updateSettings(patch, expectedSettings) {
   const current = await loadSettings();
+  // A previous save can have persisted even if its schedule refresh failed.
+  // Treat an identical retry as safe, but never overwrite a competing edit.
+  if (expectedSettings && Object.keys(patch).some(key =>
+    current[key] !== expectedSettings[key] && current[key] !== patch[key]
+  )) {
+    throw CalendarApi.codedError("SETTINGS_CHANGED", message(
+      "settings_changed", "Another tab or device changed these settings. Your edits are still here. Reload to review the saved values."
+    ));
+  }
   const updated = { ...current, ...patch };
   if (!Settings.isWorkingDayValid(updated.workingDayStart, updated.workingDayEnd)) {
     throw CalendarApi.codedError("INVALID_WORKING_HOURS", message(

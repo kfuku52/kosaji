@@ -82,6 +82,8 @@
   "work_end_label": { "message": "終了" },
   "free_block_minimum_label": { "message": "空きブロックの最小時間" },
   "save_button": { "message": "設定を保存" },
+  "reload_settings": { "message": "編集を破棄して再読み込み" },
+  "settings_changed": { "message": "別のタブまたは端末で同じ設定が変更されました。編集中の内容は残っています。保存済みの値を確認するには再読み込みしてください。" },
   "privacy_label": { "message": "プライバシー" },
   "local_first_heading": { "message": "ローカル優先設計" },
   "privacy_summary": { "message": "カレンダーへのリクエストはGoogleへ直接送られます。Kosajiの開発者サーバー、テレメトリ、広告、リモートコードはありません。" },

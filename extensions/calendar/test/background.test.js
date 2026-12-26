@@ -634,6 +634,26 @@ test("refresh removes pending choices when every meeting was cancelled or declin
   assert.equal(harness.notifications.size, 0);
 });
 
+test("simultaneous settings edits preserve independent changes and reject stale conflicts before writing", async () => {
+  const harness = await createHarness();
+  const original = (await harness.send({ type: "kosaji.getSettings" })).settings;
+  const save = settings => harness.send({ type: "kosaji.updateSettings", settings, expectedSettings: original });
+  const [first, other, stale] = await Promise.all([
+    save({ meetingLaunchEnabled: false, leadTimeMinutes: 4 }),
+    save({ workingDayStart: "08:30" }),
+    save({ leadTimeMinutes: 8, workingDayEnd: "19:00" })
+  ]);
+  assert.equal(first.ok, true);
+  assert.equal(other.settings.meetingLaunchEnabled, false);
+  assert.equal(other.settings.workingDayStart, "08:30");
+  assert.equal(stale.ok, false);
+  assert.equal(stale.code, "SETTINGS_CHANGED");
+  const current = (await harness.send({ type: "kosaji.getSettings" })).settings;
+  assert.equal(current.leadTimeMinutes, 4);
+  assert.equal(current.workingDayEnd, original.workingDayEnd);
+  assert.equal((await save({ leadTimeMinutes: 4 })).ok, true, "a retry of a persisted value is safe");
+});
+
 test("invalid zero-zero launch settings are rejected before persistence but can be disabled", async () => {
   const harness = await createHarness();
   const response = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 0, maximumLateMinutes: 0 } });

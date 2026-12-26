@@ -82,6 +82,8 @@
   "work_end_label": { "message": "Ends" },
   "free_block_minimum_label": { "message": "Minimum free block" },
   "save_button": { "message": "Save settings" },
+  "reload_settings": { "message": "Discard edits and reload" },
+  "settings_changed": { "message": "Another tab or device changed these settings. Your edits are still here. Reload to review the saved values." },
   "privacy_label": { "message": "Privacy" },
   "local_first_heading": { "message": "Local-first by design" },
   "privacy_summary": { "message": "Calendar requests go directly to Google. Kosaji has no developer server, telemetry, advertising, or remote code." },

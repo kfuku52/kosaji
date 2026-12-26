@@ -276,6 +276,58 @@ test("popup distinguishes unknown load errors from authorization and supports re
   assert.equal(auth.nodes.get("connection-error").textContent, "Reconnect");
 });
 
+test("Calendar settings submit only edits, preserve conflicts and reload only on request", async () => {
+  let saved = { ...Settings.DEFAULT_SETTINGS };
+  const { nodes, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.getSettings") return { ok: true, settings: saved, state: { connected: true } };
+    if (request.expectedSettings?.leadTimeMinutes !== saved.leadTimeMinutes) {
+      return { ok: false, code: "SETTINGS_CHANGED", message: "Updated elsewhere" };
+    }
+    saved = { ...saved, ...request.settings };
+    return { ok: true, settings: saved };
+  });
+  saved = { ...saved, meetingLaunchEnabled: false };
+  nodes.get("work-end").value = "18:30";
+  const form = nodes.get("settings-form");
+  await form.trigger("submit");
+  assert.deepEqual({ ...requests.at(-1).settings }, { workingDayEnd: "18:30" });
+  assert.equal(nodes.get("meeting-launch-enabled").checked, false);
+  assert.equal(nodes.get("reload-settings").hidden, true);
+  saved = { ...saved, leadTimeMinutes: 6 };
+  nodes.get("lead-time").value = "7";
+  await form.trigger("submit");
+  assert.equal(requests.at(-1).expectedSettings.workingDayEnd, "18:30");
+  assert.equal(nodes.get("lead-time").value, "7");
+  assert.equal(nodes.get("save-status").textContent, "Updated elsewhere");
+  assert.equal(nodes.get("reload-settings").hidden, false);
+  await nodes.get("reload-settings").trigger("click");
+  assert.equal(nodes.get("lead-time").value, "6");
+  assert.equal(nodes.get("save-status").textContent, "");
+  assert.equal(nodes.get("reload-settings").hidden, true);
+});
+
+test("an initial Calendar settings read failure blocks writes and offers an in-page retry", async () => {
+  let reads = 0;
+  const { nodes, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.exportDiagnostics") return { ok: false, message: "Export failed" };
+    if (++reads === 1) return { ok: false, message: "Storage unavailable" };
+    return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false } };
+  });
+  assert.equal(nodes.get("account-status").textContent, "Storage unavailable");
+  assert.equal(nodes.get("retry-settings").hidden, false);
+  assert.equal(nodes.get("settings-form").hidden, true);
+  await nodes.get("settings-form").trigger("submit");
+  assert.equal(requests.length, 1);
+  await nodes.get("export-diagnostics").trigger("click");
+  assert.equal(nodes.get("diagnostics-status").hidden, false);
+  assert.equal(nodes.get("diagnostics-status").textContent, "Export failed");
+  assert.equal(nodes.get("account-status").textContent, "Storage unavailable");
+  await nodes.get("retry-settings").trigger("click");
+  assert.equal(nodes.get("retry-settings").hidden, true);
+  assert.equal(nodes.get("settings-form").hidden, false);
+  assert.equal(nodes.get("lead-time").value, "3");
+});
+
 test("legacy zero-zero timing is visible in popup and cannot be saved until repaired or disabled", async () => {
   const invalid = { ...Settings.DEFAULT_SETTINGS, leadTimeMinutes: 0, maximumLateMinutes: 0 };
   const popup = await pageHarness("popup", () => dashboard({ settings: invalid }));
