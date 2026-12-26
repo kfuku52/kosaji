@@ -3,6 +3,49 @@ const assert = require("node:assert/strict");
 const { resolve } = require("node:path");
 const { launchExtension, waitFor } = require("../../../packages/shared/extension-browser.cjs");
 
+async function checkManualExpansion(browser) {
+  const url = "https://github.com/kosaji-synthetic/review/pull/52";
+  const page = await browser.page(url, { [url]: `<!doctype html><main>
+    <p id="kosaji-timeline-controls">Original page content</p>
+    <div><button data-testid="issue-timeline-load-more-load-top" id="load">Load more</button>
+      <span data-testid="issue-timeline-load-more-count" id="remaining">240</span></div>
+  </main>` });
+  const evaluate = page.evaluate;
+  const pressEnter = async () => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await browser.cdp.send("Input.dispatchKeyEvent",
+        { type, key: "Enter", code: "Enter", text: type === "keyDown" ? "\r" : "", windowsVirtualKeyCode: 13 }, page.sessionId);
+    }
+  };
+  await waitFor(() => evaluate("!!document.querySelector('section.kosaji-timeline-controls input')"), "timeline batch");
+  assert.equal(await evaluate("document.getElementById('kosaji-timeline-controls').textContent"), "Original page content");
+  await evaluate(`
+    window.loads = 0;
+    document.getElementById('load').onclick = () => window.loads++;
+    window.panel = () => document.querySelector('section.kosaji-timeline-controls');
+    window.batch = () => panel().querySelector('input');
+    batch().value = '';
+    panel().querySelector('button').focus();
+  `);
+  await pressEnter();
+  assert.equal(await evaluate("document.activeElement === batch() && !batch().validity.valid && !window.loads"), true);
+  await browser.cdp.send("Input.insertText", { text: "125" }, page.sessionId);
+  await evaluate("batch().remove()");
+  await waitFor(() => evaluate("batch()?.value === '125'"), "edited count after replacement");
+  await evaluate("panel().querySelector('button').focus()");
+  await pressEnter();
+  await waitFor(() => evaluate("window.loads === 1"), "first manual request");
+  assert.equal(await evaluate("document.activeElement.matches('.kosaji-timeline-controls__button--stop')"), true);
+  await pressEnter();
+  assert.equal(await evaluate("document.activeElement.matches('[role=status]')"), true);
+  await evaluate("document.getElementById('remaining').textContent = '190'");
+  await waitFor(() => evaluate("panel().querySelector('.kosaji-timeline-controls__summary').textContent.includes('190')"),
+    "remaining count after stopping");
+  assert.equal(await evaluate("panel().querySelector('.kosaji-timeline-controls__button--stop').hidden"), true);
+  assert.equal(await evaluate("window.loads"), 1);
+  await browser.cdp.send("Target.closeTarget", { targetId: page.targetId });
+}
+
 async function checkTimeline(browser, options) {
   const url = "https://github.com/kosaji-synthetic/review/issues/2";
   const button = id => `<button id="${id}" data-testid="issue-timeline-load-more-load-top">Load more</button>`;
@@ -311,6 +354,7 @@ async function main() {
     await popup.evaluate(remove + ".click()");
     await waitFor(() => popup.evaluate(remove + ".hidden && window.removalAttempts === 2"), "permission removal retry");
     assert.equal(await popup.evaluate("document.querySelector('#attachment-filename-enabled').checked"), false);
+    await checkManualExpansion(browser);
     await checkTimeline(browser, options);
     await checkReplyEditing(browser);
     assert.equal(browser.fixtureErrors.length, 0);
