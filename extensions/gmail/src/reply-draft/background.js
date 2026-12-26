@@ -73,7 +73,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   catch (error) { respond({ ok: false, error: ["too_large", "instructions_too_large"].includes(error.message) ? error.message : "invalid_request" }); return false; }
   if (draftJobs.has(key) || draftJobs.size >= 2) { respond({ ok: false, error: "busy" }); return false; }
   let port, timer, finished = false;
-  const attachmentStream = globalThis.KosajiReplyAttachments?.receiver();
+  const attachmentStream = globalThis.KosajiReplyAttachments?.receiver(nativeRequest.attachmentSelection);
   function finish(result) {
     if (finished) return;
     finished = true; clearTimeout(timer); draftJobs.delete(key);

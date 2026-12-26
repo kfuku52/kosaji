@@ -57,6 +57,28 @@ test("metadata is bounded, selections cannot contain paths, and streams reject c
     assert.throws(() => stream.accept({ part: "attachment", index: 0, ...chunk }));
   }
 });
+test("attachment frames require exact identifiers, nonempty data and final padding matching the declared size", () => {
+  const start = { part: "attachment", kind: "start", index: 0, file };
+  const chunk = { part: "attachment", kind: "chunk", index: 0, sequence: 0, data: file.data };
+  for (const bad of [{ key: [key] }, { sha256: [file.sha256] }]) {
+    assert.throws(() => attachments.receiver().accept({ ...start, file: { ...file, ...bad } }), /invalid_output/);
+  }
+  for (const [size, data] of [[0, ""], [6, "YQ=="], [3, "YQ=="], [1, "YWJj"], [2, "YQ=="]]) {
+    const stream = attachments.receiver();
+    stream.accept({ ...start, file: { ...file, size } });
+    assert.throws(() => stream.accept({ ...chunk, data }), /invalid_output/);
+  }
+  const selection = attachments.receiver([messageId + ":2"]);
+  assert.throws(() => selection.accept(start), /invalid_output/);
+  assert.throws(() => selection.finish([]), /invalid_output/);
+  const stream = attachments.receiver([key]);
+  stream.accept(start);
+  stream.accept(chunk);
+  stream.accept({ part: "attachment", kind: "end", index: 0 });
+  assert.throws(() => stream.accept({ ...start, index: 1 }), /invalid_output/);
+  assert.deepEqual(stream.finish([file]), [file]);
+});
+
 test("search and download use only readonly Gmail methods, the matching account, bounded metadata, and actual attachment bytes", async () => {
   const mock = mockGmail(), prompts = [], prepared = await gmail.prepare(request(), { binary: "/gws", runText: planner({ prompts }), dependencies: mock });
   assert.equal(prepared.files.length, 1); assert.deepEqual(prepared.files[0].bytes, bytes); assert.equal(prepared.files[0].sha256, file.sha256);
@@ -292,6 +314,13 @@ test("background assembles bounded file chunks, rejects old helper responses and
   for (const frame of [{ kind: "start", file }, { kind: "chunk", sequence: 0, data: file.data }, { kind: "end" }]) callback({ id: message.request.id, ok: true, attachmentProtocol: 1, part: "attachment", index: 0, ...frame });
   assert.equal(response, null); callback({ id: message.request.id, ok: true, attachmentProtocol: 1, body: "Attached", attachments: [file] });
   assert.equal(response.body, "Attached"); assert.equal(response.attachments[0].data, file.data);
+  const manual = { ...message, request: { ...message.request, attachmentSelection: [messageId + ":2"] } };
+  response = null;
+  listener(manual, sender, value => { response = value; });
+  callback({ id: message.request.id, ok: true, attachmentProtocol: 1, part: "attachment", index: 0, kind: "start", file });
+  if (!response) listener({ ...manual, cancel: true }, sender, () => {});
+  assert.equal(response?.error, "invalid_output");
+  assert.equal(response?.attachments, undefined);
   listener({ channel: message.channel, request: { version: 1, type: "gmail_status", id: "gmail" } }, sender, value => { response = value; }); assert.equal(response.error, "invalid_request");
   const settingsSender = { id: chrome.runtime.id, url: `chrome-extension://${chrome.runtime.id}/src/options.html` }, status = { channel: message.channel, request: { version: 1, type: "gmail_status", id: "gmail" } };
   listener(status, settingsSender, value => { response = value; }); callback({ id: "gmail", ok: true, gmail: { email: "owner@example.test", token: "PRIVATE" } });
