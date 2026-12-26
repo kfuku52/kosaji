@@ -146,7 +146,10 @@
     for (const [id, label] of [["run", t("calendar_run")], ["preview", t("calendar_preview")], ["refresh", t("calendar_refresh")], ["settings", t("calendar_settings")]]) { const b = document.createElement("button"); b.id = `calendar-${id}`; b.type = "button"; b.textContent = label; panel.append(b); }
     const list = document.createElement("ul"); list.id = "calendar-requests"; panel.append(list); document.body.append(panel);
     enablePanelDragging(panel, summary);
-    panel.addEventListener("toggle", () => { if (!panel.hidden && panel.open) send("status", {}, false); });
+    panel.addEventListener("toggle", () => {
+      if (!panel.hidden && panel.open) send("status", {}, false);
+      else clearConversation();
+    });
     bindPanelVisibility(close, panel);
     get("settings").addEventListener("click", event => {
       if (!event.isTrusted) return;
@@ -168,6 +171,20 @@
     for (const button of commands) button.disabled = pending;
   }
   const output = get("status"), form = get("form");
+  let activeAccount, activeThread;
+  function currentAccount() {
+    const account = globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location);
+    return account?.status === "found" && api.email(account.email) ? account.email.toLowerCase() : null;
+  }
+  function clearConversation() {
+    // A pending helper operation may finish, but its reply belongs to the old view.
+    actionVersion++;
+    statusVersion++;
+    activeAccount = activeThread = null;
+    get("refresh").disabled = false;
+    get("requests").replaceChildren();
+    output.textContent = "";
+  }
   function currentThread() {
     const ids = new Set();
     for (const heading of document.querySelectorAll("h2[data-legacy-thread-id]")) {
@@ -256,22 +273,23 @@
   function send(action, fields = {}, requestPermission = true) {
     const isStatus = action === "status";
     if (!isStatus && actionPending) return;
+    const request = { version: 1, type: "calendar", id: crypto.randomUUID(), action, ...fields };
+    if (!options) {
+      request.expectedAccount = currentAccount();
+      request.threadId = currentThread();
+      if (request.expectedAccount !== activeAccount || request.threadId !== activeThread) {
+        clearConversation();
+        activeAccount = request.expectedAccount;
+        activeThread = request.threadId;
+      }
+      if (!activeAccount || !activeThread) {
+        output.textContent = t(activeAccount ? "calendar_open_the_email_whose_calendar_events" : "calendar_kosaji_could_not_identify_the_gmail");
+        return;
+      }
+    }
     const startedEditVersion = editVersion;
     const startedAction = isStatus ? actionVersion : ++actionVersion;
     const startedStatus = isStatus ? ++statusVersion : 0;
-    const request = { version: 1, type: "calendar", id: crypto.randomUUID(), action, ...fields };
-    if (!options) {
-      const account = globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location);
-      request.threadId = currentThread();
-      const hasAccount = account?.status === "found" && api.email(account.email);
-      if (!hasAccount || !request.threadId) {
-        if (isStatus) get("refresh").disabled = false;
-        get("requests").replaceChildren();
-        output.textContent = t(hasAccount ? "calendar_open_the_email_whose_calendar_events" : "calendar_kosaji_could_not_identify_the_gmail");
-        return;
-      }
-      request.expectedAccount = account.email;
-    }
     // The helper accepts one operation at a time. Keep status reads available during it.
     if (isStatus) get("refresh").disabled = true;
     else setActionPending(true);
@@ -284,7 +302,11 @@
       if (!current()) return;
       if (!isStatus) actionVersion++;
       if (!result?.ok) { get("requests").replaceChildren(); output.textContent = reason(result?.error || "helper_unavailable"); return; }
-      if (!options && globalThis.KosajiGmailAccountContext?.detectCurrentGmailAccount(document, location)?.email?.toLowerCase() !== request.expectedAccount.toLowerCase()) { get("requests").replaceChildren(); output.textContent = reason("account_mismatch"); return; }
+      if (!options && (currentAccount() !== request.expectedAccount || result.calendar?.settings?.account !== request.expectedAccount)) {
+        get("requests").replaceChildren();
+        output.textContent = reason("account_mismatch");
+        return;
+      }
       if (action === "save") { revision = result.calendar.revision; if (startedEditVersion === editVersion) dirty = false; }
       render(result.calendar);
     };
@@ -304,17 +326,16 @@
   }
   if (!options) {
     const panel = document.getElementById("kosaji-calendar-panel");
-    let thread = currentThread();
     const changed = () => {
-      const next = currentThread(); if (next === thread) return;
-      thread = next; actionVersion++; get("requests").replaceChildren();
-      if (panel.open) send("status", {}, false);
+      if (panel.hidden || !panel.open) return;
+      if (currentThread() !== activeThread || currentAccount() !== activeAccount) send("status", {}, false);
     };
     new MutationObserver(records => {
       if (records.some(record => record.type !== "attributes" || record.target !== panel)) changed();
     }).observe(document.body, {
       subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-legacy-thread-id", "hidden", "aria-hidden", "style", "class", "inert", "contenteditable", "role", "type"]
+      attributeFilter: ["data-legacy-thread-id", "hidden", "aria-hidden", "style", "class", "inert", "contenteditable",
+        "role", "type", "aria-label", "title", "href", "data-email", "data-ogsr-up"]
     });
     window.addEventListener("hashchange", changed);
   }

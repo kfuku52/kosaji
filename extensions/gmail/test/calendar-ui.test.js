@@ -300,6 +300,55 @@ test("Gmail shows only the open thread, clears switched mail, and ignores late r
   f.headings()[0].excluded = false; const foreign = new Field("h2"); foreign.setAttribute("data-legacy-thread-id", "b2"); f.headings().push(foreign);
   f.get("refresh").fire("click"); assert.equal(f.calls.length, beforeExcluded); assert.equal(f.get("requests").children.length, 0);
 });
+test("a Gmail account switch clears Calendar details immediately even when the thread ID is unchanged", () => {
+  const record = { threadId: "a1", state: "done", count: 1, updatedAt: 1 };
+  const value = { ok: true, calendar: { ...state(), requests: [record] } };
+  const f = ui({ gmail: true, result: value });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  panel.open = true;
+  panel.fire("toggle");
+  assert.equal(f.get("requests").children.length, 1);
+  const callbacks = [];
+  f.chrome.runtime.sendMessage = (message, callback) => callbacks.push({ request: message.request, callback });
+  f.get("refresh").fire("click");
+  f.setAccount({ status: "found", email: "other@example.test" });
+  f.setThread("a1");
+  assert.equal(f.get("requests").children.length, 0);
+  assert.doesNotMatch(f.get("status").textContent, /owner@example/);
+  assert.equal(callbacks[1].request.expectedAccount, "other@example.test");
+  callbacks[1].callback(value);
+  assert.match(f.get("status").textContent, /一致しません/);
+  f.setAccount({ status: "found", email: config.account });
+  f.setThread("a1");
+  callbacks[0].callback(value);
+  assert.equal(f.get("requests").children.length, 0, "an old reply stays ignored after switching back");
+  callbacks[2].callback(value);
+  assert.equal(f.get("requests").children.length, 1);
+  f.setThread("a1");
+  assert.equal(callbacks.length, 3);
+});
+
+test("collapsing the Gmail panel drops details and ignores late results until reopened", () => {
+  const value = { ok: true, calendar: state() };
+  const f = ui({ gmail: true, hold: true });
+  const panel = f.doc.getElementById("kosaji-calendar-panel");
+  panel.open = true;
+  panel.fire("toggle");
+  f.get("preview").fire("click");
+  panel.open = false;
+  panel.fire("toggle");
+  assert.equal(f.get("requests").children.length, 0);
+  f.complete(value);
+  assert.equal(f.get("requests").children.length, 0);
+  assert.doesNotMatch(f.get("status").textContent, /owner@example/);
+  assert.equal(f.get("preview").disabled, false);
+  f.setThread("b2");
+  assert.equal(f.calls.length, 2);
+  panel.open = true;
+  panel.fire("toggle");
+  assert.equal(f.calls.at(-1).request.threadId, "b2");
+});
+
 test("hidden conversation headings cannot direct a Calendar operation or obscure the visible mail", () => {
   const f = ui({ gmail: true });
   const hidden = f.headings()[0];

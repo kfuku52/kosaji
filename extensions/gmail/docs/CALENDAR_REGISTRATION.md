@@ -157,8 +157,9 @@ requests include their details in the first response even while another
 registration is running; they do not wait for the next polling interval.
 The Gmail panel shows records only for the conversation currently open, including
 the reading pane. It uses Gmail's visible conversation-header ID, excludes quoted
-message content, and clears the previous results when you switch mail. Responses
-arriving for a previous conversation are ignored. A mail with no receipt shows
+message content, and clears the previous results when you switch mail, change
+accounts or close the panel. Responses arriving for a previous view are ignored,
+even if you switch back to the same conversation. A mail with no receipt shows
 that explicitly; an unidentified/closed conversation never shows account-wide
 history. The settings page retains the complete account-wide list. Thread
 filtering precedes receipt/detail limits so an older conversation is still found.

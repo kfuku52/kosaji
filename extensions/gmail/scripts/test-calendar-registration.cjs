@@ -177,6 +177,7 @@ async function main() {
     }, "newer details preserved after the late response");
     await browser.cdp.evaluate("calendarMode='ok'", sessionId);
     await gmail.evaluate("document.querySelector('[data-email]').setAttribute('data-email','other@example.test');document.querySelector('[data-email]').setAttribute('aria-label','Google Account: Fixture (other@example.test)')");
+    await waitFor(() => gmail.evaluate("!document.querySelector('.calendar-event-list') && document.querySelector('#calendar-status').textContent.includes('does not match')"), "account switch clears details without a manual refresh");
     await click(browser, gmail, "#calendar-run"); await waitFor(() => gmail.evaluate("document.querySelector('#calendar-status').textContent.includes('does not match')"), "changed account refusal");
     await browser.cdp.evaluate("calendarMode='old'", sessionId);
     await click(browser, options, "#calendar-refresh"); await waitFor(() => options.evaluate("document.querySelector('#calendar-status').textContent.includes('Update')"), "old helper refusal");
