@@ -23,7 +23,7 @@ test("authorized document discovery and multi-selection preserve exact targets a
       connectNative() { return { onMessage: { addListener(fn) { bridgeListener = fn; } },
         onDisconnect: { addListener() {} }, postMessage(value) { replies.push(value); } }; } },
     tabs: {
-      async query(filter) { return filter?.active ? [{ id: activeId }] : tabs; },
+      async query(filter) { return filter?.active ? [{ id: activeId, windowId: 1, active: true }] : tabs; },
       async sendMessage(tabId, message) {
         assert.equal(message.type, "kosaji.documentContext");
         const documentId = contexts.get(tabId);
@@ -31,9 +31,12 @@ test("authorized document discovery and multi-selection preserve exact targets a
       },
       async create(value) {
         created.push(value);
-        return { id: 100 + created.length, active: value.active ?? true, windowId: 1 };
+        return { id: 100 + created.length, active: value.active ?? true, windowId: value.windowId ?? 1 };
       },
-      async update(tabId, options) { focused.push({ tabId, options }); activeId = tabId; return { id: tabId }; },
+      async update(tabId, options) {
+        focused.push({ tabId, options }); activeId = tabId;
+        return { id: tabId, windowId: 1, active: true };
+      },
     },
     identity: {
       async getAuthToken(value) { tokenCalls.push(value); return { token: "synthetic-token-value" }; },
@@ -94,7 +97,10 @@ test("authorized document discovery and multi-selection preserve exact targets a
     assert.equal(created.length, count);
     selected = ["5NewDocumentId", "6NewDocumentId"];
     assert.equal((await picker()).ok, true);
-    assert.deepEqual(created.slice(-2), selected.map((id, index) => ({ url: `https://docs.google.com/document/d/${id}/edit`, active: index === 0 })));
+    assert.deepEqual(created.slice(-2), [
+      { url: `https://docs.google.com/document/d/${selected[0]}/edit`, active: true },
+      { url: `https://docs.google.com/document/d/${selected[1]}/edit`, active: false, windowId: 1 },
+    ]);
     activeId = 7;
     denied = undefined;
   });
@@ -163,16 +169,16 @@ test("authorized document discovery and multi-selection preserve exact targets a
     let allowFocus = true;
     try {
       chrome.tabs.query = async filter => filter.active
-        ? [{ id: activeId, windowId: activeId === 7 ? 1 : 2 }] : tabs;
+        ? [{ id: activeId, active: true, windowId: activeId === 7 ? 1 : 2 }] : tabs;
       chrome.tabs.update = async (id, options) => {
         assert.equal(id, 9);
         assert.deepEqual(options, { active: true });
-        return { id, windowId: 2 };
+        return { id, active: true, windowId: 2 };
       };
       chrome.windows = { async update(id, options) {
         windows.push({ id, options });
         if (allowFocus) activeId = 9;
-        return { focused: allowFocus };
+        return { id, focused: allowFocus };
       } };
       selected = [second, first];
       assert.equal((await picker()).ok, true);
@@ -183,12 +189,69 @@ test("authorized document discovery and multi-selection preserve exact targets a
       selected = [second, closed];
       assert.equal((await picker()).code, "PICKER_TABS_FAILED");
       // Chrome can grant focus while the user is already switching tabs.
-      chrome.windows.update = async () => ({ focused: true });
+      chrome.windows.update = async id => ({ id, focused: true });
       assert.equal((await picker()).code, "DOCUMENT_MISMATCH");
       assert.equal(created.length, tabCount);
     } finally {
       activeId = 7;
       Object.assign(chrome.tabs, { query, update });
+      delete chrome.windows;
+    }
+  });
+
+  await t.test("Picker rechecks focus before opening more tabs even when the first tab was active", async () => {
+    const { query } = chrome.tabs;
+    const before = created.length;
+    let reads = 0;
+    selected = [first, closed];
+    chrome.tabs.query = async filter => {
+      if (filter.active && ++reads === 2) activeId = 9;
+      return query(filter);
+    };
+    try {
+      assert.equal((await picker()).code, "DOCUMENT_MISMATCH");
+      assert.equal(created.length, before);
+    } finally {
+      activeId = 7;
+      chrome.tabs.query = query;
+    }
+  });
+
+  await t.test("Picker opens remaining tabs in the first document's window and stops on inconsistent acknowledgements", async () => {
+    const { query, update, create } = chrome.tabs;
+    const opened = created.length;
+    const windows = [];
+    try {
+      selected = [second, closed, "7MoreDocumentId"];
+      chrome.windows = { async update(id) {
+        windows.push(id);
+        activeId = 9;
+        return { id, focused: true };
+      } };
+      const target = { id: 9, active: true, windowId: 2 };
+      for (const receipt of [undefined, { ...target, id: 11 }, { ...target, active: false }, { ...target, windowId: -1 }]) {
+        chrome.tabs.update = async () => receipt;
+        assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+        assert.deepEqual(windows, []);
+        assert.equal(created.length, opened);
+      }
+      chrome.tabs.update = async () => target;
+      chrome.tabs.query = async filter => filter.active && activeId === 9 ? [target] : query(filter);
+      assert.equal((await picker()).ok, true);
+      assert.deepEqual(windows, [2]);
+      assert.deepEqual(created.slice(opened).map(tab => [tab.windowId, tab.active]), [[2, false], [2, false]]);
+      for (const mismatch of [{ windowId: 3 }, { id: 9 }]) {
+        const before = created.length;
+        chrome.tabs.create = async value => ({ ...await create(value), ...mismatch });
+        assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+        assert.equal(created.length, before + 1);
+      }
+      activeId = 7;
+      chrome.windows.update = async () => ({ id: 1, focused: true });
+      assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+    } finally {
+      activeId = 7;
+      Object.assign(chrome.tabs, { query, update, create });
       delete chrome.windows;
     }
   });

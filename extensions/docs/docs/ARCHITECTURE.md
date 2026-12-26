@@ -45,8 +45,11 @@ backward-compatible Picker page before updating the extension. Overlapping popup
 and setup requests share one Picker window, token refresh and selection result.
 The extension rechecks matching tabs before reuse and brings the first selected
 document forward, including when its tab lives in a different window. Only missing
-documents open new tabs. Callback verification and tab setup share a bounded
-deadline after human selection ends.
+documents open new tabs. Subsequent new tabs open in the background in the
+first selected document’s window, even if focus changes during the batch.
+Kosaji checks Chrome’s tab and window confirmations before continuing.
+Callback verification and tab setup share a bounded deadline after human
+selection ends.
 
 Google's per-file grants are the durable registration store. No local document
 registry, titles, OAuth tokens or extra Chrome storage permission is needed.

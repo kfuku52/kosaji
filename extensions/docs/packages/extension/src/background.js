@@ -1096,29 +1096,46 @@ async function openPicker() {
   }
 }
 
+async function focusPickerDocument(existing, activeTab, options) {
+  let tab = activeTab;
+  if (existing.chromeTabId !== activeTab?.id) {
+    await pinnedDocumentContext(existing, options);
+    tab = await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
+  }
+  if (!confirmedTab(tab, true) || tab.id !== existing.chromeTabId) {
+    throw new Error("Could not confirm the selected tab.");
+  }
+  // Activating a tab only selects it within its own window.
+  if (tab.windowId !== activeTab?.windowId) {
+    const window = await withinDeadline(() => chrome.windows.update(tab.windowId, { focused: true }), options);
+    if (window?.id !== tab.windowId || window.focused !== true) throw new Error("Could not focus the document window.");
+  }
+  await confirmActiveDocument(existing, options);
+  return tab.windowId;
+}
+
 async function openPickerTabs(documentIds, options) {
   const contexts = (await loadedDocumentContexts(options)).filter(Boolean)
     .sort((left, right) => left.chromeTabId - right.chromeTabId);
   const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
+  const usedTabs = new Set(contexts.map(context => context.chromeTabId));
+  let windowId;
   for (const [index, documentId] of documentIds.entries()) {
     const matches = contexts.filter(context => context.documentId === documentId);
     const existing = matches.find(context => context.chromeTabId === activeTab?.id) ?? matches[0];
     if (existing) {
       // Discovery is a snapshot. Even a background tab can close or navigate
       // while another document in this selection is opening.
-      await pinnedDocumentContext(existing, options);
-      if (index === 0 && existing.chromeTabId !== activeTab?.id) {
-        const tab = await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
-        // Activating a tab only selects it within its own window.
-        if (tab.windowId !== activeTab?.windowId) {
-          const window = await withinDeadline(() => chrome.windows.update(tab.windowId, { focused: true }), options);
-          if (!window?.focused) throw new Error("Could not focus the document window.");
-        }
-        await confirmActiveDocument(existing, options);
-      }
+      if (index === 0) windowId = await focusPickerDocument(existing, activeTab, options);
+      else await pinnedDocumentContext(existing, options);
       continue;
     }
-    await openDocumentTab(documentId, documentIds.length === 1 ? {} : { active: index === 0 }, options);
+    // Do not follow changes of foreground window while the batch is opening.
+    const placement = documentIds.length === 1 ? {} : index === 0 ? { active: true } : { active: false, windowId };
+    const tab = await openDocumentTab(documentId, placement, options);
+    windowId ??= tab.windowId;
+    if (tab.windowId !== windowId || usedTabs.has(tab.id)) throw new Error("Unexpected document tab.");
+    usedTabs.add(tab.id);
   }
 }
 

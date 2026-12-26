@@ -143,7 +143,7 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
     },
     tabs: {
       async query(filter) {
-        return filter?.active ? tabs.filter((tab) => tab.id === activeTabId) : tabs;
+        return filter?.active ? tabs.filter((tab) => tab.id === activeTabId).map(tab => ({ ...tab, windowId: 1, active: true })) : tabs;
       },
       async sendMessage(tabId, message) {
         tabMessages.push(message);
