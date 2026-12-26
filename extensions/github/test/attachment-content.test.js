@@ -13,9 +13,17 @@ function loadContent({
   const messages = [];
   const navigations = [];
   const openedContexts = [];
+  const timers = new Map(), notices = new Set();
   const context = {
     URL,
+    setTimeout(callback, delay) { timers.set(callback, delay); return callback; },
+    clearTimeout(callback) { timers.delete(callback); },
     document: {
+      body: { append(node) { notices.add(node); } },
+      createElement: () => ({
+        setAttribute(key, value) { this[key] = value; },
+        remove() { notices.delete(this); }
+      }),
       addEventListener(type, listener, capture) {
         assert.equal(capture, true);
         listeners[type] = listener;
@@ -69,7 +77,7 @@ function loadContent({
   runSource("src/settings.js", context);
   runSource("src/attachment-core.js", context);
   runSource("src/attachment-content.js", context);
-  return { context, listeners, messages, navigations, openedContexts };
+  return { context, listeners, messages, navigations, openedContexts, timers, notices };
 }
 
 function clickEvent(anchor, overrides = {}) {
@@ -175,6 +183,75 @@ test("a failed extension download resumes GitHub's normal navigation", () => {
   runtime.listeners.click(event);
 
   assert.deepEqual(runtime.navigations, [url]);
+});
+
+test("unconfirmed attachment downloads never trigger a second navigation or expose the filename", () => {
+  const href = "https://github.com/user-attachments/files/1/report.txt";
+  for (const problem of ["missing", "malformed", "runtime", "unconfirmed", "timeout", "suspended"]) {
+    const runtime = loadContent();
+    let finish, now = 1000;
+    runtime.context.Date = { now: () => now };
+    runtime.context.chrome.runtime.sendMessage = (_, callback) => { finish = callback; };
+    runtime.listeners.click(clickEvent({ href, textContent: "報告書report.txt" }));
+    if (problem === "runtime") runtime.context.chrome.runtime.lastError = { message: "Private path" };
+    if (problem === "timeout") {
+      const [[expire, delay]] = runtime.timers;
+      assert.equal(delay, 15000);
+      expire();
+    } else {
+      if (problem === "suspended") now += 15000;
+      finish({ malformed: { ok: 1 }, unconfirmed: { ok: false, unconfirmed: true },
+        suspended: { ok: false }, runtime: { ok: false } }[problem]);
+    }
+    finish({ ok: false });
+    assert.deepEqual(runtime.navigations, [], problem);
+    assert.equal(runtime.notices.size, 1);
+    const [notice] = runtime.notices;
+    assert.equal(notice.role, "alert");
+    assert.match(notice.textContent, /Check.*downloads/);
+    assert.doesNotMatch(notice.textContent, /Private|report|報告書/);
+    for (const callback of [...runtime.timers.keys()]) callback();
+    assert.equal(runtime.notices.size, 0);
+  }
+});
+
+test("a lost attachment reply releases only untouched blank tabs and respects a conversation switch", () => {
+  for (const reused of [false, true]) {
+    const runtime = loadContent();
+    runtime.context.chrome.i18n = { getMessage(key) {
+      assert.equal(key, "attachment_download_unconfirmed");
+      return "ダウンロードを確認してください";
+    } };
+    let finish;
+    runtime.context.chrome.runtime.sendMessage = (_, callback) => { finish = callback; };
+    const anchor = { href: "https://github.com/user-attachments/files/1/report.txt", textContent: "報告書report.txt" };
+    runtime.listeners.auxclick(clickEvent(anchor, { button: 1 }));
+    const tab = runtime.openedContexts[0].opened;
+    if (reused) tab.location.href = runtime.context.location.href = "https://github.com/org/repo/issues/3";
+    const before = tab.location.href;
+    finish(undefined);
+    assert.equal(tab.closed, !reused);
+    assert.equal(tab.location.href, before);
+    assert.equal(runtime.notices.size, Number(!reused));
+    if (!reused) assert.match([...runtime.notices][0].textContent, /ダウンロード/);
+  }
+});
+
+test("an earlier notice cannot remove a later warning and an unsent request can fall back", () => {
+  const runtime = loadContent();
+  const anchor = { href: "https://github.com/user-attachments/files/1/report.txt", textContent: "報告書report.txt" };
+  runtime.context.chrome.i18n = { getMessage() { throw new Error("Reloaded"); } };
+  runtime.context.chrome.runtime.sendMessage = (_, callback) => callback(null);
+  runtime.listeners.click(clickEvent(anchor));
+  const [remove] = runtime.timers.keys();
+  runtime.listeners.click(clickEvent(anchor));
+  remove();
+  assert.equal(runtime.notices.size, 1);
+  assert.match([...runtime.notices][0].textContent, /Check.*downloads/);
+  runtime.context.chrome.runtime.sendMessage = () => { throw new Error("Reloaded"); };
+  runtime.listeners.click(clickEvent(anchor));
+  assert.deepEqual(runtime.navigations, [anchor.href]);
+  assert.ok([...runtime.timers.values()].every(delay => delay === 12000));
 });
 
 test("a failed modified or middle download preserves the new-context intent", () => {

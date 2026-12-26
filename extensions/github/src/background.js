@@ -330,7 +330,9 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
         url: request.url
       }, (downloadId) => {
         const runtimeError = chrome.runtime.lastError;
-        sendResponse({ ok: !runtimeError && Number.isInteger(downloadId) });
+        if (runtimeError) sendResponse({ ok: false });
+        else if (Number.isSafeInteger(downloadId) && downloadId >= 0) sendResponse({ ok: true });
+        else sendResponse({ ok: false, unconfirmed: true });
       });
     } catch (_error) {
       sendResponse({ ok: false });

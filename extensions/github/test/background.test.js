@@ -553,12 +553,14 @@ test("old uncorrelated direct suggestions are dropped on worker restart", () => 
   assert.equal(determine(runtime).suggestion, undefined);
 });
 
-test("a failed direct download reports failure without storing a URL hint", () => {
-  const runtime = loadBackground({ downloadId: null });
-  const result = send(runtime);
-
-  assert.equal(result.response.ok, false);
-  assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
+test("a missing direct download ID reports uncertainty without storing a URL hint", () => {
+  for (const downloadId of [null, -1, "42", 1.5]) {
+    const runtime = loadBackground({ downloadId });
+    const result = send(runtime);
+    assert.equal(result.response.ok, false);
+    assert.equal(result.response.unconfirmed, true);
+    assert.equal(Object.keys(runtime.sessionState[suggestionStorageKey]).length, 0);
+  }
 });
 
 test("direct downloads cannot start after a suspended worker misses the gesture or check deadline", () => {

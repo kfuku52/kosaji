@@ -18,6 +18,7 @@
 
   let filenamePreservationEnabled = false;
   let settingChanged = false;
+  let downloadNotice;
 
   try {
     globalThis[INSTALL_KEY] = true;
@@ -95,21 +96,41 @@
     }
   }
 
-  function finishDownload(success, url, reservedContext, sourceUrl) {
+  function showUnconfirmedDownload() {
+    downloadNotice?.remove();
+    const notice = document.createElement("div");
+    downloadNotice = notice;
+    notice.className = "kosaji-download-notice";
+    notice.setAttribute("role", "alert");
+    let message;
+    try {
+      message = chrome.i18n?.getMessage("attachment_download_unconfirmed");
+    } catch (_error) {
+      // The extension may have been reloaded during the download.
+    }
+    notice.textContent = message || "Kosaji could not confirm the download. Check Chrome’s downloads before trying again.";
+    document.body.append(notice);
+    setTimeout(() => {
+      notice.remove();
+      if (downloadNotice === notice) downloadNotice = null;
+    }, 12_000);
+  }
+
+  function finishDownload(fallback, url, reservedContext, sourceUrl) {
     if (reservedContext) {
       const { tab, blank } = reservedContext;
       try {
         // Chrome can finish after the user has closed or reused the new tab.
         if (tab.closed || tab.document !== blank || tab.location.href !== "about:blank") return;
-        if (success) tab.close();
-        else tab.location.href = url;
+        if (fallback) tab.location.href = url;
+        else tab.close();
       } catch (_error) {
         // A cross-origin navigation also relinquishes this tab.
       }
       return;
     }
 
-    if (success || location.href !== sourceUrl) return;
+    if (!fallback || location.href !== sourceUrl) return;
     try {
       location.assign(url);
     } catch (_error) {
@@ -132,20 +153,33 @@
       return;
     }
     const openInNewContext = linkOpensInNewContext(event, link);
-    const downloadDeadlineMs = Date.now() + 10_000;
+    const started = Date.now();
+    const downloadDeadlineMs = started + 10_000;
     const sourceUrl = location.href;
     const reservedContext = reserveNewContext(openInNewContext);
 
     event.preventDefault();
     event.stopImmediatePropagation();
 
+    // A lost response may follow a successful Chrome download. Only a
+    // confirmed rejection can safely fall back to the original link.
+    let settled = false;
+    const timer = setTimeout(() => finish(), 15_000);
+    function finish(response) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const fallback = response?.ok === false && !response.unconfirmed && Date.now() < started + 15_000;
+      finishDownload(fallback, request.url, reservedContext, sourceUrl);
+      if (!fallback && response?.ok !== true && location.href === sourceUrl) showUnconfirmedDownload();
+    }
     try {
       chrome.runtime.sendMessage({ ...request, downloadDeadlineMs }, (response) => {
         const runtimeError = chrome.runtime.lastError;
-        finishDownload(!runtimeError && response?.ok === true, request.url, reservedContext, sourceUrl);
+        finish(runtimeError ? undefined : response);
       });
     } catch (_error) {
-      finishDownload(false, request.url, reservedContext, sourceUrl);
+      finish({ ok: false });
     }
   }
 

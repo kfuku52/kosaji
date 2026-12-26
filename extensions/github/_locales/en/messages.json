@@ -17,6 +17,9 @@
   "module_timeline_loader": {
     "message": "Timeline Loader"
   },
+  "attachment_download_unconfirmed": {
+    "message": "Kosaji could not confirm the download. Check Chrome’s downloads before trying again."
+  },
   "module_attachment_filenames": {
     "message": "Attachment Filenames"
   },

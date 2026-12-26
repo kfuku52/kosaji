@@ -17,6 +17,9 @@
   "module_timeline_loader": {
     "message": "タイムラインローダー"
   },
+  "attachment_download_unconfirmed": {
+    "message": "ダウンロードの開始を確認できませんでした。再試行する前に Chrome のダウンロード履歴を確認してください。"
+  },
   "module_attachment_filenames": {
     "message": "添付ファイル名"
   },
