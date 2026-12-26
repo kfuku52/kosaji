@@ -116,7 +116,14 @@ A protected local SQLite journal records the full prepared set before creation.
 Each occurrence's event ID is fixed before its POST. A process-lifetime SQLite
 lock serializes workers and releases on crashes. A protected Unix-domain socket
 connects the native host to the independent LaunchAgent; no listening TCP service
-is retained. Chrome disconnection cannot cancel an already accepted operation.
+is retained. The extension allows 15 seconds for its background permission and
+settings checks before contacting the helper. This limit starts after any
+interactive Chrome permission prompt. The helper's reply deadline covers the
+socket connection and the full response, including partial reads.
+
+Closing Chrome or reaching a reply deadline cannot cancel an operation the
+LaunchAgent has already accepted. If the panel reports a timeout, refresh the
+status and check the conversation's registration records before retrying.
 
 Every created or adopted event is reread, then all events are reread again before
 labeling, with at most four independent final reads in flight. Every read group

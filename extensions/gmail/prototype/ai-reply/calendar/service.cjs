@@ -141,13 +141,36 @@ function client(request, root = path.join(os.homedir(), "Library/Application Sup
   protocol.validate(request);
   return new Promise((resolve, reject) => {
     let buffer = "", ended = false;
-    const connection = (dependencies.connect || net.connect)(path.join(root, "service.sock"));
-    function finish(error, result) { if (ended) return; ended = true; connection.destroy(); error ? reject(error) : resolve(result); }
-    connection.setEncoding("utf8"); connection.setTimeout(dependencies.timeoutMs || (request.action === "connect" ? 640000 : ["run", "preview", "migrate"].includes(request.action) ? 650000 : 40000), () => finish(new Error("timeout")));
-    connection.on("connect", () => connection.write(JSON.stringify(request) + "\n"));
-    connection.on("error", () => finish(new Error("helper_unavailable")));
-    connection.on("end", () => { if (!ended) finish(new Error("helper_unavailable")); });
+    const payload = JSON.stringify(request) + "\n";
+    const now = dependencies.now || Date.now;
+    const timeoutMs = dependencies.timeoutMs || (request.action === "connect" ? 640000 : ["run", "preview", "migrate"].includes(request.action) ? 650000 : 40000);
+    const deadline = now() + timeoutMs;
+    let connection;
+    try { connection = (dependencies.connect || net.connect)(path.join(root, "service.sock")); }
+    catch { reject(new Error("helper_unavailable")); return; }
+    const timer = setTimeout(() => finish(new Error("timeout")), Math.max(0, deadline - now()));
+    function finish(error, result) {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      connection.destroy();
+      error ? reject(error) : resolve(result);
+    }
+    function expired() {
+      if (!ended && now() >= deadline) finish(new Error("timeout"));
+      return ended;
+    }
+    function unavailable() { finish(new Error("helper_unavailable")); }
+    connection.setEncoding("utf8");
+    connection.once("connect", () => {
+      if (expired()) return;
+      try { connection.write(payload); } catch { unavailable(); }
+    });
+    connection.on("error", unavailable);
+    connection.on("end", unavailable);
+    connection.on("close", unavailable);
     connection.on("data", chunk => {
+      if (expired()) return;
       buffer += chunk; if (Buffer.byteLength(buffer) > 131072) { finish(new Error("too_large")); return; }
       if (!buffer.includes("\n")) return;
       try {
