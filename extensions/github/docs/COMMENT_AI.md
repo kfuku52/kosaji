@@ -13,6 +13,8 @@ Finish composing text with your input method in the editor and **Guidance** befo
 
 If you move to another control or tab while waiting for a reply or title, Kosaji shows a preview when the result arrives. Choose **Apply** when you are ready to insert it.
 
+If GitHub replaces or hides the title field, Kosaji cancels any pending title suggestion. You can keep editing your guidance or review a proposal for the same Issue body. **Suggest title** returns when there is one editable title field.
+
 You can try different guidance while a proposal is open. If the new request fails or you choose **Cancel**, the previous proposal returns. If you edited the draft in the meantime, use **Copy** to keep the proposal. Closing the preview or switching CLIs clears it.
 
 If Chrome denies clipboard access, Kosaji selects the proposal for manual copying with Command+C when focus and selection allow. If Chrome does not confirm the copy within ten seconds, you can check the clipboard and retry.

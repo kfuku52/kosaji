@@ -406,6 +406,11 @@ process.stdin.on("end", () => {
     await click(browser, newIssue, "Polish issue body");
     await waitFor(() => newIssue.evaluate(`Boolean(${preview})`), "Issue body polish preview");
     assert.equal(await newIssue.evaluate(`${bodyField}.value`), draft);
+    await newIssue.evaluate(`window.bodyPreview = ${preview}; ${guidance}.focus(); issueTitle.readOnly = true`);
+    await waitFor(() => newIssue.evaluate(`(${canSuggest}) === false`), "disable title action while retaining polish");
+    await newIssue.evaluate("issueTitle.readOnly = false");
+    await waitFor(() => newIssue.evaluate(canSuggest), "re-enable title action without replacing the body preview");
+    assert.equal(await newIssue.evaluate(`bodyPreview === ${preview} && document.activeElement === ${guidance}`), true);
     await click(browser, newIssue, "Apply");
     assert.equal(await newIssue.evaluate(`${bodyField}.value`), "Please describe `format` in #42.");
 

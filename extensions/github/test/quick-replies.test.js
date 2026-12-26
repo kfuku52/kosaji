@@ -1355,6 +1355,82 @@ test("title suggestions protect both fields during editing, composition and form
   assert.equal(find(root(), "Suggest title"), undefined);
 });
 
+test("changing the Issue title field preserves body polishing and the focused guidance", async () => {
+  const runtime = createCommentAiRuntime();
+  const { composer, documentObject, location, click, root, requests, flush, find } = runtime;
+  await flush();
+  const title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "Original" });
+  let fields = [title];
+  composer.form.querySelectorAll = () => fields;
+  location.pathname = "/owner/repo/issues/new";
+  location.href = "https://github.com" + location.pathname;
+  const scan = () => runtime.context.KosajiGithubCommentAi.scan(null);
+  scan();
+  const originalAction = find(root(), "Suggest title");
+  const guide = documentObject.getElementById("kosaji-comment-ai-guidance");
+  guide.value = "Keep examples";
+  click("Polish issue body");
+  fields = [];
+  scan();
+  assert.ok(!requests[0].cancelled);
+  assert.equal(find(root(), "Suggest title"), undefined);
+  requests[0].respond({ ok: true, body: "Reviewed body" });
+  await flush();
+  const apply = find(root(), "Apply");
+  assert.ok(apply);
+  documentObject.activeElement = guide;
+  fields = [title];
+  scan();
+  assert.equal(documentObject.getElementById("kosaji-comment-ai-guidance"), guide);
+  assert.equal(find(root(), "Apply"), apply);
+  assert.equal(guide.value, "Keep examples");
+  originalAction.listeners.click({ isTrusted: true });
+  assert.equal(requests.length, 1);
+  click("Suggest title");
+  fields = [];
+  scan();
+  assert.equal(requests[1].cancelled, true);
+  assert.ok(find(root(), "Reviewed body"));
+  requests[1].respond({ ok: true, body: "Discarded" });
+  await flush();
+  documentObject.activeElement = null;
+  composer.focus = () => { documentObject.activeElement = composer; };
+  click("Apply");
+  assert.equal(composer.value, "Reviewed body");
+  assert.equal(title.value, "Original");
+});
+
+test("a title preview cannot be restored for a different title field after a failed polish", async () => {
+  const runtime = createCommentAiRuntime();
+  const { composer, documentObject, location, click, root, requests, flush, find } = runtime;
+  await flush();
+  let title;
+  location.pathname = "/owner/repo/issues/new";
+  location.href = "https://github.com" + location.pathname;
+  composer.form.querySelectorAll = () => [title];
+  const replace = () => {
+    title = Object.assign(new FakeTextarea(documentObject), { tagName: "INPUT", type: "text", value: "Existing" });
+    runtime.context.KosajiGithubCommentAi.scan(null);
+  };
+  replace();
+  for (const retry of [false, true]) {
+    click("Suggest title");
+    requests.at(-1).respond({ ok: true, body: "Previous suggestion" });
+    await flush();
+    assert.ok(find(root(), "Previous suggestion"));
+    if (retry) click("Polish issue body");
+    replace();
+    if (retry) {
+      assert.ok(!requests.at(-1).cancelled);
+      requests.at(-1).respond({ ok: false, error: "timeout" });
+      await flush();
+    }
+    assert.equal(find(root(), "Previous suggestion"), undefined);
+    assert.equal(find(root(), "Apply"), undefined);
+    assert.equal(title.value, "Existing");
+  }
+});
+
 test("Issue creation follows the focused field and invalidates a result when the template changes", async () => {
   const runtime = createCommentAiRuntime();
   await runtime.flush();

@@ -171,7 +171,13 @@
     status.setAttribute("role", "status");
     const draft = isIssueForm ? null : button("draft", () => start("draft"));
     const polish = button(isIssueForm ? "polish_issue" : "polish", () => start("polish"));
-    const suggest = title && button("suggest_title", () => start("title"));
+    function titleAction() {
+      const action = button("suggest_title", () => {
+        if (action === suggest) start("title");
+      });
+      return action;
+    }
+    let suggest = title && titleAction();
     const cancel = button("cancel", () => {
       if (!running || !current()) return;
       const previous = running.previous;
@@ -192,7 +198,7 @@
     if (suggest) controls.append(suggest);
     controls.append(cancel, retry, settings);
     root.append(controls, label, status, settingsStatus);
-    const buttons = Array.from(controls.children);
+    let buttons = Array.from(controls.children);
     let revision = 0;
     let composing = saved.composing ?? false;
     let titleRevision = 0;
@@ -402,7 +408,7 @@
       // a failed retry so old clicks and clipboard callbacks stay inactive.
       const previous = preview && { snapshot: preview.snapshot, proposal: preview.proposal };
       dismiss();
-      const job = { ...request(value), previous };
+      const job = { ...request(value), previous, isTitle };
       running = job;
       status.textContent = t("generating");
       render();
@@ -415,7 +421,7 @@
       if (running !== job) return;
       running = null;
       if (!current()) { status.textContent = t("cancelled"); render(); return; }
-      if (!response.ok) { restorePreview(previous, errorText(response.error, context)); return; }
+      if (!response.ok) { restorePreview(job.previous, errorText(response.error, context)); return; }
       if (inserted) {
         status.textContent = t(isTitle ? "title_ready" : "draft_ready");
         render();
@@ -435,6 +441,29 @@
       updateActions();
     }
 
+    function followTitle(next, composingFields) {
+      if (title === next) return;
+      // A title redraw does not invalidate the body, its preview or guidance.
+      if (running?.previous?.snapshot.isTitle) running.previous = null;
+      const interrupted = running?.isTitle;
+      const previous = running?.previous;
+      if (interrupted) stop();
+      if (preview?.snapshot.isTitle) { dismiss(); status.textContent = ""; }
+      for (const event of events) {
+        title?.removeEventListener(event, edited);
+        next?.addEventListener(event, edited);
+      }
+      title = next;
+      titleRevision++;
+      titleComposing = Boolean(composingFields?.has(next));
+      suggest?.remove();
+      suggest = title && titleAction();
+      if (suggest) cancel.before(suggest);
+      buttons = Array.from(controls.children);
+      if (interrupted) restorePreview(previous, t("cancelled"));
+      else render();
+    }
+
     const events = ["input", "compositionstart", "compositionend"];
     for (const event of events) {
       composer.addEventListener(event, edited);
@@ -444,7 +473,7 @@
     render();
 
     return {
-      root, composer, page, isIssueForm, title, intact, repairPreview,
+      root, composer, page, isIssueForm, followTitle, intact, repairPreview,
       needsRepair() { return !intact() || (preview && !preview.intact()); },
       editorState(nextTitle) {
         return { guidance: beforeComposition ?? guide.value, composing, titleComposing: title === nextTitle && titleComposing };
@@ -469,7 +498,10 @@
     const page = pageKey(isIssueForm);
     const title = isIssueForm ? findIssueTitle(composer) : null;
     const sameEditor = mounted && mounted.composer === composer && mounted.page === page && mounted.isIssueForm === isIssueForm;
-    if (sameEditor && mounted.title === title && mounted.intact()) return mounted.repairPreview();
+    if (sameEditor && mounted.intact()) {
+      mounted.followTitle(title, composingFields);
+      return mounted.repairPreview();
+    }
     const saved = sameEditor ? mounted.editorState(title) : {};
     // Focus can move to another template field and start IME composition
     // before the scheduled scan attaches that field's own listeners.
