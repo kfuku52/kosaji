@@ -119,7 +119,7 @@
       currentSettings = settingsApi.settingsFromStorage(syncResult, localResult);
       render();
       if (verify && verify.checkbox.checked !== verify.expected) {
-        showError(t("popup_save_unconfirmed", "Chrome could not confirm this change. Check the switch before trying again."));
+        showError(t("status_switch_unconfirmed", "Chrome could not confirm this change. Check the switch before trying again."));
       }
     }
 

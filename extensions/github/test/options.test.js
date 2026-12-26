@@ -654,6 +654,48 @@ test("a stalled attachment refresh offers a local retry without clearing an inva
   assert.equal(runtime.localSets.length, 0);
 });
 
+test("lost attachment write replies release settings without revoking access or continuing a reset", () => {
+  for (const mode of ["enable", "disable", "reset"]) {
+    const runtime = runOptionsPage({
+      permissionGranted: mode !== "enable", attachmentEnabled: mode !== "enable", permissionRequestGranted: true
+    });
+    finishLoad(runtime);
+    const { elements, context } = runtime;
+    const field = quickReplyInput(runtime, 0, "body");
+    field.value = "Keep this draft";
+    elements["options-form"].listeners.input({ target: field });
+    const toggle = elements["attachment-filename-preservation-enabled"];
+    const { storage, permissions } = context.chrome;
+    let reply, removes = 0, writes = 0;
+    permissions.remove = () => { removes++; };
+    storage.local.set = (_entries, done) => { reply = done; writes++; };
+    if (mode === "reset") elements.reset.listeners.click();
+    else { toggle.checked = mode === "enable"; toggle.listeners.change(); }
+    assert.equal(elements.reset.disabled, true);
+    storage.local.get = (key, done) => done({ [key]: mode !== "reset" });
+    latestActiveTimer(runtime, 5000).callback();
+    assert.equal(elements.save.disabled, false);
+    assert.equal(toggle.checked, mode !== "reset");
+    assert.equal(elements["remove-download-permission"].hidden, mode !== "reset");
+    assert.match(elements["attachment-permission-status"].textContent, /confirm/);
+    context.chrome.runtime.lastError = mode === "enable" ? { message: "late" } : null;
+    reply();
+    context.chrome.runtime.lastError = null;
+    assert.equal(removes, 0);
+    assert.equal(writes, 1);
+    assert.equal(runtime.pendingSets.length, 0);
+    assert.equal(field.value, "Keep this draft");
+    if (mode === "reset") {
+      assert.match(elements.status.textContent, /confirm/);
+      assert.equal(latestActiveTimer(runtime), undefined);
+    } else {
+      latestActiveTimer(runtime).callback();
+      assert.equal(runtime.pendingSets.length, 1);
+      assert.match(elements["attachment-permission-status"].textContent, /confirm/);
+    }
+  }
+});
+
 test("options cleanup keeps access when another tab has just enabled the feature", () => {
   for (const reread of ["enabled", "unavailable"]) {
     const runtime = runOptionsPage({ permissionGranted: true });

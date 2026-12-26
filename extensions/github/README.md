@@ -28,4 +28,6 @@ Filename preservation requires optional download access. If Chrome keeps that ac
 
 Changing download access in another tab updates **Attachment Filenames** without interrupting a Quick Reply edit. If Chrome cannot read the change, choose **Retry loading attachment settings**. You can still edit and save replies while that section is unavailable.
 
+If Chrome does not confirm a filename setting change during **Reset defaults**, Kosaji stops before resetting synchronized settings. Review the attachment switch and your drafts before choosing whether to reset again.
+
 [Comment AI](docs/COMMENT_AI.md) requires a separate local native messaging helper and a CLI you configure. Review text before submitting it. [Privacy](PRIVACY.md)

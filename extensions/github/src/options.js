@@ -52,6 +52,7 @@
   let attachmentState = "ready";
   let attachmentReadId = 0;
   let attachmentRefreshQueued = false;
+  let attachmentWarning = "";
   let settingsLoadId = 0;
   let settingsLoadTimer = null;
   let syncRevision = 0;
@@ -248,9 +249,10 @@
     );
     const unused = downloadPermissionGranted && !attachmentFilenamePreservation.checked;
     removeAccess.hidden = !unused;
-    setAttachmentStatus(unused
+    const state = unused
       ? t("status_download_permission_remaining", "Off. Chrome still allows download access.")
-      : stateText(attachmentFilenamePreservation.checked), unused);
+      : stateText(attachmentFilenamePreservation.checked);
+    setAttachmentStatus(attachmentWarning ? state + " " + attachmentWarning : state, unused || !!attachmentWarning);
   }
 
   function render(settings, quickReplies = quickRepliesDraft) {
@@ -626,6 +628,7 @@
   }
 
   function finishAttachmentWrite(enabledValue, permissionGranted, message, isError = false) {
+    attachmentWarning = "";
     downloadPermissionGranted = permissionGranted;
     lastSavedSettings = settingsApi.normalizeSettings({
       ...lastSavedSettings,
@@ -638,14 +641,21 @@
   }
 
   function writeAttachmentSetting(enabledValue, callback) {
-    try {
-      chrome.storage.local.set(settingsApi.localStorageEntries({
-        ...lastSavedSettings,
-        attachmentFilenamePreservationEnabled: enabledValue
-      }), () => callback(!chrome.runtime.lastError));
-    } catch (_error) {
-      callback(false);
-    }
+    attachmentWarning = "";
+    const entries = settingsApi.localStorageEntries({
+      ...lastSavedSettings,
+      attachmentFilenamePreservationEnabled: enabledValue
+    });
+    storageCall(done => chrome.storage.local.set(entries, done), error => {
+      if (error !== "timeout") return callback(!error);
+      // Do not run permission rollback or the rest of a reset after a lost
+      // acknowledgement. Refresh the local switch and resume unrelated edits.
+      attachmentRefreshQueued = true;
+      attachmentWarning = t("status_switch_unconfirmed", "Chrome could not confirm this change. Check the switch before trying again.");
+      setWriteInProgress(false);
+      if (saveQueued) scheduleAutoSave(0);
+      else setStatus(attachmentWarning, true);
+    });
   }
 
   function removeUnusedDownloadAccess() {
