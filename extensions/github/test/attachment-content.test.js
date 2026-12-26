@@ -160,6 +160,26 @@ test("right-click remembers a filename for Chrome's Save Link As flow", () => {
   assert.equal(runtime.messages[0].type, "kosaji-remember-github-attachment-filename");
 });
 
+test("right-clicking a plain label retires a prior suggestion without sending its text", () => {
+  const runtime = loadContent();
+  const href = "https://github.com/user-attachments/files/1/report.txt";
+  const menu = (url, textContent, isTrusted = true) => {
+    const event = clickEvent({ href: url, textContent }, { isTrusted, button: 2 });
+    runtime.listeners.contextmenu(event);
+    assert.equal(event.prevented, false);
+  };
+  menu(href, "予算report.txt");
+  menu(href, "report.txt");
+  menu(href, "Private conversation");
+  menu(href, "ignored", false);
+  menu("https://github.com/org/repo", "ignored");
+  assert.equal(runtime.messages.length, 3);
+  assert.equal(runtime.messages[0].filename, "予算report.txt");
+  for (const request of runtime.messages.slice(1)) {
+    assert.deepEqual({ ...request }, { type: "kosaji-clear-github-attachment-filename", url: href });
+  }
+});
+
 test("disabled filename preservation leaves every attachment gesture untouched", () => {
   const runtime = loadContent({ enabled: false });
   const anchor = {

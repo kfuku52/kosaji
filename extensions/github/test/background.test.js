@@ -432,6 +432,33 @@ test("Save Link As cannot overtake a pending context menu or apply an older labe
   assert.deepEqual(suggestions, ["2026_乙.txt", undefined]);
 });
 
+test("a menu without a replacement name retires only that URL in gesture order", () => {
+  const runtime = loadBackground();
+  const message = attachmentMessage("kosaji-remember-github-attachment-filename");
+  const other = { ...message, url: message.url.replace("31362785", "13") };
+  const clear = { type: "kosaji-clear-github-attachment-filename", url: message.url };
+  assert.equal(send(runtime, message).response.ok, true);
+  assert.equal(send(runtime, other).response.ok, true);
+  assert.equal(send(runtime, clear, { ...githubSender(), frameId: 1 }).response.ok, false);
+  for (const url of [new URL(message.url).pathname, "https://example.invalid/report", "https://github.com/org/repo"]) {
+    assert.equal(send(runtime, { ...clear, url }).response.ok, false);
+  }
+  assert.ok(runtime.sessionState[suggestionStorageKey][message.url]);
+  const checks = [], results = [];
+  const { permissions } = runtime.context.chrome;
+  const contains = permissions.contains;
+  permissions.contains = (_, callback) => checks.push(callback);
+  runtime.listeners.message(clear, githubSender(), response => results.push(response.ok));
+  runtime.listeners.determiningFilename({ url: message.url }, value => results.push(value?.filename));
+  runtime.listeners.message(message, githubSender(), response => results.push(response.ok));
+  while (checks.length) checks.shift()(true);
+  permissions.contains = contains;
+  assert.deepEqual(results, [true, undefined, true]);
+  assert.equal(determine(runtime).suggestion.filename, message.filename);
+  assert.equal(determine(runtime, other.url).suggestion.filename, other.filename);
+  assert.equal(runtime.downloads.length, 0);
+});
+
 test("a new context menu cannot rename a download that was already starting", () => {
   const runtime = loadBackground();
   const checks = [];

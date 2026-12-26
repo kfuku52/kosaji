@@ -10,7 +10,7 @@
     !attachmentApi ||
     !settingsApi ||
     typeof attachmentApi.downloadRequestForLink !== "function" ||
-    typeof attachmentApi.filenameSuggestionForLink !== "function" ||
+    typeof attachmentApi.contextMenuRequestForLink !== "function" ||
     !settingsApi.ATTACHMENT_FILENAME_STORAGE_KEY
   ) {
     return;
@@ -202,7 +202,7 @@
       return;
     }
 
-    const request = attachmentApi.filenameSuggestionForLink(clickedLink(event));
+    const request = attachmentApi.contextMenuRequestForLink(clickedLink(event));
     if (!request) {
       return;
     }

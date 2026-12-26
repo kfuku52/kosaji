@@ -363,6 +363,18 @@ importScripts("settings.js", "attachment-core.js", "comment-ai/shared.js", "comm
       }
     }
 
+    if (message?.type === attachmentApi.ATTACHMENT_CLEAR_MESSAGE_TYPE) {
+      const url = attachmentApi.parseAttachmentUrl(message.url);
+      if (!url || url.href !== message.url) {
+        sendResponse({ ok: false });
+        return false;
+      }
+      mutatePendingSuggestions(suggestions => {
+        delete suggestions[url.href];
+      }, ok => sendResponse({ ok }), permissionRevision, url.href);
+      return true;
+    }
+
     const downloadRequest = attachmentApi.normalizeDownloadMessage(message);
     const suggestionRequest = downloadRequest
       ? null

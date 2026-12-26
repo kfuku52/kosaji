@@ -28,6 +28,8 @@ If Chrome stops responding while you change a switch in the popup, Kosaji reload
 
 Filename preservation requires optional download access. If Chrome keeps that access after you switch the feature off, choose **Remove download permission** in the popup or under **Attachment Filenames** in settings. You can retry removal without turning the feature back on.
 
+For **Save link as**, Kosaji remembers a matching Unicode filename for up to one minute. Opening the context menu on another copy of the same link replaces that suggestion. If the new label has no matching filename, Chrome chooses the name.
+
 If Kosaji cannot confirm that a download started, check Chrome’s downloads before clicking the link again. A missing reply can mean Chrome has already started saving the file. Kosaji leaves the original link available and avoids a second download.
 
 Changing download access in another tab updates **Attachment Filenames** without interrupting a Quick Reply edit. If Chrome cannot read the change, choose **Retry loading attachment settings**. You can still edit and save replies while that section is unavailable.

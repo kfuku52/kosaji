@@ -7,6 +7,7 @@
 
   const ATTACHMENT_MESSAGE_TYPE = "kosaji-download-github-attachment";
   const ATTACHMENT_SUGGESTION_MESSAGE_TYPE = "kosaji-remember-github-attachment-filename";
+  const ATTACHMENT_CLEAR_MESSAGE_TYPE = "kosaji-clear-github-attachment-filename";
   const GITHUB_ORIGIN = "https://github.com";
   const USER_ATTACHMENT_PATH_RE = /^\/user-attachments\/files\/\d+\/[^/]+$/;
   const MAX_FILENAME_UTF8_BYTES = 240;
@@ -196,8 +197,7 @@
     }
   }
 
-  function filenameRequestForLink(link, messageType) {
-    const attachment = readAttachment(readLinkHref(link), GITHUB_ORIGIN);
+  function filenameRequestForLink(link, messageType, attachment = readAttachment(readLinkHref(link), GITHUB_ORIGIN)) {
     if (!attachment) {
       return null;
     }
@@ -223,6 +223,15 @@
 
   function filenameSuggestionForLink(link) {
     return filenameRequestForLink(link, ATTACHMENT_SUGGESTION_MESSAGE_TYPE);
+  }
+
+  function contextMenuRequestForLink(link) {
+    const attachment = readAttachment(readLinkHref(link), GITHUB_ORIGIN);
+    if (!attachment) return null;
+    // Another copy of this URL can have a plain or unrelated label. Cancel
+    // the previous hint without forwarding that label to the worker.
+    return filenameRequestForLink(link, ATTACHMENT_SUGGESTION_MESSAGE_TYPE, attachment)
+      ?? Object.freeze({ type: ATTACHMENT_CLEAR_MESSAGE_TYPE, url: attachment.url.href });
   }
 
   function normalizeFilenameMessage(message, expectedType) {
@@ -258,11 +267,13 @@
   const api = Object.freeze({
     ATTACHMENT_MESSAGE_TYPE,
     ATTACHMENT_SUGGESTION_MESSAGE_TYPE,
+    ATTACHMENT_CLEAR_MESSAGE_TYPE,
     GITHUB_ORIGIN,
     MAX_FILENAME_UTF8_BYTES,
     MAX_ORIGINAL_FILENAME_UTF8_BYTES,
     USER_ATTACHMENT_PATH_RE,
     asciiAlphanumericStem,
+    contextMenuRequestForLink,
     downloadRequestForLink,
     fileExtension,
     filenameSuggestionForLink,
