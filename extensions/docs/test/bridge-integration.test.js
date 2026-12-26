@@ -344,6 +344,20 @@ test("a new native proxy cannot claim reuse support for an old running extension
   assert.equal(Object.keys(b.store).length, 0);
 });
 
+test("failed preflight pruning preserves the last saved state and blocks dispatch until storage recovers", async (t) => {
+  let fail = true;
+  const b = await bridge(t, { writeIdempotency() { if (fail) throw new Error("unavailable"); } });
+  const oldKey = stableHash("old-receipt");
+  b.store[oldKey] = { requestHash: stableHash("old-request"), at: "2001-01-01T00:00:00.000Z", result: {} };
+  const params = { selections, idempotencyKey: "receipt-prune-before-insert" };
+  await assert.rejects(b.request("insertCitation", params), { code: "IDEMPOTENCY_WRITE_FAILED" });
+  assert.deepEqual(Object.keys(b.store), [oldKey]);
+  assert.equal(b.messages.length, 0);
+  fail = false;
+  assert.equal((await b.request("insertCitation", params)).idempotentReplay, false);
+  assert.equal(b.store[oldKey], undefined);
+});
+
 test("a failed initial receipt prevents dispatch and allows retry with the same key", async (t) => {
   for (const method of ["insertCitation", "refreshCitations"]) {
     let fail = true, commands = 0;

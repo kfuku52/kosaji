@@ -59,7 +59,7 @@ export function replayIdempotency(store, keyHash, requestHash) {
   return entry.result;
 }
 
-export function pruneIdempotencyStore(store, now = Date.now()) {
+export function pruneIdempotencyStore(store, now = Date.now(), write) {
   validateIdempotencyStore(store);
   invariant(Number.isFinite(now), "INVALID_TIME", "A valid pruning time is required.");
   const cutoff = now - IDEMPOTENCY_COMPLETED_RETENTION_MS;
@@ -73,6 +73,15 @@ export function pruneIdempotencyStore(store, now = Date.now()) {
       .filter(([, entry], index) => Date.parse(entry.at) < cutoff || index >= IDEMPOTENCY_MAX_COMPLETED_ENTRIES)
       .map(([key]) => key),
   );
+  if (remove.size && write) {
+    const snapshot = { ...store };
+    for (const key of remove) delete snapshot[key];
+    try { write(snapshot); }
+    catch {
+      throw new KosajiError("IDEMPOTENCY_WRITE_FAILED",
+        "Could not save receipt cleanup. Check local storage before retrying.");
+    }
+  }
   for (const key of remove) delete store[key];
   return remove.size;
 }
@@ -93,7 +102,11 @@ export function startIdempotencyPruning(store, write, options = {}) {
   const setIntervalFn = options.setIntervalFn ?? setInterval;
   const clearIntervalFn = options.clearIntervalFn ?? clearInterval;
   const timer = setIntervalFn(() => {
-    if (pruneIdempotencyStore(store) > 0) write(store);
+    try { pruneIdempotencyStore(store, Date.now(), write); }
+    catch {
+      // Keep the last confirmed receipts available during a storage outage.
+      process.emitWarning("Kosaji Cite could not prune local receipts. Cleanup will be retried.");
+    }
   }, intervalMs);
   timer?.unref?.();
   return () => clearIntervalFn(timer);

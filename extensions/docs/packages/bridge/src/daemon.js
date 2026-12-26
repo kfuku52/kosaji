@@ -71,7 +71,8 @@ export function startBridge(options = {}) {
   const recordAudit = options.appendAudit ?? appendAudit;
   const getExactItem = options.fetchExactItem ?? fetchExactItem;
   const runCitingCommand = options.runZoteroCitingCommand ?? runZoteroCitingCommand;
-  try { if (pruneIdempotencyStore(idempotency) > 0) persistIdempotency(idempotency); }
+  const pruneReceipts = () => pruneIdempotencyStore(idempotency, Date.now(), persistIdempotency);
+  try { pruneReceipts(); }
   catch (error) { releaseOwner(); throw error; }
   const pendingExtension = new Map();
   const activeRequests = new Map();
@@ -348,7 +349,7 @@ export function startBridge(options = {}) {
         idempotentReplay: true,
       };
     }
-    pruneIdempotencyStore(idempotency);
+    pruneReceipts();
     ensureIdempotencyCapacity(idempotency);
     const auditId = randomUUID();
     const transaction = new CitationTransaction(auditId);
@@ -450,7 +451,7 @@ export function startBridge(options = {}) {
     }));
     const replay = replayIdempotency(idempotency, keyHash, requestHash);
     if (replay) return { ...replay, idempotentReplay: true };
-    pruneIdempotencyStore(idempotency);
+    pruneReceipts();
     ensureIdempotencyCapacity(idempotency);
     const auditId = randomUUID();
     const transaction = new CitationTransaction(auditId);

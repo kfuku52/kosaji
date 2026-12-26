@@ -148,3 +148,30 @@ test("periodically persists retention pruning while the daemon remains idle", ()
   stop();
   assert.equal(cleared, timer);
 });
+
+test("a failed idle prune preserves receipts, warns without diagnostics and retries on the next tick", (t) => {
+  const pendingKey = "c".repeat(64);
+  const store = {
+    [keyHash]: { ...completedIdempotency(requestHash, {}), at: "2001-01-01T00:00:00.000Z" },
+    [pendingKey]: pendingIdempotency(requestHash),
+  };
+  let tick;
+  const warnings = [];
+  t.mock.method(process, "emitWarning", warning => warnings.push(String(warning)));
+  const writes = [];
+  startIdempotencyPruning(store, value => {
+    writes.push(structuredClone(value));
+    if (writes.length === 1) throw new Error("private disk path");
+  }, { setIntervalFn: callback => { tick = callback; } });
+  tick();
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(warnings[0], /private/);
+  assert.deepEqual(replayIdempotency(store, keyHash, requestHash), {});
+  assert.equal(store[pendingKey].state, "pending");
+  tick();
+  assert.equal(store[keyHash], undefined);
+  assert.equal(store[pendingKey].state, "pending");
+  assert.deepEqual(writes, [store, store]);
+  tick();
+  assert.equal(writes.length, 2);
+});
