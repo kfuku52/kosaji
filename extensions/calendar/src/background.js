@@ -24,6 +24,7 @@ let choicePageOpening = null;
 let lastChoicePageOpenedAt = 0;
 let lastChoicePageId = null;
 const recentManualLaunches = new Map();
+let pendingDisconnects = 0;
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   runSerialized(() => {
@@ -54,7 +55,14 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  runSerialized(() => routeMessage(message))
+  // The state change must stay serialized, but an in-flight check should see
+  // the user's stop request before it opens a tab.
+  const disconnecting = message?.type === "kosaji.disconnect";
+  if (disconnecting) pendingDisconnects++;
+  runSerialized(() => {
+    if (disconnecting) pendingDisconnects--;
+    return routeMessage(message);
+  })
     .then((result) => sendResponse({ ok: true, ...result }))
     .catch((error) => sendResponse(failure(error)));
   return true;
@@ -663,7 +671,7 @@ async function handleAlarm(alarm) {
   const state = await loadState();
   const settings = await loadSettings();
   const record = state.scheduled[alarm.name];
-  if (!record) {
+  if (!record || pendingDisconnects) {
     return;
   }
 
@@ -702,6 +710,7 @@ async function handleAlarm(alarm) {
     return failAlarmRecheck(state, settings, record, error);
   }
 
+  if (pendingDisconnects) return;
   const recheckedAt = Date.now();
   if (recheckedAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -739,6 +748,7 @@ async function handleAlarm(alarm) {
   } catch (error) {
     return failAlarmRecheck(state, settings, record, error);
   }
+  if (pendingDisconnects) return;
   const decisionAt = Date.now();
   if (decisionAt > record.startMs + maximumLateMs) {
     await finishRecord(state, record, "stale_after_recheck", false, {
@@ -807,6 +817,14 @@ async function finishRecord(state, record, outcome, opened, detail) {
   await saveState(state);
 }
 
+function checkLaunchConnection() {
+  if (pendingDisconnects) {
+    throw CalendarApi.codedError("LAUNCH_CANCELLED", message(
+      "meeting_disconnecting", "Calendar is disconnecting. The meeting did not open."
+    ));
+  }
+}
+
 async function openMeetingRecord(state, record, source, { onCommitted = () => {}, deadlineMs = Infinity } = {}) {
   const url = Core.normalizeZoomUrl(record && record.meetingUrl);
   if (!url) {
@@ -814,6 +832,8 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     throw CalendarApi.codedError("UNSAFE_MEETING_URL", "The meeting URL is not an allowed Zoom link.");
   }
   const manual = source === "manual" || source === "manual_choice";
+  if (manual) checkLaunchConnection();
+  else if (pendingDisconnects) return;
   for (const [key, launch] of recentManualLaunches) {
     if (Date.now() - launch.at >= CHOICE_PAGE_DEBOUNCE_MS) recentManualLaunches.delete(key);
   }
@@ -834,6 +854,11 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     delete state.launchClaims[record.key];
     throw error;
   }
+  if (!manual && pendingDisconnects) {
+    delete state.launchClaims[record.key];
+    await saveState(state);
+    return;
+  }
   if (!manual && (Date.now() > deadlineMs || Date.now() >= record.endMs)) {
     await finishRecord(state, record, "stale_after_recheck", false, {
       timingDeltaSeconds: Math.round((Date.now() - record.startMs) / 1000)
@@ -841,6 +866,7 @@ async function openMeetingRecord(state, record, source, { onCommitted = () => {}
     return;
   }
   try {
+    checkLaunchConnection();
     if (manual && Date.now() >= record.endMs) throw meetingChangedError();
     const tab = await chrome.tabs.create({ url, active: true });
     onCommitted();
@@ -1281,6 +1307,7 @@ function meetingChangedError() {
 }
 
 async function recheckManualRecord(state, record, settings, requireAutoOpenEligibility, expectedMeetingUrl) {
+  checkLaunchConnection();
   // A sync may have replaced the cached URL since the user saw the meeting.
   // Only the rechecked Calendar record can supply the URL to open.
   if (expectedMeetingUrl !== undefined && expectedMeetingUrl !== record.meetingUrl) {

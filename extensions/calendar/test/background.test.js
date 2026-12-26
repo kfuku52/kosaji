@@ -1030,6 +1030,41 @@ test("a stale simultaneous-meeting choice stays pending and does not open", asyn
   assert.equal((await harness.getState()).pendingChoice.records[0].key, record.key);
 });
 
+test("Disconnect stops automatic and manual launches still checking Calendar or saving a claim", async () => {
+  for (const manual of [true, false]) {
+    for (const phase of ["recheck", "claim"]) {
+      const event = futureEvent();
+      const options = { listedEvents: [event], eventById: { [event.id]: event } };
+      if (phase === "recheck") options.getEventGate = deferred();
+      const harness = await createHarness(options);
+      const [record] = Object.values((await harness.getState()).scheduled);
+      let disconnect;
+      const stop = () => { disconnect = harness.send({ type: "kosaji.disconnect" }); };
+      if (phase === "claim") options.onClaimSave = stop;
+      const request = { type: "kosaji.openNow", eventId: event.id, startMs: record.startMs };
+      const opening = manual ? harness.send(request) : harness.fireAlarm(record.alarmName);
+      if (phase === "recheck") {
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(harness.getEventCalls, [event.id]);
+        stop();
+        harness.releaseGetEventGate();
+      }
+      const result = await opening;
+      assert.equal((await disconnect).ok, true);
+      assert.equal(harness.tabs.length, 0);
+      if (manual) assert.equal(result.code, "LAUNCH_CANCELLED");
+      const state = await harness.getState();
+      assert.equal(state.authorizationDisabled, true);
+      assert.deepEqual(state.launchClaims, {});
+      assert.deepEqual(state.events, []);
+      options.onClaimSave = undefined;
+      assert.equal((await harness.send({ type: "kosaji.authorize" })).ok, true);
+      assert.equal((await harness.send(request)).ok, true);
+      assert.equal(harness.tabs.length, 1);
+    }
+  }
+});
+
 test("serialized message handling prevents two concurrent Join clicks opening twice", async () => {
   const listed = futureEvent();
   const gate = deferred();

@@ -112,6 +112,7 @@
   "notification_recheck_body": { "message": "Kosajiは会議を開きませんでした。Calendarで最新情報を確認してください。" },
   "notification_changed_title": { "message": "会議が変更されました" },
   "meeting_changed_retry": { "message": "会議が変更されました。Kosajiの予定を更新し、会議の内容を確認してください。" },
+  "meeting_disconnecting": { "message": "カレンダーの接続を解除しているため、会議を開きませんでした。" },
   "choice_changed_retry": { "message": "会議の候補が変わりました。新しい候補を確認してからスキップしてください。" },
   "notification_changed_body": { "message": "時刻、リンク、回答状態が変わったため、Kosajiは会議を開きませんでした。" },
   "notification_conflict_title": { "message": "会議を選択してください" },
