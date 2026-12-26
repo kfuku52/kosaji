@@ -461,6 +461,41 @@ test("Zotero cursor insertions only accept an explicit success with a generated 
   }
 });
 
+test("Zotero cursor writes wait for server synchronization and use only the matching revision", async () => {
+  for (const [command, args] of [["Document.insertField", ["Http", 0]], ["Document.insertText", ["<i>text</i>"]]]) {
+    const reads = [], writes = [];
+    const { adapter, harness } = integration({
+      getDocument: async (id, token, options) => {
+        reads.push({ id, token, options });
+        return reads.length === 1 ? emptyDocument("before") : anchoredDocument("synced");
+      },
+      request: async (_url, _token, init) => { writes.push(JSON.parse(init.body)); return {}; },
+    });
+    await adapter.execute(command, [documentId, ...args]);
+    assert.equal(reads.length, 2);
+    assert.ok(reads.every(({ id, token, options }) => id === documentId && token === "token" &&
+      options.deadlineAt === adapter.session.current.deadlineAt && options.signal === adapter.session.current.controller.signal));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].writeControl.requiredRevisionId, "synced");
+    assert.equal(writes[0].requests[0].deleteContentRange.range.endIndex, anchor.length + 1);
+    assert.deepEqual(harness.messages.map(m => m.type), ["kosaji.captureAnchor", "kosaji.anchorWriteStarted", "kosaji.commitAnchor"]);
+  }
+});
+
+test("ending the Zotero session during cursor synchronization permits cleanup only", async () => {
+  let reads = 0;
+  const { adapter, harness } = integration({
+    getDocument: async () => {
+      if (++reads === 1) setImmediate(() => adapter.end());
+      return emptyDocument();
+    },
+    request: async () => assert.fail("no mutation after cancellation"),
+  });
+  await assert.rejects(adapter.execute("Document.insertText", [documentId, "text"]), { code: "CANCELLED" });
+  assert.equal(reads, 2, "first read and independent cleanup");
+  assert.deepEqual(harness.messages.map(m => m.type), ["kosaji.captureAnchor", "kosaji.cancelAlert", "kosaji.rollbackAnchor"]);
+});
+
 test("reports incomplete rollback instead of hiding a stranded anchor", async () => {
   let getCount = 0;
   const harness = chromeHarness({

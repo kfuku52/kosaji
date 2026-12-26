@@ -19,7 +19,6 @@ import {
   inspectDocumentMetadata,
   buildRetargetDocumentDataRequests,
   buildPreserveDocumentDataRequests,
-  findTextRanges,
   listActiveFields,
   locateUniqueText,
   PRODUCT_VERSION,
@@ -33,7 +32,7 @@ import {
   compatibleBridgePeer,
 } from "./lib/core.js";
 import { GoogleDocsIntegration } from "./google-docs-integration.js";
-import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
+import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
 
 const NATIVE_HOST = "com.kosaji.docs.bridge";
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{10,256}$/;
@@ -41,8 +40,6 @@ const DOCS_RESPONSE_LIMIT = 32 * 1024 * 1024;
 const DOCUMENT_LIST_RESPONSE_LIMIT = 1024 * 1024;
 const DOCS_TIMEOUT_MS = 20_000;
 const TAB_DISCOVERY_TIMEOUT_MS = 1500;
-const CURSOR_ANCHOR_READ_ATTEMPTS = 5;
-const CURSOR_ANCHOR_READ_DELAY_MS = 250;
 const PICKER_URL = "https://picker.example.invalid/picker/";
 const PICKER_REDIRECT_PATH = "picker";
 const PICKER_STATE_BYTES = 32;
@@ -285,8 +282,12 @@ async function insertCitation(params, deadlineAt, signal) {
   let reuseResult;
   let remoteWriteAttempted = false;
   try {
-    const { document, anchor } = await readCursorAnchorSnapshot(context, token, ownedAnchor,
-      params.documentTabId, { deadlineAt, signal });
+    const options = { deadlineAt, signal };
+    const { document, anchor } = await readCursorAnchorSnapshot({
+      ownedAnchor, documentTabId: params.documentTabId, options,
+      checkContext: () => assertDocumentContext(context, options),
+      readDocument: () => getDocument(context.documentId, token, options),
+    });
     const resolution = resolveItemsInDocument(params, document);
     reuseResult = resolution.result;
     const storedDocumentData = existingDocumentDataString(document);
@@ -340,29 +341,6 @@ async function insertCitation(params, deadlineAt, signal) {
     writeControl: response.writeControl ?? null,
     ...reuseResult,
   };
-}
-
-async function readCursorAnchorSnapshot(context, token, ownedAnchor, documentTabId, options) {
-  // A textbox echo can precede Google Docs' server synchronization. Retry only
-  // absence of this newly captured token; errors and ambiguity are terminal.
-  for (let attempt = 0; attempt < CURSOR_ANCHOR_READ_ATTEMPTS; attempt++) {
-    remainingTime(options.deadlineAt, options.signal);
-    await assertDocumentContext(context, options);
-    const document = await getDocument(context.documentId, token, options);
-    await assertDocumentContext(context, options);
-    remainingTime(options.deadlineAt, options.signal);
-    const matches = findTextRanges(document, ownedAnchor, documentTabId);
-    if (matches.length === 1) return { document, anchor: matches[0] };
-    if (matches.length > 1 || attempt === CURSOR_ANCHOR_READ_ATTEMPTS - 1) {
-      throw codedError("ANCHOR_EXPIRED", "The cursor anchor is missing or ambiguous.");
-    }
-    let timer;
-    try {
-      await withinDeadline(() => new Promise(resolve => {
-        timer = setTimeout(resolve, CURSOR_ANCHOR_READ_DELAY_MS);
-      }), options);
-    } finally { clearTimeout(timer); }
-  }
 }
 
 async function insertCitationAtText(documentId, token, text, params, deadlineAt, signal) {

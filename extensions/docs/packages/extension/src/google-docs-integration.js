@@ -24,7 +24,7 @@ import {
   withinDeadline,
 } from "./lib/core.js";
 import { DocumentSession } from "./document-session.js";
-import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, rollbackAnchor } from "./anchor-transaction.js";
+import { captureCursorAnchor, commitAnchor, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor } from "./anchor-transaction.js";
 
 const FIELD_ID = /^[A-Za-z0-9]{6}$/;
 const MAX_ARGUMENTS = 64;
@@ -256,9 +256,7 @@ export class GoogleDocsIntegration {
     const field = buildEmptyField(undefined, pending);
     let remoteWriteAttempted = false;
     try {
-      this.documentSnapshots.delete(context.documentId);
-      const document = await this.getDocument(context.documentId, token, this.session.requestOptions());
-      const anchor = locateUniqueText(document, ownedAnchor);
+      const { document, anchor } = await this.readCursorAnchor(context, token, ownedAnchor);
       const currentData = documentDataRecord(document);
       const batch = buildActiveFieldBatch(anchor, field, {
         requiredRevisionId: requireDocsRevisionId(document.revisionId),
@@ -328,8 +326,7 @@ export class GoogleDocsIntegration {
     const ownedAnchor = await captureCursorAnchor(this.chrome, context, this.session.requestOptions());
     let remoteWriteAttempted = false;
     try {
-      const document = await this.getDocument(context.documentId, token, this.session.requestOptions());
-      const anchor = locateUniqueText(document, ownedAnchor);
+      const { document, anchor } = await this.readCursorAnchor(context, token, ownedAnchor);
       const insertion = buildInsertRichTextRequests(anchor, html, { textStyle: textStyleAt(document, anchor) });
       const preferences = buildPreserveDocumentDataRequests(document, anchor, insertion.range);
       const revisionId = requireDocsRevisionId(document.revisionId);
@@ -565,6 +562,16 @@ export class GoogleDocsIntegration {
     if (field.code === code) return null;
     await this.batchUpdate(documentId, token, buildSetFieldCodeRequests(field, code), document.revisionId);
     return null;
+  }
+
+  readCursorAnchor(context, token, ownedAnchor) {
+    this.documentSnapshots.delete(context.documentId);
+    const options = this.session.requestOptions();
+    return readCursorAnchorSnapshot({
+      ownedAnchor, options,
+      checkContext: this.getContext,
+      readDocument: () => this.getDocument(context.documentId, token, options),
+    });
   }
 
   async readDocumentSnapshot(documentId, token) {

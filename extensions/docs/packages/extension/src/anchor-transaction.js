@@ -1,5 +1,8 @@
 import { CLEANUP_TIMEOUT_MS, findTextRanges, KosajiError, remainingTime, withinDeadline } from "./lib/core.js";
 
+const CURSOR_ANCHOR_READ_ATTEMPTS = 5;
+const CURSOR_ANCHOR_READ_DELAY_MS = 250;
+
 export async function captureCursorAnchor(chromeApi, context, options) {
   const response = await withinDeadline(() => chromeApi.tabs.sendMessage(context.chromeTabId, {
     type: "kosaji.captureAnchor", documentId: context.documentId, deadlineAt: options.deadlineAt,
@@ -14,6 +17,29 @@ export async function captureCursorAnchor(chromeApi, context, options) {
     throw new KosajiError("CURSOR_UNAVAILABLE", "Could not confirm the Google Docs cursor anchor.");
   }
   return response.anchor;
+}
+
+export async function readCursorAnchorSnapshot({ ownedAnchor, documentTabId, options, checkContext, readDocument }) {
+  // A textbox echo can precede Google Docs' server synchronization. Retry only
+  // absence of this newly captured token; errors and ambiguity are terminal.
+  for (let attempt = 0; attempt < CURSOR_ANCHOR_READ_ATTEMPTS; attempt++) {
+    remainingTime(options.deadlineAt, options.signal);
+    await checkContext();
+    const document = await readDocument();
+    await checkContext();
+    remainingTime(options.deadlineAt, options.signal);
+    const matches = findTextRanges(document, ownedAnchor, documentTabId);
+    if (matches.length === 1) return { document, anchor: matches[0] };
+    if (matches.length > 1 || attempt === CURSOR_ANCHOR_READ_ATTEMPTS - 1) {
+      throw new KosajiError("ANCHOR_EXPIRED", "The cursor anchor is missing or ambiguous.");
+    }
+    let timer;
+    try {
+      await withinDeadline(() => new Promise(resolve => {
+        timer = setTimeout(resolve, CURSOR_ANCHOR_READ_DELAY_MS);
+      }), options);
+    } finally { clearTimeout(timer); }
+  }
 }
 
 export async function markAnchorWriteStarted(chromeApi, context, anchor, options = { deadlineAt: Date.now() + CLEANUP_TIMEOUT_MS }) {

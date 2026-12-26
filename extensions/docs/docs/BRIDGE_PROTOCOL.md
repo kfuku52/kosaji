@@ -329,8 +329,10 @@ EditContext selection and dispatches a plain-text, in-memory clipboard event.
 It waits for the unique owned anchor in that textbox's document projection;
 screen-reader announcements do not acknowledge insertion. It never changes the
 system clipboard or falls back to another insertion after an uncertain result.
-Cursor insertion then checks for that owned anchor in at most five API snapshots,
+Direct citation insertion and Zotero's `Document.insertField` and
+`Document.insertText` check for that owned anchor in at most five API snapshots,
 with 250 ms between missing results and within the original operation deadline.
+Only the read is retried. The editor receives one cursor insertion request.
 Every read remains bound to the same document. Duplicate anchors and API errors
 fail immediately; the unique anchor and required revision come from one snapshot.
 Local Undo is disabled for this asynchronous path, including expiry and failed
