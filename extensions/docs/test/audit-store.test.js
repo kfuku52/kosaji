@@ -22,6 +22,7 @@ test("writes idempotency state atomically with owner-only permissions and fails 
       import { ensureRuntimeDirectory, runtimePaths } from ${JSON.stringify(runtimeModule)};
       import { readIdempotency, writeIdempotency } from ${JSON.stringify(auditModule)};
       ensureRuntimeDirectory();
+      if (JSON.stringify(readIdempotency()) !== "{}") process.exit(1);
       writeIdempotency({});
       if (JSON.stringify(readIdempotency()) !== "{}") process.exit(2);
       process.stdout.write(JSON.stringify(runtimePaths()));
@@ -40,7 +41,6 @@ test("writes idempotency state atomically with owner-only permissions and fails 
     );
     assert.deepEqual(JSON.parse(readFileSync(paths.idempotency, "utf8")), {});
 
-    writeFileSync(paths.idempotency, "{broken", "utf8");
     const readScript = `
       import { readIdempotency } from ${JSON.stringify(auditModule)};
       try {
@@ -50,12 +50,20 @@ test("writes idempotency state atomically with owner-only permissions and fails 
         process.stdout.write(error.code ?? "");
       }
     `;
-    const corrupt = spawnSync(process.execPath, ["--input-type=module", "-e", readScript], {
-      env: { ...process.env, HOME: temporaryHome },
-      encoding: "utf8",
-    });
-    assert.equal(corrupt.status, 0, corrupt.stderr);
-    assert.equal(corrupt.stdout, "IDEMPOTENCY_STORE_CORRUPT");
+    const corruptedResult = Buffer.from(JSON.stringify({
+      ["a".repeat(64)]: { at: new Date().toISOString(), requestHash: "b".repeat(64), result: { activeFieldId: "ABCDEF" } },
+    }));
+    corruptedResult[corruptedResult.indexOf("ABCDEF")] = 0xff;
+    for (const invalid of ["{broken", "[]", corruptedResult]) {
+      writeFileSync(paths.idempotency, invalid);
+      const corrupt = spawnSync(process.execPath, ["--input-type=module", "-e", readScript], {
+        env: { ...process.env, HOME: temporaryHome },
+        encoding: "utf8",
+      });
+      assert.equal(corrupt.status, 0, corrupt.stderr);
+      assert.equal(corrupt.stdout, "IDEMPOTENCY_STORE_CORRUPT");
+      assert.deepEqual(readFileSync(paths.idempotency), Buffer.from(invalid));
+    }
   } finally {
     rmSync(temporaryHome, { recursive: true, force: true });
   }

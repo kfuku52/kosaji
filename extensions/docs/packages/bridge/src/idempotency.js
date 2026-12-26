@@ -19,12 +19,13 @@ export function validateIdempotencyStore(value) {
         && entry !== null
         && typeof entry === "object"
         && !Array.isArray(entry)
-        && HASH.test(entry.requestHash)
-        && ISO_DATE.test(entry.at),
+        && typeof entry.requestHash === "string" && HASH.test(entry.requestHash)
+        && typeof entry.at === "string" && ISO_DATE.test(entry.at)
+        && new Date(entry.at).toJSON() === entry.at,
       "IDEMPOTENCY_STORE_CORRUPT",
       "The idempotency store is corrupt; insertion is disabled to prevent duplicates.",
     );
-    const state = entry.state ?? "completed";
+    const state = entry.state === undefined ? "completed" : entry.state;
     const allowed = state === "pending"
       ? ["at", "state", "requestHash"]
       : entry.state === undefined

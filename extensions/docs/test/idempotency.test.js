@@ -45,6 +45,22 @@ test("rejects idempotency conflicts and corrupt stores", () => {
   );
 });
 
+test("store validation rejects coerced fields and impossible dates before pruning or replay", () => {
+  const valid = completedIdempotency(requestHash, { activeFieldId: "Ab3xY9" });
+  const legacy = { at: valid.at, requestHash, result: valid.result };
+  const legacyStore = validateIdempotencyStore({ [keyHash]: legacy });
+  assert.deepEqual(replayIdempotency(legacyStore, keyHash, requestHash), valid.result);
+  for (const patch of [
+    { state: null }, { requestHash: [requestHash] }, { at: [valid.at] },
+    { at: "2026-02-29T12:34:56.000Z" }, { at: "2026-01-01T24:00:00.000Z" },
+    { at: "2026-13-01T12:34:56.000Z" },
+  ]) {
+    const store = { [keyHash]: { ...valid, ...patch } };
+    assert.throws(() => pruneIdempotencyStore(store), { code: "IDEMPOTENCY_STORE_CORRUPT" });
+    assert.ok(store[keyHash]);
+  }
+});
+
 test("hashes semantically identical requests independently of object key order", () => {
   const left = {
     selections: [{ libraryUri: "http://zotero.org/users/123456", itemKey: "HVG8QRU8" }],

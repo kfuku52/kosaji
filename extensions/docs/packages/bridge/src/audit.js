@@ -73,12 +73,14 @@ function rotateAuditIfNeeded(paths, incomingBytes) {
 
 export function readIdempotency() {
   const path = runtimePaths().idempotency;
+  let contents;
   try {
-    const value = JSON.parse(readFileSync(path, "utf8"));
+    contents = readFileSync(path);
+    const value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(contents));
     chmodSync(path, 0o600);
     return validateIdempotencyStore(value);
   } catch (error) {
-    if (error?.code === "ENOENT") return {};
+    if (contents === undefined && error?.code === "ENOENT") return {};
     if (error instanceof KosajiError) throw error;
     throw new KosajiError(
       "IDEMPOTENCY_STORE_CORRUPT",
