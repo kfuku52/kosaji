@@ -29,8 +29,8 @@ and reload**. This reloads only GitHub Reactions and leaves other sections alone
 ## React to a comment
 
 Open a GitHub.com issue or pull request conversation comment notification.
-Kosaji checks the sender and requires the visible repository link and footer
-to identify the same comment. It checks the links again when you click.
+Kosaji checks the visible sender and requires the visible repository link and
+footer to identify the same comment. It checks all three again when you click.
 Quoted mail, ambiguous links, issue descriptions,
 inline code review comments and Discussions are excluded.
 

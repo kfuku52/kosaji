@@ -63,12 +63,13 @@ async function main() {
     await options.evaluate("chrome.permissions.request=async()=>true");
     const url = "https://mail.google.com/mail/u/1/";
     const page = await browser.page(url + "#inbox/test", { [url]: `<!doctype html><body>
-      ${mail("issue","issues",8000000001)}
+      ${mail("issue","issues",8000000001).replace("</span>", '</span><span class="gD" email="notifications@github.com">Author</span>')}
       ${mail("pr","pull",8000000002)}
       ${mail("wrong","issues",8000000003,"other@example.test")}
       ${mail("conflict","issues",8000000004).replace("PRIVATE#issuecomment-8000000004", "PRIVATE#issuecomment-7")}
       ${mail("hidden-footer","issues",8000000006).replace("— Reply directly or <a", "— Reply directly or <a style='opacity:0'")}
       ${mail("hidden-header","issues",8000000007).replace("comment <a", "comment <a aria-hidden='true'")}
+      ${mail("hidden-sender","issues",8000000009).replace('class="gD"', 'class="gD" style="opacity:0"')}
       ${mail("second-header","issues",8000000008).replace("Private mail", '<a href="https://github.com/Example/Tools/issues/65#issuecomment-10">Example/Tools#65</a>')}
       <div contenteditable="true">${mail("draft","issues",8000000005)}</div>
       <button id="send">Send</button><script>window.sent=0;document.querySelector('#send').onclick=()=>window.sent++;</script>

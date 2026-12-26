@@ -311,14 +311,14 @@ const footer = anchor(link.replace("#", "?email_source=notifications_mention&ema
 async function content(settings = saved) {
   let changed, schedule, mutate;
   const msg = new Element(), body = new Element(), sender = new Element();
-  const state = { body, sender, anchors: [header, footer], calls: [], response: { ok: true, ...github } };
+  const state = { body, sender, senders: [sender], anchors: [header, footer], calls: [], response: { ok: true, ...github } };
   sender.matches = () => !state.wrong;
   sender.closest = selector => selector === ".adn" ? msg : null;
   msg.querySelector = () => body;
   body.closest = selector => selector.includes(".adn") ? msg : null;
   body.querySelectorAll = () => state.anchors;
   const context = vm.createContext({
-    KosajiGitHub: api, document: { body, querySelectorAll: () => [sender], createElement: () => new Element() },
+    KosajiGitHub: api, document: { body, querySelectorAll: () => state.senders, createElement: () => new Element() },
     chrome: {
       runtime: { async sendMessage(message) { state.calls.push(message); return state.response; } },
       storage: { onChanged: { addListener(fn) { changed = fn; } }, local: { async get() { return { [api.KEY]: settings }; } } }
@@ -388,6 +388,25 @@ test("Gmail reads the matched notification only, isolates settings and revalidat
   f.configure(api.settings());
   assert.equal(f.root().isConnected, false);
 });
+test("duplicate GitHub sender labels keep one stable reaction bar and one automatic lookup", async () => {
+  const f = await content();
+  const root = f.root();
+  f.senders.push({ ...f.sender });
+  await f.scan();
+  await f.scan();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.root(), root);
+  for (const sender of f.senders) sender.checkVisibility = () => false;
+  root.children[1].click();
+  await f.scan();
+  assert.equal(f.calls.length, 1);
+  assert.equal(root.isConnected, false);
+  f.senders[1].checkVisibility = () => true;
+  await f.scan();
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.root().isConnected, true);
+});
+
 test("Gmail ignores ambiguous, quoted, malformed and foreign URLs but accepts Google's encoded link", async () => {
   const f = await content({ ...saved, auto: false });
   const other = anchor(link + "2", "view it on GitHub");

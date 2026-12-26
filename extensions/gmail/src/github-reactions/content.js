@@ -47,6 +47,7 @@
 
   function source(sender) {
     if (!sender.isConnected || !sender.matches(SENDER) || sender.closest(".a3s, " + EXCLUDED)) return;
+    if (sender.checkVisibility?.({ checkVisibilityCSS: true, checkOpacity: true }) === false) return;
     const message = sender.closest(".adn") || sender.closest("[data-message-id], [data-legacy-message-id]");
     const body = message?.querySelector(".a3s");
     if (!body || body.closest(EXCLUDED) || !body.getClientRects().length || getComputedStyle(body).visibility === "hidden") return;
@@ -151,6 +152,9 @@
       const info = source(sender);
       if (!info) continue;
       const { body, key } = info;
+      // Duplicate sender labels must not replace each other's controls and
+      // trigger another automatic lookup on every mutation.
+      if (active.has(body)) continue;
       active.add(body);
       let ui = controls.get(body);
       if (!ui || ui.key !== key || ui.sender !== sender) {
