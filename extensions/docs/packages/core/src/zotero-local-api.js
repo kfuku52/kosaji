@@ -1,4 +1,5 @@
 import { KosajiError, invariant } from "./errors.js";
+import { isUnicodeText } from "./validate.js";
 import { readZoteroJson, withZoteroSignal } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
@@ -6,6 +7,16 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
 export function localApiItemPath(library, key) {
   const libraryPath = library.type === "users" ? "users/0" : `groups/${library.id}`;
   return `/${libraryPath}/items/${key}?include=data,csljson`;
+}
+
+function validCslValue(value, depth = 0) {
+  // JSON escapes can encode unpaired surrogates even in well-formed UTF-8.
+  // Bound nesting before serializing the item into a field or native message.
+  if (depth > 64) return false;
+  if (typeof value === "string") return isUnicodeText(value);
+  if (typeof value === "number") return Number.isFinite(value);
+  if (!value || typeof value !== "object") return true;
+  return Object.keys(value).every(key => isUnicodeText(key) && validCslValue(value[key], depth + 1));
 }
 
 export async function fetchExactItem(selection, options = {}) {
@@ -54,9 +65,13 @@ export async function fetchExactItem(selection, options = {}) {
     clearTimeout(timeoutId);
   }
   invariant(value && typeof value === "object" && !Array.isArray(value), "INVALID_ITEM_DATA", "Zotero returned invalid item data.");
-  invariant(value.key === selection.itemKey, "AMBIGUOUS_ITEM", "Exact-key lookup returned a different item.");
+  invariant(value.key === selection.itemKey && (value.data?.key === undefined || value.data.key === selection.itemKey),
+    "AMBIGUOUS_ITEM", "Exact-key lookup returned a different item.");
+  const { id, type } = value.library ?? {};
+  const expectedType = selection.library.type === "users" ? "user" : "group";
   invariant(
-    String(value.library?.id) === selection.library.id,
+    (typeof id === "string" || Number.isSafeInteger(id)) && String(id) === selection.library.id
+      && (type === undefined || type === expectedType),
     "LIBRARY_MISMATCH",
     "The exact Zotero library identity does not match the local item.",
   );
@@ -68,9 +83,10 @@ export async function fetchExactItem(selection, options = {}) {
   }
   invariant(Array.isArray(cslItems) && cslItems.length === 1, "AMBIGUOUS_ITEM", "Exact-key lookup must return exactly one CSL item.");
   const itemData = cslItems[0];
-  invariant(itemData && typeof itemData === "object", "INVALID_ITEM_DATA", "Zotero returned invalid CSL-JSON.");
+  invariant(itemData && typeof itemData === "object" && !Array.isArray(itemData) && validCslValue(itemData),
+    "INVALID_ITEM_DATA", "Zotero returned invalid CSL-JSON.");
   invariant(
-    (typeof itemData.id === "string" && itemData.id.length > 0) || (Number.isSafeInteger(itemData.id) && itemData.id > 0),
+    (typeof itemData.id === "string" && itemData.id.trim().length > 0) || (Number.isSafeInteger(itemData.id) && itemData.id > 0),
     "INVALID_ITEM_DATA",
     "Zotero returned an invalid CSL item ID.",
   );

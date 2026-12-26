@@ -40,6 +40,38 @@ test("never chooses among ambiguous Local API results", async () => {
   }), { code: "AMBIGUOUS_ITEM" });
 });
 
+test("exact item lookups reject coercible IDs, conflicting library types and mismatched nested keys", async () => {
+  const lookup = (library, data, target = selection) => fetchExactItem(target, {
+    fetch: async () => Response.json({ key: target.itemKey, library, data, csljson: [{ id: 1 }] },
+      { headers: { "x-zotero-version": "9.0.6" } }),
+  });
+  for (const library of [
+    { id: [123456] }, { id: 123456, type: "group" }, { id: 123456, type: null }, { id: 123456, type: ["user"] },
+  ]) {
+    await assert.rejects(lookup(library), { code: "LIBRARY_MISMATCH" });
+  }
+  const group = { ...selection, library: { uri: "http://zotero.org/groups/123456", type: "groups", id: "123456" } };
+  await assert.rejects(lookup({ id: "123456", type: "user" }, undefined, group), { code: "LIBRARY_MISMATCH" });
+  await assert.rejects(lookup({ id: "123456" }, { key: "OTHERKEY" }), { code: "AMBIGUOUS_ITEM" });
+  const unsafe = { ...selection, library: { ...selection.library, id: "9007199254740992", uri: "http://zotero.org/users/9007199254740992" } };
+  await assert.rejects(lookup({ id: 9007199254740992 }, undefined, unsafe), { code: "LIBRARY_MISMATCH" });
+  const item = await lookup({ id: "123456", type: "group" }, { key: selection.itemKey }, group);
+  assert.equal(item.itemUri, "http://zotero.org/groups/123456/items/HVG8QRU8");
+});
+
+test("malformed CSL identifiers and escaped incomplete title characters are never embedded", async () => {
+  const malformed = [{ id: " " }, { id: "\ud800" }, { id: 1, title: "bad\udfff" },
+    { id: 1, author: [{ family: "bad\ud800" }] }, { id: 1, ["\udfff"]: 1 }, [], null];
+  for (const raw of [...malformed.map(item => JSON.stringify([item])),
+    '[{"id":1,"issued":{"date-parts":[[1e400]]}}]',
+    '[{"id":1,"nested":' + "[".repeat(100) + "0" + "]".repeat(100) + "}]"]) {
+    await assert.rejects(fetchExactItem(selection, {
+      fetch: async () => Response.json({ key: selection.itemKey, library: { id: 123456 }, csljson: raw },
+        { headers: { "x-zotero-version": "9.0.6" } }),
+    }), { code: "INVALID_ITEM_DATA" });
+  }
+});
+
 test("maps malformed and oversized Local API payloads to safe item-data errors", async () => {
   await assert.rejects(fetchExactItem(selection, {
     fetch: async () => new Response("{broken", {
