@@ -356,6 +356,20 @@
   "comment_ai_model_save": {
     "message": "Save model"
   },
+  "comment_ai_model_reload": {
+    "message": "Use saved model"
+  },
+  "comment_ai_model_reload_failed": {
+    "message": "Could not read the saved model. Your entry is still here. Try again."
+  },
+  "comment_ai_model_conflict": {
+    "message": "Another tab saved “$model$”. Choose Use saved model to load it or Save model again to replace it with your entry.",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "comment_ai_model_saved": {
     "message": "Model saved ($model$).",
     "placeholders": {

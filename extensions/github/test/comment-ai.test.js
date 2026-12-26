@@ -665,7 +665,7 @@ test("Comment AI error guidance uses the CLI from the failed request", () => {
 });
 
 test("Comment AI options save only a connected provider and revoke the optional permission", async () => {
-  const nodes = Object.fromEntries(["provider", "connect", "disconnect", "settings-status", "install-command", "model-form", "model", "model-save", "model-status"].map(name =>
+  const nodes = Object.fromEntries(["provider", "connect", "disconnect", "settings-status", "install-command", "model-form", "model", "model-save", "model-reload", "model-status"].map(name =>
     [`comment-ai-${name}`, { value: "codex", addEventListener(type, listener) { this[type] = listener; }, setAttribute(name, value) { this[name] = value; } }]));
   const transport = port();
   const stored = {};
@@ -690,6 +690,52 @@ test("Comment AI options save only a connected provider and revoke the optional 
   const saveModel = () => nodes["comment-ai-model-form"].submit({ preventDefault() {} });
   const select = value => { selected.value = value; selected.change(); };
   assert.equal(modelInput.value, "");
+  const reload = nodes["comment-ai-model-reload"];
+  const key = api.MODEL_KEYS.codex;
+  edit("draft-model");
+  stored[key] = "other-tab";
+  await saveModel();
+  assert.equal(stored[key], "other-tab");
+  assert.equal(modelInput.value, "draft-model");
+  assert.equal(modelStatus.textContent, "comment_ai_model_conflict");
+  assert.equal(reload.hidden, false);
+  select("claude");
+  assert.equal(reload.hidden, true);
+  edit("keep-this-draft");
+  select("codex");
+  assert.equal(modelInput.value, "draft-model");
+  assert.equal(modelStatus.textContent, "comment_ai_model_conflict");
+  stored[key] = "newer";
+  await saveModel();
+  assert.equal(stored[key], "newer");
+  await saveModel();
+  assert.equal(stored[key], "draft-model");
+  assert.equal(reload.hidden, true);
+  stored[key] = "";
+  edit("unsaved");
+  await saveModel();
+  assert.equal(reload.hidden, false);
+  stored[key] = "latest";
+  const read = chrome.storage.local.get;
+  chrome.storage.local.get = async () => null;
+  await reload.click();
+  assert.equal(modelStatus.textContent, "comment_ai_model_reload_failed");
+  assert.equal(modelInput.value, "unsaved");
+  assert.equal(reload.disabled, false);
+  chrome.storage.local.get = read;
+  await reload.click();
+  assert.equal(modelInput.value, "latest");
+  assert.equal(reload.hidden, true);
+  select("claude");
+  assert.equal(modelInput.value, "keep-this-draft");
+  edit("");
+  select("codex");
+  chrome.storage.local.get = async () => { throw new Error("storage unavailable"); };
+  edit("do-not-save");
+  await saveModel();
+  assert.equal(stored[key], "latest");
+  assert.equal(modelStatus.textContent, "comment_ai_model_save_failed");
+  chrome.storage.local.get = read;
   edit(" gpt-6.1-sol ");
   await saveModel();
   assert.equal(stored[api.MODEL_KEYS.codex], "gpt-6.1-sol");

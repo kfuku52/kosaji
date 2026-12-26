@@ -11,8 +11,9 @@
   const modelForm = document.getElementById("comment-ai-model-form");
   const model = document.getElementById("comment-ai-model");
   const saveModel = document.getElementById("comment-ai-model-save");
+  const reloadModel = document.getElementById("comment-ai-model-reload");
   const modelStatus = document.getElementById("comment-ai-model-status");
-  if (!provider || !connect || !disconnect || !status || !command || !modelForm || !model || !saveModel || !modelStatus) return;
+  if (!provider || !connect || !disconnect || !status || !command || !modelForm || !model || !saveModel || !reloadModel || !modelStatus) return;
 
   command.textContent = `npm --prefix "/path/to/kosaji/extensions/github" run comment-ai:install-host -- ${chrome.runtime.id}`;
   let connected = "";
@@ -20,20 +21,40 @@
   let busy = false;
   let saved = {};
   const modelDrafts = new Map();
+  const conflicts = new Map();
+
+  async function readModel(key) {
+    const values = await chrome.storage.local.get(key);
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("unavailable");
+    return api.validModel(values[key]) ? values[key] : "";
+  }
+
+  function showConflict(key) {
+    reloadModel.hidden = !conflicts.has(key);
+    modelStatus.textContent = reloadModel.hidden ? "" :
+      client.t("model_conflict", conflicts.get(key) || client.t("model_default"));
+  }
+
+  function acceptModel(key, value) {
+    saved[key] = value;
+    modelDrafts.delete(key);
+    conflicts.delete(key);
+    showModel();
+  }
 
   function showModel() {
     const key = api.MODEL_KEYS[provider.value];
     const storedModel = saved[key];
     model.value = modelDrafts.get(key) ?? (api.validModel(storedModel) ? storedModel : "");
     model.setAttribute("list", `comment-ai-models-${provider.value}`);
-    modelStatus.textContent = "";
+    showConflict(key);
   }
 
   function render() {
     connect.disabled = busy;
     disconnect.disabled = busy || !granted;
     provider.disabled = busy;
-    model.disabled = saveModel.disabled = busy;
+    model.disabled = saveModel.disabled = reloadModel.disabled = busy;
   }
 
   function showConnected() {
@@ -52,9 +73,14 @@
 
   provider.addEventListener("change", showModel);
   model.addEventListener("input", () => {
-    modelDrafts.set(api.MODEL_KEYS[provider.value], model.value);
-    modelStatus.textContent = "";
+    const key = api.MODEL_KEYS[provider.value];
+    modelDrafts.set(key, model.value);
+    showConflict(key);
   });
+  reloadModel.addEventListener("click", () => update(async () => {
+    const key = api.MODEL_KEYS[provider.value];
+    acceptModel(key, await readModel(key));
+  }, modelStatus, "model_reload_failed"));
   modelForm.addEventListener("submit", event => {
     event.preventDefault();
     return update(async () => {
@@ -64,10 +90,15 @@
         modelStatus.textContent = client.errorText("invalid_model");
         return;
       }
+      const latest = await readModel(key);
+      const reviewed = conflicts.get(key) ?? (api.validModel(saved[key]) ? saved[key] : "");
+      if (latest !== reviewed && latest !== next) {
+        conflicts.set(key, latest);
+        showConflict(key);
+        return;
+      }
       await chrome.storage.local.set({ [key]: next });
-      saved[key] = next;
-      modelDrafts.delete(key);
-      showModel();
+      acceptModel(key, next);
       modelStatus.textContent = client.t("model_saved", next || client.t("model_default"));
     }, modelStatus, "model_save_failed");
   });

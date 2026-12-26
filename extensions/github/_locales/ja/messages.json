@@ -356,6 +356,20 @@
   "comment_ai_model_save": {
     "message": "モデルを保存"
   },
+  "comment_ai_model_reload": {
+    "message": "保存済みのモデルを使う"
+  },
+  "comment_ai_model_reload_failed": {
+    "message": "保存済みのモデルを読み込めませんでした。入力内容は残っています。もう一度お試しください。"
+  },
+  "comment_ai_model_conflict": {
+    "message": "別のタブで「$model$」が保存されました。「保存済みのモデルを使う」で読み込むか、入力内容で上書きするにはもう一度「モデルを保存」を押してください。",
+    "placeholders": {
+      "model": {
+        "content": "$1"
+      }
+    }
+  },
   "comment_ai_model_saved": {
     "message": "モデルを保存しました（$model$）。",
     "placeholders": {

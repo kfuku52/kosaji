@@ -28,3 +28,5 @@ Drafting uses the visible Issue title, description, comments, and author names. 
 The helper is installed separately from the extension with its own native messaging registration. Gmail and GitHub share the CLI runner and can use the same signed-in CLI accounts. Each product has its own connection and settings.
 
 In Comment AI settings, select a CLI, enter a model ID or alias, and choose **Save model**. The setting applies to reply drafting, comment polishing, new Issue body polishing, and title suggestions for that CLI. The CLI chooses its default model when you save the field blank. If you installed the helper before model selection was added, run the displayed install command again to use a specified model.
+
+If another tab changed the same CLI’s model, Kosaji keeps your entry and shows the saved model. Choose **Use saved model** to load the latest value or **Save model** again to replace it. Each CLI keeps its own unsaved entry while the settings page is open.

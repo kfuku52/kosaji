@@ -110,6 +110,15 @@ process.stdin.on("end", () => {
     assert.match(await options.evaluate("document.querySelector('[data-i18n=comment_ai_data]').textContent"), /Polishing sends only/);
     assert.equal(await options.evaluate("document.getElementById('comment-ai-model').value"), "");
     await selectProvider("codex");
+    await enterModel("draft-model");
+    await options.evaluate("chrome.storage.local.set({'kosajiGithubCommentAiProvider:model:codex':'other-model'.padEnd(160, 'x')})");
+    await click(browser, options, "Save model", "#comment-ai");
+    await waitFor(() => options.evaluate("!document.getElementById('comment-ai-model-reload').hidden"), "concurrent model change warning");
+    assert.equal(await options.evaluate("document.getElementById('comment-ai-model').value"), "draft-model");
+    assert.match(await options.evaluate("document.getElementById('comment-ai-model-status').textContent"), /other-model/);
+    assert.equal(await options.evaluate("document.getElementById('comment-ai-model-status').getBoundingClientRect().right <= innerWidth"), true);
+    await click(browser, options, "Use saved model", "#comment-ai");
+    await waitFor(() => options.evaluate("document.getElementById('comment-ai-model').value==='other-model'.padEnd(160, 'x')"), "adopt saved model");
     await enterModel("gpt-6.1-sol");
     await click(browser, options, "Save model", "#comment-ai");
     await waitFor(() => options.evaluate("document.getElementById('comment-ai-model-status').textContent.includes('gpt-6.1-sol')"), "Codex model saved");
