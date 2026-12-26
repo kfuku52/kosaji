@@ -152,21 +152,28 @@ function authorize(clientId, signal, dependencies = {}) {
   if (signal?.aborted) return Promise.reject(new Error("cancelled"));
   return new Promise((resolve, reject) => {
     const state = crypto.randomBytes(32).toString("hex"), verifier = crypto.randomBytes(48).toString("base64url");
+    const exchange = new AbortController();
     let timer, ended = false, callbackUsed = false;
     const finish = (error, value) => {
       if (ended) return; ended = true; clearTimeout(timer); signal?.removeEventListener("abort", cancelled);
+      if (error) exchange.abort();
       server.close(); server.closeAllConnections(); error ? reject(error) : resolve(value);
     };
     const cancelled = () => finish(new Error("cancelled"));
     const server = http.createServer(async (request, response) => {
-      const url = new URL(request.url, "http://127.0.0.1");
-      if (callbackUsed || request.method !== "GET" || request.headers.host !== `127.0.0.1:${server.address().port}` || url.pathname !== "/callback" || url.searchParams.get("state") !== state) { response.writeHead(400); response.end("Invalid authorization response."); return; }
+      const url = URL.parse(request.url, redirect);
+      if (ended || callbackUsed || request.method !== "GET" || !request.url.startsWith("/callback?") ||
+          !url || request.headers.host !== url.host || url.hash ||
+          url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== state ||
+          url.searchParams.getAll("code").length > 1 || (url.searchParams.has("code") && url.searchParams.has("error"))) {
+        response.writeHead(400); response.end("Invalid authorization response."); return;
+      }
       callbackUsed = true;
       response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'", "Referrer-Policy": "no-referrer" });
       response.end("Kosaji: return to the extension settings to check the connection result.");
       const code = url.searchParams.get("code");
       if (!code || code.length > 4096 || url.searchParams.has("error")) { finish(new Error("zoom_auth_required")); return; }
-      try { finish(null, await token(clientId, { grant_type: "authorization_code", code, redirect_uri: redirect, code_verifier: verifier }, signal, dependencies)); }
+      try { finish(null, await token(clientId, { grant_type: "authorization_code", code, redirect_uri: redirect, code_verifier: verifier }, exchange.signal, dependencies)); }
       catch (error) { finish(error); }
     });
     let redirect;

@@ -352,6 +352,37 @@ test("PKCE uses loopback, verifies state, exchanges its verifier without a secre
   const cancelled = new AbortController(); cancelled.abort(); await assert.rejects(zoom.authorize(clientId, cancelled.signal, dep), /cancelled/);
   await assert.rejects(zoom.authorize(clientId, null, { openBrowser: async () => {}, authTimeoutMs: 20 }), /timeout/);
 });
+test("ambiguous Zoom redirects do not consume the single valid callback", async () => {
+  const dep = fixture(), statuses = [];
+  dep.openBrowser = async url => {
+    const params = new URL(url).searchParams, callback = new URL(params.get("redirect_uri"));
+    const query = new URLSearchParams({ state: params.get("state"), code: "confirmed" });
+    for (const extra of ["&state=other", "&code=other", "&error=denied"]) {
+      callback.search = query + extra;
+      statuses.push((await fetch(callback)).status);
+    }
+    callback.search = query;
+    await fetch(callback);
+  };
+  await zoom.authorize(clientId, null, dep);
+  assert.deepEqual(statuses, [400, 400, 400]);
+  assert.equal(dep.calls.length, 1);
+  assert.equal(new URLSearchParams(dep.calls[0].body).get("code"), "confirmed");
+});
+test("Zoom authorization timeout also aborts a stalled token exchange", { timeout: 4000 }, async () => {
+  const dep = fixture();
+  let exchange;
+  dep.authTimeoutMs = 1000;
+  dep.timeoutMs = 2000;
+  dep.openBrowser = async url => {
+    const params = new URL(url).searchParams, callback = new URL(params.get("redirect_uri"));
+    callback.search = new URLSearchParams({ state: params.get("state"), code: "confirmed" });
+    await fetch(callback);
+  };
+  dep.fetch = async (_url, options) => { exchange = options.signal; return new Promise(() => {}); };
+  await assert.rejects(zoom.authorize(clientId, null, dep), /timeout/);
+  assert.equal(exchange.aborted, true);
+});
 test("native Zoom metadata and draft frames strip secrets and reject foreign extension origins", async () => {
   const input = new PassThrough(), output = new PassThrough(), frames = []; output.on("data", data => frames.push(JSON.parse(data.subarray(4).toString())));
   const server = host.serve({ input, output, config: { extensionIds: ["a".repeat(32)] }, origin: `chrome-extension://${"a".repeat(32)}/`, zoomManage: async () => ({ connected: true, email: "host@example.test" }), run: async () => ({ body: meeting.join_url, zoomMeeting: { ...meeting, start_url: "HOST_SECRET" }, files: [] }) });
