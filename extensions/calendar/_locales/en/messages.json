@@ -107,6 +107,7 @@
   "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
   "options_read_timeout": { "message": "Kosaji Calendar did not respond. Try again." },
+  "settings_save_unconfirmed": { "message": "Could not confirm the save. Your edits are still here. Save again to retry or reload to see the saved settings." },
   "status_saved": { "message": "Saved." },
   "settings_pending": { "message": "Settings changed elsewhere. Save to merge your edits or reload to discard them." },
   "settings_synced": { "message": "Updated settings from another tab or device." },

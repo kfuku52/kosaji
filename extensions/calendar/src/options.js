@@ -36,6 +36,7 @@
   });
   let busy = false;
   let savedSettings = null;
+  let unconfirmedEdits = null;
   let pendingSettings = null;
   let accountVersion = 0;
   let displayedAccount = null;
@@ -75,13 +76,23 @@
   function send(type, payload = {}) {
     let timer;
     return new Promise((resolve, reject) => {
+      const saveUnconfirmed = () => {
+        const error = new Error(t("settings_save_unconfirmed",
+          "Could not confirm the save. Your edits are still here. Save again to retry or reload to see the saved settings."));
+        error.code = "SAVE_UNCONFIRMED";
+        reject(error);
+      };
       if (type === "kosaji.getSettings" || type === "kosaji.exportDiagnostics") {
         timer = setTimeout(() => reject(new Error(t(
           "options_read_timeout", "Kosaji Calendar did not respond. Try again."
         ))), 30_000);
+      } else if (type === "kosaji.updateSettings") {
+        timer = setTimeout(saveUnconfirmed, 60_000);
       }
       chrome.runtime.sendMessage({ type, ...payload }, (response) => {
         const runtimeError = chrome.runtime.lastError;
+        if (type === "kosaji.updateSettings" && (runtimeError || typeof response?.ok !== "boolean"
+          || (response.ok && !response.settings))) return saveUnconfirmed();
         if (runtimeError) {
           reject(new Error(runtimeError.message));
           return;
@@ -125,6 +136,7 @@
     }
     validateSettings();
     savedSettings = settings;
+    unconfirmedEdits = null;
     controls.settingsForm.hidden = false;
     controls.retrySettings.hidden = true;
     controls.reloadSettings.hidden = true;
@@ -136,7 +148,9 @@
       const saved = savedSettings[key];
       const value = typeof saved === "boolean" ? control.checked
         : typeof saved === "number" && control.value !== "" ? Number(control.value) : control.value;
-      if (value !== saved) edits[key] = value;
+      // Reverting an unconfirmed edit to the original value is still an edit
+      // if Chrome persisted the first attempt before its reply was lost.
+      if (value !== saved || (unconfirmedEdits && Object.hasOwn(unconfirmedEdits, key))) edits[key] = value;
     }
     return edits;
   }
@@ -212,11 +226,21 @@
     }
     validateSettings();
     if (!controls.settingsForm.reportValidity()) return;
+    const edits = editedFields();
     const version = accountVersion;
     setBusy(true);
     showStatus(t("status_saving", "Saving…"));
     try {
-      const response = await send("kosaji.updateSettings", { settings: editedFields(), expectedSettings: savedSettings });
+      if (unconfirmedEdits) {
+        // Recheck only on explicit retry. Another editor's different value
+        // still has to pass the worker's original conflict check.
+        const { settings } = await send("kosaji.getSettings");
+        savedSettings = { ...savedSettings };
+        for (const [key, value] of Object.entries(unconfirmedEdits)) {
+          if (settings[key] === value) savedSettings[key] = value;
+        }
+      }
+      const response = await send("kosaji.updateSettings", { settings: edits, expectedSettings: savedSettings });
       applySettings(response.settings);
       if (response.state && version === accountVersion) renderAccount(response.state);
       showStatus(t("status_saved", "Saved."));
@@ -227,7 +251,8 @@
           "Settings saved, but the meeting schedule could not refresh. Save again to retry."), true);
         return;
       }
-      if (error.code === "SETTINGS_CHANGED") controls.reloadSettings.hidden = false;
+      if (error.code === "SAVE_UNCONFIRMED") unconfirmedEdits = edits;
+      if (error.code === "SETTINGS_CHANGED" || unconfirmedEdits) controls.reloadSettings.hidden = false;
       showStatus(error.message, true);
     } finally {
       setBusy(false);

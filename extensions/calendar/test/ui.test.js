@@ -1390,6 +1390,61 @@ test("a newer Calendar settings notification wins over a late save response", as
   assert.equal(nodes.get("reload-settings").hidden, true);
 });
 
+test("after a lost save reply Calendar can reverse its own change without overwriting another editor", async () => {
+  for (const [savedLead, outcome] of [[7, "timeout"], [4, "lost"], [3, "lost"]]) {
+    const language = outcome === "lost" ? "ja" : "en";
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
+    const { clock, pending } = popupClock(Date.now);
+    let finish;
+    let saved = { ...Settings.DEFAULT_SETTINGS };
+    let attempts = 0;
+    const { nodes, requests, storageChanged } = await pageHarness("options", request => {
+      if (request.type === "kosaji.getSettings") return { ok: true, settings: saved, state: { connected: true } };
+      if (++attempts === 1) {
+        saved = { ...saved, leadTimeMinutes: savedLead, workingDayEnd: "21:00" };
+        if (outcome === "lost") return undefined;
+        return new Promise(resolve => { finish = resolve; });
+      }
+      if (request.expectedSettings.leadTimeMinutes !== saved.leadTimeMinutes) {
+        return { ok: false, code: "SETTINGS_CHANGED", message: "Conflict" };
+      }
+      saved = { ...saved, ...request.settings };
+      return { ok: true, settings: saved };
+    }, i18n, clock);
+    const lead = nodes.get("lead-time");
+    const save = () => nodes.get("settings-form").trigger("submit");
+    lead.value = "7";
+    const saving = save();
+    if (outcome === "timeout") {
+      assert.equal(pending.size, 1);
+      const [timer, delay] = pending.entries().next().value;
+      assert.equal(delay, 60_000);
+      timer();
+    }
+    await saving;
+    assert.equal(attempts, 1);
+    assert.equal(lead.disabled, false);
+    assert.equal(lead.value, "7");
+    assert.match(nodes.get("save-status").textContent, language === "ja" ? /保存.*確認/ : /confirm.*save/i);
+    assert.equal(nodes.get("reload-settings").hidden, false);
+    lead.value = "3";
+    storageChanged({ [Settings.STORAGE_KEY]: { newValue: saved } }, "sync");
+    assert.equal(lead.value, "3");
+    await save();
+    assert.deepEqual(requests.map(r => r.type), ["kosaji.getSettings", "kosaji.updateSettings", "kosaji.getSettings", "kosaji.updateSettings"]);
+    assert.deepEqual({ ...requests.at(-1).settings }, { leadTimeMinutes: 3 });
+    assert.equal(attempts, 2);
+    finish?.({ ok: true, settings: { ...saved, leadTimeMinutes: 7 } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(lead.value, "3");
+    assert.equal(saved.leadTimeMinutes, savedLead === 4 ? 4 : 3);
+    assert.equal(nodes.get("reload-settings").hidden, savedLead !== 4);
+    assert.equal(nodes.get("work-end").value, savedLead === 4 ? "18:00" : "21:00");
+    assert.equal(pending.size, 0);
+  }
+});
+
 test("options distinguish a persisted save from a failed refresh and can undo that save", async () => {
   for (const language of ["en", "ja"]) {
     const messages = JSON.parse(read(`_locales/${language}/messages.json`));
