@@ -273,6 +273,17 @@ test("Mac helper status allows a single request and never reports malformed prov
   pending.shift()({ ok: true, providers: { codex: true, claude: false, copilot: false } });
   assert.match(fields.connection.textContent, /Codex/);
 });
+test("localized helper results distinguish missing and unchecked providers from detected ones", async () => {
+  for (const [locale, labels] of [
+    ["ko", ["감지됨", "설치되지 않음", "미확인"]],
+    ["es", ["Detectado", "No instalado", "Sin comprobar"]]
+  ]) {
+    const { fields } = await optionsUI(api.settings(), { locale, statusResult: { ok: true, providers: { codex: true, claude: false } } });
+    fields.check.fire("click");
+    const expected = Object.values(api.PROVIDERS).map((name, i) => `${name}: ${labels[i]}`).join(" ／ ");
+    assert.ok(fields.connection.textContent.startsWith(expected + " ("), fields.connection.textContent);
+  }
+});
 test("connection settings distinguish granted permission without a native API from missing registration", async () => {
   const pending = await optionsUI(api.settings(), { statusResult: { ok: false, error: "native_api_unavailable" } });
   pending.fields.check.fire("click"); assert.match(pending.fields.connection.textContent, /権限は許可.*再読み込み.*native_api_unavailable/);

@@ -1718,13 +1718,13 @@
     "message": "Le impostazioni sono cambiate in un'altra pagina. Copia il tuo input prima di riaprire questa pagina."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "Non potevo salvare. Riprova."
+    "message": "Impossibile salvare. Riprova."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "Salvata. I pulsanti Gmail si aggiorneranno."
+    "message": "Impostazioni salvate. I pulsanti di Gmail verranno aggiornati."
   },
   "reply_draft_access_unknown": {
-    "message": "Incontrollato"
+    "message": "Non verificato"
   },
   "reply_draft_available": {
     "message": "Disponibile"
@@ -1831,7 +1831,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "Non è possibile caricare le impostazioni. Riaprire questa pagina."
+    "message": "Impossibile caricare le impostazioni. Riapri questa pagina."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "Le impostazioni vengono salvate in Chrome su questo Mac."
@@ -1846,7 +1846,7 @@
     "message": "Il permesso di connettersi al Mac helper non è stato concesso. BCC e altre funzionalità Gmail sono disponibili."
   },
   "reply_draft_checking": {
-    "message": "Controllare..."
+    "message": "Verifica in corso…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "Autorizzazione concessa. Ricarica Kosaji da chrome://extensions, riapri le impostazioni ed esegui di nuovo la connessione."
@@ -1870,19 +1870,19 @@
     "message": "La comunicazione con l'aiutante Mac si è fermata. Aggiornalo utilizzando le istruzioni qui sotto."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Non potrebbe avviare il controllo di connessione Kosaji. Riaprire le impostazioni."
+    "message": "Impossibile avviare la verifica della connessione di Kosaji. Riapri le impostazioni."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Non poteva connettersi al Mac helper. Controllare l'errore di connessione."
   },
   "reply_draft_found": {
-    "message": "Trovato"
+    "message": "Rilevato"
   },
   "reply_draft_not_installed": {
     "message": "Non installato"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(Controllare il login separatamente in ogni CLI)"
+    "message": "(Verifica l’accesso a ciascuna CLI separatamente.)"
   },
   "reply_draft_effort_low": {
     "message": "Basso (basso)"
@@ -1979,9 +1979,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "Per una specifica e-mail, inserisci le istruzioni in “Replica istruzioni (opzionale)” sopra “Risposta rapida” in Gmail."
-  },
-  "reply_draft_save": {
-    "message": "Salva"
   },
   "reply_draft_status": {
     "message": "Impostazioni di caricamento..."

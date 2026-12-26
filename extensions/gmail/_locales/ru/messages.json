@@ -1718,13 +1718,13 @@
     "message": "Настройки изменились на другой странице. Скопируйте свой ввод, прежде чем снова открыть эту страницу."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "Спасти не удалось. Попробуй еще раз."
+    "message": "Не удалось сохранить. Повторите попытку."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "Спасён. Кнопки Gmail будут обновлены."
+    "message": "Настройки сохранены. Кнопки Gmail обновятся."
   },
   "reply_draft_access_unknown": {
-    "message": "непроверенный"
+    "message": "Не проверено"
   },
   "reply_draft_available": {
     "message": "Доступный"
@@ -1831,7 +1831,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "Не удалось загрузить настройки. Откройте эту страницу."
+    "message": "Не удалось загрузить настройки. Откройте эту страницу заново."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "Настройки сохранены в Chrome на этом Mac."
@@ -1846,7 +1846,7 @@
     "message": "Разрешение на подключение к помощнику Mac не было предоставлено. Доступны BCC и другие функции Gmail."
   },
   "reply_draft_checking": {
-    "message": "Проверить..."
+    "message": "Проверка…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "Разрешение предоставлено. Перезагрузите Kosaji на странице chrome://extensions, снова откройте настройки и повторите подключение."
@@ -1870,19 +1870,19 @@
     "message": "Связь с помощником Мака прекратилась. Обновите его, используя инструкции ниже."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Не удалось запустить проверку соединения Kosaji. Откройте настройки."
+    "message": "Не удалось запустить проверку подключения Kosaji. Снова откройте настройки."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Не удалось подключиться к помощнику Mac. Проверьте ошибку подключения."
   },
   "reply_draft_found": {
-    "message": "Найден"
+    "message": "Обнаружен"
   },
   "reply_draft_not_installed": {
     "message": "Не установлен"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(Проверка входа отдельно в каждом CLI)"
+    "message": "(Проверьте вход в учётную запись отдельно в каждом CLI.)"
   },
   "reply_draft_effort_low": {
     "message": "Низкий (низкий)"
@@ -1979,9 +1979,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "Для конкретного электронного письма введите инструкции в «Инструкции по ответу (необязательно)» выше «Проект ответа» в Gmail."
-  },
-  "reply_draft_save": {
-    "message": "Спасти"
   },
   "reply_draft_status": {
     "message": "Загрузочные настройки..."

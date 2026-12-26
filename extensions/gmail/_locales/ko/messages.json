@@ -1718,13 +1718,13 @@
     "message": "설정은 다른 페이지에 변경됩니다. 이 페이지를 재개하기 전에 입력을 복사합니다."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "저장할 수 없습니다. 다시 시도하십시오."
+    "message": "저장할 수 없습니다. 다시 시도해 주세요."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
-    "message": "저장합니다. Gmail 버튼이 업데이트됩니다."
+    "message": "설정을 저장했습니다. Gmail 버튼에 변경 사항이 반영됩니다."
   },
   "reply_draft_access_unknown": {
-    "message": "기타 제품"
+    "message": "미확인"
   },
   "reply_draft_available": {
     "message": "을 얻"
@@ -1831,7 +1831,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "설정을로드 할 수 없습니다. 이 페이지를 엽니다."
+    "message": "설정을 불러올 수 없습니다. 이 페이지를 다시 열어 주세요."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "설정은이 Mac에서 Chrome에서 저장됩니다."
@@ -1846,7 +1846,7 @@
     "message": "Mac 헬퍼에 연결할 권한이 부여되지 않았습니다. BCC 및 기타 Gmail 기능은 사용할 수 있습니다."
   },
   "reply_draft_checking": {
-    "message": "기타..."
+    "message": "확인 중…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "권한이 부여되었습니다. chrome://extensions에서 Kosaji을 새로고침하고 설정을 다시 연 뒤 연결하세요."
@@ -1870,19 +1870,19 @@
     "message": "Mac 헬퍼와 통신이 중단되었습니다. 아래 지침을 사용하여 업데이트하십시오."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Kosaji의 연결 체크를 시작할 수 없습니다. 수정된 설정."
+    "message": "Kosaji 연결 확인을 시작할 수 없습니다. 설정을 다시 열어 주세요."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Mac 헬퍼에 연결할 수 없습니다. 연결 오류를 확인합니다."
   },
   "reply_draft_found": {
-    "message": "- 연혁"
+    "message": "감지됨"
   },
   "reply_draft_not_installed": {
-    "message": "설치하기"
+    "message": "설치되지 않음"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(각 CLI에서 별도의 로그인 확인)"
+    "message": "(로그인 상태는 각 CLI에서 별도로 확인해 주세요.)"
   },
   "reply_draft_effort_low": {
     "message": "낮은 (낮은)"
@@ -1979,9 +1979,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "특정 이메일의 경우, Gmail의 \"Draft Answer\"의 \"Reply Instruction (optional)\"에 대한 지침을 입력하십시오."
-  },
-  "reply_draft_save": {
-    "message": "은밀한"
   },
   "reply_draft_status": {
     "message": "로딩..."

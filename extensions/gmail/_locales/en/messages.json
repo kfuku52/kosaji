@@ -1980,9 +1980,6 @@
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "For a specific email, enter instructions in “Reply instructions (optional)” above “Draft reply” in Gmail."
   },
-  "reply_draft_save": {
-    "message": "Save"
-  },
   "reply_draft_status": {
     "message": "Loading settings…"
   },

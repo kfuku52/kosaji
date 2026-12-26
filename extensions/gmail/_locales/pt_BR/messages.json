@@ -1718,13 +1718,13 @@
     "message": "Configurações alteradas em outra página. Copie sua entrada antes de reabrir esta página."
   },
   "reply_draft_could_not_save_try_again": {
-    "message": "Não foi possível salvar. Tenta outra vez."
+    "message": "Não foi possível salvar. Tente novamente."
   },
   "reply_draft_saved_the_gmail_buttons_will_update": {
     "message": "Salvo. Os botões do Gmail serão atualizados."
   },
   "reply_draft_access_unknown": {
-    "message": "Sem verificação"
+    "message": "Não verificado"
   },
   "reply_draft_available": {
     "message": "Disponível"
@@ -1831,7 +1831,7 @@
     }
   },
   "reply_draft_could_not_load_settings_reopen_this": {
-    "message": "Não foi possível carregar as configurações. Reabrir esta página."
+    "message": "Não foi possível carregar as configurações. Abra esta página novamente."
   },
   "reply_draft_settings_are_saved_in_chrome_on": {
     "message": "As configurações são salvas no Chrome neste Mac."
@@ -1846,7 +1846,7 @@
     "message": "A permissão para se conectar ao ajudante Mac não foi concedida. BCC e outros recursos do Gmail estão disponíveis."
   },
   "reply_draft_checking": {
-    "message": "A verificar..."
+    "message": "Verificando…"
   },
   "reply_draft_permission_was_granted_reload_kosaji_at": {
     "message": "Permissão concedida. Recarregue o Kosaji em chrome://extensions, reabra as configurações e conecte-se novamente."
@@ -1870,19 +1870,19 @@
     "message": "A comunicação com o ajudante do Mac parou. Atualize-o usando as instruções abaixo."
   },
   "reply_draft_could_not_start_kosajis_connection_check": {
-    "message": "Não foi possível iniciar a verificação de conexão do Kosaji. Reabrir as configurações."
+    "message": "Não foi possível iniciar a verificação da conexão do Kosaji. Abra as configurações novamente."
   },
   "reply_draft_could_not_connect_to_the_mac": {
     "message": "Não foi possível conectar-se ao ajudante do Mac. Verifique o erro de conexão."
   },
   "reply_draft_found": {
-    "message": "Encontrado"
+    "message": "Detectado"
   },
   "reply_draft_not_installed": {
     "message": "Não instalado"
   },
   "reply_draft_check_sign_in_separately_in_each": {
-    "message": "(Verifique o registo separadamente em cada CLI)"
+    "message": "(Verifique o login em cada CLI separadamente.)"
   },
   "reply_draft_effort_low": {
     "message": "Baixo (baixo)"
@@ -1979,9 +1979,6 @@
   },
   "reply_draft_for_specific_email_enter_instructions_in": {
     "message": "Para um e-mail específico, insira as instruções em “Respondência de resposta (opcional)” acima de “Resposta de raft” no Gmail."
-  },
-  "reply_draft_save": {
-    "message": "Gravar"
   },
   "reply_draft_status": {
     "message": "Carregando configurações..."

@@ -270,7 +270,7 @@
       connection.textContent = Object.entries(api.PROVIDERS).map(([p, name]) => {
         const found = result.providers[p];
         return `${name}: ${found === undefined ? t("reply_draft_access_unknown") : found ? t("reply_draft_found") : t("reply_draft_not_installed")}`;
-      }).join(" ／ ") + t("reply_draft_check_sign_in_separately_in_each");
+      }).join(" ／ ") + " " + t("reply_draft_check_sign_in_separately_in_each");
     });
   });
 })();
