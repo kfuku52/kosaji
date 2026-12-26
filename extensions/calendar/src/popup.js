@@ -50,6 +50,7 @@
   let awaitingJoinReview = false;
   let upcomingMeetings = new WeakMap();
   let pendingSkipFocus = null;
+  let pendingRecoveryFocus = null;
   let busy = false;
   let countdownTimer = null;
   let deckTimer = null;
@@ -64,6 +65,7 @@
     : runAction("kosaji.authorize"));
   elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
   elements.retryLoad.addEventListener("click", () => {
+    if (document.activeElement === elements.retryLoad) pendingRecoveryFocus = elements.retryLoad;
     awaitingJoinReview = false;
     return load();
   });
@@ -73,7 +75,7 @@
   elements.openSettings.addEventListener("click", openSettings);
   elements.joinNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
-    if (event) requestMeetingAction("kosaji.openNow", event);
+    if (event) requestMeetingAction("kosaji.openNow", event, elements.joinNext);
   });
   elements.skipNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
@@ -86,7 +88,7 @@
     if (selected.type === "kosaji.skipOnce" && document.activeElement === button) {
       pendingSkipFocus = { button, id: selected.event.id, startMs: selected.event.startMs };
     }
-    requestMeetingAction(selected.type, selected.event);
+    requestMeetingAction(selected.type, selected.event, button);
   });
   elements.moreEvents.addEventListener("click", () => {
     if (!dashboard || busy || elements.moreEvents.hidden) return;
@@ -165,7 +167,8 @@
     if (setupRequired) elements.connect.disabled = busy || openingSettings;
   }
 
-  function requestMeetingAction(type, event) {
+  function requestMeetingAction(type, event, button) {
+    if (!busy && type === "kosaji.openNow" && document.activeElement === button) pendingRecoveryFocus = button;
     runAction(type, {
       eventId: event.id,
       startMs: event.startMs,
@@ -219,6 +222,16 @@
     const settingsChanged = version === accessVersion && dashboard && latest &&
       Object.keys(latest).some(key => dashboard.settings?.[key] !== latest[key]);
     if (pendingLocalRead || settingsChanged) return load(true);
+    const recovery = pendingRecoveryFocus;
+    pendingRecoveryFocus = null;
+    if (recovery && (document.activeElement === recovery || document.activeElement === document.body)) {
+      if (!elements.retryLoad.hidden) elements.retryLoad.focus();
+      else if (dashboard && recovery === elements.retryLoad) {
+        // A second Enter after Retry must not join a newly displayed meeting.
+        elements.syncStatus.tabIndex = -1;
+        elements.syncStatus.focus();
+      }
+    }
     // A storage notification can replace the row again after Skip once.
     // Focus the result only after the final read, and only for this meeting.
     const target = pendingSkipFocus;

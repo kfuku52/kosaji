@@ -74,7 +74,8 @@ button:hover {
   background: var(--surface-subtle);
 }
 
-button:focus-visible {
+button:focus-visible,
+#sync-status:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }

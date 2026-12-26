@@ -1423,6 +1423,37 @@ test("a recovered launch claim does not tell a popup or chooser that a meeting o
   assert.match(chooser.nodes.get("error").textContent, /tabs/);
 });
 
+test("keyboard Join recovery focuses Retry then the schedule status without selecting another meeting", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = { id: "test", title: "Synthetic", flags: [], startMs, endMs: startMs + 60_000,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789" };
+  const value = dashboard();
+  Object.assign(value.deck, { events: [event], nextEvent: event });
+  for (const from of ["next", "upcoming", "moved"]) {
+    const waiting = Promise.withResolvers();
+    const page = await pageHarness("popup", request => request.type === "kosaji.openNow" ? waiting.promise : value);
+    const list = page.nodes.get("upcoming-list");
+    const join = from === "next" ? page.nodes.get("join-next") : list.children[0].children.at(-1);
+    join.focus();
+    if (from === "next") await join.trigger("click");
+    else await list.trigger("click", { closest: () => join });
+    if (from === "moved") page.nodes.get("open-settings").focus();
+    else join.blur();
+    waiting.resolve({ ...value, launchConfirmed: false });
+    await new Promise(resolve => setImmediate(resolve));
+    if (from === "moved") {
+      assert.equal(page.activeElement, page.nodes.get("open-settings"));
+      continue;
+    }
+    assert.equal(page.activeElement, page.nodes.get("retry-load"));
+    await page.activeElement.trigger("click");
+    assert.equal(page.activeElement, page.nodes.get("sync-status"));
+    assert.equal(page.activeElement.tabIndex, -1);
+    assert.equal(page.requests.filter(r => r.type === "kosaji.openNow").length, 1);
+  }
+});
+
 test("disconnect supersedes a Join warning and a later reconnect restores the deck", async () => {
   const value = dashboard();
   value.deck.nextEvent = { id: "test", flags: [], title: "Synthetic", start: "2026-01-02T10:00:00Z",
