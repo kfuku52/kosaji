@@ -8,6 +8,8 @@ Use **Disconnect** in settings to stop background access and clear local calenda
 
 Meeting Guard skips the missing-link warning for Google Meet links and other HTTPS video links listed in the event’s conference details. Kosaji can only open supported Zoom links. For other services, join from Google Calendar.
 
+While the popup stays open, Today Deck updates when a meeting ends and when the local date changes. Use **Refresh** to check for schedule edits sooner.
+
 If a meeting link changes while the popup or meeting chooser is open, refresh the schedule and review the meeting before joining. If the list changes when you select **Skip all**, Kosaji refreshes the choices and waits for you to review them before skipping anything.
 
 Saving settings updates only the fields you edited. If another tab or device changed the same field, Kosaji keeps your edits on screen and stops the save. Copy any values you want to keep before choosing **Discard edits and reload**.

@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 const Settings = require("../src/settings.js");
+const Core = require("../src/core.js");
 
 const root = path.resolve(__dirname, "..");
 
@@ -248,6 +249,63 @@ test("countdown skips unchanged minutes, switches to seconds, and stops on refre
     assert.equal(countdown.textContent, expected);
   }
   assert.equal(ticks, 119);
+  assert.equal(pending.size, 0);
+});
+
+test("an open popup updates at each meeting end and at local midnight without polling", async () => {
+  let now = new Date(2026, 9, 23, 23, 55).getTime();
+  const pending = new Map();
+  const clock = {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout(callback, delay) { pending.set(callback, delay); return callback; },
+    clearTimeout(callback) { pending.delete(callback); }
+  };
+  const event = (id, from, until) => Core.normalizeEvent({
+    id, summary: id,
+    start: { dateTime: new Date(now + from * 60_000).toISOString() },
+    end: { dateTime: new Date(now + until * 60_000).toISOString() },
+    description: "https://zoom.us/j/123456789"
+  });
+  const events = [event("Review", -15, 3), event("Check-in", -1, 1), event("Tomorrow", 5, 30)];
+  let deferred;
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.pauseToday") return { ok: false, code: "AUTH_REQUIRED", message: "Reconnect" };
+    if (request.type === "kosaji.refresh") {
+      // Simulate a boundary firing while the manual refresh is still in progress.
+      const [callback] = pending.keys();
+      pending.delete(callback);
+      callback();
+      deferred = [...pending.values()];
+    }
+    return dashboard({ deck: Core.buildTodayDeck(events, new Date(now)) });
+  }, undefined, clock);
+  async function advance(minutes) {
+    assert.equal(pending.size, 1);
+    const [[callback, delay]] = pending;
+    assert.equal(delay, minutes * 60_000);
+    pending.delete(callback);
+    now += delay;
+    await callback();
+  }
+  assert.equal(nodes.get("next-heading").textContent, "Review");
+  const today = nodes.get("today-date").textContent;
+  assert.equal(nodes.get("upcoming-list").children.length, 2);
+  await advance(1);
+  assert.equal(nodes.get("upcoming-list").children.length, 1);
+  await advance(2);
+  assert.equal(nodes.get("next-actions").hidden, true);
+  assert.equal(nodes.get("upcoming-list").children.length, 0);
+  await advance(2);
+  assert.equal(nodes.get("next-heading").textContent, "Tomorrow");
+  assert.notEqual(nodes.get("today-date").textContent, today);
+  assert.equal(nodes.get("next-actions").hidden, false);
+  assert.deepEqual(requests.map(request => request.type), Array(4).fill("kosaji.getDashboard"));
+  await nodes.get("refresh").trigger("click");
+  assert.deepEqual(deferred, [1000]);
+  assert.deepEqual([...pending.values()], [25 * 60_000]);
+  await nodes.get("pause").trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("disconnected").hidden, false);
   assert.equal(pending.size, 0);
 });
 

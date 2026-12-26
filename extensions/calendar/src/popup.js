@@ -38,6 +38,7 @@
   let dashboard = null;
   let busy = false;
   let countdownTimer = null;
+  let deckTimer = null;
   let timeFormatter = null;
   const formattedTimes = new Map();
   const labels = new Map();
@@ -161,6 +162,7 @@
   }
 
   function render(value) {
+    stopDeckTimer();
     timeFormatter = null;
     formattedTimes.clear();
     labels.clear();
@@ -192,7 +194,7 @@
       month: "short",
       day: "numeric",
       weekday: "short"
-    }).format(new Date());
+    }).format(new Date(Date.now()));
     elements.eventCount.textContent = String(deck.eventCount);
     elements.meetingTime.textContent = duration(deck.totalMinutes);
     elements.freeCount.textContent = String(deck.freeBlocks.length);
@@ -224,6 +226,32 @@
     renderNext(todayDeckEnabled ? deck.nextEvent : null, guardEnabled, launchEnabled);
     renderGuard(deck.alerts || [], guardEnabled);
     renderUpcoming(todayDeckEnabled ? deck.events || [] : [], guardEnabled);
+    scheduleDeckRefresh(deck);
+  }
+
+  function stopDeckTimer() {
+    if (deckTimer !== null) clearTimeout(deckTimer);
+    deckTimer = null;
+  }
+
+  function scheduleDeckRefresh(deck) {
+    const snapshot = Date.parse(deck.now);
+    if (!Number.isFinite(snapshot)) return;
+    // A shorter overlapping meeting may finish before the one on the Next card.
+    const midnight = new Date(snapshot);
+    let boundary = midnight.setHours(24, 0, 0, 0);
+    for (const event of deck.events || []) {
+      if (event.endMs > snapshot && event.endMs < boundary) boundary = event.endMs;
+    }
+    function refresh() {
+      if (busy) {
+        deckTimer = setTimeout(refresh, 1000);
+        return;
+      }
+      deckTimer = null;
+      return load();
+    }
+    deckTimer = setTimeout(refresh, Math.max(0, boundary - Date.now()));
   }
 
   function renderNext(event, guardEnabled, launchEnabled) {
@@ -418,6 +446,7 @@
 
   function showDisconnected(errorMessage) {
     dashboard = null;
+    stopDeckTimer();
     stopCountdown();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;
@@ -435,6 +464,7 @@
       return;
     }
     dashboard = null;
+    stopDeckTimer();
     stopCountdown();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;
