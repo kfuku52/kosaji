@@ -104,9 +104,11 @@
       (!completeSettings(response.settings) || typeof response.state?.connected !== "boolean")) {
       throw new Error(t("generic_error", "Request failed."));
     }
-    if (type === "kosaji.updateSettings" && (response.ok ? !completeSettings(response.settings)
-      : response.savedSettings !== undefined && !completeSettings(response.savedSettings))) {
-      throw missingReply(type);
+    if (type === "kosaji.updateSettings") {
+      const saved = response.ok ? response.settings : response.savedSettings;
+      if (saved !== undefined ? !completeSettings(saved) : response.ok || response.code === "STORAGE_WRITE_UNCONFIRMED") {
+        throw missingReply(type);
+      }
     }
     if (!response.ok) {
       const failure = new Error(response.message || t("generic_error", "Request failed."));

@@ -54,7 +54,12 @@ Saving settings updates only the fields you edited. Kosaji keeps your edits on s
 
 If the settings are saved but the meeting schedule fails to refresh, choose **Save settings** again to retry the refresh. You can also change a saved value back and save it immediately.
 
-If Chrome does not confirm a save within a minute, your edits stay on screen.
+If Chrome does not confirm a write within eight seconds, Kosaji reads back the
+stored data. While the result is uncertain, Kosaji stops changes to the same
+data so a delayed write cannot undo a newer change. If the warning persists,
+restart Chrome and check the saved settings and schedule before retrying.
+
+If a settings save remains unconfirmed, your edits stay on screen.
 Choosing **Save settings** again checks what was stored before retrying. To see
 only the stored values, choose **Discard edits and reload**. Settings reads and
 diagnostics exports allow a retry after 30 seconds without a response.

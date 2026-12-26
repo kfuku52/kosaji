@@ -1780,7 +1780,7 @@ test("a newer Calendar settings notification wins over a late save response", as
 });
 
 test("after a lost save reply Calendar can reverse its own change without overwriting another editor", async () => {
-  for (const [savedLead, outcome] of [[7, "timeout"], [4, "lost"], [3, "lost"]]) {
+  for (const [savedLead, outcome] of [[7, "timeout"], [4, "lost"], [3, "lost"], [7, "unconfirmed"]]) {
     const language = outcome === "lost" ? "ja" : "en";
     const messages = JSON.parse(read(`_locales/${language}/messages.json`));
     const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
@@ -1793,6 +1793,7 @@ test("after a lost save reply Calendar can reverse its own change without overwr
       if (++attempts === 1) {
         saved = { ...saved, leadTimeMinutes: savedLead, workingDayEnd: "21:00" };
         if (outcome === "lost") return undefined;
+        if (outcome === "unconfirmed") return { ok: false, code: "STORAGE_WRITE_UNCONFIRMED" };
         return new Promise(resolve => { finish = resolve; });
       }
       if (request.expectedSettings.leadTimeMinutes !== saved.leadTimeMinutes) {

@@ -26,7 +26,8 @@ const DIAGNOSTIC_CODES = new Set([
   "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_INVALID_RESPONSE",
   "CALENDAR_PAGINATION_FAILED", "CALENDAR_REQUEST_FAILED", "CALENDAR_REQUEST_TIMEOUT", "EVENT_ID_REQUIRED",
   "CHROME_RESPONSE_TIMEOUT", "EVENT_NOT_FOUND", "JOIN_UNCONFIRMED", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED",
-  "STORAGE_READ_FAILED", "STORAGE_WRITE_FAILED", "TAB_OPEN_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
+  "STORAGE_READ_FAILED", "STORAGE_WRITE_FAILED", "STORAGE_WRITE_UNCONFIRMED", "TAB_OPEN_FAILED",
+  "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
 ]);
 const DIAGNOSTIC_OUTCOMES = {
   alarm: new Set(["failed", "cleanup_failed", "restore_failed"]),
@@ -44,6 +45,7 @@ let lastChoicePageOpenedAt = 0;
 let lastChoicePageId = null;
 const recentManualLaunches = new Map();
 const pendingLaunchStops = new Set();
+const unconfirmedWrites = new Map();
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   runSerialized(() => {
@@ -299,7 +301,20 @@ function failure(error) {
   };
 }
 
+function unconfirmedWriteError() {
+  return CalendarApi.codedError("STORAGE_WRITE_UNCONFIRMED", message(
+    "calendar_storage_unconfirmed", "Chrome has not confirmed the save. Check your Calendar data before trying again."
+  ));
+}
+
+// Only used after a lost write reply. Chrome may reorder dictionary keys.
+function storageSnapshot(value) {
+  return JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+}
+
 async function storageGet(area, key) {
+  const pending = unconfirmedWrites.get(key);
   try {
     const result = await waitForChrome(new Promise((resolve, reject) => {
       area.get(key, value => {
@@ -309,25 +324,44 @@ async function storageGet(area, key) {
       });
     }));
     // Chrome returns an empty object for a missing key on first run.
-    if (result && typeof result === "object" && !Array.isArray(result)) return result[key];
+    if (result && typeof result === "object" && !Array.isArray(result)
+      && (!pending || storageSnapshot(result[key]) === pending.snapshot)) {
+      if (pending) unconfirmedWrites.delete(key);
+      return result[key];
+    }
   } catch (error) {
-    if (error?.code === "CHROME_RESPONSE_TIMEOUT") throw error;
+    if (!pending && error?.code === "CHROME_RESPONSE_TIMEOUT") throw error;
   }
+  if (pending) throw unconfirmedWriteError();
   throw CalendarApi.codedError("STORAGE_READ_FAILED", message(
     "calendar_storage_read_failed", "Could not read saved Calendar data from Chrome. Try again."
   ));
 }
 
 async function storageSet(area, key, value) {
-  try {
-    await new Promise((resolve, reject) => {
-      area.set({ [key]: value }, () => {
-        const error = chrome.runtime.lastError;
-        if (error) reject(error);
-        else resolve();
-      });
+  // A timeout does not cancel the write. Do not race it with a rollback
+  // or another change until a read confirms it or Chrome finally replies.
+  if (unconfirmedWrites.has(key)) throw unconfirmedWriteError();
+  const write = new Promise((resolve, reject) => {
+    area.set({ [key]: value }, () => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(error);
+      else resolve();
     });
-  } catch {
+  });
+  try {
+    await waitForChrome(write);
+  } catch (error) {
+    if (error?.code === "CHROME_RESPONSE_TIMEOUT") {
+      const pending = { snapshot: storageSnapshot(value) };
+      unconfirmedWrites.set(key, pending);
+      const release = () => {
+        if (unconfirmedWrites.get(key) === pending) unconfirmedWrites.delete(key);
+      };
+      write.then(release, release);
+      await storageGet(area, key);
+      return;
+    }
     throw CalendarApi.codedError("STORAGE_WRITE_FAILED", message(
       "calendar_storage_write_failed", "Could not save Calendar data in Chrome. Try again."
     ));
@@ -738,7 +772,7 @@ async function refreshSchedule(interactive) {
     await updateBadge(state, settings);
     return state;
   } catch (error) {
-    if (error?.code === "DISCONNECTING") throw error;
+    if (error?.code === "DISCONNECTING" || error?.code === "STORAGE_WRITE_UNCONFIRMED") throw error;
     if (previousSchedule) state = previousSchedule;
     if (state.authorizationDisabled) {
       await clearAlarm(RESUME_ALARM);
@@ -1458,6 +1492,7 @@ async function updateSettings(patch, expectedSettings) {
 }
 
 async function disconnect() {
+  if (unconfirmedWrites.has(STATE_KEY)) await storageGet(chrome.storage.local, STATE_KEY);
   const state = emptyState();
   state.authorizationDisabled = true;
   // A worker restart between stopping sync and clearing Chrome data must
@@ -1653,7 +1688,7 @@ async function openSelectedMeeting(state, record, source, launchDeadlineMs) {
   } catch (error) {
     // A committed launch or unresolved claim must survive completion failures.
     if (launchConfirmed !== undefined) throw launchFollowupError(source, launchConfirmed);
-    if (state.launchClaims[key]) throw error;
+    if (state.launchClaims[key] || error?.code === "STORAGE_WRITE_UNCONFIRMED") throw error;
     state.diagnostics = rollbackState.diagnostics;
     state.launchClaims = rollbackState.launchClaims;
     state.openedKeys = rollbackState.openedKeys;

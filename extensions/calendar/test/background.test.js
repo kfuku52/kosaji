@@ -1423,6 +1423,100 @@ test("unreadable Chrome storage responses cannot replace Calendar state or setti
   }
 });
 
+test("lost Chrome write replies verify the whole saved value before continuing without replay", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const area of ["sync", "local"]) {
+    const event = futureEvent();
+    const h = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+    const api = h.chrome.storage[area], { set, get } = api;
+    const started = deferred();
+    let reply;
+    api.set = (values, callback) => {
+      api.set = set;
+      set(values, () => { reply = callback; });
+      // Chrome can return the stored dictionary in a different key order.
+      api.get = (key, done) => get(key, values => done({
+        [key]: Object.fromEntries(Object.entries(values[key]).reverse())
+      }));
+      started.resolve();
+    };
+    const save = h.send(area === "sync"
+      ? { type: "kosaji.updateSettings", settings: { leadTimeMinutes: 8 } }
+      : { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) });
+    await started.promise;
+    assert.equal(h.tabs.length, 0);
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([save, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.ok, true, area);
+    reply();
+    const after = await h.send({ type: "kosaji.getSettings" });
+    assert.equal(after.settings.leadTimeMinutes, area === "sync" ? 8 : 3);
+    assert.equal(after.state.openedKeys.length, area === "sync" ? 0 : 1);
+    assert.equal(h.tabs.length, after.state.openedKeys.length);
+    assert.equal(h.listRequestCount, area === "sync" ? 2 : 1);
+  }
+});
+
+test("a delayed Chrome write blocks competing changes without reviving the original action", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const area of ["sync", "local"]) {
+    const event = futureEvent();
+    const h = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+    const api = h.chrome.storage[area], { set } = api;
+    const started = deferred();
+    let finish;
+    api.set = (values, callback) => {
+      api.set = set;
+      finish = () => set(values, callback);
+      started.resolve();
+    };
+    const save = h.send(area === "sync"
+      ? { type: "kosaji.updateSettings", settings: { leadTimeMinutes: 8 } }
+      : { type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) });
+    await started.promise;
+    const queued = h.send(area === "sync" ? { type: "kosaji.pauseToday" } : { type: "kosaji.disconnect" });
+    t.mock.timers.tick(8_000);
+    const result = await Promise.race([save, new Promise(resolve => setImmediate(resolve))]);
+    assert.equal(result?.code, "STORAGE_WRITE_UNCONFIRMED", area);
+    assert.equal((await queued).code, "STORAGE_WRITE_UNCONFIRMED");
+    assert.equal(h.listRequestCount, 1);
+    finish();
+    const after = await h.send({ type: "kosaji.getSettings" });
+    assert.equal(after.ok, true);
+    assert.equal(after.settings.leadTimeMinutes, area === "sync" ? 8 : 3);
+    assert.equal(after.settings.pausedUntil, null);
+    assert.equal(after.state.connected, true);
+    assert.equal(h.tabs.length, 0);
+    assert.equal((await h.send({ type: "kosaji.disconnect" })).ok, true);
+  }
+});
+
+test("a missing write and verification reply can recover on a later read without replaying Join", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const event = futureEvent();
+  const h = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
+  const api = h.chrome.storage.local, { get, set } = api;
+  const writing = deferred(), reading = deferred();
+  api.set = values => {
+    api.set = set;
+    set(values, () => {});
+    api.get = () => { api.get = get; reading.resolve(); };
+    writing.resolve();
+  };
+  const launch = h.send({ type: "kosaji.openNow", eventId: event.id, startMs: Date.parse(event.start.dateTime) });
+  await writing.promise;
+  t.mock.timers.tick(8_000);
+  await reading.promise;
+  t.mock.timers.tick(8_000);
+  const result = await Promise.race([launch, new Promise(resolve => setImmediate(resolve))]);
+  assert.equal(result?.code, "STORAGE_WRITE_UNCONFIRMED");
+  const stored = await h.send({ type: "kosaji.getSettings" });
+  assert.equal(Object.keys(stored.state.launchClaims).length, 1);
+  assert.equal((await h.send({ type: "kosaji.refresh" })).ok, true);
+  assert.equal((await h.getState()).openedKeys.length, 1);
+  assert.equal(h.tabs.length, 0);
+});
+
 test("Chrome write failures do not expose private details or apply a failed Calendar change", async () => {
   for (const area of ["local", "sync"]) {
     const h = await createHarness({ listedEvents: [futureEvent()] });

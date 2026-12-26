@@ -117,6 +117,7 @@
   "calendar_chrome_timeout": { "message": "Chrome did not respond in time. Check your schedule and try again." },
   "calendar_storage_read_failed": { "message": "Could not read saved Calendar data from Chrome. Try again." },
   "calendar_storage_write_failed": { "message": "Could not save Calendar data in Chrome. Try again." },
+  "calendar_storage_unconfirmed": { "message": "Chrome has not confirmed the save. Check your Calendar data before trying again." },
   "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
   "join_unconfirmed": { "message": "Could not confirm that the meeting opened. Check your tabs before trying again." },
