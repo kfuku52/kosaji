@@ -19,6 +19,11 @@ function keychain(create) {
     return key;
   }
 }
+const MAX_STORE_BYTES = 4 * 1024 * 1024;
+function checkJournal(data) {
+  // String-keyed meeting records would silently disappear in a JSON array.
+  if (!data?.records || typeof data.records !== "object" || Array.isArray(data.records)) throw new Error("zoom_storage_failed");
+}
 class Store {
   #keyCache = null;
   constructor(root = __dirname, getKey = keychain) { this.root = root; this.getKey = getKey; }
@@ -52,21 +57,23 @@ class Store {
     const file = path.join(this.root, "zoom.encrypted.json");
     if (!fs.existsSync(file)) return { records: {} };
     try {
-      if (fs.statSync(file).size > 4 * 1024 * 1024) throw new Error();
+      if (fs.statSync(file).size > MAX_STORE_BYTES) throw new Error();
       const value = JSON.parse(fs.readFileSync(file, "utf8")), key = this.#encryptionKey(false);
       const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(value.iv, "base64"));
       decipher.setAuthTag(Buffer.from(value.tag, "base64"));
       const data = JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.data, "base64")), decipher.final()]).toString("utf8"));
-      if (!data.records || typeof data.records !== "object") throw new Error();
+      checkJournal(data);
       return data;
     } catch { throw new Error("zoom_storage_failed"); }
   }
   save(value) {
     const file = path.join(this.root, "zoom.encrypted.json"), temp = `${file}.${crypto.randomBytes(8).toString("hex")}`;
     try {
+      checkJournal(value);
       const key = this.#encryptionKey(true), iv = crypto.randomBytes(12), cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
       const data = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]);
       const content = JSON.stringify({ iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64") });
+      if (Buffer.byteLength(content) > MAX_STORE_BYTES) throw new Error();
       const fd = fs.openSync(temp, "wx", 0o600);
       try { fs.writeFileSync(fd, content); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       fs.renameSync(temp, file);

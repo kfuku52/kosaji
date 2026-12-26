@@ -220,7 +220,9 @@ outcome is recorded before POST and never automatically repeated: check
 [Zoom meetings](https://zoom.us/meeting#/upcoming), then provide its existing
 participant link in the instructions. Completed records expire after 90 days;
 pending outcomes remain blocked, with a 500-record limit. Cleanup runs when
-creating another meeting. A file lock serializes Zoom operations across helpers.
+creating another meeting. If saving would exceed the 4 MiB encrypted file
+limit, the previous journal remains intact. A file lock serializes Zoom
+operations across helpers.
 The journal stores meeting metadata, not source email bodies or recipient lists.
 Meeting creation can finish before cancellation; cancellation never deletes it.
 

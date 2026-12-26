@@ -318,6 +318,22 @@ test("Zoom refresh tokens rotate before meeting creation; connection metadata an
   await assert.rejects(zoom.prepare(request(), planner(), null, dep), /zoom_auth_required/);
   const wrong = fixture({ user: { id: "other-host" } }); await assert.rejects(zoom.prepare(request(), planner(), null, wrong), /zoom_auth_required/);
 });
+test("a journal update that cannot be read back preserves the previous Zoom receipt", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kosaji-zoom-size-")), key = randomBytes(32), store = new zoom.Store(root, () => key);
+  try {
+    store.save(memoryStore().load());
+    const dep = fixture({ store });
+    await zoom.prepare(request(), planner(), null, dep);
+    const saved = store.load();
+    for (const records of [[], null, { ...saved.records, padding: "a".repeat(3 * 1024 * 1024) }]) {
+      assert.throws(() => store.save({ ...saved, records }), /zoom_storage_failed/);
+      assert.deepEqual(store.load(), saved);
+    }
+    assert.deepEqual(fs.readdirSync(root), ["zoom.encrypted.json"]);
+    await zoom.prepare(request(), async () => assert.fail("must use the previous receipt"), null, dep);
+    assert.equal(dep.calls.filter(call => call.method === "POST").length, 1);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 test("encrypted storage survives restart, excludes plaintext secrets, fails closed on tampering and prevents concurrent writes", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "kosaji-zoom-store-")), key = randomBytes(32), store = new zoom.Store(root, () => key);
   try {
