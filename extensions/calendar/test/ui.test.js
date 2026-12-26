@@ -531,6 +531,52 @@ test("popup refreshes flag translations and retains fallback and unknown labels"
   assertLabels(["Overlapping meeting", "Unconfirmed meeting", "unknown_flag"]);
 });
 
+test("disconnect clears the open popup and late refresh results cannot restore meeting details", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = {
+    id: "meeting", title: "Private title", flags: ["overlap"], startMs,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 60_000).toISOString(),
+    meetingUrl: "https://zoom.us/j/123456789"
+  };
+  const value = dashboard();
+  Object.assign(value.deck, { events: [event], nextEvent: event, alerts: [event] });
+  let finish;
+  const { nodes, requests, storageChanged } = await pageHarness("popup", request =>
+    request.type === "kosaji.refresh" ? new Promise(resolve => { finish = resolve; }) : value);
+  const list = nodes.get("upcoming-list");
+  const join = list.children[0].children.at(-1);
+  const refresh = nodes.get("refresh").trigger("click");
+  const change = { kosajiCalendarState: { newValue: { connected: false, authorizationDisabled: true } } };
+  storageChanged(change, "sync");
+  assert.equal(nodes.get("next-heading").textContent, "Private title");
+  storageChanged(change, "local");
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.equal(nodes.get("disconnected").hidden, false);
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("guard-list").children.length, 0);
+  assert.equal(nodes.get("meeting-time").textContent, "");
+  assert.doesNotMatch(nodes.get("next-heading").textContent, /Private/);
+  finish(value);
+  await refresh;
+  await list.trigger("click", { closest: () => join });
+  await nodes.get("join-next").trigger("click");
+  assert.equal(requests.length, 2);
+  assert.equal(nodes.get("dashboard").hidden, true);
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("dashboard").hidden, false);
+});
+
+test("an expired Calendar grant overrides a delayed popup load", async () => {
+  let finish;
+  const { nodes, storageChanged } = await pageHarness("popup", () => new Promise(resolve => { finish = resolve; }));
+  storageChanged({ kosajiCalendarState: { newValue: { connected: false, lastSyncAt: "2026-01-02" } } }, "local");
+  finish(dashboard());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.get("dashboard").hidden, true);
+  assert.match(nodes.get("connection-error").textContent, /Reconnect/);
+  assert.equal(nodes.get("connect").disabled, false);
+});
+
 test("popup distinguishes unknown load errors from authorization and supports retry", async () => {
   let response = { ok: false, code: "UNEXPECTED_ERROR", message: "Storage unavailable" };
   const { nodes, requests } = await pageHarness("popup", () => response);

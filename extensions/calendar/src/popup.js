@@ -36,6 +36,7 @@
   });
 
   let dashboard = null;
+  let accessVersion = 0;
   let upcomingMeetings = new WeakMap();
   let busy = false;
   let countdownTimer = null;
@@ -70,6 +71,18 @@
     const button = event.target.closest("button[data-event-id]");
     const selected = upcomingMeetings.get(button);
     if (selected && dashboard?.connected) joinMeeting(selected);
+  });
+  chrome.storage?.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !changes.kosajiCalendarState) return;
+    const { oldValue, newValue: state } = changes.kosajiCalendarState;
+    // A failed first sign-in has its own feedback. Invalidate pending reads
+    // only for removal, explicit disconnect or loss of an existing grant.
+    const lostGrant = !state?.connected && (state?.lastSyncAt || oldValue?.connected || dashboard?.connected);
+    if (state && !state.authorizationDisabled && !lostGrant) return;
+    accessVersion++;
+    showDisconnected(state?.lastSyncAt && !state.authorizationDisabled
+      ? t("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.")
+      : t("calendar_not_connected", "Google Calendar is not connected."));
   });
 
   load();
@@ -120,12 +133,14 @@
 
   async function load() {
     if (busy) return;
+    const version = accessVersion;
     busy = true;
     setButtonsDisabled(true);
     try {
-      render(await send("kosaji.getDashboard"));
+      const response = await send("kosaji.getDashboard");
+      if (version === accessVersion) render(response);
     } catch (error) {
-      showLoadFailure(error);
+      if (version === accessVersion) showLoadFailure(error);
     } finally {
       busy = false;
       setButtonsDisabled(false);
@@ -136,17 +151,19 @@
     if (busy) {
       return;
     }
+    const version = accessVersion;
     busy = true;
     setButtonsDisabled(true);
     hideError(elements.actionError);
     hideError(elements.connectionError);
     try {
       const response = await send(type, payload);
-      if (response.deck) {
+      if (version === accessVersion && response.deck) {
         render(response);
       }
     } catch (error) {
-      if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED" || (dashboard && !dashboard.connected)) {
+      if (version !== accessVersion && type !== "kosaji.authorize") return;
+      if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED") {
         showDisconnected(error.message);
       } else if (!dashboard) {
         showLoadFailure(error);
@@ -163,25 +180,21 @@
   }
 
   function render(value) {
+    if (!value.connected) {
+      showDisconnected(value.lastSyncError);
+      return;
+    }
     stopDeckTimer();
     timeFormatter = null;
     formattedTimes.clear();
     labels.clear();
     dashboard = value;
     elements.loading.hidden = true;
-    elements.disconnected.hidden = Boolean(value.connected);
-    elements.dashboard.hidden = !value.connected;
+    elements.disconnected.hidden = true;
+    elements.dashboard.hidden = false;
     elements.retryLoad.hidden = true;
     hideError(elements.actionError);
     hideError(elements.connectionError);
-
-    if (!value.connected) {
-      if (value.lastSyncError) {
-        showError(elements.connectionError, value.lastSyncError);
-      }
-      stopCountdown();
-      return;
-    }
 
     const deck = value.deck || {
       events: [],
@@ -449,15 +462,26 @@
     return t("minutes_ago", `${minutes}m ago`, [String(minutes)]);
   }
 
-  function showDisconnected(errorMessage) {
+  function clearDeck() {
     dashboard = null;
     stopDeckTimer();
-    stopCountdown();
+    formattedTimes.clear();
+    renderNext(null, false, false);
+    renderGuard([], false);
+    renderUpcoming([], false);
+    for (const field of ["eventCount", "meetingTime", "alertCount", "freeCount", "syncDetail", "syncStatus"]) {
+      elements[field].textContent = "";
+    }
+  }
+
+  function showDisconnected(errorMessage) {
+    clearDeck();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;
     elements.disconnected.hidden = false;
     elements.retryLoad.hidden = true;
     hideError(elements.actionError);
+    hideError(elements.connectionError);
     if (errorMessage) {
       showError(elements.connectionError, errorMessage);
     }
@@ -468,9 +492,7 @@
       showDisconnected(error.message);
       return;
     }
-    dashboard = null;
-    stopDeckTimer();
-    stopCountdown();
+    clearDeck();
     elements.loading.hidden = true;
     elements.dashboard.hidden = true;
     elements.disconnected.hidden = true;
