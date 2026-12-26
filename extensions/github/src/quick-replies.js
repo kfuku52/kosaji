@@ -11,7 +11,7 @@
     readGlobalProperty(INSTALL_KEY) ||
     !settingsApi ||
     !quickRepliesApi ||
-    typeof settingsApi.readStoredQuickReplies !== "function" ||
+    typeof settingsApi.readQuickReplySnapshot !== "function" ||
     typeof quickRepliesApi.findCommentComposer !== "function" ||
     typeof quickRepliesApi.insertQuickReply !== "function"
   ) return;
@@ -23,7 +23,7 @@
   }
 
   let settingsRead = 0;
-  let activeReplies = settingsApi.defaultQuickReplies(uiLanguage());
+  let activeReplies = [];
   let currentUrl = "";
   let mountedComposer = null;
   let toolbar = null;
@@ -217,7 +217,9 @@
       chrome.storage.sync.get(null, (result) => {
         if (chrome.runtime?.lastError || read !== settingsRead) return;
         try {
-          const nextReplies = settingsApi.readStoredQuickReplies(result || {}, uiLanguage());
+          const snapshot = settingsApi.readQuickReplySnapshot(result || {}, uiLanguage());
+          if (!snapshot) return;
+          const nextReplies = snapshot.replies;
           if (
             toolbar?.isConnected && mountedComposer?.isConnected &&
             nextReplies.length === activeReplies.length &&

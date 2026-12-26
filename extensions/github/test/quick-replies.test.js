@@ -321,12 +321,36 @@ test("the localized settings button opens settings on user activation and leaves
   assert.equal(runtime.composer.dispatchedEvents.length, 0);
 });
 
+test("the toolbar waits for a complete list and keeps its last valid version during partial sync", () => {
+  const index = "kosajiGithubQuickReplyIndex";
+  const runtime = createRuntime({ [index]: ["one"] });
+  runtime.runTimers();
+  const toolbar = () => runtime.documentObject.getElementById("kosaji-quick-replies");
+  assert.equal(toolbar(), null);
+  const change = (key, value) => {
+    runtime.storageValues[key] = value;
+    runtime.storageListeners[0]({ [key]: { newValue: value } }, "sync");
+    runtime.runTimers();
+  };
+  change("kosajiGithubQuickReply:one", { label: "One", body: "First" });
+  const original = toolbar();
+  assert.equal(original.children[1].textContent, "One");
+  change(index, ["two"]);
+  assert.equal(toolbar(), original);
+  change("kosajiGithubQuickReply:two", { label: "Two", body: "Second" });
+  assert.equal(toolbar().children[1].textContent, "Two");
+  change(index, []);
+  assert.equal(toolbar(), null);
+});
+
 test("a stale storage read cannot restore replies after disabling the toolbar", () => {
   const runtime = createRuntime({}, "en", false);
   const reads = [];
   runtime.context.chrome.storage.sync.get = (_keys, callback) => reads.push(callback);
   runSource("src/quick-replies.js", runtime.context);
   const index = runtime.context.KosajiGithubSettings.QUICK_REPLIES_INDEX_KEY;
+  runtime.runTimers();
+  assert.equal(runtime.documentObject.getElementById("kosaji-quick-replies"), null);
   runtime.storageListeners[0]({ [index]: { newValue: [] } }, "sync");
   reads[1]({ [index]: [] });
   reads[0]({});

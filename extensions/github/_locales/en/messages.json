@@ -68,6 +68,9 @@
   "status_saved_cleanup_pending": {
     "message": "Saved, but old synchronized reply data could not be removed. It will be retried on the next save."
   },
+  "status_quick_reply_sync_incomplete": {
+    "message": "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
+  },
   "status_settings_changed_elsewhere": {
     "message": "Settings changed in another tab. Reload this page before editing again."
   },

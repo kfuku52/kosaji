@@ -334,6 +334,16 @@
               return;
             }
             try {
+              const snapshot = settingsApi.readQuickReplySnapshot(storageValues, uiLanguage());
+              if (!snapshot) {
+                lastSavedSettings = null;
+                syncControlStates();
+                setStatus(t(
+                  "status_quick_reply_sync_incomplete",
+                  "Quick Replies sync is incomplete. Wait for Chrome Sync to finish before editing."
+                ), true);
+                return;
+              }
               downloadPermissionGranted = granted;
               lastSavedSettings = settingsApi.settingsFromStorage(
                 storageValues,
@@ -342,12 +352,15 @@
               if (!granted) {
                 lastSavedSettings.attachmentFilenamePreservationEnabled = false;
               }
-              lastSavedQuickReplyRefs = settingsApi.storedQuickReplyRefs(storageValues);
-              const replies = settingsApi.readStoredQuickReplies(storageValues, uiLanguage());
+              lastSavedQuickReplyRefs = snapshot.references;
+              const replies = snapshot.replies;
               lastSavedQuickReplies = replies.map((reply) => ({ ...reply }));
-              knownQuickReplyStorageKeys = Object.keys(storageValues).filter((key) => (
-                key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX)
-              ));
+              // Unreferenced bodies may belong to a newer index still in transit.
+              knownQuickReplyStorageKeys = [
+                ...settingsApi.storedQuickReplyStorageKeys(storageValues),
+                ...Object.keys(storageValues).filter(key =>
+                  key.startsWith(settingsApi.QUICK_REPLY_STORAGE_PREFIX) && storageValues[key] === null)
+              ];
               savedFormRevision = formRevision;
               render(lastSavedSettings, replies);
               syncControlStates();
@@ -766,6 +779,7 @@
     } catch (_error) {
       // Continue with an explicit save even if the event is incomplete.
     }
+    if (unavailable || !lastSavedSettings) return;
     clearAutoSaveTimer();
     saveQueued = true;
     saveNow();

@@ -68,6 +68,9 @@
   "status_saved_cleanup_pending": {
     "message": "保存しましたが、古い同期データを削除できませんでした。次回の保存時に再試行します。"
   },
+  "status_quick_reply_sync_incomplete": {
+    "message": "定型コメントのデータが揃っていません。Chrome の同期が完了してから編集してください。"
+  },
   "status_settings_changed_elsewhere": {
     "message": "別のタブで設定が変更されました。編集を続ける前にこのページを再読み込みしてください。"
   },

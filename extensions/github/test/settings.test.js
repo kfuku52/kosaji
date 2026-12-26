@@ -114,6 +114,29 @@ test("missing quick reply storage uses defaults while an empty index hides the t
   }, "ja")), []);
 });
 
+test("editable reply snapshots distinguish absent, empty, partial and invalid synchronized lists", () => {
+  const api = loadApi();
+  const index = api.QUICK_REPLIES_INDEX_KEY;
+  const legacy = api.quickReplyStorageKey("one");
+  const current = api.quickReplyStorageKey("one", "current");
+  const reply = { label: "Label", body: "Body" };
+  const refs = { version: 2, replies: [{ id: "one", token: "current" }] };
+  const read = data => api.readQuickReplySnapshot(data, "ja");
+  assert.equal(read({}).replies.length, 4);
+  assert.equal(read({ [index]: [] }).replies.length, 0);
+  assert.equal(read({ [index]: { version: 2, replies: [] } }).replies.length, 0);
+  assert.equal(read({ [index]: ["one"], [legacy]: reply }).replies[0].body, "Body");
+  assert.equal(read({ [index]: refs, [current]: reply }).references[0].token, "current");
+  for (const data of [
+    { [current]: reply }, { [index]: null }, { [index]: {} }, { [index]: { version: 3, replies: [] } },
+    { [index]: ["one", "one"], [legacy]: reply },
+    { [index]: { version: 2, replies: [{ id: "one" }] }, [legacy]: reply },
+    { [index]: ["one", "missing"], [legacy]: reply },
+    { [index]: refs, [legacy]: reply }, { [index]: refs, [current]: null },
+    { [index]: refs, [current]: { ...reply, body: "x".repeat(api.MAX_QUICK_REPLY_BODY_LENGTH + 1) } }
+  ]) assert.equal(read(data), null);
+});
+
 test("quick reply storage preserves order and keeps each reply in a versioned sync item", () => {
   const api = loadApi();
   const replies = [

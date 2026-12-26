@@ -333,6 +333,36 @@ test("options page blocks stale local writes after an external settings change",
   assert.equal(runtime.pendingSets.length, 0);
 });
 
+test("incomplete Chrome Sync reply data remains read-only until all referenced items arrive", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  const entries = api.quickReplyStorageEntries([{ id: "one", label: "Review", body: "Will review." }]);
+  finishLoad(runtime, api.DEFAULT_SETTINGS, { [api.QUICK_REPLIES_INDEX_KEY]: ["one"] });
+  assert.match(runtime.elements.status.textContent, /Quick Replies.*incomplete/);
+  assert.equal(runtime.elements.save.disabled, true);
+  assert.equal(runtime.elements.reset.disabled, true);
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  runtime.elements.reset.listeners.click();
+  assert.equal(runtime.pendingSets.length, 0);
+  assert.equal(runtime.localSets.length, 0);
+  const key = api.quickReplyStorageKey("one");
+  runtime.storageChangeListeners[0]({ [key]: { newValue: entries[key] } }, "sync");
+  finishLoad(runtime, api.DEFAULT_SETTINGS, entries);
+  assert.equal(runtime.elements.save.disabled, false);
+  assert.equal(quickReplyInput(runtime, 0, "body").value, "Will review.");
+});
+
+test("quick reply cleanup preserves a body that arrived before its new index", () => {
+  const runtime = runOptionsPage();
+  const api = runtime.context.KosajiGithubSettings;
+  const entries = api.quickReplyStorageEntries([{ id: "one", label: "Review", body: "First" }]);
+  const incoming = api.quickReplyStorageKey("one", "incoming");
+  finishLoad(runtime, api.DEFAULT_SETTINGS, { ...entries, [incoming]: { label: "Review", body: "Second" } });
+  runtime.elements["options-form"].listeners.submit({ preventDefault() {} });
+  assert.equal(Object.hasOwn(runtime.pendingSets[0], incoming), false);
+  assert.deepEqual(Array.from(runtime.pendingRemoves[0]), [api.quickReplyStorageKey("one")]);
+});
+
 test("options page keeps settings disabled until storage has loaded", () => {
   const runtime = runOptionsPage();
 

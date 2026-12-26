@@ -8,6 +8,13 @@ async function main() {
   try {
     const options = await browser.page(`${browser.extensionUrl}/src/options.html`);
     await waitFor(() => options.evaluate("!!document.querySelector('#quick-replies-list input')"), "stored quick replies");
+    await options.evaluate("chrome.storage.sync.set({kosajiGithubQuickReplyIndex:['incoming']})");
+    await waitFor(() => options.evaluate("document.querySelector('#save').disabled && document.querySelector('#status').textContent.includes('incomplete')"), "wait for partial Quick Replies sync");
+    assert.equal(await options.evaluate("document.querySelector('#reset').disabled"), true);
+    await options.evaluate("chrome.storage.sync.set({'kosajiGithubQuickReply:incoming':{label:'Review',body:'Checking now'}})");
+    await waitFor(() => options.evaluate("!document.querySelector('#save').disabled && document.querySelector('#quick-replies-list textarea').value==='Checking now'"), "restore after the reply body arrives");
+    await options.evaluate("chrome.storage.sync.remove(['kosajiGithubQuickReplyIndex','kosajiGithubQuickReply:incoming'])");
+    await waitFor(() => options.evaluate("document.querySelectorAll('#quick-replies-list textarea').length === 4"), "restore starter replies");
     await options.evaluate(`document.querySelector('#load-delay').value = '500'; document.querySelector('#load-delay').dispatchEvent(new Event('change', {bubbles:true})); document.querySelector('#save').click()`);
     await waitFor(() => options.evaluate("chrome.storage.sync.get('kosajiGithubSettings.loadDelayMs').then(value => value['kosajiGithubSettings.loadDelayMs'] === 500)"), "settings save");
     await options.reload();

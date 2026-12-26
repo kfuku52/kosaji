@@ -334,11 +334,8 @@
       .filter(Boolean);
   }
 
-  function readStoredQuickReplies(storageValues, languageTag = "en") {
-    if (!hasOwn(storageValues, QUICK_REPLIES_INDEX_KEY)) {
-      return defaultQuickReplies(languageTag);
-    }
-    const replies = storedQuickReplyRefs(storageValues).map((reference) => {
+  function repliesForReferences(storageValues, references) {
+    return references.map((reference) => {
       const stored = readProperty(
         storageValues,
         quickReplyStorageKey(reference.id, reference.token)
@@ -349,7 +346,33 @@
         body: readProperty(stored, "body")
       };
     });
+  }
+
+  function readStoredQuickReplies(storageValues, languageTag = "en") {
+    if (!hasOwn(storageValues, QUICK_REPLIES_INDEX_KEY)) {
+      return defaultQuickReplies(languageTag);
+    }
+    const replies = repliesForReferences(storageValues, storedQuickReplyRefs(storageValues));
     return normalizeQuickReplies(replies, languageTag, false);
+  }
+
+  // Chrome Sync can deliver the index and individual bodies in either order.
+  // Never turn a partially received list into a deletion or a truncated draft.
+  function readQuickReplySnapshot(storageValues, languageTag = "en") {
+    if (!hasOwn(storageValues, QUICK_REPLIES_INDEX_KEY)) {
+      if (Object.keys(storageValues || {}).some(key =>
+        key.startsWith(QUICK_REPLY_STORAGE_PREFIX) && storageValues[key] != null)) return null;
+      return { references: [], replies: defaultQuickReplies(languageTag) };
+    }
+    const index = readProperty(storageValues, QUICK_REPLIES_INDEX_KEY);
+    const legacy = Array.isArray(index);
+    const entries = legacy ? index : index?.version === QUICK_REPLY_INDEX_VERSION ? index.replies : null;
+    if (!Array.isArray(entries) || entries.length > MAX_QUICK_REPLIES) return null;
+    const references = storedQuickReplyRefs(storageValues);
+    if (references.length !== entries.length || (!legacy && references.some(ref => !ref.token))) return null;
+    const replies = repliesForReferences(storageValues, references);
+    if (!validateQuickReplies(replies).valid) return null;
+    return { references, replies: normalizeQuickReplies(replies, languageTag, false) };
   }
 
   function isQuickReplyStorageKey(key) {
@@ -483,6 +506,7 @@
     quickReplyItemBytes,
     quickReplyStorageEntries,
     quickReplyStorageKey,
+    readQuickReplySnapshot,
     readStoredQuickReplies,
     storedQuickReplyIds,
     storedQuickReplyRefs,
