@@ -596,6 +596,24 @@ assert.equal(content.recipientExistsForMode(
   "bcc",
   "same@example.com"
 ), false);
+for (const mode of ["to", "cc", "bcc"]) {
+  for (const other of ["to", "cc", "bcc"].filter(value => value !== mode)) {
+    const field = new FakeElement({ tagName: "textarea", attributes: { name: mode } });
+    const chip = new FakeElement({ tagName: "span", attributes: { email: "outside@example.com" } });
+    const sibling = new FakeElement({ attributes: { name: other }, children: [chip] });
+    const shared = fakeRecipientRoot([sibling, field]);
+    assert.equal(content.recipientExistsForMode(shared, mode, "outside@example.com"), false,
+      `a bare ${mode} input cannot inherit a ${other} chip from its shared parent`);
+    assert.equal(content.recipientExistsForMode(shared, other, "outside@example.com"), true);
+    const editor = new FakeElement({ attributes: { g_editable: "true", role: "textbox" } });
+    assert.equal(content.recipientExistsForMode(fakeRecipientRoot([editor, chip, field]), mode, "outside@example.com"),
+      false, "compose-wide labels are not evidence of a recipient");
+    const local = fakeRecipientRoot([field]);
+    fakeRecipientRoot([local, chip]);
+    assert.equal(content.recipientExistsForMode(local, mode, "outside@example.com"), false,
+      "a recipient lookup must stay inside the supplied draft");
+  }
+}
 const stableComposeBody = { id: "stable-compose-body" };
 const stableComposeContainer = new FakeElement({
   properties: {

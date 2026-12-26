@@ -900,7 +900,7 @@
 
   function matchingRecipientOptions(root, input, mode, target) {
     const linked = [input.getAttribute("aria-controls"), input.getAttribute("aria-owns")].filter(Boolean).join(" ").split(/\s+/).filter(Boolean);
-    const row = closestRecipientRow(findRecipientField(root, mode) || input, mode);
+    const row = closestRecipientRow(root, findRecipientField(root, mode) || input, mode);
     const lists = new Set([...row.querySelectorAll('[role="listbox"]'), ...linked.map(id => input.ownerDocument.getElementById(id))]);
     const nameKey = name => normalizeLabel(name.normalize("NFKC"));
     const name = nameKey(target), matches = new Map();
@@ -1513,7 +1513,7 @@
 
     const tagName = safeString(field.tagName).toLowerCase();
     const scope = tagName === "input" || tagName === "textarea"
-      ? closestRecipientRow(field, "to")
+      ? closestRecipientRow(root, field, "to")
       : field;
     if (extractEmails(safeGetTextContent(scope)).length) {
       return true;
@@ -1840,7 +1840,7 @@
 
   function recipientExistsForMode(root, mode, email) {
     const field = findRecipientField(root, mode);
-    return Boolean(field && recipientReader.hasCommittedRecipient(closestRecipientRow(field, mode), email));
+    return Boolean(field && recipientReader.hasCommittedRecipient(closestRecipientRow(root, field, mode), email));
   }
 
   function findRecipientField(root, mode) {
@@ -1861,34 +1861,22 @@
     return null;
   }
 
-  function closestRecipientRow(field, mode) {
+  function closestRecipientRow(root, field, mode) {
     // PeopleKit can put To and Bcc containers in the same rendered row.
     // A named container is already the boundary; its parent is too broad.
     if (safeGetAttribute(field, "name") === mode && !/^(?:input|textarea)$/i.test(field.tagName)) return field;
     let node = field.parentElement;
-    let best = field.parentElement || field;
+    // A bare input may share its parent with To, Cc, Bcc or the editor.
+    // Only widen the scope after checking that parent.
+    let best = field;
     const otherModes = ["to", "cc", "bcc"].filter((candidate) => candidate !== mode);
 
     for (let depth = 0; node && depth < 8; depth += 1) {
-      if (!node) {
-        break;
-      }
-
-      if (safeQuerySelector(node, COMPOSE_BODY_SELECTOR)) {
-        break;
-      }
-
-      const hasModeField = Boolean(safeQuerySelector(node, `[name="${mode}"]`));
-      const hasOtherField = otherModes.some((candidate) => (
-        safeQuerySelector(node, `[name="${candidate}"]`)
-      ));
-
-      if (hasModeField && !hasOtherField) {
-        best = node;
-      } else if (hasOtherField) {
-        break;
-      }
-
+      if (safeQuerySelector(node, COMPOSE_BODY_SELECTOR) ||
+          otherModes.includes(safeGetAttribute(node, "name")) ||
+          otherModes.some(candidate => safeQuerySelector(node, `[name="${candidate}"]`))) break;
+      if (depth === 0 || safeQuerySelector(node, `[name="${mode}"]`)) best = node;
+      if (node === root || safeGetAttribute(node, "name") === mode) break;
       node = node.parentElement;
     }
 
