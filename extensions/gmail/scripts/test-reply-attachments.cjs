@@ -52,6 +52,16 @@ async function main() {
     const uploaded = await attached.evaluate("window.uploaded"); assert.equal(uploaded.length, 1); assert.equal(uploaded[0].name, metadata.filename); assert.deepEqual(Buffer.from(uploaded[0].data), bytes);
     assert.equal(await attached.evaluate("window.insertedAfterUpload"), true); assert.equal(await attached.evaluate("document.querySelector('.gmail_signature').textContent"), "Test signature"); assert.equal(await attached.evaluate("document.querySelector('.gmail_quote').textContent"), "元のメール");
     assert.equal(await attached.evaluate("window.sent"), 0);
+    const removed = await page("removed-before-insert");
+    await removed.evaluate(`document.addEventListener("focus", event => {
+      if (event.target.matches("[contenteditable]")) document.querySelector(".dL")?.remove();
+    }, true);
+    document.addEventListener("change", event => {
+      if (event.target.type === "file") document.querySelector("#send").focus();
+    });`);
+    await generate(removed, { files: [file] });
+    await waitFor(() => removed.evaluate("document.querySelector('.kosaji-draft-tools [role=status]').textContent.includes('Could not verify the upload')"), "removed attachment stops insertion after focus");
+    assert.deepEqual(await removed.evaluate("[window.uploaded.length,document.querySelectorAll('.dL').length,document.querySelector('[contenteditable]').textContent.includes('添付しました'),window.sent]"), [1, 0, false, 0]);
     const dropped = await page("file-drop-attachment", { drop: true }); await generate(dropped, { files: [file] });
     assert.equal(await attached.evaluate("document.querySelector('#auxiliary').textContent"), "Auxiliary input");
     await waitFor(() => dropped.evaluate("document.querySelector('[contenteditable]').textContent.includes('募集要項を添付しました')"), "scoped Gmail file-drop upload"); assert.equal(await dropped.evaluate("window.uploaded.length"), 1);

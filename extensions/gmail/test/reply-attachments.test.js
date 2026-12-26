@@ -210,6 +210,34 @@ test("attachment upload verifies bytes, uses only the selected compose, waits fo
   assert.deepEqual(await upload.attach(ui.editor, [file], ui.context, environment), [candidate.filename]); assert.equal(ui.received.length, 1);
   ui.context.uploaded.clear(); await assert.rejects(upload.attach(ui.editor, [file], ui.context, environment), /attachment_already_present/);
 });
+test("a download link inside an uploading row cannot confirm completion ahead of its parent", async () => {
+  const ui = composeFixture({ progress: true });
+  await upload.attach(ui.editor, [file], ui.context, environment);
+  assert.equal(ui.context.now(), 100);
+  assert.equal(ui.row.querySelector('[role="progressbar"]'), null);
+});
+
+test("every completed upload must still belong to the same draft after later files arrive", async () => {
+  const second = { ...file, key: messageId + ":2", filename: "additional.pdf" };
+  for (const change of ["remove", "progress", "rename", "replace", "move", "duplicate"]) {
+    const ui = composeFixture({ nativeRow: true });
+    const first = ui.root.querySelector("input");
+    first.addEventListener("change", () => {
+      if (ui.received.length !== 2) return;
+      const row = ui.root.querySelector(".dL");
+      if (change === "remove") row.remove();
+      if (change === "progress") row.setAttribute("aria-busy", "true");
+      if (change === "rename") row.querySelector(".vI").textContent = "other.pdf";
+      if (change === "replace") row.querySelector('input[name="attach"]').value = "replacement";
+      if (change === "move") ui.editor.append(row);
+      if (change === "duplicate") ui.addRow(ui.received[0]);
+    });
+    await assert.rejects(upload.attach(ui.editor, [file, second], ui.context, environment),
+      /attachment_upload_failed|attachment_already_present/, change);
+    assert.equal(ui.received.length, 2);
+  }
+});
+
 test("attachment verification cannot outlive the selected compose or race a same-name file", async () => {
   for (const change of ["move", "duplicate", "editor", "cancel"]) {
     const ui = composeFixture();

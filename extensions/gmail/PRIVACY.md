@@ -101,7 +101,9 @@ messages and uploaded through the current Gmail compose interface. Filenames
 and file data stay in memory, are not saved by Kosaji, and are released when
 the operation/page ends. Gmail and CLI/provider retention policies still apply.
 The application verifies file checksums and Gmail upload completion before
-inserting a reply that may refer to the files as attached. Existing draft
+inserting a reply that may refer to the files as attached. It checks all
+upload receipts again after focusing the reply editor. If an attachment was
+removed, replaced or is still uploading, insertion stops. Existing draft
 attachments are preserved, and same-name files are not added twice.
 
 When the user explicitly asks to create a Zoom link, the selected AI extracts a

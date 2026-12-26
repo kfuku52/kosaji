@@ -1099,8 +1099,13 @@
       }
       op.inserting = true;
       let count;
-      try { count = insert(op.editor, result.body, () => { if (!current()) throw new Error("editor_not_open"); }); }
-      catch {
+      try {
+        count = insert(op.editor, result.body, () => {
+          if (!current()) throw new Error("editor_not_open");
+          if (attached.length) KosajiReplyAttachmentUpload.verify(op.editor, result.attachments, ui.uploadedAttachments);
+        });
+      } catch (error) {
+        if (error?.message?.startsWith("attachment_")) throw error;
         if (checkDraftContext(op)) preserveResult(op, result.body, { reason: t("reply_draft_insert_failed") });
         return;
       }

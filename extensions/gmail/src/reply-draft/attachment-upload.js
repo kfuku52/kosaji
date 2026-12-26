@@ -30,10 +30,30 @@
   }
   function ready(row) {
     if (row.getAttribute("role") === "progressbar" || row.querySelector('[role="progressbar"], progress, [aria-busy="true"]') || row.getAttribute("aria-busy") === "true") return false;
-    return Boolean(row.getAttribute("download_url") || row.getAttribute("data-attachment-id") || row.querySelector('a[download_url]')?.getAttribute("download_url") || row.querySelector('input[name="attach"]')?.value);
+    return Boolean(identity(row).trim());
   }
   function identity(row) {
     return row.getAttribute("download_url") || row.getAttribute("data-attachment-id") || row.querySelector('a[download_url]')?.getAttribute("download_url") || row.querySelector('input[name="attach"]')?.value || "";
+  }
+  function matchingRow(root, editor, filename) {
+    let match;
+    for (const row of rows(root, editor)) {
+      // A nested download link can appear before its row stops uploading.
+      if (match?.contains(row) || !matches(row, filename)) continue;
+      if (match) throw new Error("attachment_already_present");
+      match = row;
+    }
+    return match;
+  }
+  function confirmed(row, known) {
+    return row && known?.row === row && ready(row) && identity(row) === known.identity;
+  }
+  function verify(editor, files, uploaded) {
+    const root = compose(editor);
+    for (const item of files) {
+      const row = matchingRow(root, editor, item.filename);
+      if (!confirmed(row, uploaded.get(item.sha256 + ":" + item.filename))) throw new Error("attachment_upload_failed");
+    }
   }
   async function decode(file, environment = globalThis) {
     const data = environment.atob(file.data), bytes = new Uint8Array(data.length);
@@ -50,17 +70,18 @@
     }
     for (const item of files) {
       checkEditor();
-      const previous = rows(root, editor).find(row => matches(row, item.filename));
+      const previous = matchingRow(root, editor, item.filename);
       if (previous) {
         const known = context.uploaded.get(item.sha256 + ":" + item.filename);
-        if (known?.row?.isConnected && root.contains(known.row) && identity(known.row) === known.identity && matches(known.row, item.filename) && ready(known.row)) { completed.push(item.filename); continue; }
+        if (confirmed(previous, known)) { completed.push(item); continue; }
         throw new Error("attachment_already_present");
       }
       const file = await decode(item, environment);
       // Digest verification and Gmail's drag handlers can both change the draft.
       function checkTarget() {
         checkEditor();
-        if (rows(root, editor).some(row => matches(row, item.filename))) throw new Error("attachment_already_present");
+        if (completed.length) verify(editor, completed, context.uploaded);
+        if (matchingRow(root, editor, item.filename)) throw new Error("attachment_already_present");
       }
       checkTarget();
       const transfer = new environment.DataTransfer(); transfer.items.add(file);
@@ -93,14 +114,16 @@
       let uploaded;
       while ((context.now || Date.now)() < deadline) {
         checkEditor();
-        uploaded = rows(root, editor).find(row => matches(row, item.filename) && ready(row));
-        if (uploaded) break;
+        const row = matchingRow(root, editor, item.filename);
+        if (row && ready(row)) { uploaded = row; break; }
         await (context.delay || (ms => new Promise(resolve => setTimeout(resolve, ms))))(100);
       }
       if (!uploaded) throw new Error("attachment_upload_failed");
-      context.uploaded.set(item.sha256 + ":" + item.filename, { row: uploaded, identity: identity(uploaded) }); completed.push(item.filename);
+      context.uploaded.set(item.sha256 + ":" + item.filename, { row: uploaded, identity: identity(uploaded) });
+      completed.push(item);
     }
-    return completed;
+    verify(editor, completed, context.uploaded);
+    return completed.map(item => item.filename);
   }
-  return Object.freeze({ compose, matches, ready, decode, attach });
+  return Object.freeze({ compose, matches, ready, decode, attach, verify });
 });
