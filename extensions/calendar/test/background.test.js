@@ -1394,6 +1394,35 @@ test("an expired storage read releases the Calendar queue without opening a meet
   }
 });
 
+test("unreadable Chrome storage responses cannot replace Calendar state or settings with defaults", async () => {
+  for (const area of ["sync", "local"]) {
+    const h = await createHarness({ listedEvents: [futureEvent()], syncSettings: { leadTimeMinutes: 12 } });
+    const before = await h.send({ type: "kosaji.getSettings" });
+    const count = h.listRequestCount;
+    const api = h.chrome.storage[area], { get } = api;
+    for (const result of [undefined, null, [], 1, "error", "throw"]) {
+      api.get = (key, callback) => {
+        if (result === "throw") throw new Error("private storage details");
+        if (result === "error") h.chrome.runtime.lastError = { message: "private storage details" };
+        callback(result === "error" ? {} : result);
+        h.chrome.runtime.lastError = null;
+      };
+      const response = await h.send(area === "local" ? { type: "kosaji.refresh" }
+        : { type: "kosaji.updateSettings", settings: { todayDeckEnabled: false } });
+      assert.equal(response.code, "STORAGE_READ_FAILED");
+      assert.doesNotMatch(response.message, /private/);
+      api.get = get;
+      const after = await h.send({ type: "kosaji.getSettings" });
+      assert.deepEqual(after.state, before.state);
+      assert.deepEqual(after.settings, before.settings);
+      assert.equal(h.listRequestCount, count);
+    }
+    api.get = (_key, callback) => callback({});
+    const missing = await h.send({ type: "kosaji.getSettings" });
+    assert.equal(missing.ok, true, "a missing key is valid on first run");
+  }
+});
+
 test("a missing Chrome token callback releases queued Calendar controls without losing the connected cache", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const options = { listedEvents: [futureEvent()] };

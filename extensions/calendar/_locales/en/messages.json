@@ -115,6 +115,7 @@
   "calendar_access_denied": { "message": "Google Calendar denied access. Check your permissions and try again." },
   "calendar_request_timeout": { "message": "Google Calendar did not respond in time. Try again." },
   "calendar_chrome_timeout": { "message": "Chrome did not respond in time. Check your schedule and try again." },
+  "calendar_storage_read_failed": { "message": "Could not read saved Calendar data from Chrome. Try again." },
   "calendar_refresh_failed": { "message": "Could not refresh Google Calendar. Try again." },
   "status_saving": { "message": "Saving…" },
   "join_unconfirmed": { "message": "Could not confirm that the meeting opened. Check your tabs before trying again." },

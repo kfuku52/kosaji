@@ -26,7 +26,7 @@ const DIAGNOSTIC_CODES = new Set([
   "API_UNAVAILABLE", "AUTH_FAILED", "AUTH_REQUIRED", "CALENDAR_ACCESS_DENIED", "CALENDAR_INVALID_RESPONSE",
   "CALENDAR_PAGINATION_FAILED", "CALENDAR_REQUEST_FAILED", "CALENDAR_REQUEST_TIMEOUT", "EVENT_ID_REQUIRED",
   "CHROME_RESPONSE_TIMEOUT", "EVENT_NOT_FOUND", "JOIN_UNCONFIRMED", "LAUNCH_CANCELLED", "MEETING_RECHECK_FAILED",
-  "TAB_OPEN_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
+  "STORAGE_READ_FAILED", "TAB_OPEN_FAILED", "UNEXPECTED_ERROR", "UNSAFE_MEETING_URL"
 ]);
 const DIAGNOSTIC_OUTCOMES = {
   alarm: new Set(["failed", "cleanup_failed", "restore_failed"]),
@@ -299,17 +299,23 @@ function failure(error) {
   };
 }
 
-function storageGet(area, key) {
-  return waitForChrome(new Promise((resolve, reject) => {
-    area.get(key, (result) => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        reject(new Error(error.message));
-        return;
-      }
-      resolve(result && result[key]);
-    });
-  }));
+async function storageGet(area, key) {
+  try {
+    const result = await waitForChrome(new Promise((resolve, reject) => {
+      area.get(key, value => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(error);
+        else resolve(value);
+      });
+    }));
+    // Chrome returns an empty object for a missing key on first run.
+    if (result && typeof result === "object" && !Array.isArray(result)) return result[key];
+  } catch (error) {
+    if (error?.code === "CHROME_RESPONSE_TIMEOUT") throw error;
+  }
+  throw CalendarApi.codedError("STORAGE_READ_FAILED", message(
+    "calendar_storage_read_failed", "Could not read saved Calendar data from Chrome. Try again."
+  ));
 }
 
 function localSet(value) {
