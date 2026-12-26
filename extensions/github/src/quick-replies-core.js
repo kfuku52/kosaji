@@ -58,7 +58,7 @@
   }
 
   function isEditable(element) {
-    return !isEffectivelyDisabled(element) &&
+    return element.isConnected !== false && !isEffectivelyDisabled(element) &&
       !element.readOnly &&
       !element.hidden &&
       readAttribute(element, "aria-hidden") !== "true" &&
@@ -232,14 +232,20 @@
     const insertedText = normalizeFieldText(field, String(replyText ?? ""));
     if (!insertedText) return false;
     try {
+      const previous = field.value;
+      const selectionStart = field.selectionStart, selectionEnd = field.selectionEnd;
       if (typeof field.focus === "function") field.focus();
-      if (!canReplace()) return false;
+      // GitHub may restore a saved draft, select a range or redirect focus
+      // while the toolbar is handing editing back to the page.
+      if (!canReplace() || field.value !== previous || !(field.tagName === "INPUT" ? isEditableTitle(field) : isEditableTextarea(field)) ||
+          (field.ownerDocument && "activeElement" in field.ownerDocument && field.ownerDocument.activeElement !== field) ||
+          (!replace && (field.selectionStart !== selectionStart || field.selectionEnd !== selectionEnd))) return false;
       let nextValue = insertedText;
       let nextCaret = insertedText.length;
       if (!replace) {
-        const currentValue = String(field.value || "");
-        const start = boundedSelection(field.selectionStart, currentValue.length, currentValue.length);
-        const end = boundedSelection(field.selectionEnd, currentValue.length, start);
+        const currentValue = String(previous || "");
+        const start = boundedSelection(selectionStart, currentValue.length, currentValue.length);
+        const end = boundedSelection(selectionEnd, currentValue.length, start);
         nextValue = currentValue.slice(0, Math.min(start, end)) + insertedText + currentValue.slice(Math.max(start, end));
         nextCaret += Math.min(start, end);
       }

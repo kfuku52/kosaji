@@ -166,6 +166,17 @@ async function main() {
     await waitFor(() => issue.evaluate("!!document.querySelector('#kosaji-quick-replies button')"), "manifest content-script toolbar");
     await issue.evaluate("document.querySelector('#kosaji-quick-replies button').click()");
     assert.equal(await issue.evaluate("document.querySelector('textarea').value"), "", "script clicks leave the draft alone");
+    for (const onFocus of ["field.select()", "field.value = 'Restored'", "document.querySelector('#kosaji-quick-replies button').focus()"]) {
+      await issue.evaluate(`(() => {
+        const field = document.querySelector('textarea');
+        field.value = 'Draft';
+        field.setSelectionRange(2, 2);
+        field.addEventListener('focus', () => { ${onFocus}; }, { once: true });
+      })()`);
+      await clickToolbarButton("button");
+      assert.equal(await issue.evaluate("document.querySelector('textarea').value"), onFocus.includes("Restored") ? "Restored" : "Draft");
+    }
+    await issue.evaluate("document.querySelector('textarea').value = ''");
     for (const attribute of ["inert", "aria-disabled", "aria-hidden"]) {
       await issue.evaluate(`document.querySelector('form').setAttribute('${attribute}', 'true')`);
       await waitFor(() => issue.evaluate("!document.querySelector('#kosaji-quick-replies')"), `hide toolbar under ${attribute}`);

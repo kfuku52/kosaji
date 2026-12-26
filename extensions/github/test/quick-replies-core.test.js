@@ -184,6 +184,31 @@ test("insertion replaces the selection, preserves surrounding draft text, and em
   assert.equal(events[2].data, field.value);
 });
 
+test("focus cannot replace the draft, redirect selection or move editing to another field", () => {
+  const api = loadApi();
+  for (const change of ["value", "selection", "focus", "readonly", "detached"]) {
+    const field = Object.assign(textarea(), {
+      value: "before selected after", selectionStart: 7, selectionEnd: 15, isConnected: true,
+      ownerDocument: { activeElement: null },
+      focus() {
+        this.ownerDocument.activeElement = change === "focus" ? {} : this;
+        if (change === "value") this.value = "Restored";
+        if (change === "selection") this.selectionStart = 0;
+        if (change === "readonly") this.readOnly = true;
+        if (change === "detached") this.isConnected = false;
+      }
+    });
+    assert.equal(api.insertQuickReply(field, "reply"), false, change);
+    assert.equal(field.value, change === "value" ? "Restored" : "before selected after");
+    if (change !== "selection" && change !== "value") assert.equal(api.replaceCommentDraft(field, "revision"), false, change);
+  }
+  const title = { tagName: "INPUT", type: "text", value: "Before", ownerDocument: { activeElement: {} }, focus() {} };
+  assert.equal(api.replaceIssueTitle(title, "Revision"), false);
+  title.focus = () => { title.ownerDocument.activeElement = title; title.type = "hidden"; };
+  assert.equal(api.replaceIssueTitle(title, "Revision"), false);
+  assert.equal(title.value, "Before");
+});
+
 test("field limits apply after focus, selection replacement and native newline conversion", () => {
   const api = loadApi();
   const field = Object.assign(textarea(), {
