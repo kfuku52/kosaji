@@ -922,8 +922,10 @@
 
   function refreshNewRowBaseline() {
     const nextBaselineRowKeys = new Set();
+    const rows = readCurrentMessageRows();
+    clearUntrackedHolds(rows);
 
-    for (const row of readCurrentMessageRows()) {
+    for (const row of rows) {
       if (isHeldNewRow(row)) {
         continue;
       }
@@ -1195,6 +1197,14 @@
       }
     } catch (_error) {
       // Releasing other rows matters more than a single unreadable row.
+    }
+  }
+
+  function clearUntrackedHolds(rows) {
+    // Restored pages and cloned Gmail rows can inherit the CSS marker
+    // without the corresponding entry in this script's Load queue.
+    for (const row of rows) {
+      if (!heldNewRows.has(row) && isHeldNewRow(row)) unmarkNewRowHeld(row);
     }
   }
 
@@ -1485,6 +1495,7 @@
           appendUniqueNodes(identityChangeNodes, collectIdentityChangeNodes(mutation));
         }
 
+        clearUntrackedHolds(addedRows);
         const topInsertedRows = collectInsertedTopRowCandidates(addedRows);
         notifyRowListChange(topInsertedRows.concat(unclassifiedAddedNodes), "noteRowsInserted");
         notifyRowListChange(removedNodes, "noteRowsRemoved");

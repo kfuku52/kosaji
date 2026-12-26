@@ -1045,6 +1045,32 @@ test("a held row belongs to the original Gmail message and list only", () => {
   assert.equal(document.querySelector(barSelector), null);
 });
 
+test("stale and copied hold attributes cannot hide messages outside the Load queue", () => {
+  const previous = createDocument();
+  const restored = previous.body.appendChild(createMessageRow("restored"));
+  restored.setAttribute(heldAttribute, "true");
+  runContentScript(previous);
+  assert.equal(restored.getAttribute(heldAttribute), null);
+
+  const { document, list, insert, observe } = createInboxWithHold();
+  const held = insert("first");
+  const clone = list.appendChild(createMessageRow("bottom"));
+  clone.setAttribute(heldAttribute, "true");
+  observe({ addedNodes: [clone] });
+  assert.equal(clone.getAttribute(heldAttribute), null);
+  assert.equal(held.getAttribute(heldAttribute), "true");
+  const replacement = createMessageRow("first");
+  replacement.setAttribute(heldAttribute, "true");
+  list.removeChild(held);
+  list.prependChild(replacement);
+  observe({ addedNodes: [replacement], removedNodes: [held] });
+  assert.equal(held.getAttribute(heldAttribute), null);
+  assert.equal(replacement.getAttribute(heldAttribute), "true");
+  assert.equal(document.querySelector(countSelector).textContent, "1 new message hidden");
+  document.querySelector(loadSelector).listeners.click();
+  assert.equal(replacement.getAttribute(heldAttribute), null);
+});
+
 test("content holds newly inserted top inbox rows until load is clicked", () => {
   const document = createDocument();
   const firstRow = createMessageRow("old-1");
