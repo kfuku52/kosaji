@@ -164,6 +164,8 @@ class Element {
   addEventListener(name, fn) { this.events[name] = fn; }
   click(trusted = true) { return this.events.click({ isTrusted: trusted, preventDefault() {}, stopPropagation() {} }); }
   append(...items) { this.children.push(...items); }
+  get childNodes() { return this.children; }
+  replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this[name] = value; }
   getAttribute(name) { return this[name]; }
   closest() { return null; }
@@ -500,6 +502,53 @@ test("reaction controls require visible, unambiguous links and stay next to the 
   assert.equal(root.children.at(-1).textContent, "");
 });
 
+test("displaced reactions and altered permalinks cannot act and recover without another lookup", async () => {
+  const f = await content();
+  const root = f.root(), eyes = root.children[8], open = root.children[10];
+  const blocked = (trusted = true, type = "click") => {
+    let cancelled = false;
+    open.events[type]({ isTrusted: trusted, preventDefault() { cancelled = true; }, stopPropagation() {} });
+    return cancelled;
+  };
+  assert.equal(blocked(), false);
+  assert.equal(blocked(false), true);
+  open.href = link + "2";
+  assert.equal(blocked(true, "auxclick"), true);
+  eyes.click();
+  await f.scan();
+  assert.equal(open.href, link);
+  assert.equal(blocked(), false);
+  eyes.closest = () => root;
+  eyes.textContent = "👍";
+  assert.ok(f.mutate({ type: "childList", target: eyes }));
+  eyes.click();
+  await f.scan();
+  assert.equal(eyes.textContent, "👀 1");
+  root.children.splice(8, 1);
+  eyes.click();
+  await f.scan();
+  assert.equal(root.children[8], eyes);
+  assert.equal(f.calls.length, 1);
+  const response = Promise.withResolvers();
+  f.response = response.promise;
+  eyes.click();
+  root.children.reverse();
+  await f.scan();
+  assert.equal(root.children[8], eyes);
+  assert.equal(eyes.disabled, true);
+  eyes.click();
+  assert.equal(f.calls.length, 2);
+  response.resolve({ ok: true, ...github });
+  await tick();
+  assert.equal(eyes.disabled, false);
+  assert.equal(f.mutate({ type: "childList", target: eyes }), false);
+  f.anchors = [footer];
+  assert.equal(blocked(), true);
+  root.children.splice(8, 1);
+  await f.scan();
+  assert.equal(eyes.isConnected, false);
+});
+
 test("only message changes, moved notifications and ancestor visibility schedule a Gmail rescan", async () => {
   const f = await content();
   const pane = new Element();
@@ -509,6 +558,8 @@ test("only message changes, moved notifications and ancestor visibility schedule
   const change = { type: "childList", target: pane, addedNodes: [text, unrelated], removedNodes: [] };
   assert.equal(f.mutate(change), false);
   const own = new Element();
+  own.closest = () => pane;
+  assert.equal(f.mutate({ type: "attributes", target: own }), false);
   own.closest = () => f.root();
   assert.equal(f.mutate({ type: "attributes", target: own }), false);
   assert.equal(f.mutate({ ...change, removedNodes: [{ ...unrelated, querySelector: () => f.sender }] }), true);

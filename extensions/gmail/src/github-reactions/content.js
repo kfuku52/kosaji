@@ -69,26 +69,50 @@
     return { sender, body, target, key: JSON.stringify([location.href, id, api.link(target)]) };
   }
 
-  function valid(ui) {
+  // Gmail may redraw individual controls while the message and bar survive.
+  // Keep the rendered labels and elements paired with their original handlers.
+  function intact(ui) {
+    const children = ui.root.childNodes;
+    return children.length === ui.parts.length && ui.parts.every(({ el, text, attrs }, i) =>
+      children[i] === el && !el.children.length && el.textContent === text &&
+      Object.entries(attrs).every(([key, value]) => el.getAttribute(key) === value));
+  }
+  function currentMessage(ui) {
     if (controls.get(ui.body) !== ui || !ui.root.isConnected || ui.body.nextElementSibling !== ui.root) return false;
     const current = source(ui.sender);
     return current?.body === ui.body && current.key === ui.key;
   }
+  function valid(ui) {
+    if (!currentMessage(ui)) return false;
+    if (intact(ui)) return true;
+    schedule();
+    return false;
+  }
+  function discard(ui) {
+    ui.root.remove();
+    for (const { el } of ui.parts) if (el.isConnected) el.remove();
+  }
   function draw(ui) {
-    for (const [content, button] of ui.buttons) {
-      const count = config.counts && ui.result?.counts[content];
-      button.textContent = api.EMOJI[content] + (count ? " " + count : "");
-      button.setAttribute("aria-pressed", String(!!ui.result?.mine.includes(content)));
-      button.disabled = ui.pending;
+    for (const part of ui.parts) {
+      const { el, attrs, content } = part;
+      if (content) {
+        const count = config.counts && ui.result?.counts[content];
+        part.text = api.EMOJI[content] + (count ? " " + count : "");
+        attrs["aria-pressed"] = String(!!ui.result?.mine.includes(content));
+      }
+      if (attrs.type === "button") el.disabled = ui.pending;
+      if (el.children.length || el.textContent !== part.text) el.textContent = part.text;
+      for (const [key, value] of Object.entries(attrs)) {
+        if (el.getAttribute(key) !== value) el.setAttribute(key, value);
+      }
     }
-    ui.refresh.disabled = ui.pending;
   }
   async function request(ui, content) {
     if (ui.pending || !valid(ui)) return;
     const action = !content ? "list" : ui.result?.mine.includes(content) ? "remove" : "add";
     ui.pending = true;
     ui.waiting = false;
-    ui.status.textContent = "…";
+    ui.status.text = "…";
     draw(ui);
     let result;
     try {
@@ -97,14 +121,14 @@
       });
     } catch { result = null; }
     ui.pending = false;
-    if (!valid(ui)) {
+    if (!currentMessage(ui)) {
       // Gmail may move the controls back into place on the next scan.
-      ui.status.textContent = "";
+      ui.status.text = "";
       draw(ui);
       return;
     }
     if (result?.ok) ui.result = result;
-    ui.status.textContent = result?.ok ? "" : t(api.errorKey(result?.error));
+    ui.status.text = result?.ok ? "" : t(api.errorKey(result?.error));
     draw(ui);
   }
 
@@ -112,37 +136,40 @@
     const root = document.createElement("div");
     root.className = "kosaji-github-reactions";
     root.lang = KosajiI18n.getUiLocale();
-    const name = document.createElement("strong");
-    name.textContent = "GitHub";
-    name.title = "@" + config.account.login;
-    root.append(name);
-    const status = document.createElement("span");
-    status.setAttribute("role", "status");
-    const ui = { ...info, root, status, buttons: new Map(), pending: false, waiting: config.auto };
+    root.setAttribute("translate", "no");
+    const ui = { ...info, root, parts: [], pending: false, waiting: config.auto };
+    function part(tag, text, attrs, content) {
+      const item = { el: document.createElement(tag), text, attrs, content };
+      ui.parts.push(item);
+      root.append(item.el);
+      return item;
+    }
+    part("strong", "GitHub", { title: "@" + config.account.login });
     function button(label, content) {
-      const el = document.createElement("button");
-      el.type = "button";
-      el.title = label + " · @" + config.account.login;
-      el.setAttribute("aria-label", label);
+      const { el } = part("button", "↻", {
+        type: "button", title: label + " · @" + config.account.login, "aria-label": label
+      }, content);
       el.addEventListener("click", event => {
         event.stopPropagation();
         event.preventDefault();
         if (event.isTrusted) void request(ui, content);
       });
-      root.append(el);
-      return el;
     }
     for (const content of Object.keys(api.EMOJI)) {
-      ui.buttons.set(content, button(t(`github_${labels[content] || content}`), content));
+      button(t(`github_${labels[content] || content}`), content);
     }
-    ui.refresh = button(t("calendar_refresh"));
-    ui.refresh.textContent = "↻";
-    const link = document.createElement("a");
-    link.href = api.link(info.target);
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = t("github_open") + " ↗";
-    root.append(link, status);
+    button(t("calendar_refresh"));
+    const link = part("a", t("github_open") + " ↗", {
+      href: api.link(info.target), target: "_blank", rel: "noopener noreferrer"
+    });
+    function guard(event) {
+      if (event.isTrusted && valid(ui)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    link.el.addEventListener("click", guard);
+    link.el.addEventListener("auxclick", guard);
+    ui.status = part("span", "", { role: "status" });
     draw(ui);
     return ui;
   }
@@ -170,14 +197,17 @@
       active.add(body);
       let ui = controls.get(body);
       if (!ui || ui.key !== key || ui.sender !== sender) {
-        ui?.root.remove();
+        if (ui) discard(ui);
         ui = create(info);
         controls.set(body, ui);
+      } else if (!intact(ui)) {
+        ui.root.replaceChildren(...ui.parts.map(part => part.el));
+        draw(ui);
       }
       if (body.nextElementSibling !== ui.root) body.after(ui.root);
     }
     for (const [body, ui] of controls) {
-      if (!active.has(body)) { ui.root.remove(); controls.delete(body); }
+      if (!active.has(body)) { discard(ui); controls.delete(body); }
     }
     loadNext();
   }
@@ -186,7 +216,11 @@
   }
   function affectsMail(record) {
     const el = record.target;
-    if (el.closest(".kosaji-github-reactions, .kosaji-draft-tools")) return false;
+    const own = el.closest(".kosaji-github-reactions, .kosaji-draft-tools");
+    if (own) {
+      for (const ui of controls.values()) if (ui.root === own) return !intact(ui);
+      return false;
+    }
     if (el.closest(MESSAGE)) return true;
     // Gmail changes toolbar, sidebar and compose state frequently. Outside
     // message containers only a changed ancestor or moved message matters.
@@ -205,13 +239,14 @@
     observer.disconnect();
     clearTimeout(timer);
     timer = null;
-    for (const ui of controls.values()) ui.root.remove();
+    for (const ui of controls.values()) discard(ui);
     controls.clear();
     config = api.settings(value);
     if (!config.enabled) return;
     observer.observe(document.body, {
       childList: true, subtree: true, attributes: true,
-      attributeFilter: ["class", "style", "hidden", "aria-hidden", "inert", "email", "href", "data-message-id", "data-legacy-message-id", "contenteditable"]
+      attributeFilter: ["class", "style", "hidden", "aria-hidden", "inert", "email", "href", "data-message-id", "data-legacy-message-id",
+        "contenteditable", "aria-label", "aria-pressed", "title", "target", "rel", "type", "role"]
     });
     schedule();
   }

@@ -38,6 +38,8 @@ inline code review comments and Discussions are excluded.
 A click adds the selected reaction on GitHub. Clicking a highlighted reaction
 removes your own reaction. Reactions are visible to people who can view the
 comment. No email is sent. **Open on GitHub** uses the clean comment permalink.
+If Gmail moves or replaces individual buttons, Kosaji ignores clicks on the
+altered bar and restores its controls without repeating the GitHub request.
 
 Automatic loading fetches current selections when a matching message expands.
 Turn it off to defer the lookup until you click a reaction or **↻**. Clicking

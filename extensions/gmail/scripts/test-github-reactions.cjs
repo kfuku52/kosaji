@@ -106,6 +106,13 @@ async function main() {
     await waitFor(() => page.evaluate(`document.querySelector('${like}').getAttribute('aria-pressed')==='true'`), "selected");
     assert.equal(await page.evaluate(`document.querySelector('${like}').textContent`), "👍 2");
     assert.equal(await page.evaluate(`document.querySelector('#pr ${root} [aria-pressed=true]')`), null);
+    await page.evaluate(`document.querySelector('#pr ${root}').append(document.querySelector('${like}'));
+      document.querySelector('#issue ${root} a').href = 'https://example.test/';
+      document.querySelector('#pr ${root} button').textContent = 'wrong'`);
+    await waitFor(() => page.evaluate(`document.querySelector('${like}')?.textContent === '👍 2' &&
+      document.querySelector('#pr ${root} button').textContent === '👍 1' &&
+      document.querySelector('#issue ${root} a').href === 'https://github.com/example/tools/issues/65#issuecomment-8000000001'`), "restored reaction controls");
+    assert.equal(await background("calls.filter(c=>c.action==='list').length"), 2);
     await click(browser, page, like);
     await waitFor(() => background("calls.at(-1).action==='remove'"), "remove");
     await background("complete()");
