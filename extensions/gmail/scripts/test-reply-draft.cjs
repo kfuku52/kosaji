@@ -1,30 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict"), path = require("node:path");
-const { launchExtension, waitFor, delay } = require("../../../packages/shared/extension-browser.cjs");
+const { launchExtension, waitFor, delay, stubClipboard } = require("../../../packages/shared/extension-browser.cjs");
 const directory = path.resolve(__dirname, "..");
-// Content scripts use an isolated navigator. Install and verify the stub there
-// before any trusted Copy click, so the system clipboard is never touched.
-async function stubClipboard(browser, page) {
-  const contexts = [];
-  browser.cdp.on("Runtime.executionContextCreated", ({ context }) => contexts.push(context), page.sessionId);
-  await browser.cdp.send("Runtime.enable", {}, page.sessionId);
-  const world = contexts.find(context => context.origin === browser.extensionUrl);
-  assert.ok(world, "extension content script context");
-  const evaluate = async expression => {
-    const result = await browser.cdp.send("Runtime.evaluate", { contextId: world.id, expression, returnByValue: true }, page.sessionId);
-    assert.equal(result.exceptionDetails, undefined);
-    return result.result.value;
-  };
-  assert.equal(await evaluate(`
-    globalThis.copies = [];
-    Object.defineProperty(navigator, "clipboard", { value: { async writeText(text) {
-      if (globalThis.denyCopy) throw new Error("Denied");
-      copies.push(text);
-    } } });
-    !!globalThis.KosajiReplyDraft && Object.hasOwn(navigator, "clipboard")
-  `), true);
-  return evaluate;
-}
 async function click(browser, page, selector) {
   await browser.cdp.send("Page.bringToFront", {}, page.sessionId);
   // The helper instructions can still be scrolling when a test clicks again.
@@ -224,6 +201,7 @@ async function main() {
     const setEditor = markup => gmail.evaluate(`${editor}.innerHTML = ${JSON.stringify(markup)}`);
     const copyReady = () => gmail.evaluate(`document.querySelector('textarea[readonly][aria-label="Generated reply"]')?.value.includes('ありがとうございます')`);
     const clipboard = await stubClipboard(browser, gmail);
+    assert.equal(await clipboard("!!globalThis.KosajiReplyDraft"), true);
     const preview = "document.querySelector('.kosaji-draft-preview')";
     const copy = ".kosaji-draft-copy", insert = ".kosaji-draft-insert";
     const review = "You can review and copy the generated text.";

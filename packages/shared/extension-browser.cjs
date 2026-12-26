@@ -1,4 +1,5 @@
 "use strict";
+const assert = require("node:assert/strict");
 const { cpSync, readFileSync, writeFileSync, mkdtempSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
 const { tmpdir } = require("node:os");
@@ -49,6 +50,31 @@ class CDP {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   }
+}
+
+// Content scripts use an isolated navigator. Install and verify the stub there
+// before any trusted Copy click, so the system clipboard is never touched.
+async function stubClipboard(browser, page) {
+  const contexts = [];
+  browser.cdp.on("Runtime.executionContextCreated", ({ context }) => contexts.push(context), page.sessionId);
+  await browser.cdp.send("Runtime.enable", {}, page.sessionId);
+  const { frameTree } = await browser.cdp.send("Page.getFrameTree", {}, page.sessionId);
+  const world = contexts.find(context => context.origin === browser.extensionUrl && context.auxData?.frameId === frameTree.frame.id);
+  assert.ok(world, "extension content script context");
+  const evaluate = async expression => {
+    const result = await browser.cdp.send("Runtime.evaluate", { contextId: world.id, expression, returnByValue: true }, page.sessionId);
+    assert.equal(result.exceptionDetails, undefined);
+    return result.result.value;
+  };
+  assert.equal(await evaluate(`
+    globalThis.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: { async writeText(text) {
+      if (globalThis.denyCopy) throw new Error("Denied");
+      copies.push(text);
+    } } });
+    Object.hasOwn(navigator, "clipboard")
+  `), true);
+  return evaluate;
 }
 
 async function launchExtension(root) {
@@ -122,4 +148,4 @@ async function launchExtension(root) {
     return { cdp, extensionId, extensionUrl: `chrome-extension://${extensionId}`, profilePath: join(workspace, "profile"), page, close, fixtureErrors };
   } catch (error) { await close(); throw error; }
 }
-module.exports = { launchExtension, waitFor, delay };
+module.exports = { launchExtension, waitFor, delay, stubClipboard };

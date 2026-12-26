@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { launchExtension, waitFor } = require("../../../packages/shared/extension-browser.cjs");
+const { launchExtension, waitFor, stubClipboard } = require("../../../packages/shared/extension-browser.cjs");
 
 const polishButton = ".kosaji-polish";
 const preview = ".kosaji-polish-preview";
@@ -95,10 +95,17 @@ async function main() {
     await waitFor(disabledApply, "programmatic changes invalidate the preview state");
     const edited = await contents();
     assert.equal(await evaluate(`document.querySelector('${copy}').textContent`), "Copy suggestion");
+    const clipboard = await stubClipboard(browser, page);
+    assert.equal(await clipboard("!!globalThis.KosajiReplyDraft"), true);
     await click(browser, page, copy);
     await waitFor(() => evaluate(`document.querySelector('${preview} [role=status]')?.textContent === 'Suggestion copied.'`), "copy confirmation");
-    await browser.cdp.send("Browser.grantPermissions", { origin: new URL(base).origin, permissions: ["clipboardReadWrite"] });
-    assert.equal(await evaluate("navigator.clipboard.readText()"), revised);
+    assert.deepEqual(await clipboard("copies"), [revised]);
+    await clipboard("globalThis.denyCopy = true");
+    await click(browser, page, copy);
+    await waitFor(() => evaluate(`document.querySelector('${preview} [role=status]')?.textContent.includes('Ctrl+C')`), "manual suggestion copy");
+    assert.equal(await evaluate(`document.activeElement === document.querySelectorAll('${preview} textarea')[1] &&
+      document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === document.activeElement.value.length`), true);
+    assert.deepEqual(await clipboard("copies"), [revised]);
     assert.equal(await contents(), edited);
     assert.equal(await disabledApply(), true);
     await evaluate("document.querySelector('[contenteditable]').firstChild.textContent = '承知しました。'; true");
