@@ -13,6 +13,19 @@ export function isUnicodeText(value) {
   return typeof value === "string" && !/[\ud800-\udfff]/u.test(value);
 }
 
+// JSON escapes can encode unpaired surrogates even in well-formed UTF-8.
+// Bound nesting before comparing or serializing citation metadata.
+/** @param {unknown} value @returns {boolean} */
+export function validCslValue(value, depth = 0) {
+  if (depth > 64) return false;
+  if (typeof value === "string") return isUnicodeText(value);
+  if (typeof value === "number") return Number.isFinite(value);
+  if (value === null || typeof value === "boolean") return true;
+  if (Array.isArray(value)) return value.every(entry => validCslValue(entry, depth + 1));
+  return typeof value === "object" && Object.entries(value).every(([key, entry]) =>
+    isUnicodeText(key) && validCslValue(entry, depth + 1));
+}
+
 /** @param {string} text @param {string} code */
 export function validateDocsInsertText(text, code) {
   invariant(isUnicodeText(text), code, "Text contains an incomplete Unicode character.");

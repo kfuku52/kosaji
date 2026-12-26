@@ -1,5 +1,5 @@
 import { KosajiError, invariant } from "./errors.js";
-import { isUnicodeText } from "./validate.js";
+import { validCslValue } from "./validate.js";
 import { cancelBody, readZoteroJson, withZoteroSignal, zoteroDeadline } from "./zotero-response.js";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
@@ -7,16 +7,6 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:23119/api";
 export function localApiItemPath(library, key) {
   const libraryPath = library.type === "users" ? "users/0" : `groups/${library.id}`;
   return `/${libraryPath}/items/${key}?include=data,csljson`;
-}
-
-function validCslValue(value, depth = 0) {
-  // JSON escapes can encode unpaired surrogates even in well-formed UTF-8.
-  // Bound nesting before serializing the item into a field or native message.
-  if (depth > 64) return false;
-  if (typeof value === "string") return isUnicodeText(value);
-  if (typeof value === "number") return Number.isFinite(value);
-  if (!value || typeof value !== "object") return true;
-  return Object.keys(value).every(key => isUnicodeText(key) && validCslValue(value[key], depth + 1));
 }
 
 export async function fetchExactItem(selection, options = {}) {

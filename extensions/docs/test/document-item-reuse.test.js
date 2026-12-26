@@ -62,6 +62,30 @@ test("same-URI inconsistent data or processor IDs fail without selecting an arbi
   assert.equal(resolveDocumentCitationItems([requested], [record, reordered]).items[0].processorId, 42);
 });
 
+test("invalid embedded metadata never becomes reusable through serialization or a duplicate field", () => {
+  const explicit = { itemUri: documentUri, source: "document", options: {} };
+  const deep = JSON.parse("[".repeat(12000) + "0" + "]".repeat(12000));
+  for (const extra of [
+    { title: "Private\ud800" }, { author: [{ family: "Private\udfff" }] }, { ["Private\udfff"]: "bad" },
+    { issued: { "date-parts": [[Infinity]] } }, { extra: deep }, { type: "   " }
+  ]) {
+    const invalid = { ...record, itemData: { ...record.itemData, ...extra } };
+    for (const records of [[invalid], [record, invalid]]) {
+      for (const selection of [requested, explicit]) {
+        assert.throws(() => resolveDocumentCitationItems([selection], records), error => {
+          assert.equal(error.code, "INCONSISTENT_DOCUMENT_ITEM");
+          assert.doesNotMatch(error.message, /Private|10\.1234|ABCDEFGH/);
+          return true;
+        });
+      }
+    }
+  }
+  const valid = { ...record, itemData: { ...record.itemData, author: [{ family: "文献 🐧" }], note: null } };
+  assert.deepEqual(resolveDocumentCitationItems([requested], [valid]).items[0].itemData, valid.itemData);
+  const unrelated = { ...record, itemUri: thirdUri, itemData: { extra: deep } };
+  assert.deepEqual(resolveDocumentCitationItems([requested], [unrelated, valid]).items[0].itemData, valid.itemData);
+});
+
 test("consistency failures distinguish technical IDs from metadata without exposing values", () => {
   for (const [change, expected] of [
     [{ itemData: { ...record.itemData, id: 43 } }, "Embedded CSL item IDs differ for the same exact document identity."],

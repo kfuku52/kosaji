@@ -1,5 +1,5 @@
 import { invariant } from "./errors.js";
-import { isUnicodeText, validateDocsInsertText } from "./validate.js";
+import { isUnicodeText, validCslValue, validateDocsInsertText } from "./validate.js";
 
 const MAX_NAMED_RANGE_NAME = 255;
 const MAX_DOCUMENT_DATA = 1024 * 1024;
@@ -180,8 +180,8 @@ function embeddedItem(records, itemUri, options) {
   const matches = records.filter(item => item.itemUri === itemUri);
   invariant(matches.length > 0, "DOCUMENT_ITEM_NOT_FOUND", "The exact item is not embedded in this document.");
   const first = matches[0];
-  invariant(first.itemData && typeof first.itemData === "object" && !Array.isArray(first.itemData)
-    && typeof first.itemData.type === "string" && first.itemData.type.length > 0,
+  invariant(matches.every(({ itemData }) => itemData && typeof itemData === "object" && !Array.isArray(itemData)
+    && typeof itemData.type === "string" && itemData.type.trim().length > 0 && validCslValue(itemData)),
     "INCONSISTENT_DOCUMENT_ITEM", "The document item has no usable embedded CSL data.");
   const data = JSON.stringify(canonicalItemData(first.itemData));
   const ids = [...new Set(matches.filter(item => item.processorId !== undefined).map(item => JSON.stringify(item.processorId)))];

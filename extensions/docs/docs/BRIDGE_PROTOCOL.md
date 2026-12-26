@@ -183,6 +183,10 @@ messages distinguish embedded CSL ID, bibliographic metadata and processor-ID
 disagreements without exposing any values. When the ID is absent, the exact-URI
 fallback is used.
 
+Before comparing embedded metadata, Cite checks every record for the chosen
+identity. Invalid Unicode, non-finite numbers and nesting deeper than 64 levels
+stop reuse with `INCONSISTENT_DOCUMENT_ITEM`. Other identities remain usable.
+
 Each exact item lookup through the Zotero Local API has up to 10 seconds,
 including the response body, subject to the remaining operation deadline.
 The bridge rejects responses larger than 2 MiB. A stalled lookup returns
