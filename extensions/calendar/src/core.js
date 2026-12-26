@@ -279,8 +279,9 @@
   function localDayBounds(now = new Date()) {
     const start = new Date(now);
     start.setHours(0, 0, 0, 0);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 1);
+    // Some zones skip midnight. Do not carry a 01:00 start into tomorrow.
+    const end = new Date(now);
+    end.setHours(24, 0, 0, 0);
     return { startMs: start.getTime(), endMs: end.getTime() };
   }
 

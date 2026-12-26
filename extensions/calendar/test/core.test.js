@@ -324,6 +324,27 @@ test("omitted, incomplete or conflicting responses cannot grant automatic launch
   }
 });
 
+test("a daylight saving jump at midnight does not include the next morning in Today Deck", () => {
+  const originalZone = process.env.TZ;
+  try {
+    process.env.TZ = "America/Santiago";
+    const now = new Date(2024, 8, 8, 12);
+    const day = Core.localDayBounds(now);
+    assert.equal(new Date(day.startMs).getHours(), 1);
+    assert.equal(day.endMs, Date.parse(Settings.pauseUntilTomorrow(now)));
+    assert.equal(day.endMs - day.startMs, 23 * 3_600_000);
+    const event = Core.normalizeEvent(timedEvent({
+      start: { dateTime: new Date(2024, 8, 9, 0, 5).toISOString() },
+      end: { dateTime: new Date(2024, 8, 9, 0, 35).toISOString() }
+    }));
+    assert.equal(Core.buildTodayDeck([event], now).eventCount, 0);
+    assert.equal(Core.buildTodayDeck([event], new Date(day.endMs)).eventCount, 1);
+  } finally {
+    if (originalZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalZone;
+  }
+});
+
 test("Today Deck accepts a 25-minute block without rounding to quarter hours", () => {
   const settings = Settings.normalizeSettings({ minimumFreeBlockMinutes: 25, workingDayEnd: "09:25" });
   const blocks = Core.buildTodayDeck([], localDateTime(9, 0), settings).freeBlocks;
