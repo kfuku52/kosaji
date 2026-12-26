@@ -710,8 +710,8 @@ async function readTabDocumentContext(tabId) {
   return null;
 }
 
-async function confirmActiveDocument(expected) {
-  const current = await activeDocumentContext();
+async function confirmActiveDocument(expected, options) {
+  const current = await activeDocumentContext(options);
   if (current.chromeTabId !== expected.chromeTabId || current.documentId !== expected.documentId) {
     throw codedError("DOCUMENT_MISMATCH", "The active Google Doc changed. Check access again in the intended tab.");
   }
@@ -1071,6 +1071,16 @@ async function openPicker() {
   }
   // Verify the entire selection before opening tabs. Later selections add grants;
   // they do not replace grants for documents selected in earlier Picker sessions.
+  try {
+    await openPickerTabs(documentIds, options);
+  } catch (error) {
+    if (error?.code === "DOCUMENT_MISMATCH") throw error;
+    // Chrome errors can include tab IDs or URLs. Some tabs may already be open.
+    throw codedError("PICKER_TABS_FAILED", "Access verified. Check open tabs and open missing documents from Google Drive.");
+  }
+}
+
+async function openPickerTabs(documentIds, options) {
   const contexts = (await loadedDocumentContexts(options)).filter(Boolean)
     .sort((left, right) => left.chromeTabId - right.chromeTabId);
   const [activeTab] = await withinDeadline(() => chrome.tabs.query({ active: true, lastFocusedWindow: true }), options);
@@ -1082,7 +1092,13 @@ async function openPicker() {
       // while another document in this selection is opening.
       await pinnedDocumentContext(existing, options);
       if (index === 0 && existing.chromeTabId !== activeTab?.id) {
-        await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
+        const tab = await withinDeadline(() => chrome.tabs.update(existing.chromeTabId, { active: true }), options);
+        // Activating a tab only selects it within its own window.
+        if (tab.windowId !== activeTab?.windowId) {
+          const window = await withinDeadline(() => chrome.windows.update(tab.windowId, { focused: true }), options);
+          if (!window?.focused) throw new Error("Could not focus the document window.");
+        }
+        await confirmActiveDocument(existing, options);
       }
       continue;
     }

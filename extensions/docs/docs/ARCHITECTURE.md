@@ -43,8 +43,10 @@ mixed success/error data or unexpected properties. All selected documents are
 checked with the current OAuth token before opening their tabs. Deploy the
 backward-compatible Picker page before updating the extension. Overlapping popup
 and setup requests share one Picker window, token refresh and selection result.
-Loaded matching tabs are reused; only missing documents open new tabs. Callback
-verification and tab setup share a bounded deadline after human selection ends.
+The extension rechecks matching tabs before reuse and brings the first selected
+document forward, including when its tab lives in a different window. Only missing
+documents open new tabs. Callback verification and tab setup share a bounded
+deadline after human selection ends.
 
 Google's per-file grants are the durable registration store. No local document
 registry, titles, OAuth tokens or extra Chrome storage permission is needed.

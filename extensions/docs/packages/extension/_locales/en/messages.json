@@ -16,6 +16,7 @@
   "settings_open_failed": { "message": "Could not open setup. Try again from the extension menu." },
   "picker_cancelled": { "message": "No document was selected." },
   "picker_failed": { "message": "Google Drive Picker could not finish. Reopen it and select your documents again." },
+  "picker_tabs_failed": { "message": "Access verified. Check your open tabs and open any missing documents from Google Drive." },
   "document_changed": { "message": "Could not confirm the selected document. Switch to the intended Google Doc and check access again." },
   "document_access_denied": { "message": "Access was denied. Check your Google account and select the document again." },
   "google_auth_required": { "message": "Google authorization is required. Try again and allow access when prompted." },

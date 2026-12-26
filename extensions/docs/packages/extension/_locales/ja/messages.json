@@ -16,6 +16,7 @@
   "settings_open_failed": { "message": "設定を開けませんでした。拡張機能のメニューからもう一度お試しください。" },
   "picker_cancelled": { "message": "文書は選択されませんでした。" },
   "picker_failed": { "message": "Google Drive での文書選択を完了できませんでした。選択画面を開き直して文書を選んでください。" },
+  "picker_tabs_failed": { "message": "文書へのアクセスを確認しました。開いているタブを確認し、足りない文書は Google ドライブから開いてください。" },
   "document_changed": { "message": "選択した文書を確認できませんでした。対象の Google ドキュメントのタブでアクセスを再確認してください。" },
   "document_access_denied": { "message": "アクセスが拒否されました。Google アカウントを確認し、文書を選び直してください。" },
   "google_auth_required": { "message": "Google の認可が必要です。もう一度操作し、確認画面でアクセスを許可してください。" },

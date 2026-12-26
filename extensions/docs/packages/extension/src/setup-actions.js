@@ -3,6 +3,7 @@ const actionMessages = new Map([
   ["PICKER_CANCELLED", "picker_cancelled"],
   ["PICKER_OPEN_FAILED", "picker_failed"],
   ["PICKER_FAILED", "picker_failed"],
+  ["PICKER_TABS_FAILED", "picker_tabs_failed"],
   ["NO_ACTIVE_DOCUMENT", "status_document_missing"],
   ["DOCUMENT_MISMATCH", "document_changed"],
   ["DOCUMENT_ACCESS_DENIED", "document_access_denied"],

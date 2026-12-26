@@ -149,6 +149,58 @@ test("authorized document discovery and multi-selection preserve exact targets a
     }
   });
 
+  await t.test("Picker brings the first selected document forward across windows and checks the result", async () => {
+    const { query, update } = chrome.tabs;
+    const windows = [];
+    const tabCount = created.length;
+    let allowFocus = true;
+    try {
+      chrome.tabs.query = async filter => filter.active
+        ? [{ id: activeId, windowId: activeId === 7 ? 1 : 2 }] : tabs;
+      chrome.tabs.update = async (id, options) => {
+        assert.equal(id, 9);
+        assert.deepEqual(options, { active: true });
+        return { id, windowId: 2 };
+      };
+      chrome.windows = { async update(id, options) {
+        windows.push({ id, options });
+        if (allowFocus) activeId = 9;
+        return { focused: allowFocus };
+      } };
+      selected = [second, first];
+      assert.equal((await picker()).ok, true);
+      assert.deepEqual(windows, [{ id: 2, options: { focused: true } }]);
+      assert.equal(activeId, 9);
+      activeId = 7;
+      allowFocus = false;
+      selected = [second, closed];
+      assert.equal((await picker()).code, "PICKER_TABS_FAILED");
+      // Chrome can grant focus while the user is already switching tabs.
+      chrome.windows.update = async () => ({ focused: true });
+      assert.equal((await picker()).code, "DOCUMENT_MISMATCH");
+      assert.equal(created.length, tabCount);
+    } finally {
+      activeId = 7;
+      Object.assign(chrome.tabs, { query, update });
+      delete chrome.windows;
+    }
+  });
+
+  await t.test("a browser error after Picker verification gives recovery advice without tab or URL details", async () => {
+    for (const operation of ["query", "create", "update"]) {
+      const original = chrome.tabs[operation];
+      try {
+        selected = [operation === "update" ? second : closed];
+        chrome.tabs[operation] = async () => { throw new Error("private tab and URL"); };
+        const failure = await picker();
+        assert.equal(failure.code, "PICKER_TABS_FAILED");
+        assert.doesNotMatch(JSON.stringify(failure), /private/);
+      } finally {
+        chrome.tabs[operation] = original;
+      }
+    }
+  });
+
   await t.test("active document checks stay with the tab and document selected before consent", async () => {
     const authorize = () => message("kosaji.authorizeGoogle");
     const before = calls.length;
