@@ -384,6 +384,20 @@ test("EditContext expiry never native-undoes a confirmed anchor, even with no us
 
 function uiHarness(fieldLink, { rejectModal = false } = {}) {
   let listener;
+  const observers = new Set();
+  class MutationObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = new Set();
+    }
+    observe(target) {
+      this.targets.add(target);
+      observers.add(this);
+    }
+    disconnect() {
+      observers.delete(this);
+    }
+  }
   const location = { pathname: "/document/d/1Abcdefghijklmnop/edit" };
   let now = Date.now();
   let timeout;
@@ -483,6 +497,7 @@ function uiHarness(fieldLink, { rejectModal = false } = {}) {
   };
   runSource("packages/extension/src/content-script.js", {
     location,
+    MutationObserver,
     Date: { now: () => now },
     chrome: {
       i18n: {
@@ -526,6 +541,12 @@ function uiHarness(fieldLink, { rejectModal = false } = {}) {
   };
   return {
     body,
+    observers,
+    mutate(target) {
+      for (const observer of observers) {
+        if (observer.targets.has(target)) observer.callback([{ target }]);
+      }
+    },
     link, document, selection, editorDocument,
     location,
     expire() { now += 150_000; timeout?.(); },
@@ -922,6 +943,27 @@ test("only a user gesture on the current unmodified Zotero dialog can confirm a 
     assert.equal(result.choice, undefined);
     assert.equal(ui.body.children.length, 0);
   }
+});
+
+test("an alert removed or broken by a page update releases Zotero without waiting for the deadline", async () => {
+  const ui = uiHarness();
+  const open = () => ui.sendAsync({ type: "kosaji.displayAlert", dialogText: "Check", icon: 0, buttons: 2 });
+  for (const removed of [true, false]) {
+    const pending = open();
+    assert.equal(ui.observers.size, 1);
+    ui.mutate(ui.body);
+    assert.equal(pending.dialog.open, true);
+    if (removed) pending.dialog.remove();
+    else pending.dialog.children[2].remove();
+    ui.mutate(removed ? ui.body : pending.dialog);
+    assert.equal(ui.observers.size, 0);
+    assert.equal((await pending.response).code, "ALERT_UNAVAILABLE");
+    assert.equal(ui.body.children.length, 0);
+  }
+  const next = open();
+  ui.trusted(next.dialog.children[2].children[1]);
+  assert.equal((await next.response).choice, 1);
+  assert.equal(ui.observers.size, 0);
 });
 
 test("an unavailable or dismissed one-button dialog does not acknowledge Zotero", async () => {

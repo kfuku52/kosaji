@@ -444,15 +444,13 @@ function showZoteroAlert(message) {
     const finish = (choice) => {
       if (settled) return;
       settled = true;
+      observer.disconnect();
       clearTimeout(timer);
       if (activeAlert?.dialog === dialog) activeAlert = undefined;
       if (dialog.open) dialog.close();
       dialog.remove();
       resolve(choice);
     };
-    const cancelChoice = choices.find((choice) => choice.cancel)?.value;
-    activeAlert = { dialog, finish, cancelChoice };
-    timer = setTimeout(() => finish(), message.deadlineAt - Date.now());
     const controls = [];
     const showsLabel = (element, label) => element.children.length === 0 && element.textContent === label &&
       !element.hasAttribute("aria-label") && !element.hasAttribute("aria-labelledby") && visibleEditorElement(element);
@@ -461,6 +459,15 @@ function showZoteroAlert(message) {
       showsLabel(heading, "Zotero") && showsLabel(text, message.dialogText) &&
       actions.children.length === controls.length && controls.every(({ button, label }, index) =>
         actions.children[index] === button && !button.disabled && showsLabel(button, label));
+    // Removing a modal during a Docs redraw need not fire its close event.
+    // Avoid forcing a layout check for unrelated changes to the page.
+    const observer = new MutationObserver(records => {
+      if (dialog.parentNode !== document.body ||
+          (records.some(record => record.target !== document.body) && !intact())) finish();
+    });
+    const cancelChoice = choices.find((choice) => choice.cancel)?.value;
+    activeAlert = { dialog, finish, cancelChoice };
+    timer = setTimeout(() => finish(), message.deadlineAt - Date.now());
     for (const choice of choices) {
       const button = document.createElement("button");
       button.type = "button";
@@ -482,7 +489,11 @@ function showZoteroAlert(message) {
     dialog.addEventListener("close", () => finish(), { once: true });
     dialog.append(heading, text, actions);
     document.body.append(dialog);
-    try { dialog.showModal(); } catch { finish(); }
+    try {
+      observer.observe(document.body, { childList: true });
+      observer.observe(dialog, { childList: true, subtree: true, characterData: true, attributes: true });
+      dialog.showModal();
+    } catch { finish(); }
   });
 }
 
