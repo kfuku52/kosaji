@@ -29,6 +29,7 @@ const PROCESSOR_COMMANDS = new Set([
 // Up to 1,000 fields may each require read/text/code commands, plus setup.
 // The shared deadline and per-response byte limit still bound every run.
 const MAX_STEPS = 4096;
+const MAX_CLEANUP_RESPONSES = 64;
 
 export async function runZoteroCitingCommand(command, documentId, adapter, options = {}) {
   invariant(COMMANDS.has(command), "UNKNOWN_ZOTERO_COMMAND", "The Zotero integration command is not allowed.");
@@ -160,13 +161,12 @@ async function drainTransaction(respond, adapter, failure, pendingCommand, docum
   const errorResult = cleanupError(failure);
   try {
     let pending = pendingCommand;
-    for (let step = 0; step < 64; step++) {
-      if (!pending) break; // Transport/JSON uncertainty does not prove ownership.
+    for (let replies = 0; pending; replies++) {
       if (pending.command === "Document.complete") {
         if (!validDocumentArguments(pending.arguments, documentId)) break;
         try {
           const result = await withZoteroSignal(() => adapter(pending.command, pending.arguments), signal);
-          if (!result?.error) return step + 1;
+          if (!result?.error) return replies + 1;
         } catch {
           // The native transaction is released even if the expired browser
           // session cannot acknowledge local resource cleanup.
@@ -175,6 +175,8 @@ async function drainTransaction(respond, adapter, failure, pendingCommand, docum
         failure.message += " Local document-session cleanup could not be confirmed.";
         return;
       }
+      // Completion is local and requires no additional HTTP response.
+      if (replies >= MAX_CLEANUP_RESPONSES) break;
       let result = errorResult;
       if (pending.command === "Document.activate") {
         if (!validDocumentArguments(pending.arguments, documentId)) break;

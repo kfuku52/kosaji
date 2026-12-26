@@ -569,6 +569,29 @@ test("cleanup refuses malformed and foreign alerts without selecting actions in 
   }
 });
 
+test("a completion received with the final permitted cleanup response still releases the document", async () => {
+  for (const cancel of [false, true]) {
+    let replies = 0;
+    const calls = [];
+    const run = runZoteroCitingCommand("refresh", documentId, async command => {
+      calls.push(command);
+      return command === "Document.displayAlert" ? 0 : null;
+    }, { fetch: async url => {
+      if (url.endsWith("/execCommand")) return response(cancel
+        ? { command: "Document.displayAlert", arguments: [documentId, "Synthetic", 1, 1] }
+        : { command: "Document.unsupported", arguments: [documentId] });
+      replies++;
+      return response(replies === 64 + Number(cancel)
+        ? { command: "Document.complete", arguments: [documentId] }
+        : { command: "Field.delete", arguments: [documentId, "Ab3xY9"] });
+    } });
+    if (cancel) assert.deepEqual(await run, { completed: false, outcome: "cancelled", steps: 66 });
+    else await assert.rejects(run, error => error.code === "UNSUPPORTED_ZOTERO_COMMAND" && !error.details?.zoteroCleanupIncomplete);
+    assert.deepEqual(calls, cancel ? ["Document.displayAlert", "Document.complete"] : ["Document.complete"]);
+    assert.equal(replies, 64 + Number(cancel));
+  }
+});
+
 test("cleanup is bounded to 64 responses and never executes repeated mutation commands", async () => {
   let responses = 0;
   await assert.rejects(runZoteroCitingCommand("refresh", documentId, async () => assert.fail("failed workflow must not mutate a document"), {
