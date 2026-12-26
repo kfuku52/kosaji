@@ -298,6 +298,52 @@ test("right-click suggestions override Save Link As filenames once", () => {
   assert.equal(second.suggestion, undefined);
 });
 
+test("Save Link As cannot overtake a pending context menu or apply an older label", () => {
+  const runtime = loadBackground();
+  const checks = [];
+  runtime.context.chrome.permissions.contains = (_, callback) => checks.push(callback);
+  const replies = [], suggestions = [];
+  const remember = filename => runtime.listeners.message(
+    attachmentMessage("kosaji-remember-github-attachment-filename", filename), githubSender(),
+    response => replies.push(response.ok));
+  const take = () => runtime.listeners.determiningFilename({ url: attachmentMessage().url },
+    value => suggestions.push(value?.filename));
+  remember("2026_甲.txt");
+  remember("2026_乙.txt");
+  take();
+  while (checks.length) checks.pop()(true);
+  take();
+  while (checks.length) checks.pop()(true);
+  assert.deepEqual(replies, [true, true]);
+  assert.deepEqual(suggestions, ["2026_乙.txt", undefined]);
+});
+
+test("a new context menu cannot rename a download that was already starting", () => {
+  const runtime = loadBackground();
+  const checks = [];
+  runtime.context.chrome.permissions.contains = (_, callback) => checks.push(callback);
+  const names = [];
+  runtime.listeners.determiningFilename({ url: attachmentMessage().url }, value => names.push(value?.filename));
+  send(runtime, attachmentMessage("kosaji-remember-github-attachment-filename"));
+  while (checks.length) checks.pop()(true);
+  assert.deepEqual(names, [undefined]);
+  runtime.context.chrome.permissions.contains = (_, callback) => callback(true);
+  assert.equal(determine(runtime).suggestion.filename, "2026_福島.txt");
+});
+
+test("revocation during the session read cannot reinstall a listener or persist a menu hint", () => {
+  const runtime = loadBackground();
+  const reads = [], replies = [];
+  runtime.context.chrome.storage.session.get = (key, callback) => reads.push(() => callback({ [key]: runtime.sessionState[key] }));
+  runtime.listeners.message(attachmentMessage("kosaji-remember-github-attachment-filename"), githubSender(),
+    response => replies.push(response.ok));
+  runtime.listeners.permissionRemoved({ permissions: ["downloads"] });
+  while (reads.length) reads.shift()();
+  assert.deepEqual(replies, [false]);
+  assert.equal(runtime.listeners.determiningFilename, null);
+  assert.ok(runtime.storageWrites.session.every(write => !Object.keys(write[suggestionStorageKey]).length));
+});
+
 test("a persisted right-click suggestion survives a service worker restart", () => {
   const sessionState = {};
   const firstWorker = loadBackground({ sessionState });
