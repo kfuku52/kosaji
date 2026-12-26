@@ -11,7 +11,32 @@ function translated(key) {
   return catalogs.ja[key].message;
 }
 
+function template(file) {
+  return readFileSync(new URL(`../packages/extension/src/${file}.html`, import.meta.url), "utf8");
+}
+
+function elementIds(source) {
+  return Array.from(source.matchAll(/\sid="([^"]+)"/g), match => match[1]);
+}
+
+for (const file of ["popup", "options"]) {
+  test(`${file} controls have unique IDs and labels in both supported languages`, () => {
+    const source = template(file);
+    const ids = elementIds(source);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const [, key] of source.matchAll(/\sdata-i18n(?:-title)?="([^"]+)"/g)) translated(key);
+    for (const [button] of source.matchAll(/<button\b[^>]*>/g)) {
+      assert.match(button, /\sdata-i18n="[^"]+"/);
+      assert.match(button, /\stype="button"/);
+    }
+    for (const [, labels] of source.matchAll(/\saria-labelledby="([^"]+)"/g)) {
+      for (const id of labels.split(/\s+/)) assert.ok(ids.includes(id), id);
+    }
+  });
+}
+
 async function ui(file, options = {}) {
+  const selectors = new Set(elementIds(template(file)).map(id => "#" + id));
   const elements = new Map();
   const callbacks = [];
   const copied = [];
@@ -22,7 +47,11 @@ async function ui(file, options = {}) {
     return elements.get(id);
   };
   globalThis.document = { documentElement: {}, hasFocus: () => !options.background,
-    querySelector: element, createElement: () => ({ textContent: "" }),
+    querySelector(selector) {
+      assert.ok(selectors.has(selector), `${file}.html is missing ${selector}`);
+      return element(selector);
+    },
+    createElement: () => ({ textContent: "" }),
     querySelectorAll: (selector) => selector.includes("title")
       ? [{ dataset: { i18nTitle: "settings_title" } }] : [{ dataset: { i18n: "brand_tagline" } }, { dataset: { i18n: "missing" } }] };
   globalThis.chrome = { i18n: { getMessage: (key) => key === "missing" ? "" : translated(key), getUILanguage: () => "ja-JP" },
@@ -209,7 +238,8 @@ test("options displays companion compatibility and reports clipboard and command
   assert.deepEqual(h.copied, []);
   for (const clipboardFails of [false, true]) {
     options.clipboardFails = clipboardFails;
-    if (!refresh.disabled) refresh.listeners.click();
+    assert.equal(refresh.disabled, false);
+    refresh.listeners.click();
     assert.equal(h.element("#setup-status").children.length, 0);
     h.latestStatus()({ connected: true, bridgeVersionCompatible: !clipboardFails, productVersion: "test",
       googleAuthorized: true, activeDocument: true, documentAuthorized: !clipboardFails, pickerConfigured: !clipboardFails });
