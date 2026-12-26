@@ -9,6 +9,10 @@ the newline. A character may span packets. Invalid UTF-8, malformed JSON
 or an oversized line closes the connection before that message or any later
 message can be dispatched.
 
+Chrome Native Messaging uses a four-byte length prefix and the same 1 MiB
+limit for each UTF-8 JSON body. The native host stops on invalid input or a
+broken stream so the extension can reconnect without forwarding altered text.
+
 Each queued request stays with the extension connection that was active when
 the bridge received it. A replacement connection cannot inherit prepared items,
 Zotero commands or session cleanup. After a connection change, check request
