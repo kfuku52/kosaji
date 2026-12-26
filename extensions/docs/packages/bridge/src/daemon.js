@@ -387,14 +387,16 @@ export function startBridge(options = {}) {
             "EXTENSION_UPDATE_REQUIRED", "Update the Kosaji Cite extension before using anchorText.");
           return { items, ...insertion };
         },
-        beforeExecute: async () => {
-          context.remaining();
-          activeRequests.set(keyHash, undefined);
-          persistReceipt(keyHash, pendingIdempotency(requestHash));
-        },
         execute: async (prepared) => {
           const inserted = sanitizeInsertionResult(
-            await callExtension("extension.insertCitation", prepared, context),
+            await callExtension("extension.insertCitation", prepared, context, () => {
+              // Large Zotero items can exceed the IPC limit after preparation.
+              // Never record an intent for a message that cannot be sent.
+              context.remaining();
+              activeRequests.set(keyHash, undefined);
+              persistReceipt(keyHash, pendingIdempotency(requestHash));
+              context.remaining();
+            }),
             prepared.items.length,
           );
           return checkResultDocument(inserted, prepared.documentId);
@@ -624,7 +626,7 @@ export function startBridge(options = {}) {
     return context.extensionChannel;
   }
 
-  function callExtension(method, params, context) {
+  function callExtension(method, params, context, beforeWrite) {
     context.remaining();
     const channel = requireExtension(context);
     const id = randomUUID();
@@ -660,7 +662,7 @@ export function startBridge(options = {}) {
           reject(error);
         },
       });
-      try { channel.send({ id, method, params, deadlineAt: context.deadlineAt }); }
+      try { channel.send({ id, method, params, deadlineAt: context.deadlineAt }, beforeWrite); }
       catch (error) {
         const pending = pendingExtension.get(id);
         pendingExtension.delete(id);

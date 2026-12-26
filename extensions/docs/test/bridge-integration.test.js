@@ -696,6 +696,25 @@ test("a disconnected client can recover an operation that completed before its d
   assert.equal(b.messages.filter((m) => m.method === "extension.insertCitation").length, 1);
 });
 
+test("an oversized prepared citation leaves the key available for a corrected local item", async (t) => {
+  let title = "文".repeat(350_000);
+  const writes = [];
+  const b = await bridge(t, {
+    fetchExactItem: async ({ itemKey }) => ({ itemKey, itemData: { id: 1, title } }),
+    writeIdempotency(store) { writes.push(Object.values(store)[0]?.state); },
+  });
+  const key = { idempotencyKey: "oversized-citation-item" };
+  const params = { selections, ...key };
+  await assert.rejects(b.request("insertCitation", params), { code: "MESSAGE_TOO_LARGE" });
+  assert.deepEqual(writes, []);
+  assert.deepEqual(await b.request("requestStatus", key), { state: "notStarted" });
+  assert.equal(b.messages.some(m => m.method === "extension.insertCitation"), false);
+  title = "Short title";
+  assert.equal((await b.request("insertCitation", params)).idempotentReplay, false);
+  assert.deepEqual(writes, ["pending", "completed"]);
+  assert.equal(b.messages.filter(m => m.method === "extension.insertCitation").length, 1);
+});
+
 test("a replacement extension cannot receive items prepared for another connection", async (t) => {
   for (const method of ["previewCitation", "insertCitation"]) {
     const fetching = Promise.withResolvers(), release = Promise.withResolvers();

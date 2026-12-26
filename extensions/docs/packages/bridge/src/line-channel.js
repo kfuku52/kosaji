@@ -80,12 +80,15 @@ export class LineChannel extends EventEmitter {
     this.markClosed();
   }
 
-  send(value) {
+  send(value, beforeWrite) {
     if (this.closed) throw new KosajiError("BRIDGE_DISCONNECTED", "The local connection is closed.");
     const serialized = JSON.stringify(value);
     if (Buffer.byteLength(serialized) > MAX_MESSAGE_BYTES) {
       throw new KosajiError("MESSAGE_TOO_LARGE", "Local message is too large.");
     }
+    // Synchronous write-ahead work belongs after local validation and before
+    // the first byte can reach the peer.
+    beforeWrite?.();
     this.socket.write(`${serialized}\n`);
   }
 

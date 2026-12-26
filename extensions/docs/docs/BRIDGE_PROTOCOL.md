@@ -225,6 +225,11 @@ client checks the clock before sending and on receipt, even if the socket
 becomes readable before a due timer runs. A late reply to a submitted
 mutation requires checking the original request key.
 
+For citation insertion the bridge checks the fully prepared message against
+the 1 MiB IPC limit before saving a pending intent. If Zotero item data makes
+the message too large, `MESSAGE_TOO_LARGE` leaves the new key at `notStarted`.
+After correcting the local item data, retry with the same key and arguments.
+
 For an explicit `documentId`, the bridge compares the returned document hash
 with the requested ID on citation lists, duplicate audits and insertions.
 The final citation list for a Zotero command must match the document opened

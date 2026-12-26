@@ -34,6 +34,19 @@ test("accepts multiple individually bounded messages in one large chunk", () => 
   assert.equal(socket.destroyedWith, undefined);
 });
 
+test("a write-ahead failure prevents transmission and local size errors skip the callback", () => {
+  const socket = new FakeSocket();
+  const channel = new LineChannel(socket);
+  let intents = 0;
+  const prepare = () => { intents++; assert.equal(socket.written, undefined); };
+  assert.throws(() => channel.send({ title: "文".repeat(350_000) }, prepare), { code: "MESSAGE_TOO_LARGE" });
+  assert.equal(intents, 0);
+  assert.throws(() => channel.send({ id: 1 }, () => { throw new Error("disk full"); }), /disk full/);
+  channel.send({ id: 2 }, prepare);
+  assert.equal(intents, 1);
+  assert.equal(socket.written, '{"id":2}\n');
+});
+
 test("closes oversized and malformed local messages without crashing", () => {
   const oversizedSocket = new FakeSocket();
   new LineChannel(oversizedSocket);
