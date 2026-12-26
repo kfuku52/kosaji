@@ -68,11 +68,16 @@ export function createStatusLoader(render, checking) {
       render(response?.errorCode ? null : response);
     });
   }
+  load.invalidate = () => {
+    revision++;
+    refresh.disabled = false;
+    render(null);
+  };
   refresh.addEventListener("click", load);
   return load;
 }
 
-export function bindSetupActions(actions, feedback, onSuccess) {
+export function bindSetupActions(actions, feedback, onSuccess, invalidateStatus) {
   const buttons = Object.entries(actions).map(([id, type]) => [document.querySelector(id), type]);
   for (const [trigger, type] of buttons) {
     trigger.addEventListener("click", () => {
@@ -81,6 +86,9 @@ export function bindSetupActions(actions, feedback, onSuccess) {
       sendSetupMessage(type, response => {
         for (const [button] of buttons) button.disabled = false;
         if (!response?.ok) {
+          // A previous or pending readiness result can predate a revoked grant.
+          if (type === "kosaji.authorizeGoogle" || response?.code === "GOOGLE_AUTH_REQUIRED" ||
+              response?.code === "DOCS_API_NOT_ENABLED") invalidateStatus();
           const key = !response && type === "kosaji.createDocument"
             ? "document_create_unconfirmed" : actionMessages.get(response?.code);
           feedback.textContent = key

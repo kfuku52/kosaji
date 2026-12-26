@@ -8,6 +8,7 @@ const settings = document.querySelector("#settings");
 const authorization = document.querySelector("#authorization");
 
 const loadStatus = createStatusLoader(response => {
+  if (authorization.textContent === chrome.i18n.getMessage("document_authorized")) authorization.textContent = "";
   if (!response) return setStatus("status_unavailable", "error");
   if (!response.connected) return setStatus("status_bridge_missing", "error");
   if (!response.bridgeVersionCompatible) return setStatus("status_version_mismatch", "error");
@@ -31,7 +32,7 @@ bindSetupActions({
     type === "kosaji.createDocument" ? "document_created" : "document_authorized",
   );
   loadStatus();
-});
+}, loadStatus.invalidate);
 
 settings.addEventListener("click", async () => {
   settings.disabled = true;

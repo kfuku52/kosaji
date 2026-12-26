@@ -12,6 +12,7 @@ const selectReport = document.querySelector("#select-report");
 
 const loadStatus = createStatusLoader(response => {
   if (!response) {
+    setupStatus.replaceChildren();
     setupProgress.textContent = message("status_unavailable");
     return;
   }
@@ -42,7 +43,7 @@ loadStatus();
 bindSetupActions({
   "#choose": "kosaji.openPicker",
   "#create": "kosaji.createDocument",
-}, actionStatus, loadStatus);
+}, actionStatus, loadStatus, loadStatus.invalidate);
 
 diagnostics.addEventListener("click", () => {
   diagnostics.disabled = true;

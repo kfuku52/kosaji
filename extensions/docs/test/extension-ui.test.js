@@ -67,7 +67,9 @@ test("popup reports each readiness state and keeps action failures visible", asy
   assert.equal(h.element("#authorize").disabled, true, "consent is independent of read timeouts");
   h.callbacks.at(-1).callback({ ok: true });
   slowCheck({ connected: true });
+  assert.equal(h.element("#authorization").textContent, translated("document_authorized"));
   h.latestStatus()(null);
+  assert.equal(h.element("#authorization").textContent, "");
   for (const [response, expected] of [
     [null, "status_unavailable"], [{ connected: false, errorCode: "STATUS_FAILED" }, "status_unavailable"],
     [{ connected: false }, "status_bridge_missing"],
@@ -89,7 +91,15 @@ test("popup reports each readiness state and keeps action failures visible", asy
     assert.equal(h.element("#status").textContent, translated(expected));
   }
   assert.equal(refresh.disabled, false);
-  assert.equal(h.element("#authorization").textContent, translated("document_authorized"));
+  assert.equal(h.element("#authorization").textContent, "");
+  refresh.listeners.click();
+  const staleGrant = h.latestStatus();
+  h.element("#authorize").listeners.click();
+  h.callbacks.at(-1).callback({ ok: false, code: "DOCUMENT_ACCESS_DENIED" });
+  staleGrant({ connected: true, bridgeVersionCompatible: true, activeDocument: true, documentAuthorized: true });
+  assert.equal(h.element("#status").textContent, translated("status_unavailable"));
+  assert.equal(h.element("#authorization").textContent, translated("document_access_denied"));
+  assert.equal(refresh.disabled, false);
   const actions = ["#create", "#authorize", "#choose"];
   refresh.listeners.click();
   const superseded = h.latestStatus();
@@ -117,6 +127,7 @@ test("popup reports each readiness state and keeps action failures visible", asy
   h.element("#choose").listeners.click();
   h.callbacks.at(-1).callback({ ok: false, code: "PICKER_NOT_CONFIGURED" });
   assert.equal(h.element("#authorization").textContent, translated("picker_not_configured"));
+  assert.equal(h.element("#status-dot").dataset.state, "ready");
   h.element("#authorize").listeners.click();
   h.callbacks.at(-1).callback({ ok: false, message: "Synthetic failure" });
   assert.equal(h.element("#authorization").textContent, "Synthetic failure");
@@ -228,6 +239,11 @@ test("options displays companion compatibility and reports clipboard and command
   assert.equal(h.element("#setup-status").children[3].textContent, translated("setup_disconnected"));
   assert.equal(h.element("#setup-status").children[5].textContent, translated("setup_not_granted"));
   assert.equal(h.element("#setup-status").children[7].textContent, translated("setup_not_open"));
+  h.element("#choose").listeners.click();
+  h.callbacks.at(-1).callback({ ok: false, code: "GOOGLE_AUTH_REQUIRED" });
+  assert.equal(h.element("#setup-status").children.length, 0);
+  assert.equal(h.element("#setup-progress").textContent, translated("status_unavailable"));
+  assert.equal(h.element("#setup-action-status").textContent, translated("google_auth_required"));
   refresh.listeners.click();
   h.latestStatus()({ errorCode: "STATUS_FAILED" });
   assert.equal(h.element("#setup-status").children.length, 0);
