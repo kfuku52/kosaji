@@ -804,6 +804,32 @@ test("Calendar settings submit only edits, preserve conflicts and reload only on
   assert.equal(nodes.get("reload-settings").hidden, true);
 });
 
+test("options distinguish a persisted save from a failed refresh and can undo that save", async () => {
+  for (const language of ["en", "ja"]) {
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
+    const first = Settings.DEFAULT_SETTINGS;
+    const savedSettings = { ...first, meetingLaunchEnabled: false, workingDayStart: "08:00" };
+    const { nodes, requests } = await pageHarness("options", request => {
+      if (request.type === "kosaji.getSettings") return { ok: true, settings: first, state: { connected: true } };
+      if (request.settings.meetingLaunchEnabled === false) {
+        return { ok: false, code: "CALENDAR_ACCESS_DENIED", message: "Refresh failed", savedSettings };
+      }
+      return { ok: true, settings: { ...savedSettings, ...request.settings } };
+    }, i18n);
+    const toggle = nodes.get("meeting-launch-enabled");
+    toggle.checked = false;
+    await nodes.get("settings-form").trigger("submit");
+    assert.match(nodes.get("save-status").textContent, language === "ja" ? /保存しましたが/ : /saved.*refresh/i);
+    assert.equal(nodes.get("work-start").value, "08:00");
+    toggle.checked = true;
+    await nodes.get("settings-form").trigger("submit");
+    assert.deepEqual({ ...requests.at(-1).settings }, { meetingLaunchEnabled: true });
+    assert.equal(requests.at(-1).expectedSettings.meetingLaunchEnabled, false);
+    assert.equal(toggle.checked, true);
+  }
+});
+
 test("an initial Calendar settings read failure blocks writes and offers an in-page retry", async () => {
   let reads = 0;
   const { nodes, requests } = await pageHarness("options", request => {

@@ -56,6 +56,7 @@
         if (!response || !response.ok) {
           const failure = new Error(response?.message || t("generic_error", "Request failed."));
           failure.code = response?.code;
+          failure.savedSettings = response?.savedSettings;
           reject(failure);
           return;
         }
@@ -168,6 +169,12 @@
       if (response.state) renderAccount(response.state);
       showStatus(t("status_saved", "Saved."));
     } catch (error) {
+      if (error.savedSettings) {
+        applySettings(error.savedSettings);
+        showStatus(t("settings_refresh_failed",
+          "Settings saved, but the meeting schedule could not refresh. Save again to retry."), true);
+        return;
+      }
       if (error.code === "SETTINGS_CHANGED") controls.reloadSettings.hidden = false;
       showStatus(error.message, true);
     } finally {

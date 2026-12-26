@@ -104,6 +104,7 @@
   "calendar_refresh_failed": { "message": "Google Calendarの予定を更新できませんでした。もう一度お試しください。" },
   "status_saving": { "message": "保存しています…" },
   "status_saved": { "message": "保存しました。" },
+  "settings_refresh_failed": { "message": "設定を保存しましたが、会議予定を更新できませんでした。もう一度保存すると更新を再試行します。" },
   "diagnostics_exported": { "message": "診断情報をエクスポートしました。" },
   "chooser_page_title": { "message": "会議を選択 — Kosaji" },
   "chooser_heading": { "message": "開く会議を選択してください" },

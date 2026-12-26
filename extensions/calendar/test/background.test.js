@@ -1020,10 +1020,30 @@ test("disabled launches stay closed after schedule replacement fails", async () 
   const harness = await createHarness({ listedEvents: [event], eventById: { [event.id]: event } });
   const alarm = Object.keys((await harness.getState()).scheduled)[0];
   harness.failNextAlarmRead();
-  assert.equal((await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false } })).ok, false);
+  const response = await harness.send({ type: "kosaji.updateSettings", settings: { meetingLaunchEnabled: false } });
+  assert.equal(response.ok, false);
+  assert.equal(response.savedSettings.meetingLaunchEnabled, false);
   await harness.fireAlarm(alarm);
   assert.equal(harness.tabs.length, 0);
   assert.equal(harness.getEventCalls.length, 0);
+});
+
+test("a Calendar refresh failure reports persisted settings and supports reverting them immediately", async () => {
+  const options = {};
+  const harness = await createHarness(options);
+  const original = (await harness.send({ type: "kosaji.getSettings" })).settings;
+  options.listFailureStatus = 403;
+  const failed = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 8 }, expectedSettings: original });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.code, "CALENDAR_ACCESS_DENIED");
+  assert.deepEqual({ ...failed.savedSettings }, { ...original, leadTimeMinutes: 8 });
+  options.listFailureStatus = 0;
+  const reverted = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 3 }, expectedSettings: failed.savedSettings });
+  assert.equal(reverted.ok, true);
+  assert.equal(reverted.settings.leadTimeMinutes, 3);
+  const conflict = await harness.send({ type: "kosaji.updateSettings", settings: { leadTimeMinutes: 1 }, expectedSettings: failed.savedSettings });
+  assert.equal(conflict.code, "SETTINGS_CHANGED");
+  assert.equal(conflict.savedSettings, undefined);
 });
 
 test("manual Join can reopen a meeting after the click debounce", async () => {

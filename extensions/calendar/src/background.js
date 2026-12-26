@@ -1047,7 +1047,7 @@ async function routeMessage(request) {
     return { settings: await loadSettings(), state: await loadState() };
   }
   if (type === "kosaji.updateSettings") {
-    return { settings: await updateSettings(request.settings, request.expectedSettings), state: await loadState() };
+    return updateSettings(request.settings, request.expectedSettings);
   }
   if (type === "kosaji.testZoom") {
     await chrome.tabs.create({ url: "https://zoom.us/test", active: true });
@@ -1204,14 +1204,19 @@ async function updateSettings(patch, expectedSettings) {
     ));
   }
   await syncSet(settings);
-  if (!settings.meetingLaunchEnabled) {
-    await clearMeetingAlarms();
-    const state = await loadState();
-    state.scheduled = {};
-    await saveState(state);
+  try {
+    if (!settings.meetingLaunchEnabled) {
+      await clearMeetingAlarms();
+      const state = await loadState();
+      state.scheduled = {};
+      await saveState(state);
+    }
+    return { settings, state: await refreshSchedule(false) };
+  } catch (error) {
+    // The form must compare the next edit against what Chrome persisted,
+    // including when the user immediately switches back to the old value.
+    return { ...failure(error), savedSettings: settings };
   }
-  await refreshSchedule(false);
-  return settings;
 }
 
 async function disconnect() {
