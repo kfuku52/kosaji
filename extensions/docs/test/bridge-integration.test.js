@@ -325,6 +325,18 @@ test("document selections and duplicate audit never fetch Local API items or sta
   assert.equal(Object.keys(b.store).length, 0);
 });
 
+test("Cite keeps the submitted style spelling in existing receipts and normalizes it only for Docs", async t => {
+  const fixture = await bridge(t);
+  const idempotencyKey = "synthetic-style-receipt";
+  const args = { selections, styleId: "https://www.zotero.org/styles/nature", documentId, superscript: false, documentTabId: "t.0" };
+  await fixture.request("insertCitation", { ...args, idempotencyKey });
+  const receipt = fixture.store[stableHash(idempotencyKey)];
+  assert.equal(receipt.requestHash, stableHash(canonicalJson({ ...args, reuseDocumentItems: true, citationNumber: 1 })));
+  assert.equal(fixture.messages.find(message => message.method === "extension.insertCitation").params.styleId,
+    "http://www.zotero.org/styles/nature");
+  assert.equal((await fixture.request("insertCitation", { ...args, idempotencyKey })).idempotentReplay, true);
+});
+
 test("older extensions reject default reuse, explicit opt-out, document selections and audit", async (t) => {
   const b = await bridge(t, {}, BRIDGE_CAPABILITIES.filter(c => c !== DOCUMENT_ITEM_REUSE_CAPABILITY));
   for (const [method, params] of [["previewCitation", { selections }], ["previewCitation", { selections, reuseDocumentItems: false }],
@@ -484,6 +496,38 @@ test("forwards an explicit document ID for citation preview and list", async (t)
   assert.deepEqual((await b.request("listCitations", { documentId })).citations, []);
   assert.equal(b.messages.find((message) => message.method === "extension.preview").params.documentId, documentId);
   assert.equal(b.messages.find((message) => message.method === "extension.listCitations").params.documentId, documentId);
+});
+
+test("invalid citation targets and formatting never trigger a Zotero item lookup", async t => {
+  let lookups = 0;
+  const fixture = await bridge(t, { fetchExactItem: async () => { lookups++; return { itemKey: selections[0].itemKey }; } });
+  const targets = [
+    [{ documentId: "short" }, "INVALID_DOCUMENT_ID"],
+    [{ documentId: null }, "INVALID_DOCUMENT_ID"],
+    [{ replaceFieldId: "" }, "INVALID_FIELD_ID"],
+  ];
+  const formatting = [
+    [{ documentTabId: "/" }, "INVALID_DOCUMENT_TAB_ID"],
+    [{ styleId: "unknown" }, "INVALID_STYLE_ID"],
+    [{ superscript: 1 }, "INVALID_REQUEST"],
+    [{ citationNumber: null }, "INVALID_REQUEST"],
+    [{ citationNumber: 0 }, "INVALID_REQUEST"],
+  ];
+  const idempotencyKey = "synthetic-preflight-1";
+  for (const [input, code] of targets) {
+    await assert.rejects(fixture.request("previewCitation", { selections, ...input }), { code });
+  }
+  for (const [input, code] of [...targets, ...formatting]) {
+    await assert.rejects(fixture.request("insertCitation", { idempotencyKey, selections, ...input }), { code });
+  }
+  assert.equal(lookups, 0);
+  assert.deepEqual(fixture.messages, []);
+  assert.deepEqual(fixture.store, {});
+  const inserted = await fixture.request("insertCitation", { selections, idempotencyKey, documentId });
+  assert.equal(inserted.idempotentReplay, false);
+  assert.equal(lookups, 1);
+  await assert.rejects(fixture.request("insertCitation", { selections, idempotencyKey, documentId, citationNumber: null }),
+    { code: "INVALID_REQUEST" });
 });
 
 test("text-anchor insertion is forwarded, idempotent, and stores no marker prose", async (t) => {

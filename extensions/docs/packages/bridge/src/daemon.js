@@ -225,14 +225,14 @@ export function startBridge(options = {}) {
     if (method === "previewCitation") {
       exactObject(params, ["selections", "replaceFieldId", "documentId", "reuseDocumentItems"], "previewCitation params");
       const reuse = reuseDocumentItems(params.reuseDocumentItems);
+      const target = citationTarget(params);
       await requireDocumentReuseExtension(context);
       const items = await prepareItems({ selections: params.selections }, context);
       const preview = sanitizePreviewResult(
         await callExtension("extension.preview", {
           items,
           reuseDocumentItems: reuse,
-          ...(params.replaceFieldId === undefined ? {} : { replaceFieldId: fieldId(params.replaceFieldId) }),
-          ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
+          ...target,
         }, context),
         items.length,
       );
@@ -327,6 +327,13 @@ export function startBridge(options = {}) {
     verifiedMetadataChannel = channel;
   }
 
+  function citationTarget(params) {
+    return {
+      ...(params.documentId === undefined ? {} : { documentId: documentId(params.documentId) }),
+      ...(params.replaceFieldId === undefined ? {} : { replaceFieldId: fieldId(params.replaceFieldId) }),
+    };
+  }
+
   async function insertCitation(params, context) {
     exactObject(
       params,
@@ -338,17 +345,21 @@ export function startBridge(options = {}) {
     const exactAnchorText = params.anchorText === undefined ? undefined : anchorText(params.anchorText);
     invariant(exactAnchorText === undefined || params.replaceFieldId === undefined,
       "INVALID_REQUEST", "anchorText and replaceFieldId cannot be used together.");
-    const keyHash = stableHash(key);
-    const requestHash = stableHash(canonicalJson({
-      selections: params.selections,
-      citationNumber: params.citationNumber ?? 1,
-      styleId: params.styleId,
-      superscript: params.superscript,
-      documentTabId: params.documentTabId,
-      documentId: params.documentId,
-      replaceFieldId: params.replaceFieldId,
+    const insertion = {
+      ...citationTarget(params),
+      citationNumber: params.citationNumber === undefined ? 1 : integer(params.citationNumber, "citationNumber", 1, 999999),
+      styleId: params.styleId === undefined ? undefined : citationStyleId(params.styleId),
+      superscript: optionalBoolean(params.superscript, "superscript"),
+      documentTabId: params.documentTabId === undefined ? undefined : documentTabId(params.documentTabId),
       anchorText: exactAnchorText,
       reuseDocumentItems: reuse,
+    };
+    const keyHash = stableHash(key);
+    // Preserve the original style URL in the hash for existing receipts.
+    const requestHash = stableHash(canonicalJson({
+      selections: params.selections,
+      ...insertion,
+      styleId: params.styleId,
     }));
     const itemKeys = auditItemKeys(params.selections);
     const replay = replayIdempotency(idempotency, keyHash, requestHash);
@@ -356,7 +367,7 @@ export function startBridge(options = {}) {
       return {
         ...restoreReuseDecisions(replay),
         itemKeys,
-        renderedCitation: String(params.citationNumber ?? 1),
+        renderedCitation: String(insertion.citationNumber),
         idempotentReplay: true,
       };
     }
@@ -372,17 +383,7 @@ export function startBridge(options = {}) {
           requireExtension(context);
           invariant(exactAnchorText === undefined || extensionCapabilities.has(ANCHOR_TEXT_CAPABILITY),
             "EXTENSION_UPDATE_REQUIRED", "Update the Kosaji Cite extension before using anchorText.");
-          return {
-            items,
-            citationNumber: integer(params.citationNumber ?? 1, "citationNumber", 1, 999999),
-            styleId: params.styleId === undefined ? undefined : citationStyleId(params.styleId),
-            superscript: optionalBoolean(params.superscript, "superscript"),
-            documentTabId: params.documentTabId === undefined ? undefined : documentTabId(params.documentTabId),
-            documentId: params.documentId === undefined ? undefined : documentId(params.documentId),
-            replaceFieldId: params.replaceFieldId === undefined ? undefined : fieldId(params.replaceFieldId),
-            anchorText: exactAnchorText,
-            reuseDocumentItems: reuse,
-          };
+          return { items, ...insertion };
         },
         beforeExecute: async () => {
           context.remaining();
