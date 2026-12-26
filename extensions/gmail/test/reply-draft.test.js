@@ -651,9 +651,34 @@ test("polishing previews the original text, allows copying after edits and requi
   ui.doc.execCommand = (command, _ui, text) => {
     assert.equal(command, "insertHTML"); ui.editor.textContent = text; return true;
   };
+  const focus = ui.editor.focus;
+  ui.editor.focus = () => controls.querySelector("textarea").focus();
+  dispatch(apply());
+  assert.equal(ui.editor.textContent, "新しい追記");
+  assert.ok(preview());
+  ui.editor.focus = focus;
   dispatch(apply());
   assert.equal(ui.editor.textContent, "確認済み");
   assert.equal(preview(), null);
+});
+test("focus changes before insertion keep the reply in its original context", async () => {
+  for (const redirect of ["field", "thread"]) {
+    const ui = await contentUI(), field = ui.controls.querySelector("textarea");
+    ui.controls.querySelector("button").dispatchEvent({ type: "click", isTrusted: true, preventDefault() {}, stopPropagation() {} });
+    await ui.settle();
+    const focus = ui.editor.focus.bind(ui.editor);
+    ui.editor.focus = () => {
+      focus();
+      if (redirect === "field") field.focus();
+      else ui.body.textContent = "A different message";
+    };
+    ui.reply({ ok: true, body: "Original reply" }); await ui.settle();
+    assert.equal(ui.editor.textContent, "");
+    assert.equal(field.textContent, "");
+    const result = ui.controls.querySelector('[aria-label="生成した返信文"]');
+    if (redirect === "field") assert.equal(result.value, "Original reply");
+    else assert.equal(result, null);
+  }
 });
 test("an unavailable Copilot model shows model-setting guidance and leaves the empty reply intact", async () => {
   const ui = await contentUI();

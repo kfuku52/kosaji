@@ -104,9 +104,10 @@
   }
   function subjectIn(thread) { return thread?.heading.textContent.slice(0, 1000) || ""; }
   function editors() { return [...document.querySelectorAll(EDITOR)].filter(editor => visible(editor) && !editor.closest(BODY)); }
-  function isOnlyEditor(editor) {
+  function unchangedDraftEditor(op) {
     const open = editors();
-    return open.length === 1 && open[0] === editor;
+    return open.length === 1 && open[0] === op.editor && op.editor.innerHTML === op.html &&
+      !composingEditors.has(op.editor) && !hasAuthoredText(op.editor);
   }
   function hasAuthoredText(editor) {
     const { SHOW_ELEMENT, SHOW_TEXT, SHOW_CDATA_SECTION, FILTER_ACCEPT, FILTER_REJECT, FILTER_SKIP } = NodeFilter;
@@ -605,7 +606,7 @@
     const editor = find();
     if (polishChange(entry, editor, polishPrefix)) { if (editor) polishEditorViews.delete(editor); syncPolishPreview(body, ui, editor, entry.account); return; }
     editor.focus();
-    if (!currentPolishSource(body, ui, entry, ownAccount()) || find() !== editor || polishChange(entry, editor, polishPrefix)) {
+    if (document.activeElement !== editor || !currentPolishSource(body, ui, entry, ownAccount()) || find() !== editor || polishChange(entry, editor, polishPrefix)) {
       polishEditorViews.delete(editor);
       syncPolishPreview(body, ui, find(), ownAccount());
       return;
@@ -696,7 +697,6 @@
     if (note.textContent !== text) note.textContent = text;
   }
   function insert(editor, text) {
-    editor.focus();
     // An explicit paragraph keeps Chrome from inserting into the existing
     // signature's first block, even when the selection starts at editor offset 0.
     const paragraph = document.createElement("div"); paragraph.append(document.createElement("br"));
@@ -876,14 +876,14 @@
         ui.status.textContent = t("reply_draft_zoom_needs_more_information_add_it", formatList(result.zoomMissing.map(field => labels[field]))); return;
       }
       if (result.candidates) { showAttachmentChoices(op, result); return; }
-      if (!isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(ui, result.body); return; }
+      if (!unchangedDraftEditor(op)) { preserveResult(ui, result.body); return; }
       const plan = result.recipientPlan;
       if (plan?.unresolved) {
         preserveResult(ui, result.body, t("reply_draft_could_not_identify_the_recipients_add")); return;
       }
       if (plan?.recipients.length) {
         ui.status.textContent = t("reply_draft_adding_recipients_in_gmail");
-        const current = () => validContext(op) && isOnlyEditor(op.editor) && op.editor.innerHTML === op.html;
+        const current = () => validContext(op) && unchangedDraftEditor(op);
         for (const recipient of plan.recipients) {
           const outcome = await globalThis.KosajiGmailRecipients?.add(op.editor, recipient, current);
           if (op.cancelled) return;
@@ -899,12 +899,18 @@
         ui.uploadedAttachments ||= new Map();
         ui.status.textContent = result.attachments.length ? t("reply_draft_attaching_files_to_the_gmail_draft", result.attachments.length) : t("reply_draft_preparing_the_reply_body");
         attached = await KosajiReplyAttachmentUpload.attach(op.editor, result.attachments, {
-          current: () => validContext(op) && isOnlyEditor(op.editor) && op.editor.innerHTML === op.html && !hasAuthoredText(op.editor),
+          current: () => validContext(op) && unchangedDraftEditor(op),
           uploaded: ui.uploadedAttachments,
           dispatch(action) { op.inserting = true; try { action(); } finally { op.inserting = false; } }
         });
-        if (!validContext(op) || !isOnlyEditor(op.editor) || op.editor.innerHTML !== op.html || hasAuthoredText(op.editor)) { preserveResult(ui, result.body); return; }
+        if (!checkDraftContext(op)) return;
+        if (!unchangedDraftEditor(op)) { preserveResult(ui, result.body); return; }
       }
+      // Focus handlers can restore draft text, move focus or switch threads.
+      // Keep edit cancellation active until the target has been rechecked.
+      op.editor.focus();
+      if (!checkDraftContext(op)) return;
+      if (document.activeElement !== op.editor || !unchangedDraftEditor(op)) { preserveResult(ui, result.body); return; }
       op.inserting = true; const count = insert(op.editor, result.body);
       ui.result?.remove();
       ui.shownReply = null;

@@ -395,6 +395,15 @@ async function main() {
       assert.match(await recipientPage.evaluate("document.querySelector('[contenteditable]').innerText"), /Robin\s*Quoted sender signature$/);
       await recipientPage.evaluate("(() => { const editor=document.querySelector('[contenteditable]'); editor.replaceChildren(editor.querySelector('.gmail_quote')); })()");
     }
+    // Gmail can restore an existing draft synchronously when the editor gains focus.
+    await recipientPage.evaluate(`document.querySelector('[g_editable]').addEventListener('focus', event => {
+      event.target.prepend('Restored draft');
+    }, { once: true })`);
+    await generateWithRecipients(selectedGuidance, selectedRecipients);
+    await waitFor(() => recipientPage.evaluate("document.querySelector('[g_editable]').textContent.includes('Restored draft')"), "draft restored on focus");
+    assert.equal(await recipientPage.evaluate("document.querySelector('[g_editable]').textContent"), "Restored draftQuoted sender signature");
+    assert.equal(await recipientPage.evaluate("document.querySelector('[aria-label=\"Generated reply\"]').value"), "承知しました。\n\nRobin");
+    await recipientPage.evaluate("document.querySelector('[g_editable]').firstChild.remove()");
     await generateWithRecipients("鈴木さんを宛先に追加して", [{ mode: "to", target: "鈴木" }]);
     await waitFor(() => recipientPage.evaluate("document.querySelector('.kosaji-draft-tools [role=status]').textContent.includes('Could not confirm')"), "ambiguous Gmail suggestions");
     assert.equal(await recipientPage.evaluate("document.querySelector('[name=to] input').value"), "");
