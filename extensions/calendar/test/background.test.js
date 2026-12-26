@@ -1787,6 +1787,69 @@ test("pause, resume, disconnect, and explicit reconnect preserve user intent", a
   assert.equal((await harness.getState()).authorizationDisabled, false);
 });
 
+test("a failed schedule replacement restores the last successful events, sync time and alarms", async () => {
+  for (const fail of ["failNextAlarmRead", "failNextAlarmCreation", "failNextStateSave"]) {
+    const first = futureEvent({ id: "current" });
+    const options = { listedEvents: [first], nowMs: Date.now() };
+    const harness = await createHarness(options);
+    const previous = await harness.getState();
+    const [oldName] = Object.keys(previous.scheduled);
+    const oldAlarm = harness.alarms.get(oldName);
+    const replacement = { ...first, id: "replacement" };
+    harness.setCalendarEvents([replacement]);
+    options.nowMs += 1000;
+    harness[fail]();
+    assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, false, fail);
+    const failed = await harness.getState();
+    assert.deepEqual(failed.events, previous.events, fail);
+    assert.deepEqual(failed.scheduled, previous.scheduled, fail);
+    assert.equal(failed.lastSyncAt, previous.lastSyncAt, fail);
+    assert.equal(Date.parse(failed.lastSyncAttemptAt), options.nowMs);
+    assert.ok(failed.lastSyncError);
+    assert.equal(failed.diagnostics.at(-1).outcome, "failed");
+    assert.deepEqual(failed.diagnostics.slice(0, -1), previous.diagnostics);
+    assert.deepEqual(harness.alarms.get(oldName), oldAlarm);
+    assert.equal(harness.alarms.size, 2);
+    assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, true);
+    const recovered = await harness.getState();
+    assert.equal(recovered.events[0].id, replacement.id);
+    assert.equal(recovered.lastSyncError, null);
+    assert.equal(harness.alarms.has(oldName), false);
+    assert.ok(harness.alarms.has(Object.keys(recovered.scheduled)[0]));
+  }
+});
+
+test("a second alarm failure is recorded and a later sync can repair the schedule", async () => {
+  const first = futureEvent();
+  const harness = await createHarness({ listedEvents: [first] });
+  const previous = await harness.getState();
+  harness.setCalendarEvents([{ ...first, id: "replacement" }]);
+  harness.failNextAlarmCreation();
+  harness.failNextAlarmCreation();
+  assert.equal((await harness.send({ type: "kosaji.refresh" })).ok, false);
+  const failed = await harness.getState();
+  assert.deepEqual(failed.events, previous.events);
+  assert.equal(failed.diagnostics.at(-1).outcome, "restore_failed");
+  assert.equal(failed.diagnostics.at(-2).outcome, "failed");
+  assert.deepEqual([...harness.alarms.keys()], ["kosaji.calendar.sync"]);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  const current = await harness.getState();
+  assert.equal(current.events[0].id, "replacement");
+  assert.ok(harness.alarms.has(Object.keys(current.scheduled)[0]));
+});
+
+test("rolling back a schedule after a pause never re-arms the previous meeting", async () => {
+  const harness = await createHarness({ listedEvents: [futureEvent()] });
+  const [name] = Object.keys((await harness.getState()).scheduled);
+  harness.failNextStateSave();
+  assert.equal((await harness.send({ type: "kosaji.pauseToday" })).ok, false);
+  assert.equal(harness.alarms.has(name), false);
+  assert.ok(harness.alarms.has("kosaji.calendar.resume"));
+  assert.deepEqual(Object.keys((await harness.getState()).scheduled), []);
+  await harness.fireAlarm(name);
+  assert.deepEqual(harness.getEventCalls, []);
+});
+
 test("a sync leaves an unchanged Chrome alarm in place and repairs a missing one", async () => {
   const first = futureEvent();
   const harness = await createHarness({ listedEvents: [first] });

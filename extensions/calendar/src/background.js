@@ -527,9 +527,7 @@ async function refreshSchedule(interactive) {
     return state;
   }
 
-  // A reconnect is incomplete until alarm setup and the state write succeed.
-  // Keep the empty disconnected state for the failure path after a valid fetch.
-  const disconnectedState = state.authorizationDisabled ? { ...state } : null;
+  let previousSchedule = null;
   try {
     // The next periodic sync can be ten minutes after midnight. Wake at
     // the end of the pause even if the current calendar request fails.
@@ -541,6 +539,10 @@ async function refreshSchedule(interactive) {
     }
     const rawEvents = await calendar.listEvents({ interactive, now });
     const events = Core.normalizeEvents(rawEvents, settings);
+    // Stage replacements without mutating the last good schedule. Alarm
+    // changes and the local write must both succeed before publishing it.
+    previousSchedule = state;
+    state = { ...state };
     const recoveredClaims = Object.keys(state.launchClaims);
     if (recoveredClaims.length) {
       state.openedKeys = pruneKeys(
@@ -598,6 +600,7 @@ async function refreshSchedule(interactive) {
       diagnosticEntry("sync", "success", null, { eventCount: events.length })
     );
     await saveState(state);
+    previousSchedule = null;
     for (const choice of choiceChanges.removed) {
       await clearNotification(`${CONFLICT_NOTIFICATION_PREFIX}${choice.startMs}`);
     }
@@ -605,8 +608,8 @@ async function refreshSchedule(interactive) {
     await updateBadge(state, settings);
     return state;
   } catch (error) {
-    if (disconnectedState) {
-      state = disconnectedState;
+    if (previousSchedule) state = previousSchedule;
+    if (state.authorizationDisabled) {
       await clearAlarm(RESUME_ALARM);
     }
     state.lastSyncAttemptAt = now.toISOString();
@@ -623,12 +626,23 @@ async function refreshSchedule(interactive) {
       state.diagnostics,
       diagnosticEntry("sync", "failed", null, error)
     );
-    if (eventCacheIsExpired(state, now.getTime())) {
+    if (eventCacheIsExpired(state, Date.now())) {
       state.events = [];
       state.scheduled = {};
       state.launchClaims = {};
       setChoices(state, {});
       await clearMeetingAlarms();
+    } else if (previousSchedule) {
+      if (!state.connected || !settings.meetingLaunchEnabled || Settings.isPaused(settings, new Date())) {
+        state.scheduled = {};
+      }
+      try {
+        await syncMeetingAlarms(state.scheduled);
+      } catch (restoreError) {
+        state.diagnostics = appendDiagnostic(
+          state.diagnostics, diagnosticEntry("alarm", "restore_failed", null, restoreError)
+        );
+      }
     }
     await saveState(state);
     await updateBadge(state, settings);
