@@ -456,7 +456,15 @@
     "message": "Disconnect"
   },
   "comment_ai_connected": {
-    "message": "CLI found. Comment AI is enabled on Issues."
+    "message": "Comment AI uses $provider$ on Issues.",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      }
+    }
+  },
+  "comment_ai_connection_changed": {
+    "message": "The saved CLI changed. Review the current connection before trying again."
   },
   "comment_ai_disconnected": {
     "message": "Comment AI is disconnected."

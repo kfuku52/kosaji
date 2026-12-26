@@ -95,6 +95,8 @@ process.stdin.on("end", () => {
     fs.mkdirSync(hosts, { recursive: true });
     fs.copyFileSync(registration, path.join(hosts, path.basename(registration)));
 
+    const stale = await browser.page(`${browser.extensionUrl}/src/options.html#comment-ai`);
+    await waitFor(() => stale.evaluate("!document.getElementById('comment-ai-disconnect').disabled"), "second settings tab ready");
     const options = await browser.page(`${browser.extensionUrl}/src/options.html#comment-ai`);
     const selectProvider = name => options.evaluate(`(() => {
       const field = document.getElementById("comment-ai-provider");
@@ -130,6 +132,10 @@ process.stdin.on("end", () => {
     await waitFor(() => options.evaluate("document.getElementById('comment-ai-model-status').textContent.includes('sonnet')"), "Claude model saved");
     await click(browser, options, "Connect CLI", "#comment-ai");
     await waitFor(() => options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => value.kosajiGithubCommentAiProvider === 'claude')"), "CLI connection");
+    await click(browser, stale, "Disconnect", "#comment-ai");
+    await waitFor(() => stale.evaluate("document.getElementById('comment-ai-provider').value === 'claude' && !document.getElementById('comment-ai-disconnect').disabled"), "stale disconnect stops at the new CLI");
+    assert.match(await stale.evaluate("document.getElementById('comment-ai-settings-status').textContent"), /saved CLI changed.*Claude Code/);
+    assert.equal(await options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => value.kosajiGithubCommentAiProvider)"), "claude");
 
     const url = "https://github.com/kosaji-synthetic/comment-ai/issues/42";
     const html = `<!doctype html><html><body>

@@ -92,9 +92,31 @@
     model.disabled = saveModel.disabled = reloadModel.disabled = disabled;
   }
 
-  function showConnected() {
-    status.textContent = client.t(connected ? "connected" : granted ? "permission_remaining" : "disconnected");
-    render();
+  function storedProvider(values) {
+    const value = values[api.KEY];
+    return value === undefined || api.PROVIDERS.includes(value) ? value : null;
+  }
+
+  function setConnection(value) {
+    saved[api.KEY] = value;
+    connected = granted && value ? value : "";
+  }
+
+  function showConnected(changed = false) {
+    const message = connected ? client.t("connected", api.PROVIDER_NAMES[connected]) :
+      client.t(granted ? "permission_remaining" : "disconnected");
+    status.textContent = changed ? client.t("connection_changed") + " " + message : message;
+  }
+
+  function connectionChanged(latest) {
+    if (latest === saved[api.KEY]) return false;
+    setConnection(latest);
+    if (connected) {
+      provider.value = connected;
+      showModel();
+    }
+    showConnected(true);
+    return true;
   }
 
   async function update(action, output = status, errorKey = "host_unavailable") {
@@ -161,16 +183,25 @@
       status.textContent = client.errorText("permission_denied");
       return;
     }
+    if (connectionChanged(storedProvider(await readSettings(api.KEY)))) return;
     await saveSetting(api.KEY, selected);
-    connected = selected;
+    setConnection(selected);
     showConnected();
   }, status, "connection_failed"));
 
   disconnect.addEventListener("click", () => update(async () => {
-    try { await bounded(() => chrome.storage.local.remove(api.KEY)); }
-    catch { /* Confirm the saved CLI was cleared before revoking access. */ }
-    if ((await readSettings(api.KEY))[api.KEY] !== undefined) throw new Error("unavailable");
-    connected = "";
+    const latest = storedProvider(await readSettings(api.KEY));
+    if (latest !== undefined) {
+      if (connectionChanged(latest)) return;
+      try { await bounded(() => chrome.storage.local.remove(api.KEY)); }
+      catch { /* Confirm the saved CLI was cleared before revoking access. */ }
+      const remaining = storedProvider(await readSettings(api.KEY));
+      if (remaining !== undefined) {
+        if (connectionChanged(remaining)) return;
+        throw new Error("unavailable");
+      }
+    }
+    setConnection(undefined);
     try { await bounded(() => chrome.permissions.remove(api.PERMISSION)); }
     catch { /* Check the actual grant in case Chrome already removed it. */ }
     try { granted = (await bounded(() => chrome.permissions.contains(api.PERMISSION))) !== false; }
@@ -183,7 +214,7 @@
     granted = await bounded(() => chrome.permissions.contains(api.PERMISSION));
     if (typeof granted !== "boolean") throw new Error("unavailable");
     saved = values;
-    connected = api.PROVIDERS.includes(saved[api.KEY]) && granted ? saved[api.KEY] : "";
+    setConnection(storedProvider(values));
     if (connected) provider.value = connected;
     showModel();
     showConnected();

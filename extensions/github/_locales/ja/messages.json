@@ -456,7 +456,15 @@
     "message": "接続を解除"
   },
   "comment_ai_connected": {
-    "message": "CLI が見つかりました。Issue でコメント作成支援を使えます。"
+    "message": "Issue のコメント作成支援には $provider$ を使用します。",
+    "placeholders": {
+      "provider": {
+        "content": "$1"
+      }
+    }
+  },
+  "comment_ai_connection_changed": {
+    "message": "保存済みの CLI 設定が変わりました。現在の接続先を確認してから、もう一度お試しください。"
   },
   "comment_ai_disconnected": {
     "message": "コメント作成支援は未接続です。"

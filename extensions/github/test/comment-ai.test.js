@@ -820,6 +820,58 @@ test("stalled CLI changes release the controls and revoke access only after conf
   }
 });
 
+test("CLI switches respect a change or disconnect during the helper probe and retain drafts", async () => {
+  for (const next of ["copilot", undefined]) {
+    const ui = await commentSettings();
+    await ui.load();
+    ui.select("claude");
+    ui.edit("local-draft");
+    let writes = 0;
+    const set = ui.chrome.storage.local.set;
+    ui.chrome.storage.local.set = async values => { writes++; await set(values); };
+    const probe = ui.transport.postMessage;
+    ui.transport.postMessage = () => {
+      if (next) ui.stored[api.KEY] = next;
+      else delete ui.stored[api.KEY];
+      probe();
+    };
+    await ui.node("connect").click();
+    assert.equal(writes, 0);
+    assert.equal(ui.stored[api.KEY], next);
+    assert.match(ui.node("settings-status").textContent, /^comment_ai_connection_changed /);
+    assert.equal(ui.node("provider").value, next || "claude");
+    ui.select("claude");
+    assert.equal(ui.node("model").value, "local-draft");
+    ui.transport.postMessage = probe;
+    await ui.node("connect").click();
+    assert.equal(writes, 1);
+    assert.equal(ui.stored[api.KEY], "claude");
+    await ui.node("disconnect").click();
+    assert.equal(ui.stored[api.KEY], undefined);
+    assert.equal(ui.timers.size, 0);
+  }
+});
+
+test("a newer CLI before or during disconnect keeps its settings and native access", async () => {
+  for (const step of ["before", "during", "retry"]) {
+    const ui = await commentSettings();
+    await ui.load();
+    if (step === "retry") await ui.node("disconnect").click();
+    let removes = 0, revocations = 0;
+    ui.chrome.permissions.remove = async () => { revocations++; return true; };
+    ui.chrome.storage.local.remove = async () => { removes++; ui.stored[api.KEY] = "copilot"; };
+    if (step !== "during") ui.stored[api.KEY] = "copilot";
+    await ui.node("disconnect").click();
+    assert.equal(removes, step === "during" ? 1 : 0);
+    assert.equal(revocations, 0);
+    assert.equal(ui.stored[api.KEY], "copilot");
+    assert.equal(ui.node("provider").value, "copilot");
+    assert.match(ui.node("settings-status").textContent, /^comment_ai_connection_changed /);
+    assert.equal(ui.node("disconnect").disabled, false);
+    assert.equal(ui.timers.size, 0);
+  }
+});
+
 test("overdue Comment AI model reads cannot authorize a write or replace a draft", async () => {
   const ui = await commentSettings();
   await ui.load();
