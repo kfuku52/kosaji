@@ -123,6 +123,13 @@ export function rangesOverlap(left, right) {
     && left.startIndex < right.endIndex && right.startIndex < left.endIndex;
 }
 
+// Allow inspection of overlapping fields, but never delete or replace their
+// shared text. The selected field comes from this same document snapshot.
+export function requireIsolatedFieldRange(fields, target) {
+  invariant(!fields.some(field => field !== target && rangesOverlap(field.range, target.range)),
+    "INVALID_FIELD_RANGE", "The selected text overlaps another active Zotero field.");
+}
+
 // Ordinary text writes need to move preferences only when their deletion can
 // affect a carrier in the same document tab and segment.
 export function buildPreserveDocumentDataRequests(document, deletedRange, newRange) {

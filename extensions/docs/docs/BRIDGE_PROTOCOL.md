@@ -293,6 +293,11 @@ compatibility; it does not imply that the tab was foregrounded. API reads/writes
 share the remaining deadline and cancellation signal. Browser alert waits also expire, and ending a
 session dismisses only its document's alert.
 
+Replacement previews and writes reject a citation that shares any text with
+another active field in the same tab and segment. The same check protects
+Zotero field deletion, text changes and placeholder conversion. Reading the
+fields is still available for diagnosis.
+
 For `insertCitation` with `anchorText`, an exact `documentId` permits an API-only
 operation without a Chrome tab or cursor. The text must be 1–1024 UTF-16 code
 units, nonblank, on one paragraph, and occur exactly once in the selected

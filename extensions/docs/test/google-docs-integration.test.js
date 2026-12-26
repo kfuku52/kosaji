@@ -310,6 +310,28 @@ test("field replacement leaves same-offset preferences in another tab or segment
   }
 });
 
+test("changing field text or converting placeholders cannot overwrite another active field", async () => {
+  for (const [command, args] of [
+    ["Field.delete", ["Ab3xY9"]], ["Field.setText", ["Ab3xY9", "Edited", false]],
+    ["Document.convertPlaceholdersToFields", [["pending"], 0, "Http"]],
+  ]) {
+    const document = activeFieldDocument();
+    const tab = document.tabs[0].documentTab;
+    const element = tab.body.content[0].paragraph.elements[0];
+    element.endIndex = 4;
+    element.textRun = { content: "[1]", textStyle: { link: { url: "https://www.zotero.org/?pending" } } };
+    Object.values(tab.namedRanges)[0].namedRanges[0].ranges[0].endIndex = 4;
+    const other = "Z_FOther1000BIBL fixture";
+    tab.namedRanges[other] = { namedRanges: [{ name: other, namedRangeId: "other", ranges: [{ startIndex: 3, endIndex: 5 }] }] };
+    const writes = [];
+    const { adapter } = integration({ getDocument: async () => document,
+      request: async (_url, _token, init) => { writes.push(JSON.parse(init.body)); return {}; } });
+    assert.equal(await adapter.execute("Field.getText", [documentId, "Ab3xY9"]), "[1]");
+    await assert.rejects(adapter.execute(command, [documentId, ...args]), { code: "INVALID_FIELD_RANGE" });
+    assert.deepEqual(writes, []);
+  }
+});
+
 test("deleting a preference carrier retargets another field with only same-container offsets shifted", async () => {
   const data = '{\n "style": { "styleID": "fixture" }\n}';
   for (const scope of ["same", "tab", "segment"]) {

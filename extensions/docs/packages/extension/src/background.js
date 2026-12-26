@@ -22,6 +22,7 @@ import {
   listActiveFields,
   locateUniqueText,
   rangesOverlap,
+  requireIsolatedFieldRange,
   PRODUCT_VERSION,
   UNMANAGED_CITATION_COUNT_CAPABILITY,
   safeFieldSummary,
@@ -412,12 +413,19 @@ function preserveInsertionPreferences(document, target, field, batch) {
   batch.requests = [...preferences.beforeRequests, ...batch.requests, ...preferences.afterRequests];
 }
 
-async function replaceCitation(context, token, document, params, deadlineAt, signal) {
-  const resolution = resolveItemsInDocument(params, document);
-  const current = listActiveFields(document).find((field) => field.fieldId === params.replaceFieldId);
+function replacementTarget(document, fieldId) {
+  const fields = listActiveFields(document);
+  const current = fields.find(field => field.fieldId === fieldId);
   if (!current || current.kind !== "citation") {
     throw codedError("FIELD_NOT_FOUND", "The citation selected for replacement was not found.");
   }
+  requireIsolatedFieldRange(fields, current);
+  return current;
+}
+
+async function replaceCitation(context, token, document, params, deadlineAt, signal) {
+  const resolution = resolveItemsInDocument(params, document);
+  const current = replacementTarget(document, params.replaceFieldId);
   const field = buildCitationField(resolution.items, {
     fieldId: current.fieldId,
     citationNumber: params.citationNumber,
@@ -479,11 +487,7 @@ async function previewCitation(params, options) {
       ...resolution.result,
     };
   }
-  const field = listActiveFields(document)
-    .find((entry) => entry.fieldId === params.replaceFieldId);
-  if (!field || field.kind !== "citation") {
-    throw codedError("FIELD_NOT_FOUND", "The citation selected for replacement was not found.");
-  }
+  const field = replacementTarget(document, params.replaceFieldId);
   return {
     itemCount,
     activeField: true,

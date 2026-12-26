@@ -1024,6 +1024,20 @@ test("coordinates successful insertion, API rollback, and drive.file document cr
         snapshot.tabs[0].documentTab.namedRanges[name].namedRanges[0].ranges;
     }
   });
+  await t.test("overlapping active fields prevent both replacement preview and writing", async () => {
+    const name = "Z_FOther1000BIBL fixture";
+    const startIndex = body.indexOf("old");
+    namedRanges[name] = { namedRanges: [{ name, namedRangeId: "other", ranges: [{ startIndex, endIndex: startIndex + 2 }] }] };
+    const before = postCount;
+    try {
+      for (const method of ["extension.preview", "extension.insertCitation"]) {
+        const id = "overlap-" + method;
+        await bridgeListener({ id, method, params: { documentId, items: [localItem], replaceFieldId: "Reuse1" }, deadlineAt: Date.now() + 150_000 });
+        assert.equal(bridgeMessages.find(m => m.id === id).error.code, "INVALID_FIELD_RANGE");
+      }
+      assert.equal(postCount, before);
+    } finally { delete namedRanges[name]; }
+  });
   const previewWrites = postCount;
   await bridgeListener({ id: "metadata-inspect", method: "extension.inspectDocument", params: { documentId }, deadlineAt: Date.now() + 150_000 });
   const metadata = bridgeMessages.find(m => m.id === "metadata-inspect");

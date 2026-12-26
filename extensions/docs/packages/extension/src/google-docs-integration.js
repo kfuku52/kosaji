@@ -20,6 +20,7 @@ import {
   parseSafeHtml,
   rangesOverlap,
   requireDocsRevisionId,
+  requireIsolatedFieldRange,
   sameRangeContainer,
   textStyleAt,
   validateDocumentDataString,
@@ -398,8 +399,10 @@ export class GoogleDocsIntegration {
     }
     const { documentId } = await this.getContext();
     const token = await this.getToken(false);
-    const { document } = await this.readDocumentSnapshot(documentId, token);
+    const snapshot = await this.readDocumentSnapshot(documentId, token);
+    const { document } = snapshot;
     const placeholders = listCitationPlaceholders(document, placeholderIds);
+    for (const placeholder of placeholders) requireIsolatedFieldRange(snapshot.fields, placeholder);
     const pending = this.pendingDocumentData.get(documentId);
     const currentData = documentDataRecord(document);
     const fields = placeholders.map((_, index) => buildEmptyField(
@@ -467,6 +470,7 @@ export class GoogleDocsIntegration {
     const snapshot = await this.readDocumentSnapshot(documentId, token);
     const { document } = snapshot;
     const field = snapshot.requireField(fieldId);
+    requireIsolatedFieldRange(snapshot.fields, field);
     const currentData = documentDataRecord(document);
     const carrierWillChange = currentData?.entries.some(entry => entry.ranges.some(range => rangesOverlap(range, field.range)));
     let preferences = { beforeRequests: [], afterRequests: [] };
@@ -525,6 +529,7 @@ export class GoogleDocsIntegration {
     const snapshot = await this.readDocumentSnapshot(documentId, token);
     const { document } = snapshot;
     const field = snapshot.requireField(fieldId);
+    requireIsolatedFieldRange(snapshot.fields, field);
     const update = buildReplaceFieldTextRequests(field, html, { textStyle: textStyleAt(document, field.range) });
     const preferences = buildPreserveDocumentDataRequests(document, field.range, update.range);
     const requests = [
