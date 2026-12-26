@@ -120,6 +120,20 @@ test("Gmail search rejects missing or coerced message IDs before reading the mes
   }
 });
 
+test("Gmail accepts padded and unpadded base64url but rejects damaged tails even when the byte count matches", async () => {
+  const valid = [["", 0], ["YA", 1], ["YA==", 1], ["YWI=", 2], ["YWI", 2], ["YWJj", 3], ["_w==", 1], ["YWJj_w", 4]];
+  const malformed = [["A", 0], ["=", 0], ["YA=", 1], ["YB", 1], ["YB==", 1], ["YWJ=", 2], ["YWI==", 2], ["YWJjA", 3], ["YWJj=", 3], ["YWJj_x==", 4]];
+  for (const sample of [...valid, ...malformed]) {
+    const [data, size] = sample;
+    const reader = new gmail.GmailReader("/gws", "owner@example.test", undefined, { runGws: async () => ({ size, data }) });
+    for (const source of [{ inlineData: data }, { attachmentId: "download", messageId }]) {
+      const result = reader.download({ ...candidate, size }, source);
+      if (malformed.includes(sample)) await assert.rejects(result, /invalid_output/, data);
+      else assert.deepEqual((await result).bytes, Buffer.from(data, "base64url"));
+    }
+  }
+});
+
 test("negative instructions, wrong accounts, missing results and invalid plans never download unrelated files", async () => {
   const mock = mockGmail();
   assert.deepEqual(await gmail.prepare({ ...request(), instructions: "添付しないで" }, { runText: planner({ queries: [] }), dependencies: mock }), { files: [] }); assert.equal(mock.calls.length, 0);

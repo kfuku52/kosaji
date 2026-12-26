@@ -127,12 +127,16 @@ class GmailReader {
     if (source.attachmentId) {
       if (typeof source.attachmentId !== "string" || source.attachmentId.length > 4096 || !/^[a-zA-Z0-9_-]+$/.test(source.attachmentId)) throw new Error("invalid_output");
       const result = await this.call("users messages attachments", "get", { userId: this.email, messageId: source.messageId, id: source.attachmentId }, Math.ceil(attachments.MAX_BYTES / 3) * 4 + 4096);
-      if (result.size !== candidate.size) throw new Error("attachment_changed");
+      if (result?.size !== candidate.size) throw new Error("attachment_changed");
       data = result.data;
     }
-    if (typeof data !== "string" || !/^[A-Za-z0-9_-]*={0,2}$/.test(data) || data.length > Math.ceil(attachments.MAX_BYTES / 3) * 4) throw new Error("invalid_output");
+    if (typeof data !== "string" || data.length > Math.ceil(attachments.MAX_BYTES / 3) * 4 || !/^[A-Za-z0-9_-]*={0,2}$/.test(data)) throw new Error("invalid_output");
     const bytes = Buffer.from(data, "base64url");
     if (bytes.length !== candidate.size) throw new Error("attachment_changed");
+    // Buffer silently discards dangling characters and unused bits in the final group.
+    const groups = Math.floor(bytes.length / 3);
+    const tail = data.slice(groups * 4), expected = bytes.subarray(groups * 3).toString("base64url");
+    if (tail !== expected && (!expected || tail !== expected.padEnd(4, "="))) throw new Error("invalid_output");
     return { ...attachments.metadata({ ...candidate, sha256: createHash("sha256").update(bytes).digest("hex") }, true), bytes };
   }
 }
