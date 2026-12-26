@@ -81,6 +81,11 @@ section.kosaji-timeline-controls .kosaji-timeline-controls__button--accent {
   color: var(--fgColor-accent, var(--color-accent-fg, #0969da));
 }
 
+section.kosaji-timeline-controls :focus-visible {
+  outline: 2px solid var(--focus-outlineColor, #0969da);
+  outline-offset: 2px;
+}
+
 section.kosaji-timeline-controls .kosaji-timeline-controls__button:disabled,
 section.kosaji-timeline-controls input:disabled {
   cursor: not-allowed;

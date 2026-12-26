@@ -461,6 +461,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
       listeners: {},
       tagName: String(tagName).toUpperCase(),
       textContent: "",
+      focus() { context.document.activeElement = this; },
       reportValidity() {
         const n = Number(this.value);
         this.invalid = this.value === "" ? this.required
@@ -630,6 +631,7 @@ function timelineFixture({ count = 100, settings = {}, onLoad, conflict } = {}) 
     get elapsed() { return now - 1000; },
     get loadButton() { return activeLoadButton; },
     get panel() { return insertedPanel; },
+    get focus() { return context.document.activeElement; },
     get batch() { return createdElements.findLast(element => element.tagName === "INPUT"); },
     get top() { return createdElements.findLast(element => element.textContent === "Expand from top"); },
     get stop() { return createdElements.findLast(element => element.textContent === "Stop expanding"); },
@@ -806,6 +808,25 @@ test("Stop expanding cancels further loads across delayed replacements, sync and
   assert.equal(ui.loadClicks, 3);
   assert.match(ui.status, /requested batch/);
   assert.equal(ui.stop.hidden, true);
+});
+
+test("manual timeline actions keep keyboard focus usable without taking it away from another control", () => {
+  for (const action of ["stop", "finish", "leave"]) {
+    const ui = timelineFixture({ count: 150 });
+    ui.all.focus();
+    ui.all.listeners.click({ isTrusted: true });
+    assert.equal(ui.focus, ui.stop);
+    if (action === "stop") ui.stop.listeners.click({ isTrusted: true });
+    if (action === "leave") ui.panel.focus();
+    ui.drain(24);
+    assert.equal(ui.stop.hidden, true);
+    if (action === "leave") assert.equal(ui.focus, ui.panel);
+    else {
+      assert.equal(ui.focus.role, "status");
+      assert.equal(ui.focus.tabIndex, -1);
+      assert.equal(ui.focus.textContent, ui.status);
+    }
+  }
 });
 
 test("a stop before the first manual load prevents a queued click even after the automatic limit rises", () => {

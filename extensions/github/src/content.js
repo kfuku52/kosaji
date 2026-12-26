@@ -437,6 +437,7 @@
       );
       const summary = createTextElement("p", "kosaji-timeline-controls__summary", "");
       const status = createTextElement("p", "kosaji-timeline-controls__status", "");
+      status.tabIndex = -1;
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
 
@@ -571,12 +572,18 @@
 
     const busy = Boolean(manualOperation) || loadCount >= HARD_LOAD_LIMIT;
     const available = readLoadButtons().filter(timelineApi.isLoadButtonAvailable);
+    const focused = document.activeElement;
     setDisabled(panel.batchInput, busy);
     setDisabled(panel.allButton, busy || !available.length);
     setDisabled(panel.topButton, busy || !timelineApi.hasLoadButtonIn(available, "top"));
     setDisabled(panel.bottomButton, busy || !timelineApi.hasLoadButtonIn(available, "bottom"));
     setDisabled(panel.stopButton, !manualOperation);
     if (panel.stopButton.hidden !== !manualOperation) panel.stopButton.hidden = !manualOperation;
+    if (manualOperation && [panel.topButton, panel.bottomButton, panel.allButton].includes(focused)) {
+      panel.stopButton.focus({ preventScroll: true });
+    } else if (!manualOperation && focused === panel.stopButton) {
+      panel.status.focus({ preventScroll: true });
+    }
   }
 
   function startManualOperation(mode) {
