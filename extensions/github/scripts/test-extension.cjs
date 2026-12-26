@@ -256,7 +256,14 @@ async function main() {
     assert.equal(await browser.cdp.evaluate("chrome.runtime.onMessage.hasListeners()", restartedSession.sessionId), true);
     const popup = await browser.page(`${browser.extensionUrl}/src/popup.html`);
     await browser.cdp.send("Page.enable", {}, popup.sessionId);
+    await browser.cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 320, height: 600, deviceScaleFactor: 1, mobile: false
+    }, popup.sessionId);
     await browser.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      window.removalAttempts = 0;
+      chrome.permissions.contains = (_details, done) => done(window.removalAttempts < 2);
+      chrome.permissions.remove = (_details, done) => done(++window.removalAttempts === 2);
+      chrome.permissions.request = () => { throw new Error("Unexpected permission request"); };
       const get = chrome.storage.sync.get.bind(chrome.storage.sync);
       chrome.storage.sync.get = () => {
         chrome.storage.sync.get = get;
@@ -270,6 +277,14 @@ async function main() {
     await waitFor(() => popup.evaluate("document.querySelectorAll('input:enabled').length === 3"), "popup retry completion");
     assert.equal(await popup.evaluate("document.querySelector('#popup-status').textContent"), "");
     assert.equal(await popup.evaluate("document.querySelector('#retry-load').hidden"), true);
+    const remove = "document.querySelector('#remove-download-permission')";
+    assert.equal(await popup.evaluate(remove + ".hidden"), false);
+    await popup.evaluate(remove + ".click()");
+    await waitFor(() => popup.evaluate("window.removalAttempts === 1 && !!document.querySelector('#popup-status').textContent"), "failed permission removal");
+    assert.equal(await popup.evaluate("document.body.scrollWidth <= 320 && document.body.scrollHeight <= 600"), true);
+    await popup.evaluate(remove + ".click()");
+    await waitFor(() => popup.evaluate(remove + ".hidden && window.removalAttempts === 2"), "permission removal retry");
+    assert.equal(await popup.evaluate("document.querySelector('#attachment-filename-enabled').checked"), false);
     await checkTimeline(browser, options);
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("Loaded extension passed: popup recovery, options persistence and draft races, timeline controls and scroll position, composer replacement, and opening Quick Replies settings after service worker restart.\n");
