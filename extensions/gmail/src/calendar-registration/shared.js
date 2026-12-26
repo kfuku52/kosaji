@@ -44,8 +44,9 @@
   }
   function validate(value) {
     if (!value || value.version !== 1 || value.type !== "calendar" || typeof value.id !== "string" || !/^[a-zA-Z0-9-]{1,80}$/.test(value.id)) fail();
+    if (typeof value.action !== "string") fail();
     const fields = { status: ["threadId"], check: [], run: ["threadId"], preview: ["threadId"], save: ["settings", "revision", "ai"], connect: ["clientId", "clientSecret", "role"], disconnect: [], migrate: ["legacyRepo", "legacyState"], ai: ["ai"] }[value.action];
-    if (!fields || Object.keys(value).some(k => !["version", "type", "id", "action", "expectedAccount", ...fields].includes(k)) || value.expectedAccount !== undefined && !email(value.expectedAccount)) fail();
+    if (!Array.isArray(fields) || Object.keys(value).some(k => !["version", "type", "id", "action", "expectedAccount", ...fields].includes(k)) || value.expectedAccount !== undefined && !email(value.expectedAccount)) fail();
     if (value.threadId !== undefined && !validThreadId(value.threadId)) fail();
     if (value.action === "save") { settings(value.settings); if (!Number.isSafeInteger(value.revision) || value.revision < 0) fail(); ai(value.ai); }
     if (value.action === "ai") ai(value.ai);
@@ -94,16 +95,28 @@
       result.migration = { complete: m.complete, registered: m.registered, verified: m.verified, skipped: m.skipped };
     }
     if (value.run) {
+      if (value.run.preview !== undefined && typeof value.run.preview !== "boolean") fail();
       if (!Array.isArray(value.run.results) || value.run.results.length > 5000) fail();
       const totalResults = value.run.totalResults ?? value.run.results.length;
       if (!Number.isInteger(totalResults) || totalResults < value.run.results.length || totalResults > 10000) fail();
       result.run = { preview: Boolean(value.run.preview), error: code(value.run.error), results: value.run.results.map(item => {
         if (!validThreadId(item?.threadId) || item.count !== undefined && (!Number.isInteger(item.count) || item.count < 0 || item.count > 20)) fail();
+        if (item.done !== undefined && typeof item.done !== "boolean") fail();
         return { threadId: item.threadId, count: item.count || 0, reason: code(item.reason), done: Boolean(item.done) };
       }) };
       result.run.totalResults = totalResults;
     }
     return result;
   }
-  return Object.freeze({ QUERY, DEFAULTS, REASONS, email, settings, ai, validate, response, reason, eventDetails });
+  function readReply(value) {
+    if (value?.ok === false && value.calendar == null && typeof value.error === "string" && Object.hasOwn(REASONS, value.error)) {
+      return { ok: false, error: value.error };
+    }
+    if (value?.ok === true && value.error == null) {
+      try { return { ok: true, calendar: response(value.calendar) }; }
+      catch { /* An incompatible helper cannot confirm an operation. */ }
+    }
+    return { ok: false, error: "helper_update_required" };
+  }
+  return Object.freeze({ QUERY, DEFAULTS, REASONS, email, settings, ai, validate, response, readReply, reason, eventDetails });
 });

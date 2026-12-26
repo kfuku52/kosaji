@@ -41,26 +41,23 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       port = chrome.runtime.connectNative(KosajiReplyDraft.HOST);
       port.onMessage.addListener(result => {
         if (expired() || result?.id !== request.id) return;
-        if (!result.ok) { finish({ ok: false, error: Object.hasOwn(KosajiCalendar.REASONS, result.error) ? result.error : "helper_update_required" }); return; }
-        if (result.calendar?.protocol !== 1) { finish({ ok: false, error: "helper_update_required" }); return; }
-        try {
-          const calendar = KosajiCalendar.response(result.calendar);
-          // Older helpers may return an account-wide snapshot for a scoped request.
-          if (gmail) {
-            if (calendar.settings.account !== request.expectedAccount.toLowerCase()) {
-              finish({ ok: false, error: "account_mismatch" });
-              return;
-            }
-            const matches = item => item.threadId === request.threadId;
-            calendar.requests = calendar.requests.filter(matches);
-            if (calendar.run) {
-              calendar.run.results = calendar.run.results.filter(matches);
-              calendar.run.totalResults = calendar.run.results.length;
-            }
+        const reply = KosajiCalendar.readReply(result);
+        if (!reply.ok) { finish(reply); return; }
+        const { calendar } = reply;
+        // Older helpers may return an account-wide snapshot for a scoped request.
+        if (gmail) {
+          if (calendar.settings.account !== request.expectedAccount.toLowerCase()) {
+            finish({ ok: false, error: "account_mismatch" });
+            return;
           }
-          finish({ ok: true, calendar });
+          const matches = item => item.threadId === request.threadId;
+          calendar.requests = calendar.requests.filter(matches);
+          if (calendar.run) {
+            calendar.run.results = calendar.run.results.filter(matches);
+            calendar.run.totalResults = calendar.run.results.length;
+          }
         }
-        catch { finish({ ok: false, error: "helper_update_required" }); }
+        finish(reply);
       });
       port.onDisconnect.addListener(() => { const ignored = chrome.runtime.lastError; finish({ ok: false, error: "helper_unavailable" }); });
       port.postMessage(request);

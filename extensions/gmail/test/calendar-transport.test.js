@@ -259,6 +259,23 @@ test("service serializes writes, rejects stale config and account switching, and
   await service.handle(req("disconnect")); assert.equal(store.load().config.enabled, false); assert.equal(Object.keys(store.load().requests).length, 2);
   assert.equal(protocol.response(status(store)).requests[0].reason, "past_only"); await service.tick();
 });
+test("the Calendar socket client rejects ambiguous helper replies before forwarding them to Chrome", async t => {
+  const store = new Store(temporary(t)).open();
+  t.after(() => store.close());
+  const calendar = status(store);
+  for (const value of [
+    { ok: "true", calendar }, { ok: true, calendar, error: "timeout" },
+    { ok: false, error: ["timeout"] }, { ok: false, error: "private detail" }, null
+  ]) {
+    const socket = new EventEmitter();
+    socket.setEncoding = socket.setTimeout = () => {};
+    socket.destroy = () => { socket.closed = true; };
+    const result = client(req("status"), store.root, { connect: () => socket });
+    socket.emit("data", (value ? JSON.stringify(value) : "malformed") + "\n");
+    await assert.rejects(result, { message: "helper_update_required" });
+    assert.equal(socket.closed, true);
+  }
+});
 test("Unix IPC survives a client disconnect and refuses a second service owner", async t => {
   const store = new Store(temporary(t)).open(), runtime = start(store, {}, { google: () => ({ identity: async () => ({}) }) });
   await new Promise(resolve => runtime.server.once("listening", resolve)); t.after(() => runtime.close());

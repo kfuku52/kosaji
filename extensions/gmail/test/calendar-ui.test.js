@@ -474,6 +474,34 @@ test("late Calendar permission, storage and native callbacks cannot restart a ti
     assert.equal(timers.size, 0);
   }
 });
+test("Calendar commands and completion flags reject coercible values", () => {
+  for (const action of [["status"], ["save"], "toString", "__proto__", {}, undefined]) {
+    assert.throws(() => api.validate({ version: 1, type: "calendar", id: "req", action }), /invalid_request/);
+  }
+  for (const value of ["false", 1, null, []]) {
+    const run = { results: [{ threadId: "a1" }] };
+    assert.throws(() => api.response({ ...state(), run: { ...run, preview: value } }), /invalid_request/);
+    assert.throws(() => api.response({ ...state(), run: { results: [{ threadId: "a1", done: value }] } }), /invalid_request/);
+  }
+  const run = api.response({ ...state(), run: { results: [{ threadId: "a1" }] } }).run;
+  assert.equal(run.preview, false);
+  assert.equal(run.results[0].done, false);
+});
+test("ambiguous native Calendar replies cannot confirm a save or expose unknown errors", () => {
+  const f = background();
+  for (const result of [
+    { ok: "false", calendar: state() }, { ok: 1, calendar: state() }, { calendar: state() },
+    { ok: true, error: "timeout", calendar: state() }, { ok: false, error: ["timeout"] },
+    { ok: false, error: "access_denied", calendar: state() }, { ok: true, calendar: null }
+  ]) {
+    f.result(result);
+    f.call("save", { settings: config, revision: 0, ai: { provider: "codex", model: "", effort: "" } });
+    assert.deepEqual({ ...f.replies.at(-1) }, { ok: false, error: "helper_update_required" });
+  }
+  f.result({ ok: false, error: "settings_conflict" });
+  f.call("status");
+  assert.deepEqual({ ...f.replies.at(-1) }, { ok: false, error: "settings_conflict" });
+});
 test("the Calendar bridge keeps unrelated receipts and accounts out of Gmail replies", () => {
   const f = background(), gmail = { id: f.id, url: "https://mail.google.com/mail/u/0/", frameId: 0 };
   const request = { expectedAccount: config.account.toUpperCase(), threadId: "a1" };

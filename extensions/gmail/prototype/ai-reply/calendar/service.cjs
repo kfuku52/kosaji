@@ -150,8 +150,11 @@ function client(request, root = path.join(os.homedir(), "Library/Application Sup
     connection.on("data", chunk => {
       buffer += chunk; if (Buffer.byteLength(buffer) > 131072) { finish(new Error("too_large")); return; }
       if (!buffer.includes("\n")) return;
-      try { const result = JSON.parse(buffer); if (!result.ok) throw new Error(result.error); if (result.calendar?.protocol !== 1) throw new Error("helper_update_required"); finish(null, protocol.response(result.calendar)); }
-      catch (error) { finish(new Error(Object.hasOwn(protocol.REASONS, error.message) ? error.message : "helper_update_required")); }
+      try {
+        const result = protocol.readReply(JSON.parse(buffer));
+        if (result.ok) finish(null, result.calendar);
+        else finish(new Error(result.error));
+      } catch { finish(new Error("helper_update_required")); }
     });
   });
 }
