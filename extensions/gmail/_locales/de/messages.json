@@ -1169,6 +1169,12 @@
   "calendar_reason_too_large": {
     "message": "Die E-Mail-Historie ist zu groß oder die Anfrage überschreitet das 20-Event-Limit."
   },
+  "calendar_reason_invalid_source": {
+    "message": "Gmail-Nachrichten oder Labels konnten nicht gelesen werden. Prüfen Sie die ursprüngliche Nachricht und versuchen Sie es erneut."
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "Die Termine im Kalender konnten nicht geprüft werden. Versuchen Sie es später erneut."
+  },
   "calendar_reason_invalid_plan": {
     "message": "Der KI-Output oder seine unterstützenden Beweise konnten nicht verifiziert werden."
   },

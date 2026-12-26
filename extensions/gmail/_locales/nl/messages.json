@@ -1169,6 +1169,12 @@
   "calendar_reason_too_large": {
     "message": "De e-mailgeschiedenis is te groot of het verzoek overschrijdt de 20-event limiet."
   },
+  "calendar_reason_invalid_source": {
+    "message": "De Gmail-berichten of labels konden niet worden gelezen. Controleer het oorspronkelijke gesprek en probeer het opnieuw."
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "De lijst met agenda-afspraken kon niet worden gecontroleerd. Probeer het later opnieuw."
+  },
   "calendar_reason_invalid_plan": {
     "message": "De AI-uitvoer of het bewijsmateriaal ervan konden niet worden geverifieerd."
   },

@@ -1169,6 +1169,12 @@
   "calendar_reason_too_large": {
     "message": "El historial de correo electrónico es demasiado grande o la solicitud excede el límite de 20-eventos."
   },
+  "calendar_reason_invalid_source": {
+    "message": "No se pudieron leer los mensajes o las etiquetas de Gmail. Revisa la conversación original y vuelve a intentarlo."
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "No se pudo verificar la lista de eventos del calendario. Vuelve a intentarlo más tarde."
+  },
   "calendar_reason_invalid_plan": {
     "message": "No se pudo verificar la producción de IA ni sus pruebas justificativas."
   },

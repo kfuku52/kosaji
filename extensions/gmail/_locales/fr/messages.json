@@ -1169,6 +1169,12 @@
   "calendar_reason_too_large": {
     "message": "L'historique des e-mails est trop grand ou la demande dépasse la limite de 20 événements."
   },
+  "calendar_reason_invalid_source": {
+    "message": "Impossible de lire les messages ou les libellés Gmail. Vérifiez la conversation d’origine et réessayez."
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "Impossible de vérifier la liste des événements de l’agenda. Réessayez plus tard."
+  },
   "calendar_reason_invalid_plan": {
     "message": "La production d'IA ou ses preuves à l'appui n'ont pas pu être vérifiées."
   },

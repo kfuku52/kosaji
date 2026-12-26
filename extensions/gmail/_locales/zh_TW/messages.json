@@ -1169,6 +1169,12 @@
   "calendar_reason_too_large": {
     "message": "電子郵件歷史太大或請求超過20項活動限制。"
   },
+  "calendar_reason_invalid_source": {
+    "message": "無法讀取 Gmail 郵件或標籤。請檢查原始對話串後再試一次。"
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "無法核對日曆中的活動清單。請稍後再試。"
+  },
   "calendar_reason_invalid_plan": {
     "message": "人工智慧輸出或其佐證證據無法核實。"
   },

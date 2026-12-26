@@ -1166,6 +1166,12 @@
   "calendar_reason_too_large": {
     "message": "安全に処理できるメール量または20予定の上限を超えています。"
   },
+  "calendar_reason_invalid_source": {
+    "message": "Gmailのメールまたはラベルを正しく読み取れません。元のメールを確認して再試行してください。"
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "カレンダーの予定一覧を確認できません。時間をおいて再試行してください。"
+  },
   "calendar_reason_invalid_plan": {
     "message": "AIの抽出結果または根拠を検証できません。"
   },

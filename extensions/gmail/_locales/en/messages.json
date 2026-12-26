@@ -1169,6 +1169,12 @@
   "calendar_reason_too_large": {
     "message": "The email history is too large or the request exceeds the 20-event limit."
   },
+  "calendar_reason_invalid_source": {
+    "message": "Could not read the Gmail messages or labels. Check the original conversation and try again."
+  },
+  "calendar_reason_invalid_calendar": {
+    "message": "Could not verify the list of calendar events. Try again later."
+  },
   "calendar_reason_invalid_plan": {
     "message": "The AI output or its supporting evidence could not be verified."
   },
