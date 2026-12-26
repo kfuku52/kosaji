@@ -36,6 +36,7 @@
   "attention_needed": { "message": "確認が必要です" },
   "upcoming_heading": { "message": "この後の予定" },
   "upcoming_empty": { "message": "この後の予定はありません。" },
+  "untitled_event": { "message": "無題の予定" },
   "zoom_meeting_label": { "message": "Zoom会議" },
   "meeting_link_missing_short": { "message": "会議リンクなし" },
   "calendar_event_label": { "message": "カレンダー予定" },

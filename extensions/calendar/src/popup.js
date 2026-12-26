@@ -268,6 +268,10 @@
     deckTimer = setTimeout(refresh, Math.max(0, boundary - Date.now()));
   }
 
+  function eventTitle(event) {
+    return event.title || rowLabel("untitled_event", "Untitled event");
+  }
+
   function renderNext(event, guardEnabled, launchEnabled) {
     stopCountdown();
     elements.nextFlags.replaceChildren();
@@ -279,7 +283,7 @@
       return;
     }
 
-    elements.nextHeading.textContent = event.title;
+    elements.nextHeading.textContent = eventTitle(event);
     elements.nextTime.textContent = eventTimeRange(event);
     renderFlags(elements.nextFlags, event, guardEnabled);
     elements.nextActions.hidden = !event.meetingUrl;
@@ -300,7 +304,7 @@
       alert.flags.forEach((flag) => {
         const item = document.createElement("li");
         const copy = document.createElement("span");
-        copy.textContent = `${formatTime(alert.start)} · ${alert.title}: ${flagText(flag)}`;
+        copy.textContent = `${formatTime(alert.start)} · ${eventTitle(alert)}: ${flagText(flag)}`;
         item.append(copy);
         elements.guardList.append(item);
       });
@@ -325,8 +329,8 @@
       const copy = document.createElement("div");
       copy.className = "event-copy";
       const title = document.createElement("strong");
-      title.textContent = event.title;
-      title.title = event.title;
+      title.textContent = eventTitle(event);
+      title.title = title.textContent;
       const detail = document.createElement("small");
       detail.textContent = event.provider
         ? rowLabel("zoom_meeting_label", "Zoom meeting")

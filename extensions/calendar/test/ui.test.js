@@ -119,6 +119,41 @@ test("Join and chooser actions identify their displayed meetings without putting
     ["a", "b"].map(key => ({ key, title: event.title, meetingUrl: event.meetingUrl })));
 });
 
+test("untitled meetings use localized labels without substituting them in Join requests", async () => {
+  const startMs = Date.now() + 60_000;
+  const event = Core.normalizeEvent({
+    id: "untitled", summary: "  ", location: "https://zoom.us/j/123456789",
+    start: { dateTime: new Date(startMs).toISOString() },
+    end: { dateTime: new Date(startMs + 60_000).toISOString() },
+    attendees: [{ self: true, responseStatus: "tentative" }]
+  });
+  const value = dashboard();
+  Object.assign(value.deck, { events: [event], nextEvent: event, alerts: [event] });
+  for (const [language, label] of [["en", "Untitled event"], ["ja", "無題の予定"]]) {
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
+    const popup = await pageHarness("popup", () => value, i18n);
+    assert.equal(popup.nodes.get("next-heading").textContent, label);
+    assert.ok(popup.nodes.get("guard-list").children[0].children[0].textContent.includes(label));
+    const upcoming = popup.nodes.get("upcoming-list").children[0];
+    assert.equal(upcoming.children[1].children[0].title, label);
+    assert.ok(upcoming.children.at(-1).ariaLabel.includes(label));
+    await popup.nodes.get("join-next").trigger("click");
+    assert.equal(popup.requests.at(-1).expectedTitle, "");
+
+    const pendingChoice = { id: String(startMs), records: [
+      { ...event, key: "a" }, { ...event, key: "b", title: "Untitled event" }
+    ] };
+    const chooser = await pageHarness("chooser", () => ({ ok: true, pendingChoice }), i18n);
+    const choices = chooser.nodes.get("choice-list");
+    assert.deepEqual(choices.children.map(row => row.children[0].children[0].textContent), [label, "Untitled event"]);
+    const join = choices.children[0].children.at(-1);
+    assert.ok(join.ariaLabel.includes(label));
+    await choices.trigger("click", { closest: () => join });
+    assert.equal(chooser.requests.at(-1).expectedTitle, "");
+  }
+});
+
 test("a detached Upcoming button cannot join a replacement meeting after refresh", async () => {
   const startMs = Date.now() + 60_000;
   const event = {

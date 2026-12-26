@@ -36,6 +36,7 @@
   "attention_needed": { "message": "Attention needed" },
   "upcoming_heading": { "message": "Upcoming" },
   "upcoming_empty": { "message": "Nothing else scheduled today." },
+  "untitled_event": { "message": "Untitled event" },
   "zoom_meeting_label": { "message": "Zoom meeting" },
   "meeting_link_missing_short": { "message": "Meeting link missing" },
   "calendar_event_label": { "message": "Calendar event" },

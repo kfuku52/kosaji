@@ -123,7 +123,7 @@
       row.className = "choice";
       const copy = document.createElement("div");
       const title = document.createElement("strong");
-      title.textContent = record.title;
+      title.textContent = record.title || t("untitled_event", "Untitled event");
       const detail = document.createElement("small");
       detail.textContent = new Intl.DateTimeFormat(undefined, {
         weekday: "short",

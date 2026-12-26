@@ -228,7 +228,7 @@
 
     return {
       id: safeString(event.id),
-      title: safeString(event.summary).trim() || "Untitled event",
+      title: safeString(event.summary).trim(),
       start: start.toISOString(),
       end: end.toISOString(),
       startMs: start.getTime(),
