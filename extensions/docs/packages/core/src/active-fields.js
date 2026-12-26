@@ -7,7 +7,7 @@ export { validateDocumentDataString } from "./citation-field.js";
 
 // Only the prefix identifies a chunk. The remaining payload is opaque.
 const FIELD_NAME = /^Z_F([A-Za-z0-9]{6})[0-9]{3}/;
-const DOCUMENT_NAME = /^Z_D[0-9]{3}/;
+const DOCUMENT_NAME = /^Z_D/;
 const ITEM_CODE_PREFIX = "ITEM CSL_CITATION ";
 const EXACT_ITEM_URI = /^(http:\/\/zotero\.org\/(?:users|groups)\/[1-9][0-9]*)\/items\/([23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8})$/;
 const MAX_FIELD_CODE = 1024 * 1024;
@@ -15,7 +15,7 @@ const VOID_TAGS = new Set(["area", "base", "col", "embed", "img", "input", "link
 const TEXT_RUN_CACHE = new WeakMap();
 
 export function listActiveFields(document) {
-  const entries = collectNamedRanges(document);
+  const entries = collectNamedRanges(document, FIELD_NAME, "INVALID_FIELD_RANGE");
   const tabOrder = documentTabOrder(document);
   const grouped = new Map();
   for (const entry of entries) {
@@ -32,7 +32,7 @@ export function listActiveFields(document) {
 }
 
 export function documentDataRecord(document) {
-  const entries = collectNamedRanges(document).filter((entry) => DOCUMENT_NAME.test(entry.name));
+  const entries = collectNamedRanges(document, DOCUMENT_NAME, "INVALID_DOCUMENT_DATA");
   if (entries.length === 0) return undefined;
   const names = [...new Set(entries.map((entry) => entry.name))];
   const value = decodeNamedRanges("Z_D", names);
@@ -100,7 +100,7 @@ export function buildSetDocumentDataRequests(document, data, fallbackRange) {
 // the old carriers before replacing text, then recreate the same opaque data on
 // the replacement's final range, all in the caller's one revision-guarded batch.
 export function buildRetargetDocumentDataRequests(document, newRange, options = {}) {
-  const range = documentPreferenceRange(newRange);
+  const range = normalizedRange(newRange);
   const current = retargetDocumentDataRecord(document);
   // Only an explicit native setDocumentData command supplies a replacement
   // string. The default keeps the original opaque preferences unchanged.
@@ -133,24 +133,10 @@ export function requireIsolatedFieldRange(fields, target) {
 // Ordinary text writes need to move preferences only when their deletion can
 // affect a carrier in the same document tab and segment.
 export function buildPreserveDocumentDataRequests(document, deletedRange, newRange) {
-  const deleted = documentPreferenceRange(deletedRange);
+  const deleted = normalizedRange(deletedRange);
   const current = retargetDocumentDataRecord(document);
   const affected = current?.entries.some(entry => entry.ranges.some(range => rangesOverlap(range, deleted)));
   return affected ? buildRetargetDocumentDataRequests(document, newRange) : { beforeRequests: [], afterRequests: [] };
-}
-
-function documentPreferenceRange(newRange) {
-  invariant(
-    Number.isSafeInteger(newRange?.startIndex)
-      && Number.isSafeInteger(newRange?.endIndex)
-      && newRange.startIndex >= 0
-      && newRange.endIndex > newRange.startIndex
-      && (newRange.tabId === undefined || typeof newRange.tabId === "string")
-      && (newRange.segmentId === undefined || typeof newRange.segmentId === "string"),
-    "INVALID_FIELD_RANGE",
-    "The replacement document preference range is invalid.",
-  );
-  return normalizedRange(newRange);
 }
 
 function retargetDocumentDataRecord(document) {
@@ -160,8 +146,7 @@ function retargetDocumentDataRecord(document) {
     return undefined;
   }
   invariant(
-    current && current.value === value && current.entries.length > 0
-      && current.entries.every(entry => entry.namedRangeId.length > 0 && entry.ranges.length > 0),
+    current && current.value === value,
     "INVALID_DOCUMENT_DATA",
     "Existing document preferences cannot be safely retargeted.",
   );
@@ -645,19 +630,17 @@ function parseCitationItems(value) {
   return items.length > 0 ? items : undefined;
 }
 
-function collectNamedRanges(document) {
+function collectNamedRanges(document, pattern, code) {
   const result = [];
-  collectNamedRangeMap(document.namedRanges, undefined, result);
-  walkTabs(document.tabs ?? [], result);
-  return result;
-}
-
-function walkTabs(tabs, result) {
-  for (const tab of tabs) {
-    const tabId = tab.tabProperties?.tabId;
-    collectNamedRangeMap(tab.documentTab?.namedRanges, tabId, result);
-    walkTabs(tab.childTabs ?? [], result);
+  function walkTabs(tabs) {
+    for (const tab of tabs) {
+      collectNamedRangeMap(tab.documentTab?.namedRanges, tab.tabProperties?.tabId, result, pattern, code);
+      walkTabs(tab.childTabs ?? []);
+    }
   }
+  collectNamedRangeMap(document.namedRanges, undefined, result, pattern, code);
+  walkTabs(document.tabs ?? []);
+  return result;
 }
 
 function walkTextRuns(document, requestedTabId, requestedSegmentId, result) {
@@ -785,14 +768,19 @@ function walkStructuralText(elements, result) {
   }
 }
 
-function collectNamedRangeMap(namedRanges, tabId, result) {
-  for (const value of Object.values(namedRanges ?? {})) {
-    for (const namedRange of value.namedRanges ?? []) {
-      if (typeof namedRange.name !== "string" || typeof namedRange.namedRangeId !== "string") continue;
+function collectNamedRangeMap(namedRanges, tabId, result, pattern, code) {
+  for (const [name, group] of Object.entries(namedRanges ?? {})) {
+    if (!pattern.test(name)) continue;
+    invariant(Array.isArray(group?.namedRanges) && group.namedRanges.length > 0
+      && (group.name === undefined || group.name === name), code, "A Zotero named range is incomplete.");
+    for (const namedRange of group.namedRanges) {
+      invariant(namedRange?.name === name && typeof namedRange.namedRangeId === "string"
+        && namedRange.namedRangeId.length > 0 && Array.isArray(namedRange.ranges) && namedRange.ranges.length > 0,
+        code, "A Zotero named range is invalid.");
       result.push({
-        name: namedRange.name,
+        name,
         namedRangeId: namedRange.namedRangeId,
-        ranges: (namedRange.ranges ?? []).map(range => normalizedRange(range, tabId)),
+        ranges: namedRange.ranges.map(range => normalizedRange(range, tabId)),
       });
     }
   }
@@ -800,8 +788,11 @@ function collectNamedRangeMap(namedRanges, tabId, result) {
 
 function normalizedRange(range, containingTabId) {
   invariant(
-    Number.isInteger(range?.startIndex)
-      && Number.isInteger(range?.endIndex)
+    Number.isSafeInteger(range?.startIndex) && range.startIndex >= 0
+      && Number.isSafeInteger(range?.endIndex)
+      && (containingTabId === undefined || typeof containingTabId === "string")
+      && (range.tabId === undefined || typeof range.tabId === "string")
+      && (range.segmentId === undefined || typeof range.segmentId === "string")
       && range.endIndex > range.startIndex,
     "INVALID_FIELD_RANGE",
     "Active field range is invalid.",

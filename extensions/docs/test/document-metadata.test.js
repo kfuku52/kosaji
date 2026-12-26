@@ -63,6 +63,20 @@ test("counts bibliography and unmanaged fields without exposing opaque field con
     { citationCount: 0, bibliographyCount: 1, unmanagedCitationCount: 1, valid: true });
 });
 
+test("inspection identifies unusable preference ranges without disclosing their contents", () => {
+  for (const change of [group => { group.name = "unrelated"; },
+    group => { group.namedRanges[0].namedRangeId = ""; },
+    group => { group.namedRanges[0].ranges[0].tabId = false; },
+    group => { group.namedRanges[0].ranges[0].segmentId = 4; }]) {
+    const namedRanges = carriers(raw);
+    change(Object.values(namedRanges)[0]);
+    const result = inspectDocumentMetadata({ namedRanges });
+    assert.equal(result.documentData.syntax, "invalid");
+    assert.equal(result.fields.valid, true);
+    assert.doesNotMatch(JSON.stringify(result), /synthetic|private|unrelated/);
+  }
+});
+
 test("inspection refuses oversized carriers and marks invalid coordinates without echoing values", () => {
   const data = carriers(raw);
   data[Object.keys(data)[0]].namedRanges[0].ranges = Array(100001).fill({ startIndex: 1, endIndex: 2 });

@@ -22,14 +22,17 @@ export function inspectDocumentMetadata(document) {
         values.add(match[2]);
         indices.set(match[1], values);
       }
-      if (!Array.isArray(group?.namedRanges) || group.namedRanges.length === 0) malformed = true;
+      if (!Array.isArray(group?.namedRanges) || group.namedRanges.length === 0
+        || (group.name !== undefined && group.name !== name)) malformed = true;
       for (const entry of Array.isArray(group?.namedRanges) ? group.namedRanges : []) {
         if (!entry || typeof entry !== "object") { malformed = true; continue; }
-        if (entry.name !== name || typeof entry.namedRangeId !== "string"
+        if (entry.name !== name || typeof entry.namedRangeId !== "string" || !entry.namedRangeId
           || !Array.isArray(entry.ranges) || entry.ranges.length === 0) malformed = true;
         if (Array.isArray(entry.ranges) && entry.ranges.some(range => !range
           || !Number.isSafeInteger(range.startIndex) || !Number.isSafeInteger(range.endIndex)
-          || range.startIndex < 0 || range.endIndex <= range.startIndex)) malformed = true;
+          || range.startIndex < 0 || range.endIndex <= range.startIndex
+          || (range.tabId !== undefined && typeof range.tabId !== "string")
+          || (range.segmentId !== undefined && typeof range.segmentId !== "string"))) malformed = true;
         if (seenIds.has(entry.namedRangeId)) continue;
         seenIds.add(entry.namedRangeId);
         carrierCount++;

@@ -220,6 +220,34 @@ test("duplicate chunks retain all range IDs and require identical normalized geo
   assert.throws(() => listActiveFields(document), { code: "INVALID_FIELD_RANGE" });
 });
 
+test("invalid active-field carriers cannot be hidden by a valid sibling chunk", () => {
+  const name = "Z_FAb3xY9000";
+  const range = { startIndex: 1, endIndex: 2 };
+  const valid = { name, namedRangeId: "first", ranges: [range] };
+  const document = entry => ({ namedRanges: { [name]: { namedRanges: [valid, entry] } } });
+  for (const invalid of [null, { name: "Z_FOther1000" }, { namedRangeId: "" }, { ranges: [] },
+    { ranges: {} }, { ranges: [{ ...range, startIndex: -1 }] },
+    { ranges: [{ ...range, endIndex: Number.MAX_SAFE_INTEGER + 1 }] },
+    { ranges: [{ ...range, segmentId: 7 }] }, { ranges: [{ ...range, tabId: false }] }]) {
+    const entry = invalid && { ...valid, namedRangeId: "second", ...invalid };
+    assert.throws(() => listActiveFields(document(entry)), { code: "INVALID_FIELD_RANGE" });
+  }
+  for (const group of [null, { namedRanges: [] }, { namedRanges: {} }]) {
+    assert.throws(() => listActiveFields({ namedRanges: { [name]: group } }), { code: "INVALID_FIELD_RANGE" });
+    assert.deepEqual(listActiveFields({ namedRanges: { unrelated: group } }), []);
+  }
+});
+
+test("missing preference carrier identities block writes without hiding independent fields", () => {
+  const document = fixtureDocument();
+  const ranges = document.tabs[0].documentTab.namedRanges;
+  const name = Object.keys(ranges).find(key => key.startsWith("Z_D"));
+  const carrier = ranges[name].namedRanges[0];
+  ranges[name].namedRanges.push({ ...carrier, namedRangeId: "" });
+  assert.equal(listActiveFields(document).length, 1);
+  assert.throws(() => documentDataRecord(document), { code: "INVALID_DOCUMENT_DATA" });
+});
+
 test("rejects malformed active-field identities and unsafe HTML size", () => {
   const document = fixtureDocument();
   const name = Object.keys(document.tabs[0].documentTab.namedRanges)
