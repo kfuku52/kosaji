@@ -1416,6 +1416,50 @@ test("options distinguish a persisted save from a failed refresh and can undo th
   }
 });
 
+test("Calendar settings and diagnostics release stalled reads and ignore late replies after retry", async () => {
+  for (const language of ["en", "ja"]) {
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    const i18n = { getUILanguage: () => language, getMessage: key => messages[key]?.message };
+    const { clock, pending } = popupClock(Date.now);
+    const expire = () => {
+      assert.equal(pending.size, 1);
+      const [timer, delay] = pending.entries().next().value;
+      assert.equal(delay, 30_000);
+      timer();
+    };
+    let finish;
+    let stalled = true;
+    const loaded = { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: true } };
+    const { nodes, downloads, requests } = await pageHarness("options", () => stalled
+      ? new Promise(resolve => { finish = resolve; }) : loaded, i18n, clock);
+    expire();
+    await new Promise(resolve => setImmediate(resolve));
+    const warning = language === "ja" ? /応答/ : /respond/i;
+    assert.match(nodes.get("account-status").textContent, warning);
+    assert.equal(nodes.get("retry-settings").hidden, false);
+    assert.equal(nodes.get("retry-settings").disabled, false);
+    assert.equal(nodes.get("settings-form").hidden, true);
+    stalled = false;
+    await nodes.get("retry-settings").trigger("click");
+    finish({ ok: true, settings: { ...Settings.DEFAULT_SETTINGS, workingDayEnd: "19:00" }, state: { connected: false } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(nodes.get("work-end").value, "18:00");
+    assert.equal(nodes.get("connect").hidden, true);
+    assert.equal(pending.size, 0);
+    stalled = true;
+    const exportTask = nodes.get("export-diagnostics").trigger("click");
+    expire();
+    await exportTask;
+    assert.match(nodes.get("diagnostics-status").textContent, warning);
+    assert.equal(nodes.get("export-diagnostics").disabled, false);
+    finish({ ok: true, report: { product: "Kosaji Calendar", version: "fixture" } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(downloads.length, 0);
+    assert.equal(requests.length, 3);
+    assert.equal(pending.size, 0);
+  }
+});
+
 test("diagnostics avoid stale downloads across disconnects and distinguish starting a download from saving a file", async () => {
   for (const language of ["en", "ja"]) {
     const messages = JSON.parse(read(`_locales/${language}/messages.json`));

@@ -73,7 +73,13 @@
   }
 
   function send(type, payload = {}) {
+    let timer;
     return new Promise((resolve, reject) => {
+      if (type === "kosaji.getSettings" || type === "kosaji.exportDiagnostics") {
+        timer = setTimeout(() => reject(new Error(t(
+          "options_read_timeout", "Kosaji Calendar did not respond. Try again."
+        ))), 30_000);
+      }
       chrome.runtime.sendMessage({ type, ...payload }, (response) => {
         const runtimeError = chrome.runtime.lastError;
         if (runtimeError) {
@@ -89,7 +95,7 @@
         }
         resolve(response);
       });
-    });
+    }).finally(() => clearTimeout(timer));
   }
 
   async function load() {

@@ -106,6 +106,7 @@
   "calendar_request_timeout": { "message": "Google Calendarの応答がないため、処理を中断しました。もう一度お試しください。" },
   "calendar_refresh_failed": { "message": "Google Calendarの予定を更新できませんでした。もう一度お試しください。" },
   "status_saving": { "message": "保存しています…" },
+  "options_read_timeout": { "message": "Kosaji Calendarから応答がありません。もう一度お試しください。" },
   "status_saved": { "message": "保存しました。" },
   "settings_pending": { "message": "別のタブまたは端末で設定が変更されました。編集内容を反映するには保存し、破棄するには再読み込みしてください。" },
   "settings_synced": { "message": "別のタブまたは端末での変更を反映しました。" },
