@@ -545,6 +545,33 @@ test("an alarm recheck stops if the event became tentative or lost its attendee 
   }
 });
 
+test("a failed alarm check cannot silently choose another meeting with the same start", async () => {
+  for (const failure of ["lookup", "group"]) {
+    const first = futureEvent({ id: "first" });
+    const second = { ...first, id: "second" };
+    const later = { ...first, id: "later", start: { dateTime: new Date(Date.parse(first.start.dateTime) + 60_000).toISOString() } };
+    const options = { listedEvents: [first, second, later], eventById: { first, second, later } };
+    const harness = await createHarness(options);
+    const [a, b, c] = Object.values((await harness.getState()).scheduled);
+    if (failure === "lookup") options.getFailureStatus = 403;
+    else options.listFailureStatus = 403;
+    await harness.fireAlarm(a.alarmName);
+    options.getFailureStatus = options.listFailureStatus = 0;
+    await harness.fireAlarm(b.alarmName);
+    assert.equal(harness.tabs.length, 0, failure);
+    assert.equal(harness.alarms.has(b.alarmName), false);
+    const state = await harness.getState();
+    assert.deepEqual(Object.keys(state.scheduled), [c.alarmName]);
+    assert.ok(state.skippedKeys.includes(a.key));
+    assert.ok(state.skippedKeys.includes(b.key));
+    assert.equal(harness.notifications.size, 1);
+    const restart = await createHarness({ ...options, localState: state });
+    assert.deepEqual(Object.keys((await restart.getState()).scheduled), [c.alarmName]);
+    assert.equal((await restart.send({ type: "kosaji.openNow", eventId: b.eventId, startMs: b.startMs })).ok, true);
+    assert.equal(restart.tabs.length, 1);
+  }
+});
+
 test("a failed conflict-group recheck never opens an automatic meeting", async () => {
   const event = futureEvent();
   const options = { listedEvents: [event], eventById: { [event.id]: event } };

@@ -737,7 +737,16 @@ function markAuthorizationExpired(state) {
 async function failAlarmRecheck(state, settings, record, error) {
   const expired = error?.code === "AUTH_REQUIRED";
   if (expired) markAuthorizationExpired(state);
+  // A failed check is not a user decision to skip just this meeting. A
+  // second alarm may already be queued for the same unresolved conflict.
+  const siblings = Object.values(state.scheduled).filter(candidate =>
+    candidate.startMs === record.startMs && candidate.key !== record.key);
+  for (const sibling of siblings) {
+    delete state.scheduled[sibling.alarmName];
+    state.skippedKeys.push(sibling.key);
+  }
   await finishRecord(state, record, "recheck_failed", false, error);
+  for (const sibling of siblings) await clearAlarm(sibling.alarmName);
   if (expired) await updateBadge(state, settings);
   await notify(
     `${CHANGE_NOTIFICATION_PREFIX}${Core.stableHash(record.key)}`,
