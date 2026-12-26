@@ -151,6 +151,16 @@ test("comment action detection uses the path and ignores query and fragment look
   }
 });
 
+test("only the complete new-comment class identifies a composer, including in a mixed form list", () => {
+  const api = loadApi();
+  const editor = textarea({ form: { className: "comment-form js-new-comment-form\nactive" } });
+  for (const className of ["old-js-new-comment-form", "js-new-comment-form-preview", "wrapper js-new-comment-form--disabled"]) {
+    const other = textarea({ form: { className } });
+    assert.equal(api.isMainCommentComposer(other), false);
+    assert.equal(api.findCommentComposer({ querySelectorAll: () => [other, editor] }), editor);
+  }
+});
+
 test("the current React comment composer is detected and mounts outside its fieldset", () => {
   const api = loadApi();
   const reactComposer = {};

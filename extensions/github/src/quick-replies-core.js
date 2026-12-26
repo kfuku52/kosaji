@@ -118,7 +118,7 @@
     const formClass = String(form && (form.className || readAttribute(form, "class")) || "");
     const commentAction = hasCommentAction(form);
     const react = Boolean(closest(textarea, "#react-issue-comment-composer"));
-    const newComment = /\bjs-new-comment-form\b/.test(formClass);
+    const newComment = formClass.split(/[\t\n\f\r ]+/).includes("js-new-comment-form");
     if (id !== "new_comment_field" && formId !== "new_comment" && formId !== "new_comment_form" &&
         !newComment && !commentAction && !react) return null;
     return { id, formId, newComment, commentAction, react };
