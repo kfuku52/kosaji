@@ -732,11 +732,17 @@ assert.equal(content.findSendControl(sendRoot), sendButton);
 const replaySendButton = new FakeElement({
   attributes: { role: "button", "aria-label": "Send" }
 });
+const beforeReplayTimers = scheduledTimeouts.length;
+replaySendButton.click = function () {
+  assert.equal(content.isSendControlApproved(this), true);
+  this.clickCount = 1;
+};
 assert.equal(content.replaySendControl(replaySendButton), true);
 assert.equal(replaySendButton.clickCount, 1);
-assert.equal(content.isSendControlApproved(replaySendButton), true);
-assert.equal(scheduledTimeouts.at(-1).delay, 1500);
-scheduledTimeouts.at(-1).callback();
+assert.equal(content.isSendControlApproved(replaySendButton), false);
+assert.equal(scheduledTimeouts.length, beforeReplayTimers);
+replaySendButton.click = () => { throw new Error("control removed"); };
+assert.equal(content.replaySendControl(replaySendButton), false);
 assert.equal(content.isSendControlApproved(replaySendButton), false);
 assert.equal(content.rulesSignature(3, [
   { mode: "cc", recipient: "one@example.com" },

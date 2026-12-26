@@ -1039,23 +1039,13 @@
     approvedSendControls.add(sendControl);
     try {
       sendControl.click();
+      return true;
     } catch (error) {
-      approvedSendControls.delete(sendControl);
       console.warn("Copy Rules could not replay Gmail send.", error);
       return false;
-    }
-
-    scheduleApprovedSendCleanup(sendControl);
-    return true;
-  }
-
-  function scheduleApprovedSendCleanup(sendControl) {
-    const timerId = safeSetTimeout(
-      () => approvedSendControls.delete(sendControl),
-      1500,
-      "Copy Rules could not schedule send approval cleanup."
-    );
-    if (!timerId) {
+    } finally {
+      // click() dispatches synchronously. A disabled or detached control may
+      // never reach the document listener. Its next click needs a fresh check.
       approvedSendControls.delete(sendControl);
     }
   }
