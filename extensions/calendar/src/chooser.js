@@ -6,55 +6,85 @@
   const empty = document.getElementById("empty");
   const error = document.getElementById("error");
   const loading = document.getElementById("loading");
+  const retryLoad = document.getElementById("retry-load");
   const skipAll = document.getElementById("skip-all");
   let busy = false;
+  let refreshNeeded = false;
+  let displayed = new WeakMap();
   let records = [];
   let choiceId = new URLSearchParams(window.location.search).get("choice") || undefined;
 
   choiceList.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-choice-key]");
-    if (button) {
-      const record = records.find(item => item.key === button.dataset.choiceKey);
-      if (record) choose(record);
-    }
+    const record = displayed.get(button);
+    if (record) choose(record);
   });
   skipAll.addEventListener("click", skip);
+  retryLoad.addEventListener("click", load);
   load();
 
   function t(key, fallback) {
     return globalThis.KosajiI18n ? KosajiI18n.t(key, undefined, fallback) : fallback;
   }
 
-  function send(type, payload = {}) {
-    return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type, choiceId, ...payload }, (response) => {
-        const runtimeError = chrome.runtime.lastError;
-        if (runtimeError) {
-          reject(new Error(runtimeError.message));
-          return;
-        }
-        if (!response || !response.ok) {
-          const failure = new Error(response?.message || t("generic_error", "Request failed."));
-          failure.code = response?.code;
-          reject(failure);
-          return;
-        }
-        resolve(response);
+  function requestError() {
+    return new Error(t("generic_error", "Request failed."));
+  }
+
+  async function send(type, payload = {}) {
+    const response = await new Promise(resolve => {
+      chrome.runtime.sendMessage({ type, choiceId, ...payload }, result => {
+        resolve(chrome.runtime.lastError ? null : result);
       });
-    });
+    }).catch(() => null);
+    if (response?.ok !== true) {
+      const failure = response?.message ? new Error(response.message) : requestError();
+      failure.code = response?.code;
+      throw failure;
+    }
+    return response;
   }
 
   async function load() {
+    if (busy) return;
+    setBusy(true);
     try {
-      const response = await send("kosaji.getPendingChoice");
-      render(response.pendingChoice);
-    } catch (caught) {
-      showError(caught.message);
+      await readChoice();
+    } finally {
+      setBusy(false);
     }
+  }
+
+  async function readChoice() {
+    retryLoad.hidden = true;
+    loading.hidden = false;
+    try {
+      if (refreshNeeded) {
+        await send("kosaji.refresh");
+        refreshNeeded = false;
+      }
+      const { pendingChoice } = await send("kosaji.getPendingChoice");
+      if (pendingChoice !== null && (!Array.isArray(pendingChoice?.records)
+        || pendingChoice.records.some(record => !record?.key || !Number.isFinite(Date.parse(record.start))))) {
+        throw requestError();
+      }
+      render(pendingChoice);
+    } catch (caught) {
+      offerReload(caught.message);
+    }
+  }
+
+  function offerReload(message) {
+    render(null);
+    empty.hidden = true;
+    showError(message);
+    retryLoad.textContent = refreshNeeded ? t("refresh_button", "Refresh") : t("retry_button", "Retry");
+    retryLoad.hidden = false;
   }
 
   function render(choice) {
     loading.hidden = true;
+    displayed = new WeakMap();
     if (choice) choiceId = choice.id;
     records = choice && Array.isArray(choice.records) ? choice.records : [];
     empty.hidden = records.length > 0;
@@ -77,6 +107,7 @@
       button.className = "primary";
       button.type = "button";
       button.dataset.choiceKey = record.key;
+      displayed.set(button, record);
       button.textContent = t("open_this_meeting_button", "Open this meeting");
       row.append(copy, button);
       choiceList.append(row);
@@ -92,14 +123,18 @@
       await send("kosaji.openChoice", { key: record.key, expectedMeetingUrl: record.meetingUrl });
       window.close();
     } catch (caught) {
-      showError(caught.message);
-      if (caught.code === "CHOICE_NOT_FOUND" || caught.code === "AUTH_REQUIRED") render(null);
+      if (caught.code === "MEETING_CHANGED") {
+        refreshNeeded = true;
+        offerReload(caught.message);
+      } else {
+        showActionError(caught);
+      }
       setBusy(false);
     }
   }
 
   async function skip() {
-    if (busy) {
+    if (busy || !records.length) {
       return;
     }
     setBusy(true);
@@ -107,12 +142,17 @@
       await send("kosaji.skipPendingChoice", { expectedKeys: records.map(record => record.key) });
       render(null);
     } catch (caught) {
-      showError(caught.message);
+      showActionError(caught);
       // Reload only this group. The new list needs a separate user decision.
-      if (caught.code === "CHOICE_CHANGED") await load();
+      if (caught.code === "CHOICE_CHANGED") await readChoice();
     } finally {
       setBusy(false);
     }
+  }
+
+  function showActionError(caught) {
+    if (caught.code === "CHOICE_NOT_FOUND" || caught.code === "AUTH_REQUIRED") render(null);
+    showError(caught.message);
   }
 
   function setBusy(value) {

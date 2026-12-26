@@ -109,6 +109,73 @@ test("Join and chooser actions identify their displayed meetings without putting
   assert.deepEqual(Array.from(skip.requests.at(-1).expectedKeys), ["a", "b"]);
 });
 
+test("chooser load failures leave a retry instead of an empty group or raw browser error", async () => {
+  let attempts = 0;
+  const { nodes } = await pageHarness("chooser", () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("private extension details");
+    if (attempts === 2) return { ok: true };
+    if (attempts === 3) return { ok: true, pendingChoice: { id: "group", records: [{ start: "invalid" }] } };
+    return { ok: true, pendingChoice: null };
+  });
+  const retry = nodes.get("retry-load");
+  for (let failure = 1; failure <= 3; failure += 1) {
+    assert.equal(nodes.get("loading").hidden, true);
+    assert.equal(nodes.get("empty").hidden, true);
+    assert.equal(nodes.get("choice-panel").hidden, true);
+    assert.equal(nodes.get("error").textContent, "Request failed.");
+    assert.equal(retry.hidden, false);
+    assert.equal(retry.disabled, false);
+    await retry.trigger("click");
+  }
+  assert.equal(nodes.get("empty").hidden, false);
+  assert.equal(nodes.get("error").hidden, true);
+  assert.equal(retry.hidden, true);
+});
+
+test("a failed chooser reload clears previous actions and retries only the same group", async () => {
+  let reads = 0;
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.skipPendingChoice") return { ok: false, code: "CHOICE_CHANGED" };
+    if (++reads === 2) return { ok: false, message: "Unavailable" };
+    const records = [{ key: "a", title: String(reads), start: "2026-01-02T12:00:00Z" }];
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const list = nodes.get("choice-list");
+  const oldButton = list.children[0].children.at(-1);
+  await nodes.get("skip-all").trigger("click");
+  assert.equal(list.children.length, 0);
+  assert.equal(nodes.get("error").textContent, "Unavailable");
+  await nodes.get("skip-all").trigger("click");
+  await nodes.get("retry-load").trigger("click");
+  assert.equal(list.children.length, 1);
+  await list.trigger("click", { closest: () => oldButton });
+  assert.equal(requests.length, 4);
+  assert.equal(requests.at(-1).choiceId, "group");
+  assert.equal(requests.at(-1).type, "kosaji.getPendingChoice");
+});
+
+test("a changed meeting offers a calendar refresh without repeating the open action", async () => {
+  const records = [{ key: "a", title: "Meeting", start: "2026-01-02T12:00:00Z" }];
+  const { nodes, requests } = await pageHarness("chooser", request => {
+    if (request.type === "kosaji.openChoice") return { ok: false, code: "MEETING_CHANGED", message: "Refresh" };
+    return { ok: true, pendingChoice: { id: "group", records } };
+  });
+  const list = nodes.get("choice-list");
+  await list.trigger("click", { closest: () => list.children[0].children.at(-1) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(list.children.length, 0);
+  assert.equal(requests.length, 2);
+  const retry = nodes.get("retry-load");
+  assert.equal(retry.textContent, "Refresh");
+  assert.equal(retry.hidden, false);
+  await retry.trigger("click");
+  assert.deepEqual(requests.slice(2).map(request => request.type), ["kosaji.refresh", "kosaji.getPendingChoice"]);
+  assert.equal(requests.at(-1).choiceId, "group");
+  assert.equal(list.children.length, 1);
+  assert.equal(retry.hidden, true);
+});
+
 test("a changed meeting list is reloaded for review without retrying Skip all", async () => {
   let skips = 0;
   const { nodes, requests } = await pageHarness("chooser", request => {

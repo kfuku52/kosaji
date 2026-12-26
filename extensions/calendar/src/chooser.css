@@ -130,6 +130,10 @@ button.wide {
   width: 100%;
 }
 
+#retry-load {
+  margin-top: 12px;
+}
+
 button:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
