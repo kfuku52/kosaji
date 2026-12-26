@@ -317,7 +317,7 @@
     elements.nextTime.textContent = eventTimeRange(event);
     renderFlags(elements.nextFlags, event, guardEnabled);
     elements.nextActions.hidden = !event.meetingUrl;
-    elements.skipNext.hidden = !launchEnabled || !event.autoOpenEligible;
+    elements.skipNext.hidden = !launchEnabled || !event.autoOpenEligible || Boolean(event.autoOpenSuppressed);
     updateCountdown(event.startMs);
   }
 
@@ -341,6 +341,15 @@
     });
   }
 
+  function upcomingDetail(event, guardEnabled) {
+    if (event.autoOpenSuppressed) return rowLabel("auto_open_suppressed", "Won’t open automatically");
+    if (event.provider) return rowLabel("zoom_meeting_label", "Zoom meeting");
+    if (guardEnabled && event.flags.includes("missing_link")) {
+      return rowLabel("meeting_link_missing_short", "Meeting link missing");
+    }
+    return rowLabel("calendar_event_label", "Calendar event");
+  }
+
   function renderUpcoming(events, guardEnabled) {
     upcomingMeetings = new WeakMap();
     elements.upcomingList.replaceChildren();
@@ -362,11 +371,7 @@
       title.textContent = eventTitle(event);
       title.title = title.textContent;
       const detail = document.createElement("small");
-      detail.textContent = event.provider
-        ? rowLabel("zoom_meeting_label", "Zoom meeting")
-        : guardEnabled && event.flags.includes("missing_link")
-          ? rowLabel("meeting_link_missing_short", "Meeting link missing")
-          : rowLabel("calendar_event_label", "Calendar event");
+      detail.textContent = upcomingDetail(event, guardEnabled);
       copy.append(title, detail);
 
       row.append(time, copy);
@@ -388,6 +393,9 @@
   function renderFlags(container, event, guardEnabled) {
     if (event.provider === "zoom") {
       addChip(container, rowLabel("zoom_meeting_label", "Zoom meeting"), "");
+    }
+    if (event.autoOpenSuppressed) {
+      addChip(container, rowLabel("auto_open_suppressed", "Won’t open automatically"), "");
     }
     if (!guardEnabled) return;
     event.flags.forEach((flag) => {

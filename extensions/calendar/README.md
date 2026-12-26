@@ -10,7 +10,7 @@ If Calendar authorization expires, the popup and meeting chooser clear the displ
 
 Choosing **Disconnect** also stops pending meeting launches until you reconnect. Tabs that Chrome has already opened stay open.
 
-**Pause today** and turning off **Meeting Launch** stop automatic openings even during the final calendar check. **Skip once** applies only to the selected meeting. You can still join manually while automatic opening is paused.
+**Pause today** and turning off **Meeting Launch** stop automatic openings even during the final calendar check. **Skip once** applies only to the selected meeting. After a skip or a launch, the popup shows **Won’t open automatically** for that occurrence. You can still join manually.
 
 When **Pause today** ends at local midnight, Kosaji requests a fresh schedule for early meetings. Meetings that started during the pause stay skipped even if the late allowance extends past midnight.
 

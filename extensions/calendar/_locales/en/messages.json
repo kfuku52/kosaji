@@ -32,6 +32,7 @@
   "no_more_events": { "message": "No more events today" },
   "join_now_button": { "message": "Join now" },
   "skip_once_button": { "message": "Skip once" },
+  "auto_open_suppressed": { "message": "Won’t open automatically" },
   "meeting_guard_label": { "message": "Meeting Guard" },
   "attention_needed": { "message": "Attention needed" },
   "upcoming_heading": { "message": "Upcoming" },

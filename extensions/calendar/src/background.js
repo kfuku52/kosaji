@@ -1121,13 +1121,21 @@ async function getDashboard() {
       state = await loadState();
     }
   }
+  const deck = Core.buildTodayDeck(state.connected ? state.events : [], new Date(), settings);
+  // Mark only the display copies. The first event also backs the Next card.
+  if (settings.meetingLaunchEnabled) {
+    const suppressed = new Set([...state.skippedKeys, ...state.openedKeys, ...Object.keys(state.launchClaims)]);
+    for (const event of deck.events) {
+      if (event.autoOpenEligible && suppressed.has(Core.meetingKey(event))) event.autoOpenSuppressed = true;
+    }
+  }
   return {
     connected: state.connected,
     lastSyncAt: state.lastSyncAt,
     lastSyncError: state.lastSyncError,
     paused: Settings.isPaused(settings, new Date()),
     settings,
-    deck: Core.buildTodayDeck(state.connected ? state.events : [], new Date(), settings)
+    deck
   };
 }
 

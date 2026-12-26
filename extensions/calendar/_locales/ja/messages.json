@@ -32,6 +32,7 @@
   "no_more_events": { "message": "今日の予定は終了です" },
   "join_now_button": { "message": "今すぐ参加" },
   "skip_once_button": { "message": "今回はスキップ" },
+  "auto_open_suppressed": { "message": "自動で開きません" },
   "meeting_guard_label": { "message": "Meeting Guard" },
   "attention_needed": { "message": "確認が必要です" },
   "upcoming_heading": { "message": "この後の予定" },

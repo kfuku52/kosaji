@@ -421,6 +421,35 @@ test("the popup honors Today Deck and Meeting Guard separately on every refresh"
   assert.equal(nodes.get("next-flags").children.length, 2);
 });
 
+test("Skip once confirms automatic opening is off, with manual Join still available", async () => {
+  const startMs = Date.now() + 600_000;
+  const event = {
+    id: "planning", title: "Planning", flags: [], startMs, autoOpenEligible: true,
+    start: new Date(startMs).toISOString(), end: new Date(startMs + 600_000).toISOString(),
+    provider: "zoom", meetingUrl: "https://zoom.us/j/123456789"
+  };
+  for (const [language, label] of [["en", "Won’t open automatically"], ["ja", "自動で開きません"]]) {
+    const messages = JSON.parse(read(`_locales/${language}/messages.json`));
+    let skipped = false;
+    const { nodes, requests } = await pageHarness("popup", request => {
+      if (request.type === "kosaji.skipOnce") skipped = true;
+      const nextEvent = { ...event, autoOpenSuppressed: skipped };
+      const value = dashboard({ settings: { ...Settings.DEFAULT_SETTINGS, meetingGuardEnabled: false } });
+      Object.assign(value.deck, { nextEvent, events: [nextEvent] });
+      return value;
+    }, { getUILanguage: () => language, getMessage: key => messages[key]?.message });
+    assert.equal(nodes.get("skip-next").hidden, false);
+    await nodes.get("skip-next").trigger("click");
+    assert.equal(nodes.get("skip-next").hidden, true);
+    assert.equal(nodes.get("next-flags").children.at(-1).textContent, label);
+    assert.equal(nodes.get("upcoming-list").children[0].children[1].children[1].textContent, label);
+    assert.equal(nodes.get("next-actions").hidden, false);
+    await nodes.get("join-next").trigger("click");
+    assert.equal(requests.at(-1).type, "kosaji.openNow");
+    assert.equal(requests.at(-1).eventId, event.id);
+  }
+});
+
 test("the Calendar popup rechecks persisted pause and resume after a failed schedule update", async () => {
   let paused = false;
   const { nodes, requests } = await pageHarness("popup", request => {

@@ -754,6 +754,33 @@ test("manual joins require review when a meeting is renamed but keeps the same t
   }
 });
 
+test("the dashboard identifies skipped and opened occurrences without changing stored events", async () => {
+  const nowMs = new Date(2026, 5, 15, 9).getTime();
+  const at = (id, minutes) => futureEvent({
+    id, start: { dateTime: new Date(nowMs + minutes * 60_000).toISOString() },
+    end: { dateTime: new Date(nowMs + (minutes + 15) * 60_000).toISOString() }
+  });
+  const first = at("first", 30);
+  const second = at("second", 60);
+  const harness = await createHarness({ nowMs, listedEvents: [first, second], eventById: { first, second } });
+  const read = () => harness.send({ type: "kosaji.getDashboard" });
+  const act = (type, event) => harness.send({ type, eventId: event.id, startMs: Date.parse(event.start.dateTime) });
+  assert.ok(!(await read()).deck.nextEvent.autoOpenSuppressed);
+  const skipped = await act("kosaji.skipOnce", first);
+  assert.equal(skipped.deck.nextEvent.autoOpenSuppressed, true);
+  assert.equal(skipped.deck.events[0].autoOpenSuppressed, true);
+  assert.ok(!skipped.deck.events[1].autoOpenSuppressed);
+  assert.equal((await read()).deck.nextEvent.autoOpenSuppressed, true);
+  const opened = await act("kosaji.openNow", second);
+  assert.equal(opened.deck.events[1].autoOpenSuppressed, true);
+  assert.ok((await harness.getState()).events.every(event => !Object.hasOwn(event, "autoOpenSuppressed")));
+  assert.equal((await act("kosaji.openNow", first)).ok, true);
+  assert.equal(harness.tabs.length, 2);
+  harness.setCalendarEvents([at(first.id, 45), second]);
+  await harness.fireAlarm("kosaji.calendar.sync");
+  assert.ok(!(await read()).deck.nextEvent.autoOpenSuppressed);
+});
+
 test("Skip once leaves a renamed or relinked meeting scheduled until reviewed", async () => {
   const event = futureEvent();
   const harness = await createHarness({ listedEvents: [event] });
