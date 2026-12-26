@@ -310,6 +310,7 @@ input[type="time"] {
 }
 
 .save-bar p.error,
+#account-status.error,
 #diagnostics-status.error {
   color: var(--danger);
 }

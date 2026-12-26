@@ -373,6 +373,53 @@ test("popup distinguishes unknown load errors from authorization and supports re
   assert.equal(auth.nodes.get("connection-error").textContent, "Reconnect");
 });
 
+test("popup keeps Connect available through repeated authorization failures", async () => {
+  const failures = ["AUTH_FAILED", "CALENDAR_ACCESS_DENIED"];
+  const { nodes, requests } = await pageHarness("popup", request => {
+    if (request.type === "kosaji.getDashboard") return dashboard({ connected: false });
+    const code = failures.shift();
+    return code ? { ok: false, code, message: code } : dashboard();
+  });
+  for (const code of [...failures]) {
+    await nodes.get("connect").trigger("click");
+    assert.equal(nodes.get("disconnected").hidden, false);
+    assert.equal(nodes.get("connect").disabled, false);
+    assert.equal(nodes.get("connection-error").textContent, code);
+    assert.equal(nodes.get("retry-load").hidden, true);
+  }
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("dashboard").hidden, false);
+  assert.equal(nodes.get("connection-error").hidden, true);
+  assert.equal(requests.filter(request => request.type === "kosaji.authorize").length, 3);
+});
+
+test("account actions update the Calendar account panel and preserve pending settings edits and conflicts", async () => {
+  let allow = false;
+  const { nodes, requests } = await pageHarness("options", request => {
+    if (request.type === "kosaji.getSettings") return { ok: true, settings: Settings.DEFAULT_SETTINGS, state: { connected: false } };
+    if (request.type === "kosaji.updateSettings") return { ok: false, code: "SETTINGS_CHANGED", message: "Review your edits" };
+    if (!allow) return { ok: false, code: "AUTH_FAILED", message: "Could not connect" };
+    return dashboard({ connected: request.type === "kosaji.authorize" });
+  });
+  nodes.get("work-end").value = "19:30";
+  await nodes.get("settings-form").trigger("submit");
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("account-status").textContent, "Could not connect");
+  assert.equal(nodes.get("connect").hidden, false);
+  allow = true;
+  await nodes.get("connect").trigger("click");
+  assert.equal(nodes.get("connect").hidden, true);
+  assert.equal(nodes.get("disconnect").hidden, false);
+  assert.match(nodes.get("account-status").textContent, /Connected/);
+  await nodes.get("disconnect").trigger("click");
+  assert.equal(nodes.get("disconnect").hidden, true);
+  assert.equal(nodes.get("connect").hidden, false);
+  assert.equal(nodes.get("save-status").textContent, "Review your edits");
+  assert.equal(nodes.get("reload-settings").hidden, false);
+  assert.equal(nodes.get("work-end").value, "19:30");
+  assert.equal(requests.filter(request => request.type === "kosaji.getSettings").length, 1);
+});
+
 test("Calendar settings submit only edits, preserve conflicts and reload only on request", async () => {
   let saved = { ...Settings.DEFAULT_SETTINGS };
   const { nodes, requests } = await pageHarness("options", request => {

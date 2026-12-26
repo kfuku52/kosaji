@@ -145,7 +145,7 @@
         render(response);
       }
     } catch (error) {
-      if (error.code === "AUTH_REQUIRED" || (dashboard && !dashboard.connected)) {
+      if (type === "kosaji.authorize" || error.code === "AUTH_REQUIRED" || (dashboard && !dashboard.connected)) {
         showDisconnected(error.message);
       } else if (!dashboard) {
         showLoadFailure(error);

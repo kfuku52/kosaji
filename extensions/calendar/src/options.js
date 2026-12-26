@@ -75,7 +75,7 @@
     } catch (error) {
       if (savedSettings) showStatus(error.message, true);
       else {
-        controls.accountStatus.textContent = error.message;
+        showAccountStatus(error.message, true);
         controls.retrySettings.hidden = false;
       }
     } finally {
@@ -116,10 +116,15 @@
     ));
   }
 
+  function showAccountStatus(text, error = false) {
+    controls.accountStatus.textContent = text;
+    controls.accountStatus.classList.toggle("error", error);
+  }
+
   function renderAccount(state) {
-    controls.accountStatus.textContent = state.connected
+    showAccountStatus(state.connected
       ? t("account_connected", "Connected to the primary calendar.")
-      : t("account_disconnected", "Google Calendar is not connected.");
+      : t("account_disconnected", "Google Calendar is not connected."));
     controls.connect.hidden = Boolean(state.connected);
     controls.disconnect.hidden = !state.connected;
   }
@@ -148,6 +153,7 @@
       const settings = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== savedSettings[key]));
       const response = await send("kosaji.updateSettings", { settings, expectedSettings: savedSettings });
       applySettings(response.settings);
+      if (response.state) renderAccount(response.state);
       showStatus(t("status_saved", "Saved."));
     } catch (error) {
       if (error.code === "SETTINGS_CHANGED") controls.reloadSettings.hidden = false;
@@ -162,18 +168,10 @@
       return;
     }
     setBusy(true);
-    showStatus("");
     try {
-      await send(type);
-      const response = await send("kosaji.getSettings");
-      renderAccount(response.state);
-      showStatus(
-        type === "kosaji.disconnect"
-          ? t("status_disconnected", "Disconnected.")
-          : t("status_connected", "Connected.")
-      );
+      renderAccount(await send(type));
     } catch (error) {
-      showStatus(error.message, true);
+      showAccountStatus(error.message, true);
     } finally {
       setBusy(false);
     }

@@ -188,12 +188,19 @@ function reconcilePendingChoices(state, events, now) {
 }
 
 function failure(error) {
+  const code = typeof error?.code === "string" ? error.code : "UNEXPECTED_ERROR";
+  let text = typeof error?.message === "string" ? error.message : "Kosaji could not complete the request.";
+  if (code === "AUTH_FAILED") {
+    text = message("calendar_connect_failed", "Could not connect to Google Calendar. Check your Google account and try again.");
+  } else if (code === "AUTH_REQUIRED") {
+    text = message("calendar_reconnect_required", "Google Calendar authorization expired. Reconnect to continue.");
+  } else if (code === "CALENDAR_ACCESS_DENIED") {
+    text = message("calendar_access_denied", "Google Calendar denied access. Check your permissions and try again.");
+  }
   return {
     ok: false,
-    code: error && typeof error.code === "string" ? error.code : "UNEXPECTED_ERROR",
-    message: error && typeof error.message === "string"
-      ? error.message
-      : "Kosaji could not complete the request."
+    code,
+    message: text
   };
 }
 
