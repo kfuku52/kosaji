@@ -21,7 +21,8 @@ async function ui(file, options = {}) {
       addEventListener(type, fn) { this.listeners[type] = fn; }, replaceChildren(...children) { this.children = children; } });
     return elements.get(id);
   };
-  globalThis.document = { documentElement: {}, querySelector: element, createElement: () => ({ textContent: "" }),
+  globalThis.document = { documentElement: {}, hasFocus: () => !options.background,
+    querySelector: element, createElement: () => ({ textContent: "" }),
     querySelectorAll: (selector) => selector.includes("title")
       ? [{ dataset: { i18nTitle: "settings_title" } }] : [{ dataset: { i18n: "brand_tagline" } }, { dataset: { i18n: "missing" } }] };
   globalThis.chrome = { i18n: { getMessage: (key) => key === "missing" ? "" : translated(key), getUILanguage: () => "ja-JP" },
@@ -202,11 +203,13 @@ test("options displays companion compatibility and reports clipboard and command
     assert.equal(h.element("#diagnostics").disabled, false);
     assert.equal(h.element("#diagnostics-output").value, "Kosaji synthetic diagnostics");
     assert.equal(h.element("#diagnostics-output").hidden, false);
+    assert.equal(h.element("#select-report").hidden, false);
     assert.equal(h.element("#diagnostics-status").textContent, translated(clipboardFails ? "diagnostics_failed" : "diagnostics_copied"));
     h.element("#diagnostics").listeners.click(); await h.callbacks.at(-1).callback({ ok: false });
     assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
     assert.equal(h.element("#diagnostics-output").value, "");
     assert.equal(h.element("#diagnostics-output").hidden, true);
+    assert.equal(h.element("#select-report").hidden, true);
     assert.equal(h.element("#diagnostics").disabled, false);
     for (const id of ["#choose", "#create"]) {
       h.element(id).listeners.click();
@@ -241,6 +244,47 @@ test("options displays companion compatibility and reports clipboard and command
     assert.equal(h.element("#create").disabled, false);
   }
   assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
+  const output = h.element("#diagnostics-output");
+  const selectReport = h.element("#select-report");
+  options.clipboardFails = false;
+  for (const change of ["other tab", "other control"]) {
+    h.element("#diagnostics").listeners.click();
+    options.background = change === "other tab";
+    if (!options.background) document.activeElement = refresh;
+    await h.callbacks.at(-1).callback({ ok: true, report: change });
+    assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_ready"));
+    assert.equal(output.value, change);
+    assert.equal(output.hidden, false);
+    assert.equal(selectReport.hidden, false);
+    assert.deepEqual(h.copied, ["Kosaji synthetic diagnostics"]);
+    options.background = false;
+  }
+  const pending = Promise.withResolvers();
+  options.clipboardReady = pending.promise;
+  h.element("#diagnostics").listeners.click();
+  const copy = h.callbacks.at(-1).callback({ ok: true, report: "Current report" });
+  t.mock.timers.tick(10_000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.element("#diagnostics").disabled, false);
+  assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unconfirmed"));
+  assert.equal(output.value, "Current report");
+  assert.equal(selectReport.hidden, false);
+  output.focus = () => { document.activeElement = output; };
+  output.select = () => { output.selected = output.value; };
+  selectReport.listeners.click();
+  assert.ok(document.activeElement === output);
+  assert.equal(output.selected, "Current report");
+  pending.reject(new Error("late denial"));
+  await copy;
+  assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_selected"));
+  for (const report of [" ", ["wrong shape"], null]) {
+    h.element("#diagnostics").listeners.click();
+    await h.callbacks.at(-1).callback({ ok: true, report });
+    assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));
+    assert.equal(output.value, "");
+    assert.equal(output.hidden, true);
+    assert.equal(selectReport.hidden, true);
+  }
   chrome.runtime.sendMessage = () => { throw new Error("Service worker unavailable"); };
   h.element("#diagnostics").listeners.click();
   assert.equal(h.element("#diagnostics-status").textContent, translated("diagnostics_unavailable"));

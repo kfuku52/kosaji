@@ -8,7 +8,9 @@ Create and maintain active Zotero citations in Google Docs. Start with a disposa
 
 Open **Setup and diagnostics** to check the companion and Google authorization. The Picker row confirms only that a URL is configured. Setup opens in its own tab. To check access to a specific document, open the Kosaji Cite popup in that document’s tab.
 
-Use **Check again** in the popup or setup page to refresh the status without prompting for consent, opening Picker or creating a document. If you request diagnostics and clipboard access fails, you can copy the current report from the text box. A failed report request clears the previous output.
+Use **Check again** in the popup or setup page to refresh the status without prompting for consent, opening Picker or creating a document.
+
+**Copy diagnostic information** displays a local report. If focus is elsewhere when the report arrives, Kosaji skips the clipboard write. Use **Select report** and press Command+C to copy it manually. If Chrome does not confirm a copy within ten seconds, check the clipboard before retrying. A failed report request clears the previous output.
 
 Place the cursor outside existing Zotero citations and bibliographies before inserting a new field. If Kosaji reports incomplete cleanup, check for a temporary `⟦FD-…⟧` marker in the intended document and remove only that marker before retrying.
 

@@ -8,6 +8,7 @@ const actionStatus = document.querySelector("#setup-action-status");
 const diagnostics = document.querySelector("#diagnostics");
 const diagnosticsStatus = document.querySelector("#diagnostics-status");
 const diagnosticsOutput = document.querySelector("#diagnostics-output");
+const selectReport = document.querySelector("#select-report");
 
 const loadStatus = createStatusLoader(response => {
   if (!response) {
@@ -45,25 +46,43 @@ bindSetupActions({
 
 diagnostics.addEventListener("click", () => {
   diagnostics.disabled = true;
+  const focus = document.activeElement;
   diagnosticsStatus.textContent = message("operation_working");
-  diagnosticsOutput.hidden = true;
+  selectReport.hidden = diagnosticsOutput.hidden = true;
   diagnosticsOutput.value = "";
   sendSetupQuery("kosaji.diagnostics", async response => {
+    let timer;
     try {
-      if (!response?.ok || !response.report) {
+      if (!response?.ok || typeof response.report !== "string" || !response.report.trim()) {
         diagnosticsStatus.textContent = message("diagnostics_unavailable");
         return;
       }
       diagnosticsOutput.value = response.report;
       diagnosticsOutput.hidden = false;
-      await navigator.clipboard.writeText(response.report);
-      diagnosticsStatus.textContent = message("diagnostics_copied");
+      // The user may be copying something else while the report is prepared.
+      if (!document.hasFocus() || document.activeElement !== focus) {
+        diagnosticsStatus.textContent = message("diagnostics_ready");
+        return;
+      }
+      const result = await Promise.race([
+        navigator.clipboard.writeText(response.report).then(() => "diagnostics_copied"),
+        new Promise(resolve => { timer = setTimeout(() => resolve("diagnostics_unconfirmed"), 10_000); }),
+      ]);
+      diagnosticsStatus.textContent = message(result);
     } catch {
       diagnosticsStatus.textContent = message("diagnostics_failed");
     } finally {
+      clearTimeout(timer);
+      selectReport.hidden = diagnosticsOutput.hidden;
       diagnostics.disabled = false;
     }
   });
+});
+
+selectReport.addEventListener("click", () => {
+  diagnosticsOutput.focus();
+  diagnosticsOutput.select();
+  diagnosticsStatus.textContent = message("diagnostics_selected");
 });
 
 function message(key) {
