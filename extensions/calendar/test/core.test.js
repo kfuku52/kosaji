@@ -104,6 +104,27 @@ function localDateTime(hours, minutes) {
   return new Date(2026, 6, 30, hours, minutes, 0, 0);
 }
 
+test("Calendar dates cannot roll an invalid meeting into another day", () => {
+  for (const dateTime of [
+    "2026-02-29T01:00:00Z", "2026-04-31T04:12:00+09:00", "2026-03-01T24:00:00Z",
+    "2026-03-01", "03/01/2026", "2026-01-01T06:70:00Z", "not a date"
+  ]) {
+    const boundary = { dateTime };
+    const source = timedEvent({
+      location: "https://zoom.us/j/123456789",
+      start: { dateTime: "2025-01-01T00:00:00Z" }, end: { dateTime: "2027-01-01T00:00:00Z" }
+    });
+    assert.equal(Core.normalizeEvent({ ...source, start: boundary }), null, dateTime);
+    assert.equal(Core.normalizeEvent({ ...source, end: boundary }), null, dateTime);
+  }
+  const leap = Core.normalizeEvent(timedEvent({
+    start: { dateTime: "2024-02-29T00:30:00.123+09:00" },
+    end: { dateTime: "2024-02-29T23:00:00-05:00" }
+  }));
+  assert.equal(leap.start, "2024-02-28T15:30:00.123Z");
+  assert.equal(leap.end, "2024-03-01T04:00:00.000Z");
+});
+
 test("Zoom extraction prefers structured conference data and keeps meeting passwords", () => {
   const meeting = Core.extractZoomLink(timedEvent({
     conferenceData: {

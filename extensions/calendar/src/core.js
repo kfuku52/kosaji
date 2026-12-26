@@ -30,9 +30,11 @@
 
   function dateTimeValue(value) {
     const text = safeString(value);
-    if (!text) {
-      return null;
-    }
+    if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d/iu.test(text)) return null;
+    // Date silently rolls February 29 and similar invalid dates forward.
+    // Compare the source date before its offset can move it across midnight.
+    const day = Number(text.slice(8, 10));
+    if (day > 28 && new Date(text.slice(0, 10)).getUTCDate() !== day) return null;
     const date = new Date(text);
     return Number.isFinite(date.getTime()) ? date : null;
   }
