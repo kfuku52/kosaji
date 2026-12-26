@@ -296,6 +296,28 @@ test("a stalled passive token read frees the queue without sending late credenti
   assert.deepEqual(calls, ["Bearer new-token"]);
 });
 
+test("passive credentials delivered after sleep expire even before the timer can fire", async t => {
+  let now = 100;
+  t.mock.method(Date, "now", () => now);
+  const chromeApi = chromeMock();
+  let lastErrors = 0;
+  let calls = 0;
+  chromeApi.runtime = { get lastError() { lastErrors++; return null; } };
+  chromeApi.identity.getAuthToken = (_options, callback) => {
+    now += 50;
+    callback("token");
+  };
+  const client = CalendarApi.createClient({
+    chromeApi, requestTimeoutMs: 50,
+    fetchFn: async () => { calls++; return Response.json({ items: [] }); }
+  });
+  await assert.rejects(client.listEvents(), { code: "CALENDAR_REQUEST_TIMEOUT" });
+  assert.equal(calls, 0);
+  assert.equal(lastErrors, 1);
+  assert.deepEqual(await client.listEvents({ interactive: true }), []);
+  assert.equal(calls, 1);
+});
+
 test("stalled token removal allows one refresh and stalled disconnect cleanup remains retryable", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const chromeApi = chromeMock(["expired", "fresh"]);
@@ -559,6 +581,34 @@ test("a deadline releases retries even if fetch or JSON ignores cancellation", a
     assert.equal(attempts, 2);
     assert.equal(cancellations, stage === "headers" ? 1 : 0);
     assert.equal(bodyReads, stage === "headers" ? 0 : 1);
+  }
+});
+
+test("overdue headers and JSON cannot beat the timeout after a suspended event loop", async t => {
+  let now = 100;
+  t.mock.method(Date, "now", () => now);
+  for (const stage of ["headers", "body"]) {
+    const signals = [];
+    let cancelled = 0;
+    let reads = 0;
+    const client = CalendarApi.createClient({
+      chromeApi: chromeMock(), requestTimeoutMs: 50, maxTransientRetries: 1,
+      sleepFn: async () => {},
+      fetchFn: async (_url, { signal }) => {
+        signals.push(signal);
+        if (signals.length > 1) return Response.json({ items: [{ id: "fresh" }] });
+        if (stage === "headers") now += 50;
+        return {
+          ok: true, status: 200,
+          body: { async cancel() { cancelled++; } },
+          async json() { reads++; now += 50; return { items: [{ id: "late" }] }; }
+        };
+      }
+    });
+    assert.deepEqual(await client.listEvents(), [{ id: "fresh" }]);
+    assert.deepEqual(signals.map(signal => signal.aborted), [true, false]);
+    assert.equal(cancelled, stage === "headers" ? 1 : 0);
+    assert.equal(reads, stage === "headers" ? 0 : 1);
   }
 });
 

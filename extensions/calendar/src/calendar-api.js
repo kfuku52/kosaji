@@ -91,12 +91,17 @@
     // callback must still consume lastError, but cannot resume an expired call.
     function identityCall(start, interactive = false) {
       let timer;
+      const deadlineAt = interactive ? Infinity : Date.now() + requestTimeoutMs;
       return new Promise((resolve, reject) => {
         if (!interactive) {
           timer = setTimeout(() => reject(timeoutError()), requestTimeoutMs);
         }
         try {
-          start(result => resolve({ result, failed: hasRuntimeError() }));
+          start(result => {
+            const failed = hasRuntimeError();
+            if (Date.now() >= deadlineAt) reject(timeoutError());
+            else resolve({ result, failed });
+          });
         } catch (_error) {
           reject(codedError("AUTH_FAILED", "Could not connect to Google Calendar."));
         }
@@ -122,13 +127,13 @@
         .catch(() => undefined);
     }
 
-    async function readResponse(url, fetchOptions, mayRetry) {
+    async function readResponse(url, fetchOptions, mayRetry, deadlineAt) {
       const response = await fetchFn(url, fetchOptions);
       // Authentication and retries depend only on status and headers.
       // Discard late responses without starting another body read.
       const retry = mayRetry && RETRYABLE_STATUSES.has(response.status);
       const redirect = response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400);
-      if (fetchOptions.signal?.aborted || redirect || response.status === 401 || retry) {
+      if (fetchOptions.signal?.aborted || Date.now() >= deadlineAt || redirect || response.status === 401 || retry) {
         try { response.body?.cancel().catch(() => {}); } catch (_error) { /* Best effort. */ }
         return { response, retry };
       }
@@ -143,6 +148,7 @@
 
     async function fetchWithTimeout(url, fetchOptions, mayRetry) {
       const controller = typeof AbortController === "function" ? new AbortController() : null;
+      const deadlineAt = Date.now() + requestTimeoutMs;
       let timer;
       const deadline = new Promise((_resolve, reject) => {
         timer = setTimeout(() => {
@@ -151,12 +157,18 @@
         }, requestTimeoutMs);
       });
       try {
-        return await Promise.race([
-          readResponse(url, { ...fetchOptions, signal: controller?.signal }, mayRetry),
+        const result = await Promise.race([
+          readResponse(url, { ...fetchOptions, signal: controller?.signal }, mayRetry, deadlineAt),
           deadline
         ]);
+        // A suspended worker can run the fetch or JSON continuation before its timer.
+        if (Date.now() >= deadlineAt) throw timeoutError();
+        return result;
       } catch (error) {
-        if (error?.name === "AbortError" || error?.code === "CALENDAR_REQUEST_TIMEOUT") throw timeoutError();
+        if (Date.now() >= deadlineAt || error?.name === "AbortError" || error?.code === "CALENDAR_REQUEST_TIMEOUT") {
+          controller?.abort();
+          throw timeoutError();
+        }
         throw codedError("CALENDAR_REQUEST_FAILED", "Google Calendar request failed.");
       } finally {
         clearTimeout(timer);
