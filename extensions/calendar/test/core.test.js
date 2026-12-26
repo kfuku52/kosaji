@@ -34,7 +34,8 @@ test("HTML descriptions preserve Zoom password parameters", () => {
 });
 
 test("HTML word separators end meeting links without becoming part of the password", () => {
-  for (const separator of ["&nbsp;", "&ensp;", "&emsp;", "&thinsp;", "&#160;", "\u00a0"]) {
+  for (const separator of ["&nbsp;", "&ensp;", "&emsp;", "&thinsp;", "&#160;", "\u00a0",
+    "&NonBreakingSpace;", "&Tab;", "&NewLine;", "&#x9;", "&#10;"]) {
     for (const suffix of ["", "?pwd=keep"]) {
       const url = `https://zoom.us/j/123456789${suffix}`;
       const link = Core.extractZoomLink({ description: `Join: ${url}${separator}Meeting ID: 123` });

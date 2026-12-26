@@ -81,11 +81,13 @@
   }
 
   const URL_ENTITIES = Object.freeze({
-    amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", ensp: " ", emsp: " ", thinsp: " "
+    amp: "&", quot: '"', apos: "'", lt: "<", gt: ">",
+    nbsp: " ", nonbreakingspace: " ", ensp: " ", emsp: " ", thinsp: " ", tab: "\t", newline: "\n"
   });
+  const URL_ENTITY_PATTERN = new RegExp(`&(?:${Object.keys(URL_ENTITIES).join("|")}|#\\d+|#x[0-9a-f]+);`, "giu");
 
   function decodeUrlEntities(value) {
-    return safeString(value).replace(/&(?:amp|quot|apos|lt|gt|nbsp|ensp|emsp|thinsp|#\d+|#x[0-9a-f]+);/giu, (entity) => {
+    return safeString(value).replace(URL_ENTITY_PATTERN, (entity) => {
       const name = entity.slice(1, -1).toLowerCase();
       if (URL_ENTITIES[name]) return URL_ENTITIES[name];
       const point = name.startsWith("#x") ? parseInt(name.slice(2), 16) : Number(name.slice(1));
