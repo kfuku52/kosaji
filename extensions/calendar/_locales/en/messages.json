@@ -4,6 +4,7 @@
   "action_title": { "message": "Kosaji Calendar" },
   "popup_tagline": { "message": "See what’s next. Join on time." },
   "open_settings": { "message": "Open settings" },
+  "settings_open_failed": { "message": "Could not confirm that settings opened. Check your tabs and try again." },
   "status_loading": { "message": "Loading Calendar…" },
   "connect_title": { "message": "Connect Google Calendar" },
   "connect_description": { "message": "Kosaji reads upcoming events directly from Google with read-only access." },

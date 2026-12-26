@@ -4,6 +4,7 @@
   "action_title": { "message": "Kosaji Calendar" },
   "popup_tagline": { "message": "次の予定を確認し、時間どおりに参加。" },
   "open_settings": { "message": "設定を開く" },
+  "settings_open_failed": { "message": "設定が開いたか確認できませんでした。ブラウザのタブを確認してもう一度お試しください。" },
   "status_loading": { "message": "カレンダーを読み込んでいます…" },
   "connect_title": { "message": "Google Calendarに接続" },
   "connect_description": { "message": "Kosajiは読み取り専用権限で、Googleから今後の予定を直接取得します。" },

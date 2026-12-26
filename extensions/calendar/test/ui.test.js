@@ -79,7 +79,7 @@ async function pageHarness(page, responder, i18n, clock = {}) {
   if (read(`src/${page}.html`).includes('src="request.js"')) vm.runInContext(read("src/request.js"), context);
   vm.runInContext(read(`src/${page}.js`), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { nodes, requests, storageChanged, downloads, get optionsOpened() { return optionsOpened; } };
+  return { nodes, requests, storageChanged, downloads, runtime: context.chrome.runtime, get optionsOpened() { return optionsOpened; } };
 }
 
 function dashboard(overrides = {}) {
@@ -113,6 +113,48 @@ test("unconfigured Calendar builds show localized setup instead of trying to sig
     assert.equal(options.nodes.get("disconnect").hidden, false);
     assert.equal(options.nodes.get("connect").hidden, true);
     assert.equal(options.nodes.get("account-status").textContent, messages.calendar_disconnect_pending.message);
+  }
+});
+
+test("Calendar setup and settings actions can retry a missing or rejected options window without hiding other errors", async () => {
+  for (const setupRequired of [false, true]) {
+    const { clock, pending } = popupClock(Date.now);
+    const response = setupRequired ? dashboard({ setupRequired, connected: false }) : { ok: false, message: "Storage unavailable" };
+    const { nodes, runtime, requests } = await pageHarness("popup", () => response, undefined, clock);
+    const open = nodes.get("open-settings");
+    const target = setupRequired ? nodes.get("connect") : open;
+    const status = nodes.get("settings-error");
+    let calls = 0, complete;
+    runtime.openOptionsPage = () => {
+      calls++;
+      if (calls === 1) return new Promise(resolve => { complete = resolve; });
+      if (calls === 2) return Promise.reject(new Error("private failure"));
+      if (calls === 3) throw new Error("private failure");
+    };
+    const stalled = target.trigger("click");
+    assert.equal(target.disabled, true);
+    assert.equal(open.disabled, true);
+    await open.trigger("click");
+    assert.equal(calls, 1);
+    assert.deepEqual([...pending.values()], [10_000]);
+    pending.keys().next().value();
+    await stalled;
+    assert.match(status.textContent, /settings/i);
+    assert.equal(target.disabled, false);
+    for (const call of [2, 3]) {
+      await target.trigger("click");
+      assert.equal(calls, call);
+      assert.equal(status.hidden, false);
+      assert.doesNotMatch(status.textContent, /private/);
+      assert.equal(target.disabled, false);
+    }
+    await target.trigger("click");
+    complete();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(status.hidden, true);
+    assert.equal(pending.size, 0);
+    assert.equal(requests.length, 1);
+    if (!setupRequired) assert.equal(nodes.get("action-error").textContent, "Storage unavailable");
   }
 });
 

@@ -27,6 +27,7 @@
     pause: document.getElementById("pause"),
     refresh: document.getElementById("refresh"),
     retryLoad: document.getElementById("retry-load"),
+    settingsError: document.getElementById("settings-error"),
     skipNext: document.getElementById("skip-next"),
     syncDetail: document.getElementById("sync-detail"),
     syncStatus: document.getElementById("sync-status"),
@@ -42,6 +43,7 @@
   let alertLimit = batchSize;
   let dashboard = null;
   let setupRequired = false;
+  let openingSettings = false;
   let accessVersion = 0;
   let pendingSettings = null;
   let pendingLocalRead = false;
@@ -57,14 +59,14 @@
   const labels = new Map();
 
   elements.connect.addEventListener("click", () => setupRequired
-    ? chrome.runtime.openOptionsPage()
+    ? openSettings()
     : runAction("kosaji.authorize"));
   elements.refresh.addEventListener("click", () => runAction("kosaji.refresh"));
   elements.retryLoad.addEventListener("click", () => load());
   elements.pause.addEventListener("click", () => {
     runAction(dashboard && dashboard.paused ? "kosaji.resume" : "kosaji.pauseToday");
   });
-  elements.openSettings.addEventListener("click", () => chrome.runtime.openOptionsPage());
+  elements.openSettings.addEventListener("click", openSettings);
   elements.joinNext.addEventListener("click", () => {
     const event = dashboard && dashboard.deck && dashboard.deck.nextEvent;
     if (event) requestMeetingAction("kosaji.openNow", event);
@@ -131,6 +133,29 @@
   });
 
   load();
+
+  async function openSettings() {
+    if (busy || openingSettings) return;
+    openingSettings = true;
+    updateSettingsButtons();
+    hideError(elements.settingsError);
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 10_000); });
+      await Promise.race([chrome.runtime.openOptionsPage(), timeout]);
+    } catch {
+      showError(elements.settingsError, t("settings_open_failed", "Could not confirm that settings opened. Check your tabs and try again."));
+    } finally {
+      clearTimeout(timer);
+      openingSettings = false;
+      updateSettingsButtons();
+    }
+  }
+
+  function updateSettingsButtons() {
+    elements.openSettings.disabled = busy || openingSettings;
+    if (setupRequired) elements.connect.disabled = busy || openingSettings;
+  }
 
   function requestMeetingAction(type, event) {
     runAction(type, {
@@ -654,5 +679,6 @@
     document.querySelectorAll("button").forEach((button) => {
       button.disabled = disabled;
     });
+    updateSettingsButtons();
   }
 })();
