@@ -573,7 +573,8 @@ test("focuses the real Docs textbox when BODY is active and preserves the exact 
 });
 
 test("refuses missing or ambiguous editable textboxes instead of guessing an insertion target", () => {
-  for (const candidates of [[], [{ isContentEditable: false }], [{ isContentEditable: true }, { isContentEditable: true }]]) {
+  const editable = { isContentEditable: true, isConnected: true };
+  for (const candidates of [[], [{ ...editable, isContentEditable: false }], [{ ...editable, isConnected: false }], [editable, { ...editable }]]) {
     const { commands, send } = harness(undefined, { bodyActive: true, candidates });
     assert.equal(send({ type: "kosaji.canInsertField" }).canInsert, false);
     const captured = send({ type: "kosaji.captureAnchor" });
@@ -583,12 +584,27 @@ test("refuses missing or ambiguous editable textboxes instead of guessing an ins
   }
 });
 
+test("a focused control or a detached textbox cannot redirect insertion to the editor", () => {
+  for (const create of [harness, editContextHarness]) {
+    for (const detached of [false, true]) {
+      const h = create();
+      if (detached) h.editorTarget.isConnected = false;
+      else h.editorDocument.activeElement = { tagName: "INPUT" };
+      h.editorTarget.focus = () => assert.fail("must preserve focus");
+      assert.equal(h.send({ type: "kosaji.canInsertField" }).canInsert, false);
+      assert.equal(h.send({ type: "kosaji.captureAnchor" }).code, "CURSOR_UNAVAILABLE");
+      assert.equal(h.commands.length, 0);
+    }
+  }
+});
+
 test("refuses absent or out-of-editor selections without moving the cursor or inserting text", () => {
   for (const outside of [false, true]) {
     const { commands, editorTarget, selection, send } = harness(undefined, { bodyActive: true });
     editorTarget.focus = () => assert.fail("invalid selections must not change focus");
     if (outside) selection.getRangeAt(0).endContainer = {};
     else selection.removeAllRanges();
+    assert.equal(send({ type: "kosaji.canInsertField" }).canInsert, false);
     const captured = send({ type: "kosaji.captureAnchor" });
     assert.equal(captured.ok, false);
     assert.equal(captured.code, "CURSOR_UNAVAILABLE");
@@ -754,11 +770,14 @@ test("clears local anchor state after an API commit", () => {
 test("rejects a second capture while an anchor is pending", () => {
   const { commands, send } = harness();
   const first = send({ type: "kosaji.captureAnchor" });
+  assert.equal(send({ type: "kosaji.canInsertField" }).canInsert, false);
   const second = send({ type: "kosaji.captureAnchor" });
   assert.equal(first.ok, true);
   assert.equal(second.ok, false);
   assert.equal(second.code, "ANCHOR_PENDING");
   assert.equal(commands.filter((entry) => entry.command === "insertText").length, 1);
+  assert.equal(send({ type: "kosaji.commitAnchor", anchor: first.anchor }).ok, true);
+  assert.equal(send({ type: "kosaji.canInsertField" }).canInsert, true);
 });
 
 test("automatically removes an untouched abandoned anchor", () => {

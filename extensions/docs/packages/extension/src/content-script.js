@@ -104,10 +104,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const editorDocument = frame.contentDocument;
       const target = editorInsertionTarget(editorDocument);
       if (target.editContext != null) editContextCursor(target.editContext);
+      else legacyCursor(editorDocument, target);
       sendResponse({
         ok: true,
-        canInsert: document.activeElement === frame
-          && Boolean(target),
+        canInsert: document.activeElement === frame && !pendingAnchor,
       });
     } catch {
       sendResponse({ ok: true, canInsert: false });
@@ -173,18 +173,23 @@ function focusCursorTarget(editorDocument, target, message) {
   }
 }
 
-function insertAtCursor(text, editorDocument, target, message) {
+function legacyCursor(editorDocument, target) {
   const selection = editorDocument.getSelection();
   if (!selection || selection.rangeCount !== 1) {
     throw new Error("The Google Docs cursor selection is unavailable.");
   }
   const range = selection.getRangeAt(0).cloneRange();
-  // A cloned DOM Range is still live. Keep the original boundaries so a
-  // focus handler cannot silently move both the range and the selection.
-  const { startContainer, startOffset, endContainer, endOffset } = range;
   if (!target.contains(range.startContainer) || !target.contains(range.endContainer)) {
     throw new Error("The Google Docs cursor is outside its editing surface.");
   }
+  return { selection, range };
+}
+
+function insertAtCursor(text, editorDocument, target, message) {
+  const { selection, range } = legacyCursor(editorDocument, target);
+  // A cloned DOM Range is still live. Keep the original boundaries so a
+  // focus handler cannot silently move both the range and the selection.
+  const { startContainer, startOffset, endContainer, endOffset } = range;
   focusCursorTarget(editorDocument, target, message);
   if (target.editContext != null || !target.contains(range.startContainer) || !target.contains(range.endContainer)) {
     throw new Error("The Google Docs cursor changed while focusing its editing surface.");
@@ -303,11 +308,13 @@ function captureEditContextAnchor(editorDocument, target, anchor, message, sendR
 }
 
 function editorInsertionTarget(editorDocument) {
-  if (editorDocument.activeElement?.isContentEditable) return editorDocument.activeElement;
+  const active = editorDocument.activeElement;
+  if (active?.isConnected && active.isContentEditable) return active;
   // Current Docs leaves BODY active after focus switches even though the
   // cursor remains in its unique editable textbox. BODY is not editable.
+  if (!active || active !== editorDocument.body) throw new Error("The Google Docs textbox is not focused.");
   const candidates = Array.from(editorDocument.querySelectorAll('[contenteditable="true"][role="textbox"]'))
-    .filter((element) => element.isContentEditable);
+    .filter((element) => element.isConnected && element.isContentEditable);
   if (candidates.length !== 1) {
     throw new Error("The Google Docs cursor editing surface is unavailable.");
   }
