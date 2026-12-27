@@ -4,9 +4,9 @@ import { basename, join, relative, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "..");
 const dependencyGroups = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const excluded = new Set([".git", ".next", ".vinext", ".wrangler", "artifacts", "coverage", "dist", "node_modules"]);
-const reviewedVersion = "7.0.2";
+const reviewedVersion = "7.1.2";
 const reviewedPlatforms = new Set([
-  "aix-ppc64", "darwin-arm64", "darwin-x64", "freebsd-arm64", "freebsd-x64",
+  "aix-ppc64", "android-arm64", "darwin-arm64", "darwin-x64", "freebsd-arm64", "freebsd-x64",
   "linux-arm", "linux-arm64", "linux-loong64", "linux-mips64el", "linux-ppc64",
   "linux-riscv64", "linux-s390x", "linux-x64", "netbsd-arm64", "netbsd-x64",
   "openbsd-arm64", "openbsd-x64", "sunos-x64", "win32-arm64", "win32-x64",

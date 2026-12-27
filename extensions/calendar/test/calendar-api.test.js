@@ -738,7 +738,9 @@ test("overdue headers and JSON cannot beat the timeout after a suspended event l
 
 test("timeout covers a partial real HTTP body and permits a later request", async t => {
   const setGuard = setTimeout, clearGuard = clearTimeout;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Keep the client's Date.now() deadline on the same clock as its timer.
+  // Host scheduling delays must not expire the second loopback request.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   let stall = true;
   const server = createServer((_request, response) => {
     response.writeHead(200, { "Content-Type": "application/json" });
@@ -757,12 +759,12 @@ test("timeout covers a partial real HTTP body and permits a later request", asyn
     }
   });
   try {
-    await assert.rejects(Promise.race([
-      client.listEvents(),
-      new Promise((_resolve, reject) => { watchdog = setGuard(() => reject(new Error("body deadline was not enforced")), 10000); })
-    ]), { code: "CALENDAR_REQUEST_TIMEOUT" });
+    const guard = new Promise((_resolve, reject) => {
+      watchdog = setGuard(() => reject(new Error("Calendar timeout test stalled")), 10000);
+    });
+    await assert.rejects(Promise.race([client.listEvents(), guard]), { code: "CALENDAR_REQUEST_TIMEOUT" });
     stall = false;
-    assert.deepEqual(await client.listEvents(), []);
+    assert.deepEqual(await Promise.race([client.listEvents(), guard]), []);
   } finally {
     clearGuard(watchdog);
     server.closeAllConnections();

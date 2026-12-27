@@ -1,6 +1,6 @@
 {
   "name": "kosaji-repo",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "Local-first workflow tools for GitHub conversations, replies, and attachment filenames.",
   "scripts": {
@@ -35,6 +35,6 @@
   },
   "packageManager": "npm@11.9.0",
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

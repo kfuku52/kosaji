@@ -621,12 +621,17 @@ test("a suspended cleanup cannot respond again or confirm a late local release",
   }
 });
 
-test("deadline bounds an unresponsive adapter and drains only its known pending command", { timeout: 1000 }, async () => {
+test("deadline bounds an unresponsive adapter and drains only its known pending command", { timeout: 1000 }, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   const calls = [], requests = [];
   let finishOriginal;
   await assert.rejects(runZoteroCitingCommand("refresh", documentId, async command => {
     calls.push(command);
-    return command === "Document.getFields" ? new Promise(resolve => { finishOriginal = resolve; }) : null;
+    if (command !== "Document.getFields") return null;
+    // Expire the request only once the adapter has a pending command.
+    const pending = new Promise(resolve => { finishOriginal = resolve; });
+    queueMicrotask(() => t.mock.timers.tick(5));
+    return pending;
   }, { timeoutMs: 5, fetch: async (url, init) => {
     requests.push({ url, body: JSON.parse(init.body) });
     return response({ command: requests.length === 1 ? "Document.getFields" : "Document.complete", arguments: [documentId] });

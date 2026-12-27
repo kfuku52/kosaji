@@ -164,11 +164,14 @@ test("the Local API timeout covers a partial HTTP body and releases the connecti
     response.write('{"key":');
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  let advanceDeadline;
   t.after(() => {
+    clearImmediate(advanceDeadline);
     server.closeAllConnections();
     server.close();
   });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // A slow loopback connection must not consume the deadline before the body read.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   let signal;
   await assert.rejects(fetchExactItem(selection, {
     baseUrl: `http://127.0.0.1:${server.address().port}/api`,
@@ -176,7 +179,7 @@ test("the Local API timeout covers a partial HTTP body and releases the connecti
     fetch: async (url, init) => {
       signal = init.signal;
       const response = await fetch(url, init);
-      setImmediate(() => {
+      advanceDeadline = setImmediate(() => {
         t.mock.timers.tick(200);
         if (!signal.aborted) server.closeAllConnections();
       });

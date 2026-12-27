@@ -1,6 +1,6 @@
 {
   "name": "kosaji-cite",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "Local-first Zotero-compatible active citations for Google Docs.",
   "type": "module",
@@ -46,6 +46,6 @@
   },
   "packageManager": "npm@11.9.0",
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

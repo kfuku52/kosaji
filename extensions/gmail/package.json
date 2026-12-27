@@ -1,6 +1,6 @@
 {
   "name": "kosaji-mail",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Integrated Gmail workflow tools for safer inbox actions, copy rules, and clearer replies.",
   "scripts": {
@@ -47,6 +47,6 @@
   },
   "packageManager": "npm@11.9.0",
   "devDependencies": {
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }

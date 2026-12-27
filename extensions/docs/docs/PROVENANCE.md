@@ -56,10 +56,11 @@ These tests do not establish live grant persistence or real Picker behavior.
 ## Dependencies
 
 There are no npm runtime dependencies. Node.js 22-or-newer built-in modules and
-browser/platform APIs are used. TypeScript 7.0.2 is a development-only dependency
-for strict JavaScript boundary checks. Its npm metadata, distributed LICENSE,
-and all 20 locked optional native compiler package licenses were reviewed on
-2026-08-31: all are Apache-2.0. The compiler and its platform packages are excluded
+browser/platform APIs are used. TypeScript 7.1.2 is a development-only dependency
+for strict JavaScript boundary checks. On 2026-12-27 we checked the npm metadata,
+tarball integrity and distributed license for TypeScript and all 21 locked
+optional compiler packages, including Android ARM64. All 22 license texts matched
+the compiler's Apache-2.0 license. The compiler and its platform packages are excluded
 from extension and companion archives. `npm ci --ignore-scripts` installs only
 the locked tools. The license check allows exactly this reviewed version and
 platform package set; new dependencies and GPL-family licenses still fail.
