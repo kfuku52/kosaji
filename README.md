@@ -2,6 +2,8 @@
 
 # Kosaji
 
+[![Validate](https://github.com/kfuku52/kosaji/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/kfuku52/kosaji/actions/workflows/validate.yml)
+
 [日本語](README.ja.md) · [Privacy](PRIVACY.md) · [Development](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Each Kosaji extension for Chrome works on its own. Install only the ones you need.

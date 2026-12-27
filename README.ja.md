@@ -2,6 +2,8 @@
 
 # Kosaji（小さじ）
 
+[![Validate](https://github.com/kfuku52/kosaji/actions/workflows/validate.yml/badge.svg?branch=main)](https://github.com/kfuku52/kosaji/actions/workflows/validate.yml)
+
 [English](README.md) · [プライバシー](PRIVACY.md) · [開発手順](CONTRIBUTING.md) · [脆弱性の報告](SECURITY.md)
 
 KosajiのChrome拡張機能はそれぞれ単独で使えます。使いたいものだけを導入できます。

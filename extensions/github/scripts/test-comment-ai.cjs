@@ -95,8 +95,11 @@ process.stdin.on("end", () => {
     fs.mkdirSync(hosts, { recursive: true });
     fs.copyFileSync(registration, path.join(hosts, path.basename(registration)));
 
+    const disconnectReady = "document.getElementById('comment-ai-disconnect')?.disabled === false";
+    const modelReady = `document.getElementById('comment-ai-model-save')?.disabled === false &&
+      document.getElementById('comment-ai-model')?.disabled === false`;
     const stale = await browser.page(`${browser.extensionUrl}/src/options.html#comment-ai`);
-    await waitFor(() => stale.evaluate("!document.getElementById('comment-ai-disconnect').disabled"), "second settings tab ready");
+    await waitFor(() => stale.evaluate(disconnectReady), "second settings tab ready");
     const options = await browser.page(`${browser.extensionUrl}/src/options.html#comment-ai`);
     const selectProvider = name => options.evaluate(`(() => {
       const field = document.getElementById("comment-ai-provider");
@@ -108,7 +111,7 @@ process.stdin.on("end", () => {
       field.value = ${JSON.stringify(value)};
       field.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    await waitFor(() => options.evaluate("!document.getElementById('comment-ai-model-save').disabled"), "Comment AI options loaded");
+    await waitFor(() => options.evaluate(modelReady), "Comment AI options loaded");
     assert.match(await options.evaluate("document.querySelector('[data-i18n=comment_ai_data]').textContent"), /Polishing sends only/);
     assert.equal(await options.evaluate("document.getElementById('comment-ai-model').value"), "");
     await selectProvider("codex");
@@ -137,10 +140,10 @@ process.stdin.on("end", () => {
         new Promise(release => { window.finishSave = release; ready(true); })).catch(reject);
     })`);
     await click(browser, stale, "Disconnect", "#comment-ai");
-    await waitFor(() => stale.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('Another tab') && !document.getElementById('comment-ai-disconnect').disabled"), "busy CLI settings allow retry");
+    await waitFor(() => stale.evaluate(`${disconnectReady} && document.getElementById('comment-ai-settings-status')?.textContent.includes('Another tab')`), "busy CLI settings allow retry");
     await options.evaluate("window.finishSave(); window.pendingSave");
     await click(browser, stale, "Disconnect", "#comment-ai");
-    await waitFor(() => stale.evaluate("document.getElementById('comment-ai-provider').value === 'claude' && !document.getElementById('comment-ai-disconnect').disabled"), "stale disconnect stops at the new CLI");
+    await waitFor(() => stale.evaluate(`${disconnectReady} && document.getElementById('comment-ai-provider')?.value === 'claude'`), "stale disconnect stops at the new CLI");
     assert.match(await stale.evaluate("document.getElementById('comment-ai-settings-status').textContent"), /saved CLI changed.*Claude Code/);
     assert.equal(await options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => value.kosajiGithubCommentAiProvider)"), "claude");
 
@@ -472,8 +475,15 @@ process.stdin.on("end", () => {
     await waitFor(() => legacy.evaluate("document.getElementById('issue_body').previousElementSibling?.id === 'kosaji-comment-ai'"), "legacy Issue body toolbar");
     assert.match(await legacy.evaluate("document.getElementById('kosaji-comment-ai').textContent"), /Suggest title/);
 
-    await options.reload();
-    await waitFor(() => options.evaluate("!document.getElementById('comment-ai-model-save').disabled && document.getElementById('comment-ai-model').value === 'sonnet'"), "model preference survives reload");
+    const reloadOptions = async (condition, label) => {
+      // Page.reload can return while the old document still reports complete.
+      await options.evaluate("document.kosajiBeforeReload = true");
+      await options.reload();
+      await waitFor(() => options.evaluate(`!document.kosajiBeforeReload && document.readyState === 'complete' && (${condition})`), label);
+    };
+    await reloadOptions(`${modelReady} &&
+      document.getElementById('comment-ai-provider')?.value === 'claude' &&
+      document.getElementById('comment-ai-model')?.value === 'sonnet'`, "model preference survives reload");
     await enterModel("");
     await click(browser, options, "Save model", "#comment-ai");
     await waitFor(() => options.evaluate("document.getElementById('comment-ai-model-status').textContent.includes('CLI default')"), "CLI default restored");
@@ -483,12 +493,12 @@ process.stdin.on("end", () => {
 
     // Chrome cannot revoke the required permission in this disposable manifest.
     await click(browser, options, "Disconnect", "#comment-ai");
-    await waitFor(() => options.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('may still allow native messaging')"), "incomplete permission removal explained");
+    const permissionRemaining = `${disconnectReady} && document.getElementById('comment-ai-settings-status')?.textContent.includes('may still allow native messaging')`;
+    await waitFor(() => options.evaluate(permissionRemaining), "incomplete permission removal explained");
     assert.equal(await options.evaluate("document.getElementById('comment-ai-disconnect').disabled"), false);
     assert.equal(await options.evaluate("chrome.storage.local.get('kosajiGithubCommentAiProvider').then(value => Object.keys(value).length)"), 0);
     await waitFor(() => legacy.evaluate(`!${preview}`), "clearing the provider closes the preview");
-    await options.reload();
-    await waitFor(() => options.evaluate("document.getElementById('comment-ai-settings-status').textContent.includes('may still allow native messaging')"), "remaining permission still visible after reload");
+    await reloadOptions(permissionRemaining, "remaining permission still visible after reload");
 
     assert.equal(browser.fixtureErrors.length, 0);
     process.stdout.write("GitHub Comment AI passed in isolated Chrome with the installed native helper and a synthetic CLI. No comments were posted.\n");
