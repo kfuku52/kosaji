@@ -16,6 +16,9 @@
   }
 
   function setQuery(input, value) {
+    // Composition end and the following input can commit the same text.
+    // Re-running Find also loses the current result on an equivalent query.
+    if (input.value === value) return;
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
@@ -26,7 +29,7 @@
 
   function open(input, quick) {
     if (opening || active || document.activeElement !== input ||
-        !visible(input) || !/[ \u00a0]/.test(input.value)) return;
+        !/[ \u00a0]/.test(input.value) || !visible(input)) return;
     const more = quick.querySelector(".docs-icon-more-vert-20x20")?.closest("button");
     const controls = Array.from(quick.querySelectorAll("button"));
     const labels = controls.map(b => b.getAttribute("aria-label"));
@@ -57,12 +60,19 @@
         !field?.contains(counter) || field.querySelectorAll("input").length !== 1 ||
         document.activeElement !== find || !visible(find) || find.value !== value) return;
 
-    function navigation(index) {
-      const actions = Array.from(buttons.querySelectorAll("button"));
-      const matches = actions.filter(button => button.textContent.trim() === labels[index]);
-      return matches.length === 1 && matches[0] === actions.at(index - 2) ? matches[0] : null;
+    function navigation() {
+      const actions = buttons.querySelectorAll("button");
+      const first = actions.length - 2;
+      if (first < 0 || actions[first].textContent.trim() !== labels[0] ||
+          actions[first + 1].textContent.trim() !== labels[1]) return null;
+      for (let i = 0; i < first; i++) {
+        const label = actions[i].textContent.trim();
+        if (label === labels[0] || label === labels[1]) return null;
+      }
+      return [actions[first], actions[first + 1]];
     }
-    if (!navigation(0) || !navigation(1)) return;
+    let targets = navigation();
+    if (!targets) return;
 
     const wasRegex = regex.checked;
     const bar = document.createElement("div");
@@ -114,10 +124,11 @@
     }
 
     function move(index) {
-      const target = navigation(index);
+      // Revalidate at click time even if a redraw hasn't notified us yet.
+      const target = navigation()?.[index];
       if (!target || !dialog.contains(target)) return details();
       if (!target.disabled) target.click();
-      query.focus();
+      if (document.activeElement !== query) query.focus();
     }
 
     const previous = button("↑", labels[0], () => move(0));
@@ -145,19 +156,28 @@
       }
     });
 
-    function sync() {
-      if (!visible(surface) || !dialog.contains(bar)) return release();
-      count.textContent = counter.textContent;
-      previous.disabled = navigation(0)?.disabled ?? true;
-      next.disabled = navigation(1)?.disabled ?? true;
+    function sync(records) {
+      if (!surface.isConnected || !dialog.contains(bar)) return release();
+      // Counting and moving between results should not force layout or
+      // rescan the dialog. Only the surface and button structure need that.
+      if (records?.some(record => record.target === surface) && !visible(surface)) return release();
+      if (records?.some(record => record.type !== "attributes" && buttons.contains(record.target))) {
+        targets = navigation();
+      }
+      const text = counter.textContent;
+      if (count.textContent !== text) count.textContent = text;
+      const disablePrevious = targets?.[0].disabled ?? true;
+      const disableNext = targets?.[1].disabled ?? true;
+      if (previous.disabled !== disablePrevious) previous.disabled = disablePrevious;
+      if (next.disabled !== disableNext) next.disabled = disableNext;
     }
     const observer = new MutationObserver(sync);
     observer.observe(surface, { attributes: true, attributeFilter: ["style", "class", "hidden"] });
     observer.observe(dialog, { childList: true });
     observer.observe(counter, { childList: true, characterData: true, subtree: true });
-    observer.observe(buttons, { attributes: true, attributeFilter: ["disabled"], subtree: true });
+    observer.observe(buttons, { attributeFilter: ["disabled"], childList: true, characterData: true, subtree: true });
 
-    active = { surface, release };
+    active = { surface, query, release };
     setQuery(find, pattern(query.value));
     if (!wasRegex) regex.click();
     if (!regex.checked) return details();
@@ -171,13 +191,14 @@
 
   function handle(event) {
     const input = event.target;
-    if (!event.isTrusted || !input.matches?.('input[type="text"]')) return;
-    if (active && !visible(active.surface)) active.release();
+    if (!event.isTrusted || input === active?.query || !input.matches?.('input[type="text"]')) return;
     const quick = input.closest(quickSelector);
     if (quick) {
+      if (active && !visible(active.surface)) active.release();
       // Allow Docs to finish updating the quick bar before clicking More.
       clearTimeout(scheduled);
-      if (!event.isComposing && event.type !== "compositionstart") {
+      if (!event.isComposing && event.type !== "compositionstart" &&
+          (event.type === "focusin" || /[ \u00a0]/.test(input.value))) {
         scheduled = setTimeout(() => open(input, quick), 0);
       }
     } else if (opening && event.type === "focusin") {

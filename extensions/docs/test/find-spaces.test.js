@@ -8,6 +8,7 @@ function harness({ initialRegex = false, locale = "en" } = {}) {
   let observe;
   let shown = false;
   const calls = [];
+  const work = { scans: 0, visibilityChecks: 0, searches: 0, scheduled: 0 };
   const labels = locale === "ja" ? ["前へ", "次へ", "その他", "閉じる"] : ["Previous", "Next", "More", "Close"];
   function element() {
     return {
@@ -29,15 +30,18 @@ function harness({ initialRegex = false, locale = "en" } = {}) {
     addEventListener(name, fn) { handlers[name] = fn; },
   };
   const surface = {
-    ...element(), checkVisibility: () => shown,
+    ...element(), checkVisibility() { work.visibilityChecks++; return shown; },
     classList: { add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} },
   };
   const counter = { textContent: "1 of 4" };
   const regex = { ...element(), checked: initialRegex, click() { this.checked = !this.checked; } };
-  const close = { click() { shown = false; observe(); } };
+  const close = { click() { shown = false; observe([{ target: surface, type: "attributes" }]); } };
   const actions = ["Replace", "Replace all", ...labels.slice(0, 2)].map(textContent =>
     ({ textContent, disabled: false, click() { calls.push(textContent); } }));
-  const buttons = { querySelectorAll: () => actions };
+  const buttons = {
+    querySelectorAll() { work.scans++; return actions; },
+    contains: node => node === buttons || actions.includes(node),
+  };
   const dialog = {
     ...element(), closest: () => surface,
     contains(node) { return actions.includes(node) || this.children.includes(node) && node.isConnected; },
@@ -52,7 +56,7 @@ function harness({ initialRegex = false, locale = "en" } = {}) {
   const find = {
     ...element(), parentElement: { parentElement: { contains: child => child === counter, querySelectorAll: () => [find] } },
     closest: selector => selector.endsWith("FindandreplacedialogContainer") ? dialog : null,
-    dispatchEvent(event) { assert.equal(event.type, "input"); },
+    dispatchEvent(event) { assert.equal(event.type, "input"); work.searches++; },
   };
   const controls = labels.map(label => ({ getAttribute: () => label }));
   const quick = {
@@ -75,7 +79,7 @@ function harness({ initialRegex = false, locale = "en" } = {}) {
   };
   runSource("packages/extension/src/find-spaces.js", {
     document, Event, chrome: { i18n: { getMessage: () => "Find" } },
-    setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+    setTimeout(fn, ms) { work.scheduled++; timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); },
     queueMicrotask(fn) { fn(); },
     MutationObserver: class {
       constructor(fn) { observe = fn; }
@@ -90,7 +94,7 @@ function harness({ initialRegex = false, locale = "en" } = {}) {
     return dialog.children.at(-1);
   }
   return { open, emit, input, find, document, regex, actions, calls, controls, timers, dialog, surface, counter,
-    sync: () => observe(), shown: () => shown };
+    sync: (...records) => observe(records), shown: () => shown, work, buttons };
 }
 
 function key(bar, key, init = {}) {
@@ -163,6 +167,7 @@ test("localized navigation, IME, reselect, and More restore the user's regex pre
 test("ignores unrelated fields, synthetic events, incomplete composition and manual Find and replace", () => {
   const h = harness();
   h.open("普通");
+  assert.equal(h.work.scheduled, 0);
   h.input.value = "A B";
   h.emit(h.input, "input", { isTrusted: false });
   h.emit(h.input, "input", { isComposing: true });
@@ -175,6 +180,46 @@ test("ignores unrelated fields, synthetic events, incomplete composition and man
   assert.equal(h.regex.checked, true);
   h.dialog.children[0].children[5].handlers.click();
   assert.equal(h.regex.checked, false);
+});
+
+test("an IME commit and equivalent spaces trigger only one search without resetting the match", () => {
+  const h = harness();
+  const bar = h.open("Fig. 1");
+  const query = bar.children[0];
+  query.value = "図 2";
+  query.handlers.compositionend();
+  key(bar, "Enter");
+  const searches = h.work.searches;
+  query.handlers.input({});
+  query.value = "図\u00a02";
+  query.handlers.input({});
+  assert.equal(h.work.searches, searches);
+  query.value += "a";
+  query.handlers.input({});
+  assert.equal(h.work.searches, searches + 1);
+  assert.equal(h.find.value, "図[ \\xA0]2a");
+});
+
+test("match counts reuse validated controls until a redraw and clicks always recheck them", () => {
+  const h = harness();
+  const [query, count, previous, next] = h.open("A B").children;
+  const initial = { ...h.work };
+  h.emit(query);
+  h.counter.textContent = "2 of 4";
+  h.actions[2].disabled = true;
+  h.sync({ target: h.counter, type: "childList" }, { target: h.actions[2], type: "attributes" });
+  assert.equal(count.textContent, "2 of 4");
+  assert.equal(previous.disabled, true);
+  assert.deepEqual(h.work, initial);
+  h.actions[2] = { ...h.actions[2], disabled: false };
+  h.sync({ target: h.buttons, type: "childList" });
+  assert.equal(previous.disabled, false);
+  assert.equal(h.work.scans, initial.scans + 1);
+  h.actions.unshift(h.actions[3]);
+  h.sync({ target: h.buttons, type: "childList" });
+  assert.equal(next.disabled, true);
+  next.handlers.click();
+  assert.deepEqual(h.calls, []);
 });
 
 test("stale or ambiguous controls cannot trigger navigation or replacement", () => {
