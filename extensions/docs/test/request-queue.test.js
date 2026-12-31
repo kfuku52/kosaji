@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, getEventListeners } from "node:events";
 import test from "node:test";
 import { createRequestDispatcher } from "../packages/bridge/src/request-dispatcher.js";
-import { createBoundedSerialQueue } from "../packages/bridge/src/request-queue.js";
+import { createBoundedQueue, createBoundedSerialQueue } from "../packages/bridge/src/request-queue.js";
 
 test("serializes tasks and rejects work above the pending limit", async () => {
   const queue = createBoundedSerialQueue(2);
@@ -56,6 +56,7 @@ test("cancellation releases only waiting slots and preserves FIFO order through 
   assert.equal(queue.pending, 0);
   assert.throws(() => queue.enqueue(null), TypeError);
   assert.throws(() => createBoundedSerialQueue(0), TypeError);
+  for (const n of [0, 1.5, 5]) assert.throws(() => createBoundedQueue(4, n), TypeError);
 });
 
 function client() {
@@ -65,6 +66,32 @@ function client() {
     destroy() { this.closed = true; this.emit("close"); },
   });
 }
+
+test("only independent evidence reads overlap, without blocking job control or document writes", async () => {
+  const calls = [], gates = Array.from({ length: 4 }, () => Promise.withResolvers());
+  const dispatch = createRequestDispatcher(async (method, { index }) => {
+    calls.push([method, index]);
+    if (method === "aiEvidence") await gates[index].promise;
+    return { index };
+  });
+  const panel = client();
+  const send = (method, index) => dispatch(panel, {
+    id: String(index), method, params: { index }, deadlineAt: Date.now() + 5000,
+  }, panel);
+  const reads = gates.map((_, i) => send("aiEvidence", i));
+  await Promise.resolve();
+  assert.deepEqual(calls, [0, 1, 2].map(i => ["aiEvidence", i]));
+  await Promise.all([send("aiCancel", 4), send("aiSearch", 5), send("apply", 6)]);
+  assert.equal(calls.length, 6);
+  gates[1].resolve();
+  await reads[1];
+  assert.deepEqual(calls.at(-1), ["aiEvidence", 3]);
+  for (const gate of gates) gate.resolve();
+  await Promise.all(reads);
+  assert.equal(panel.listenerCount("close"), 0);
+  assert.equal(panel.responses.length, 7);
+  assert.ok(panel.responses.every(msg => msg.response.ok));
+});
 
 test("disconnect before the first turn and failed responses leave the dispatcher usable", async () => {
   const queue = createBoundedSerialQueue(1);

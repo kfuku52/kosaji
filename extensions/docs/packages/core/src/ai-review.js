@@ -9,7 +9,14 @@ export const aiMethods = ["aiRequest", "aiReply"];
 export const aiPanelMethods = ["aiStart", "aiPoll", "aiCancel", "aiProviders", "aiEvidence", "aiSearch"];
 export const AI_INPUT_BYTES = 120000;
 export const AI_RESULT_BYTES = 150000;
-export const aiBytes = obj => new TextEncoder().encode(JSON.stringify(obj)).length;
+const encoder = new TextEncoder();
+export function aiBytes(obj, scratch) {
+  const value = JSON.stringify(obj);
+  // At most three UTF-8 bytes per UTF-16 unit. Only reuse a caller's
+  // temporary buffer when the entire JSON string is guaranteed to fit.
+  if (scratch && value.length * 3 <= scratch.length) return encoder.encodeInto(value, scratch).written;
+  return encoder.encode(value).length;
+}
 const sourceKinds = ["paragraph", "caption", "paper", "abstract", "fulltext", "highlight", "note",
   "candidate", "comment", "history", "editable"];
 const string = (value, max) => isUnicodeText(value) && value.trim().length > 0 && value.length <= max && !value.includes("\0");
@@ -111,6 +118,7 @@ export function aiResult(input, value) {
     aiBytes(value) <= AI_RESULT_BYTES);
   const { mode } = input;
   const sources = new Map(input.sources.map(s => [s.id, s]));
+  const folded = new Map();
   const seen = new Set();
   if (mode === "rewrite") result(value.rows.length === 1);
   const rows = value.rows.map(raw => {
@@ -132,7 +140,10 @@ export function aiResult(input, value) {
     if (row.quote !== undefined) {
       result(string(row.quote, 800));
       const quote = fold(row.quote);
-      if (!evidence || quote.length < 8 || !fold(evidence.text).includes(quote)) delete row.quote;
+      if (evidence && quote.length >= 8) {
+        if (!folded.has(evidence)) folded.set(evidence, fold(evidence.text));
+        if (!folded.get(evidence).includes(quote)) delete row.quote;
+      } else delete row.quote;
     }
     if (mode === "review" || mode === "figures") result(["paragraph", "caption"].includes(source.kind));
     if (mode === "verify") {

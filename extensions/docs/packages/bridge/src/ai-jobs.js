@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { aiBytes, aiClients, aiInput, aiInstructions, aiPrompt, aiResult, parseAIResult } from "../../core/src/ai-review.js";
+import { aiClients, aiInput, aiInstructions, aiPrompt, aiResult, parseAIResult } from "../../core/src/ai-review.js";
 import { exactObject } from "../../core/src/validate.js";
 import { invariant } from "../../core/src/errors.js";
 import { findCLI, runCLI } from "./ai-cli.js";
@@ -8,6 +8,7 @@ import { findCLI, runCLI } from "./ai-cli.js";
 // Preserve whole rows where possible. Split unusually long passages only
 // between code points, retaining their original source ID and all links.
 const PAGE_BYTES = 7400;
+const aiBytes = value => Buffer.byteLength(JSON.stringify(value));
 function* fragments(value, limit) {
   if (aiBytes(value) <= limit) { yield value; return; }
   let split = Math.floor(value.length / 2);
@@ -33,16 +34,26 @@ function requestPages(input) {
     page.input.instruction = text;
   }
   let bytes = aiBytes(page);
+  function append(part, cost) {
+    if (bytes + cost > PAGE_BYTES) {
+      page = addPage();
+      bytes = aiBytes(page);
+    }
+    page.input.sources.push(part);
+    bytes += cost;
+  }
   for (const source of input.sources) {
+    // The fragment limit counts the two JSON quotes around the text too.
+    // Whole sources only need one measurement and no intermediate copies.
+    const size = aiBytes(source);
+    if (size + 2 <= PAGE_BYTES - 150) {
+      append(source, size + 1);
+      continue;
+    }
     const limit = PAGE_BYTES - 150 - aiBytes({ ...source, text: "" });
     for (const text of fragments(source.text, limit)) {
-      const part = { ...source, text }, cost = aiBytes(part) + 1;
-      if (bytes + cost > PAGE_BYTES) {
-        page = addPage();
-        bytes = aiBytes(page);
-      }
-      page.input.sources.push(part);
-      bytes += cost;
+      const part = { ...source, text };
+      append(part, aiBytes(part) + 1);
     }
   }
   return pages.map((p, offset) => ({ offset, pageCount: pages.length,
@@ -73,6 +84,11 @@ export function aiJobs({ run = runCLI, locate = findCLI, now = Date.now } = {}) 
     job.pages = undefined;
     job.ticket = undefined;
   }
+  function signalPanel(job) {
+    // A notice is only a wake-up hint, never a poll handle or MCP ticket.
+    // Delivery failure must leave an accepted result available for polling.
+    try { job.notify?.(job.notice); } catch { /* The panel also polls. */ }
+  }
   async function launch(job) {
     const { controller } = job;
     const stop = setTimeout(() => controller.abort(), 300000);
@@ -94,9 +110,10 @@ export function aiJobs({ run = runCLI, locate = findCLI, now = Date.now } = {}) 
         job.input = undefined;
       }
       clearTimeout(stop);
+      if (jobs.has(job.id)) signalPanel(job);
     }
   }
-  function panel(method, params, owner) {
+  function panel(method, params, owner, notify) {
     if (method === "aiProviders") {
       exactObject(params, []);
       return { clients: aiClients.filter(client => locate(client)) };
@@ -111,13 +128,14 @@ export function aiJobs({ run = runCLI, locate = findCLI, now = Date.now } = {}) 
         [...jobs.values()].filter(job => job.state === "running").length < 2),
       "AI_BUSY", "Finish or cancel another review first.");
       const id = randomUUID(), ticket = transport === "mcp" ? randomUUID() : undefined;
-      const job = { id, ticket, client, owner, input, controller: new AbortController(),
+      const notice = notify ? randomUUID() : undefined;
+      const job = { id, ticket, client, owner, input, notify, notice, controller: new AbortController(),
         state: ticket ? "waiting" : "running", expires: now() + 900000 };
       jobs.set(id, job);
       job.timer = setTimeout(() => drop(job), 900000);
       job.timer.unref?.();
       if (!ticket) void launch(job);
-      return { id, expires: job.expires, ...(ticket ? { ticket } : {}) };
+      return { id, expires: job.expires, ...(ticket ? { ticket } : {}), ...(notice ? { notice } : {}) };
     }
     exactObject(params, ["id"]);
     const job = jobs.get(params.id);
@@ -147,6 +165,7 @@ export function aiJobs({ run = runCLI, locate = findCLI, now = Date.now } = {}) 
     invariant(method === "aiReply", "UNKNOWN_METHOD", "Unknown AI method.");
     invariant(job.pages && job.read === job.pages.length, "AI_INCOMPLETE", "Read every page with kosaji_docs_ai_request before replying.");
     complete(job, aiResult(job.input, params.result));
+    signalPanel(job);
     return { accepted: true };
   }
   return { panel, mcp, clear };

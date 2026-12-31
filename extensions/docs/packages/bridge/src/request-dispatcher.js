@@ -1,4 +1,4 @@
-import { createBoundedSerialQueue } from "./request-queue.js";
+import { createBoundedQueue, createBoundedSerialQueue } from "./request-queue.js";
 import { aiMethods, aiPanelMethods } from "../../core/src/ai-review.js";
 import { exactObject } from "../../core/src/validate.js";
 import { KosajiError, invariant, publicError } from "../../core/src/errors.js";
@@ -11,6 +11,7 @@ export function createRequestDispatcher(route, options = {}) {
   const receiptQueue = createBoundedSerialQueue(32);
   const aiQueue = createBoundedSerialQueue(32);
   const lookupQueue = createBoundedSerialQueue(12);
+  const evidenceQueue = createBoundedQueue(12, 3);
   const now = options.now ?? Date.now;
 
   return async function dispatch(channel, request, extensionChannel) {
@@ -41,7 +42,8 @@ export function createRequestDispatcher(route, options = {}) {
         new KosajiError("REQUEST_EXPIRED", "The local request expired."),
       ), milliseconds);
       try {
-        const targetQueue = fromPanel && ["aiSearch", "aiEvidence"].includes(request.method) ? lookupQueue
+        const targetQueue = fromPanel && request.method === "aiEvidence" ? evidenceQueue
+          : fromPanel && request.method === "aiSearch" ? lookupQueue
           : (fromPanel ? aiPanelMethods : aiMethods).includes(request.method) ? aiQueue
           : request.method === "requestStatus" ? receiptQueue
           : request.method === "status" ? statusQueue : queue;

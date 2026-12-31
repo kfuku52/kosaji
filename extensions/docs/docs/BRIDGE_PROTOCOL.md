@@ -71,6 +71,15 @@ MCP mode also returns a different, single-reply ticket. `aiPoll` reports
 `waiting`, `running`, `failed` or `ready`. The panel cancels the job after
 collecting its result. Disconnecting Chrome drops associated jobs.
 
+With `ai-notice-v1`, `aiStart` also returns a random `notice` value.
+When a reply is ready or a job fails, the companion sends
+`{"type":"kosaji.aiChanged","notice":"…"}` on the owning extension
+channel. The worker relays only these two fields. The nonce grants no
+access to the input, result, poll handle or MCP ticket. A matching panel
+polls immediately. It also polls on startup and every 15 seconds to
+recover from missed notices. Without this capability, polling continues
+every 1.8 seconds. Cancellation invalidates the outstanding job.
+
 | MCP tool | Contract |
 | --- | --- |
 | `kosaji_docs_ai_request` | Supply the private `ticket` and `client` label copied from the sidebar. Returns instructions and the exact approved input, paginated for large requests. Follow `nextOffset` as `offset` until absent. Concatenate instruction fragments and repeated source IDs in order. A ticket is a bearer secret. |

@@ -1,4 +1,4 @@
-import { AI_INPUT_BYTES, aiBytes, aiInput, aiResult, invariant } from "./lib/core.js";
+import { AI_INPUT_BYTES, aiBytes, aiInput, aiResult, invariant, mapReferenceReads } from "./lib/core.js";
 import { locationText, searchFigures } from "./reference-index.js";
 import { doiUrl } from "./panel-model.js";
 
@@ -15,11 +15,20 @@ export function changesSince(previous, current) {
   // Inserting a heading should not mark the rest of the document as changed.
   const changed = new Set();
   current.documents.forEach((doc, d) => {
-    const counts = new Map(), key = row => JSON.stringify([row.tabId, row.segmentId, row.text]);
-    for (const row of previous.documents[d].paragraphs) counts.set(key(row), (counts.get(key(row)) ?? 0) + 1);
+    // Count the existing strings in each segment without serializing the
+    // manuscript or copying its text into composite keys on every reload.
+    const tabs = new Map();
+    for (const { tabId, segmentId, text } of previous.documents[d].paragraphs) {
+      if (!tabs.has(tabId)) tabs.set(tabId, new Map());
+      const segments = tabs.get(tabId);
+      if (!segments.has(segmentId)) segments.set(segmentId, new Map());
+      const counts = segments.get(segmentId);
+      counts.set(text, (counts.get(text) ?? 0) + 1);
+    }
     doc.paragraphs.forEach((row, p) => {
-      const id = key(row);
-      if (counts.get(id)) counts.set(id, counts.get(id) - 1);
+      const counts = tabs.get(row.tabId)?.get(row.segmentId);
+      const count = counts?.get(row.text);
+      if (count) counts.set(row.text, count - 1);
       else changed.add(position({ d, p }));
     });
   });
@@ -50,16 +59,23 @@ function publication(item) {
   return join([item.title, item.authors || item.author, item.year || item.date, item.journal, item.doi]) || "Metadata missing";
 }
 
-function cited(project, scope) {
+function cited(project, scope, mode) {
   const map = new Map(), papers = new Map();
+  if (mode === "response") return { map, papers };
   for (const [uri, paper] of project.papers) {
     for (const loc of paper.mentions) {
       const key = position(loc), part = scope.get(key);
       if (!part || loc.from >= part.to || loc.to <= part.from) continue;
-      if (!map.has(key)) map.set(key, new Set());
-      map.get(key).add(uri);
+      if (mode !== "matrix") {
+        if (!map.has(key)) map.set(key, new Set());
+        map.get(key).add(uri);
+      }
       if (!papers.has(uri)) papers.set(uri, new Set());
-      papers.get(uri).add(key);
+      // Only the first mention (matrix) or first three distinct paragraphs
+      // (PDF ranking) are needed here. The reverse map keeps all citations.
+      const keys = papers.get(uri);
+      if (keys.size < 3) keys.add(key);
+      if (mode === "matrix" && keys.size === 3) break;
     }
   }
   return { map, papers };
@@ -70,15 +86,21 @@ function cited(project, scope) {
 function partition(base, units, shared) {
   const inputs = [];
   const sizes = new Map();
+  const scratch = new Uint8Array(8192);
   const overhead = aiBytes(base);
   // A question, review or reviewer comment may need the entire manuscript
   // to answer. Their result counts are independent of paragraph count.
   const maxUnits = ["chat", "review", "response"].includes(base.mode) ? 500 : 60;
   const size = s => {
-    if (!sizes.has(s)) sizes.set(s, aiBytes(s) + 1);
+    if (!sizes.has(s)) sizes.set(s, aiBytes(s, scratch) + 1);
     return sizes.get(s);
   };
+  // The common comments, conversation or candidates are distinct from
+  // per-unit sources. Account for them once per packet, not per paragraph.
   const packet = new Set();
+  function add(s) {
+    if (!packet.has(s)) { packet.add(s); bytes += size(s); }
+  }
   let bytes = overhead, rows = 0;
   function push() {
     if (rows) inputs.push(aiInput({ ...base, sources: [...packet] }));
@@ -87,11 +109,14 @@ function partition(base, units, shared) {
     bytes = overhead;
   }
   for (const { sources, count = 1 } of units) {
-    const group = new Set([...shared, ...sources]);
-    let extra = 0, n = 0;
-    for (const s of group) if (!packet.has(s)) { extra += size(s); n++; }
-    if (rows + count > maxUnits || bytes + extra > AI_INPUT_BYTES || packet.size + n > 500) push();
-    for (const s of group) if (!packet.has(s)) { packet.add(s); bytes += size(s); }
+    if (rows) {
+      // Each unit contains unique sources, but papers can span many units.
+      let extra = 0, n = 0;
+      for (const s of sources) if (!packet.has(s)) { extra += size(s); n++; }
+      if (rows + count > maxUnits || bytes + extra > AI_INPUT_BYTES || packet.size + n > 500) push();
+    }
+    if (!rows) for (const s of shared) add(s);
+    for (const s of sources) add(s);
     rows += count;
     fit(bytes <= AI_INPUT_BYTES && rows <= maxUnits && packet.size <= 500);
   }
@@ -100,28 +125,58 @@ function partition(base, units, shared) {
   return inputs;
 }
 
-async function evidenceFor(paper, form, query, call, summary) {
-  const sources = [];
-  if (form.abstract && paper.abstract) sources.push({ kind: "abstract", text: paper.abstract });
-  const abstract = Boolean(form.abstract && !paper.abstract);
-  if (abstract || form.pdf || form.annotations) {
-    // Limit interactive library reads for a large project. Leave missing
-    // evidence explicit, and allow a smaller section or passage to be chosen.
-    if (summary.reads >= 16) summary.limited++;
-    else {
-      summary.reads++;
-      try {
-        const result = await call("aiEvidence", {
-          itemUri: paper.uri, query: short(query, 3000), abstract, pdf: Boolean(form.pdf), annotations: Boolean(form.annotations),
-        });
-        if (result.itemUri !== paper.uri) throw new Error();
-        if (result.incomplete || result.sources.length > 20) summary.incomplete++;
-        sources.push(...result.sources.slice(0, 20));
-      } catch { summary.incomplete++; }
-    }
+async function evidenceFor(project, papers, scope, form, call, summary) {
+  const rows = new Map(), requests = [];
+  const pdf = Boolean(form.pdf), annotations = Boolean(form.annotations);
+  for (const [uri, keys] of papers) {
+    const paper = project.papers.get(uri);
+    const sources = [];
+    rows.set(uri, sources);
+    if (form.abstract && paper.abstract) sources.push({ kind: "abstract", text: paper.abstract });
+    const abstract = Boolean(form.abstract && !paper.abstract);
+    if (!abstract && !pdf && !annotations) continue;
+    if (requests.length >= 16) { summary.limited++; continue; }
+    // Only local PDF ranking needs manuscript text.
+    const query = pdf ? short([...keys].map(key => locationText(project, scope.get(key))).join(" "), 3000) : "";
+    requests.push({ itemUri: uri, query, abstract, pdf, annotations });
   }
-  if (!sources.some(row => row.kind !== "note")) summary.missing++;
-  return sources;
+  summary.reads = requests.length;
+  // Reserve slots in citation order before starting any asynchronous work.
+  // A missing library or slow reply never changes source IDs or packet order.
+  if (requests.length) await mapReferenceReads(requests, async request => {
+    try {
+      const result = await call("aiEvidence", request);
+      if (result.itemUri !== request.itemUri) throw new Error();
+      if (result.incomplete || result.sources.length > 20) summary.incomplete++;
+      rows.get(request.itemUri).push(...result.sources.slice(0, 20));
+    } catch { summary.incomplete++; }
+  });
+  return rows;
+}
+
+// Keep only the last query while this draft is open. Changing the question
+// or reloading a project invalidates scores. Reapply candidate exclusions
+// on every preview, even when the underlying document is unchanged.
+const recommendations = new WeakMap();
+function rankPapers(project, known, form, query) {
+  let cached = recommendations.get(form);
+  if (cached?.project !== project || cached.query !== query) {
+    cached = { project, query, terms: new Set(query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)), scores: new Map() };
+    recommendations.set(form, cached);
+  }
+  const { scores, terms } = cached;
+  const ranked = [];
+  for (const paper of project.papers.values()) {
+    if (known.has(paper.uri)) continue;
+    if (!scores.has(paper)) {
+      const words = new Set((paper.title + " " + paper.abstract).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
+      let score = 0;
+      for (const term of terms) if (words.has(term)) score++;
+      scores.set(paper, score);
+    }
+    ranked.push({ paper, score: scores.get(paper) });
+  }
+  return ranked.sort((a, b) => b.score - a.score);
 }
 
 export function reviewerComments(value) {
@@ -134,8 +189,8 @@ export function reviewerComments(value) {
 
 // Only input is ever sent. Document IDs, revision guards, positions, field
 // codes, library keys, URLs and write targets stay in the local index.
-export async function prepareAI(project, form, changed, call) {
-  const { mode, language, instruction } = form;
+export async function prepareAI(project, form, changed, call, instruction = form.instruction) {
+  const { mode, language } = form;
   const base = { mode, language, instruction: instruction.trim(), sources: [] };
   requireSources(base.instruction);
   const scope = selected(project, form, changed);
@@ -177,16 +232,18 @@ export async function prepareAI(project, form, changed, call) {
       if (sources.length) units.push({ sources });
     }
   } else {
-    const { map, papers } = cited(project, scope);
+    const { map, papers } = cited(project, scope, mode);
+    const include = mode === "verify" || mode === "matrix" || form.abstract || form.annotations || form.pdf;
+    const byPaper = include && await evidenceFor(project, papers, scope, form, call, summary);
     const works = new Map();
-    for (const [uri, keys] of papers) {
-      if (mode === "response") break;
+    for (const uri of papers.keys()) {
       const paper = project.papers.get(uri);
       const ref = make("R", "paper", paper.title || "Cited work", publication(paper), { paper });
       const evidence = [];
-      if (mode === "verify" || mode === "matrix" || form.abstract || form.annotations || form.pdf) {
-        const query = [...keys].slice(0, 3).map(key => locationText(project, scope.get(key))).join(" ");
-        for (const row of await evidenceFor(paper, form, query, call, summary)) {
+      if (byPaper) {
+        const rows = byPaper.get(uri);
+        if (!rows.some(row => row.kind !== "note")) summary.missing++;
+        for (const row of rows) {
           const label = join([row.kind, row.page && "p. " + row.page, paper.title]);
           evidence.push(make("E", row.kind, label, row.text, { paper, attachment: row }, [ref.id]));
         }
@@ -207,7 +264,7 @@ export async function prepareAI(project, form, changed, call) {
       }
       if (mode === "chat" && form.history) shared.push(make("H", "history", "Previous exchange", form.history, {}));
       if (mode === "recommend") {
-        const known = new Set([...papers.keys()]);
+        const known = new Set(papers.keys());
         for (const candidate of form.candidates ?? []) {
           if (known.has(candidate.uri)) continue;
           const title = join([candidate.provider || "Zotero", candidate.title]);
@@ -215,26 +272,25 @@ export async function prepareAI(project, form, changed, call) {
           if (candidate.uri) known.add(candidate.uri);
         }
         // Also offer cited works outside the passage as a bounded shortlist.
-        const terms = new Set((base.instruction + " " + locationText(project, scope.values().next().value))
-          .toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
-        const ranked = [];
-        for (const paper of project.papers.values()) {
-          if (known.has(paper.uri)) continue;
-          const words = new Set((paper.title + " " + paper.abstract).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
-          let score = 0;
-          for (const term of terms) if (words.has(term)) score++;
-          ranked.push({ paper, score });
-        }
+        const ranked = rankPapers(project, known, form, base.instruction + " " + locationText(project, scope.values().next().value));
         summary.omitted = Math.max(0, ranked.length - 20);
-        for (const { paper } of ranked.sort((a, b) => b.score - a.score).slice(0, 20)) {
+        for (const { paper } of ranked.slice(0, 20)) {
           shared.push(make("R", "paper", paper.title || "Cited work", publication(paper), { paper }));
         }
       }
       for (const [key, loc] of scope) {
-        const related = [...(map.get(key) ?? [])].map(uri => works.get(uri)).filter(Boolean);
-        if (mode === "verify" && !related.length) continue;
-        const row = paragraph(loc, related.map(([ref]) => ref.id));
-        units.push({ sources: [row, ...related.flat()], count: mode === "verify" ? related.length : 1 });
+        const related = map.get(key);
+        if (!related) {
+          if (mode !== "verify") units.push({ sources: [paragraph(loc)] });
+          continue;
+        }
+        const sources = [], links = [];
+        for (const uri of related) {
+          const work = works.get(uri);
+          links.push(work[0].id);
+          sources.push(...work);
+        }
+        units.push({ sources: [paragraph(loc, links), ...sources], count: mode === "verify" ? related.size : 1 });
       }
     }
   }

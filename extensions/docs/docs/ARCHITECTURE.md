@@ -120,8 +120,17 @@ One-shot CLI processes receive input over stdin in an empty temporary
 directory. Chat clients can instead use an expiring request/reply ticket.
 Both paths and manual paste share the same strict result decoder. The UI
 resolves local targets, checks excerpts against the submitted sources,
-renders untrusted strings as text and flags missing rows. Catalog and evidence
-lookups have a separate queue so they cannot block cancellation or a write.
+renders untrusted strings as text and flags missing rows. Completed blocks
+stay mounted as new results arrive. The panel fetches results on a matching
+completion notice and keeps a fallback timer for missed notifications.
+
+Catalog searches and independent evidence reads have their own queues.
+Neither holds the cancellation or write queue. The panel chooses up to 16
+works in citation order before issuing concurrent reads. The companion
+limits both active paper lookups and outstanding local HTTP reads for
+evidence to three, including nested attachment requests. Only PDF ranking
+uses manuscript excerpts as local queries. Recommendation scores for the
+current draft are reused while its query and project snapshot are unchanged.
 
 For English edits the worker rereads the paragraph and locks links, named
 ranges and mixed emphasis before creating an editable source. A fresh local

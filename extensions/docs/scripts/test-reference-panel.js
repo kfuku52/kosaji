@@ -7,6 +7,68 @@ import { launchExtension, waitFor } from "../../../packages/shared/extension-bro
 import { documentFixture, exampleLines, supplement } from "../test/fixtures/reference-documents.js";
 
 const benchmark = process.argv.includes("--benchmark");
+const benchmarkAI = process.argv.includes("--benchmark-ai");
+
+// Execute in the temporary Chrome side panel. All 15 approved blocks receive
+// immediate synthetic results. Count element creation as well as elapsed time.
+async function measureReplies(labels, expandAll) {
+  const main = document.querySelector("main");
+  const button = label => [...main.querySelectorAll("button")].find(b => b.textContent === label);
+  document.querySelector("#codex").click();
+  main.querySelector("[data-mode=verify]").click();
+  button(labels.preview).click();
+  const deadline = performance.now() + 15000;
+  while (main.inert && performance.now() < deadline) await new Promise(requestAnimationFrame);
+  const run = button(labels.run);
+  if (!run) throw new Error("Expected 15 source blocks.");
+  const create = document.createElement;
+  let nodes = 0;
+  document.createElement = function(...args) { nodes++; return create.apply(this, args); };
+  const start = performance.now();
+  try {
+    await new Promise((done, reject) => {
+      const stop = setTimeout(() => reject(new Error("Missing blocks")), 15000);
+      const observer = new MutationObserver(() => {
+        if (main.querySelectorAll(".ai-results > details").length !== 15) return;
+        clearTimeout(stop);
+        observer.disconnect();
+        done();
+      });
+      observer.observe(main, { childList: true, subtree: true });
+      run.click();
+    });
+  } finally { document.createElement = create; }
+  const cards = main.querySelectorAll(".ai-results .card").length;
+  const height = main.scrollHeight;
+  const elapsed = performance.now() - start;
+  let digest;
+  if (expandAll) {
+    const results = main.querySelector(".ai-results");
+    const next = () => results.querySelector("details > button.link");
+    for (let i = 0; i < 60 && next(); i++) next().click();
+    if (results.querySelectorAll(".card").length !== 900) throw new Error("Missing comparisons.");
+    const bytes = new TextEncoder().encode(results.textContent);
+    digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
+  }
+  button(labels.reset).click();
+  return { elapsed, nodes, cards, height, digest };
+}
+
+async function benchmarkReplies(evaluate, t, locale) {
+  const labels = { preview: t("ai_preview"), run: t("ai_run_all") + " (15)", reset: t("ai_new") };
+  const samples = [];
+  let output;
+  for (let i = -2; i < 7; i++) {
+    const result = await evaluate("(" + measureReplies + ")(" + JSON.stringify(labels) + "," + (i === -2) + ")");
+    assert.equal(result.cards, 15 * 12);
+    if (i === -2) output = Buffer.from(result.digest).toString("hex");
+    assert.ok(result.height > 820);
+    if (i >= 0) samples.push(result);
+  }
+  const median = key => samples.map(s => s[key]).sort((a, b) => a - b)[3];
+  console.log(JSON.stringify({ locale, medianMs: median("elapsed"), nodes: median("nodes"), output, samples }));
+}
+
 for (const locale of ["en", "ja"]) {
   const root = mkdtempSync(join(tmpdir(), "kosaji-panel-"));
   let browser;
@@ -36,7 +98,9 @@ for (const locale of ["en", "ja"]) {
     const messages = JSON.parse(readFileSync(join(root, "_locales/en/messages.json"), "utf8"));
     const t = name => messages["panel_" + name].message;
     manifest.background.service_worker = "src/start.js";
-    const main = documentFixture(exampleLines);
+    const main = benchmarkAI ? documentFixture(Array.from({ length: 900 }, (_, i) =>
+      ["Site " + i + " ", { text: "(Lee et al., 2022)", fieldId: "F" + String(i).padStart(5, "0"), items: [{}] },
+        " identified a pattern in Supplementary Fig.\u00a01."]), "test-document-benchmark") : documentFixture(exampleLines);
     writeFileSync(join(src, "fixtures.js"), "export const main = " + JSON.stringify(main) +
       ", extra = " + JSON.stringify(supplement()) + ", fileCount = " + (benchmark ? 1000 : 2) + ";\n");
     cpSync("test/browser/reference-worker.js", join(src, "fixture.js"));
@@ -91,6 +155,11 @@ for (const locale of ["en", "ja"]) {
     await ready();
     assert.ok(await evaluate('chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"] }).then(contexts => contexts.length === 1)'));
     assert.equal(await evaluate('document.getElementById("figures").textContent'), t("figures"));
+    if (benchmarkAI) {
+      await benchmarkReplies(evaluate, t, locale);
+      assert.deepEqual(browser.fixtureErrors, []);
+      continue;
+    }
     await capture("references");
     assert.match(await text(), /Fig\. 1/);
     await click("#scope");
@@ -207,9 +276,19 @@ for (const locale of ["en", "ja"]) {
     await fill("transport", "mcp");
     await fill("client", "claude");
     await byLabel("ai_preview");
+    assert.equal(await evaluate("document.querySelector('.ai-prompt textarea')"), null);
+    await click(".ai-prompt summary");
+    await waitFor(() => evaluate("document.querySelector('.ai-prompt textarea[readonly]')?.value.includes('Check the sample.')"),
+      "on-demand full request");
+    await click(".ai-prompt summary");
+    await click(".ai-prompt summary");
+    assert.equal(await evaluate("document.querySelectorAll('.ai-prompt textarea').length"), 1);
     await click("main button.primary");
-    await waitFor(() => evaluate("document.querySelector('main textarea[readonly]:last-child') !== null && " +
-      "[...document.querySelectorAll('main textarea')].some(e => e.value.includes('example-ticket'))"), "MCP one-time ticket");
+    await waitFor(() => evaluate("[...document.querySelectorAll('main textarea[readonly]')].some(e => " +
+      "e.value.includes('example-ticket') && e.value.includes('kosaji_docs_ai_reply'))"), "MCP one-time ticket");
+    const ticket = await evaluate("document.querySelector('main textarea[readonly]').value");
+    assert.match(ticket, /kosaji_docs_ai_request.*claude.*example-ticket/);
+    assert.doesNotMatch(ticket, /Check the sample/);
     await byLabel("cancel");
     assert.deepEqual(browser.fixtureErrors, []);
     console.log("Chrome side panel, projects, navigation, reading, preview and review passed (" + locale + ").");

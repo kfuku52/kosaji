@@ -16,7 +16,12 @@ function noteText(value) {
     .replace(/\s+/g, " ").trim().slice(0, 1800).toWellFormed();
 }
 
-async function read(pathname, options) {
+function read(pathname, options) {
+  if (options.readQueue) return options.readQueue.enqueue(() => readRecord(pathname, options), options.signal);
+  return readRecord(pathname, options);
+}
+
+async function readRecord(pathname, options) {
   const deadline = zoteroDeadline(options.timeoutMs ?? 8000, options.signal);
   const signal = deadline.signal;
   try {

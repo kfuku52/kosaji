@@ -761,6 +761,7 @@ search.addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.isComposing) main.querySelector("button.entry,button.occurrence")?.click();
 });
 chrome.runtime.onMessage.addListener(message => {
+  if (message?.type === "kosaji.aiChanged") ai.notify(message.notice);
   if (message?.type === "kosaji.referenceSelected" && message.windowId === state.windowId &&
       ["list", "detail", "ai"].includes(state.view)) void task(selectedCitation);
 });

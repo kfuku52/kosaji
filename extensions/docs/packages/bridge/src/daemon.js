@@ -35,6 +35,7 @@ import {
 } from "./protocol.js";
 import { ensureRuntimeDirectory, getCapability, readConfig } from "./runtime.js";
 import { createRequestDispatcher } from "./request-dispatcher.js";
+import { createBoundedQueue } from "./request-queue.js";
 import { pathToFileURL } from "node:url";
 import { CLEANUP_TIMEOUT_MS, OPERATION_TIMEOUT_MS, ZOTERO_CITING_TIMEOUT_MS, remainingTime } from "../../core/src/request-deadline.js";
 import {
@@ -45,6 +46,7 @@ import {
   DOCUMENT_METADATA_CAPABILITY,
   REFERENCES_CAPABILITY,
   AI_CAPABILITY,
+  AI_NOTICE_CAPABILITY,
   aiMethods,
   aiPanelMethods,
   reviewMethods,
@@ -92,6 +94,9 @@ export function startBridge(options = {}) {
   catch (error) { releaseOwner(); throw error; }
   const pendingExtension = new Map();
   const reviews = aiJobs(options.ai);
+  // Three paper jobs may each request three attachments. Limit the total
+  // number of live Zotero response bodies across those jobs to three.
+  const evidenceReads = createBoundedQueue(9, 3);
   const activeRequests = new Map();
   const MAX_CONNECTIONS = 32;
   const HANDSHAKE_TIMEOUT_MS = 5_000;
@@ -357,8 +362,10 @@ export function startBridge(options = {}) {
     if (aiPanelMethods.includes(method)) {
       invariant(extensionCapabilities.has(AI_CAPABILITY), "EXTENSION_UPDATE_REQUIRED", "Update Kosaji Cite to use AI review.");
       if (method === "aiSearch") return (options.searchCandidates ?? searchCandidates)(params, { signal });
-      if (method === "aiEvidence") return (options.readAIEvidence ?? readAIEvidence)(params, { signal });
-      return reviews.panel(method, params, channel);
+      if (method === "aiEvidence") return (options.readAIEvidence ?? readAIEvidence)(params, { signal, readQueue: evidenceReads });
+      const notify = method === "aiStart" && extensionCapabilities.has(AI_NOTICE_CAPABILITY)
+        ? notice => channel.send({ type: "kosaji.aiChanged", notice }) : undefined;
+      return reviews.panel(method, params, channel, notify);
     }
     if (method === "library") {
       return (options.searchLibrary ?? searchLibrary)(params, { signal });

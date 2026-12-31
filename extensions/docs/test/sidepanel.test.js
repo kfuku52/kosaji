@@ -29,8 +29,19 @@ class Element {
       this.children.push(item);
     }
   }
+  get firstChild() { return this.children[0]; }
+  get isConnected() { return this.tag === "main" || Boolean(this.parent?.isConnected); }
+  insertBefore(el, next) {
+    assert.ok(this.children.includes(next));
+    el.parent = this;
+    this.children.splice(this.children.indexOf(next), 0, el);
+  }
   remove() { this.parent.children = this.parent.children.filter(e => e !== this); }
-  replaceChildren(...items) { this.children = []; this.append(...items); }
+  replaceChildren(...items) {
+    for (const el of this.children) if (el instanceof Element) el.parent = undefined;
+    this.children = [];
+    this.append(...items);
+  }
   get childElementCount() { return this.children.filter(e => e instanceof Element).length; }
   get textContent() { return this.children.map(e => e?.textContent ?? e).join(""); }
   set textContent(value) { this.replaceChildren(value); }
@@ -102,7 +113,7 @@ async function launch(ctx, respond) {
   const set = (el, value) => { el.value = value; return el.emit(el.tag === "select" ? "change" : "input"); };
   return { main, byId, button, input, sent, copied, set,
     click: key => button(t(key)).click(),
-    notify: async () => { onMessage({ type: "kosaji.referenceSelected", windowId: 4 }); await tick(); } };
+    notify: async (message = { type: "kosaji.referenceSelected", windowId: 4 }) => { onMessage(message); await tick(); } };
 }
 
 const mainDoc = referenceDocument(documentFixture(exampleLines));
@@ -356,12 +367,12 @@ test("one sidebar session across projects, references, checks, Codex and edits",
     await button(mainDoc.title).click();
     assert.equal(byId.status.textContent, t("changed"));
   });
-  await ctx.test("AI tasks, scopes, provider handoffs, result navigation and guarded edits", async () => {
-    await aiSession({ main, byId, input, button, click, set, sent, copied }, overrides);
+  await ctx.test("AI tasks, scopes, provider handoffs, result navigation and guarded edits", async sub => {
+    await aiSession({ main, byId, input, button, click, set, sent, copied, notify }, overrides, sub.mock.timers);
   });
 });
 
-async function aiSession({ main, byId, input, button, click, set, sent, copied }, overrides) {
+async function aiSession({ main, byId, input, button, click, set, sent, copied, notify }, overrides, timers) {
   const raw = documentFixture(exampleLines);
   const a = key => t("ai_" + key);
   const choose = key => click("ai_" + key);
@@ -433,7 +444,12 @@ async function aiSession({ main, byId, input, button, click, set, sent, copied }
   fill("transport", "manual");
   fill("client", "copilot");
   await choose("preview");
+  const preview = main.querySelector(".ai-prompt");
+  assert.equal(preview.childElementCount, 1);
+  preview.emit("toggle");
+  assert.equal(preview.querySelector("textarea").readOnly, true);
   await choose("copy_request");
+  assert.equal(preview.querySelector("textarea").value, copied.at(-1));
   assert.match(copied.at(-1), /"mode":"review"/);
   const reviewed = JSON.parse(copied.at(-1).split("\n").at(-1));
   input(a("paste_json")).value = "invalid";
@@ -616,6 +632,55 @@ async function aiSession({ main, byId, input, button, click, set, sent, copied }
   await started;
   assert.ok(!main.textContent.includes("Fixture response"));
 
+  // A notice during a pending poll needs just one follow-up. Late, invalid
+  // or unrelated notices cannot awaken another window's job.
+  timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+  const emit = notice => notify({ type: "kosaji.aiChanged", notice });
+  const firstPoll = Promise.withResolvers();
+  let polls = 0;
+  overrides.aiStart = params => ({ ...launch(params), notice: "watch-A" });
+  overrides.aiPoll = () => ++polls === 1 ? firstPoll.promise : poll();
+  const inFlight = send("GitHub Copilot");
+  await tick();
+  await emit("watch-A");
+  await emit("watch-A");
+  assert.equal(polls, 1);
+  firstPoll.resolve({ state: "running" });
+  await inFlight;
+  await tick();
+  assert.equal(polls, 2);
+  contains("major");
+  await emit("watch-A");
+  assert.equal(polls, 2);
+  await choose("new");
+  await choose("preview");
+  overrides.aiStart = params => ({ ...launch(params), notice: "watch-B" });
+  overrides.aiPoll = () => { polls++; return { state: "running" }; };
+  await send("GitHub Copilot");
+  await emit("watch-A");
+  await emit();
+  timers.tick(14999);
+  await tick();
+  assert.equal(polls, 3);
+  timers.tick(1);
+  await tick();
+  assert.equal(polls, 4);
+  await emit("watch-B");
+  assert.equal(polls, 5);
+  await click("cancel");
+  await emit("watch-B");
+  timers.tick(15000);
+  await tick();
+  assert.equal(polls, 5);
+  // Without the optional capability, use the original 1.8 s fallback.
+  overrides.aiStart = launch;
+  await send("GitHub Copilot");
+  timers.tick(1800);
+  await tick();
+  assert.equal(polls, 7);
+  await click("cancel");
+  timers.reset();
+
   // Per-block navigation and explicit opt-in to send the rest sequentially.
   const large = referenceDocument(documentFixture(Array.from({ length: 132 }, (_, i) => "Line " + i + " " + "x".repeat(1900))));
   overrides.document = () => ({ index: large, companion: true });
@@ -630,6 +695,14 @@ async function aiSession({ main, byId, input, button, click, set, sent, copied }
   await tick();
   assert.equal(starts.length, before + 3);
   assert.ok(main.textContent.includes(a("answer") + " 3/3"));
+  const groups = main.querySelector(".ai-results").children;
+  assert.deepEqual(groups.map(group => group.querySelector("summary").textContent.slice(0, -1)),
+    [1, 2, 3].map(i => a("answer") + " " + i + "/3"));
+  groups[0].open = false;
+  await byId.figures.click();
+  await byId.codex.click();
+  assert.equal(main.querySelector(".ai-results").children[0], groups[0]);
+  assert.equal(groups[0].open, false);
   assert.ok(starts.at(-2).input.sources[0].text.startsWith("Line 0 "));
   assert.deepEqual(starts.slice(-3).flatMap(s => s.input.sources.map(v => v.text)).sort(), large.paragraphs.map(p => p.text).sort());
   overrides.document = ({ documentId: id }) => ({ index: docs.find(d => d.documentId === id), companion: false, aiCompanion: false });

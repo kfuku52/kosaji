@@ -118,14 +118,13 @@ export function aiResults(ui) {
 
   return function results(mode, prepared, render) {
     const { targets, replies, inputs } = prepared;
-    const body = node("div", "stack ai-results");
-    const all = replies.filter(Boolean);
-    const rows = all.flatMap(reply => reply.rows);
-    if (rows.length && ["matrix", "response"].includes(mode)) {
-      body.append(actions(button(a("export") + " (" + rows.length + ")", () => download(mode, rows, targets))));
-    }
+    // Each approved block is immutable after completion. Preserve expanded
+    // rows and collapsed sections while later blocks arrive out of order.
+    const output = prepared.output ??= { body: node("div", "stack ai-results"), groups: [], count: 0 };
+    const { body, groups } = output;
     for (const [i, reply] of replies.entries()) {
-      if (!reply) continue;
+      if (!reply || groups[i]) continue;
+      output.count += reply.rows.length;
       const group = section(a("answer") + (inputs.length > 1 ? " " + (i + 1) + "/" + inputs.length : ""), reply.rows.length);
       const summary = node("div", "stack ai-summary", node("p", "ai-text", reply.answer), actions(copy(reply.answer)));
       if (!reply.rows.length) summary.append(muted(a("no_rows")));
@@ -133,7 +132,17 @@ export function aiResults(ui) {
         reply.pending.map(id => mode === "review" ? a(id) : id).join(", ")));
       group.append(summary);
       renderPage(group, reply.rows, row => resultRow(mode, row, targets, render), 12);
-      body.append(group);
+      const next = groups.slice(i + 1).find(Boolean);
+      if (next) body.insertBefore(group, next);
+      else body.append(group);
+      groups[i] = group;
+    }
+    if (output.count && ["matrix", "response"].includes(mode)) {
+      if (!output.exportButton) {
+        output.exportButton = button("", () => download(mode, replies.filter(Boolean).flatMap(r => r.rows), targets));
+        body.insertBefore(actions(output.exportButton), body.firstChild);
+      }
+      output.exportButton.textContent = a("export") + " (" + output.count + ")";
     }
     return body;
   };

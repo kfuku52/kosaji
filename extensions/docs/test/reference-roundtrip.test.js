@@ -22,7 +22,7 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
   const config = { allowedOrigins: [origin] }, capability = "synthetic-capability";
   const dir = mkdtempSync(join(tmpdir(), "cite-"));
   const socketPath = join(dir, "b.sock");
-  const audit = [], writes = [], refreshes = [], receipts = {};
+  const audit = [], writes = [], refreshes = [], receipts = {}, notices = [];
   const server = startBridge({
     paths: { socket: socketPath }, config, capability, idempotency: receipts,
     ai: {
@@ -61,6 +61,7 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
     runtime: {
       id, getURL: value => origin + value, getManifest: () => ({ side_panel: { default_path: "sidepanel.html" } }),
       onInstalled: noEvents, onStartup: noEvents, onMessage: { addListener(fn) { listener = fn; } }, connectNative: () => port,
+      async sendMessage(message) { notices.push(message); },
     },
     tabs: {
       async query() { return [{ id: 7, active: true, windowId: 1 }]; },
@@ -120,6 +121,10 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
   assert.deepEqual(evidence.result.sources, [{ kind: "abstract", text: "Local abstract" }]);
   const start = async transport => (await panel("aiStart", { client: "codex", input: payload, transport })).result;
   const cli = await start("cli"), mcp = await start("mcp");
+  assert.ok(cli.notice && mcp.notice);
+  assert.deepEqual(notices, [{ type: "kosaji.aiChanged", notice: cli.notice }]);
+  await receive({ type: "kosaji.aiChanged", notice: "unexpected payload" });
+  assert.equal(notices.length, 1);
   assert.equal((await panel("aiPoll", { id: cli.id })).result.result.answer, "Yes");
   assert.equal((await panel("aiPoll", { id: mcp.id })).result.state, "waiting");
   const proof = { client: "codex", ticket: mcp.ticket };
@@ -127,6 +132,7 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
   const reply = { answer: "Supported", rows: [{ source: "P1", reason: "Example" }] };
   assert.deepEqual(await review("aiReply", { ...proof, result: reply }), { accepted: true });
   assert.deepEqual((await panel("aiPoll", { id: mcp.id })).result.result, reply);
+  assert.deepEqual(notices, [cli, mcp].map(job => ({ type: "kosaji.aiChanged", notice: job.notice })));
   await assert.rejects(review("aiRequest", proof), { code: "AI_EXPIRED" });
   await assert.rejects(review("aiEvidence", { itemUri: exampleUri }));
   assert.ok((await panel("aiCancel", { id: mcp.id })).result.cancelled);

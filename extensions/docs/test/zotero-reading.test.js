@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readCitedItem, readAIEvidence, searchLibrary, supplyAbstracts } from "../packages/core/src/zotero-reading.js";
+import { createBoundedQueue } from "../packages/bridge/src/request-queue.js";
 import { exampleUri, otherUri } from "./fixtures/reference-documents.js";
 
 function record(key, data = {}, library = { type: "user", id: 12 }) {
@@ -143,4 +144,35 @@ test("explicit evidence choices bound local reads, isolate notes, rank indexed e
   } }), { code: "CANCELLED" });
   await assert.rejects(readAIEvidence({ ...params, abstract: false }), { code: "INVALID_REQUEST" });
   await assert.rejects(readAIEvidence({ ...params, pdf: 1 }), { code: "INVALID_REQUEST" });
+});
+
+test("concurrent paper and attachment reads share three slots until response bodies settle", async () => {
+  const readQueue = createBoundedQueue(9, 3);
+  let active = 0, peak = 0, bodies = 0;
+  const keys = ["ABCD2345", "ABCD2346", "ABCD2347"];
+  const options = { readQueue, fetch: async url => {
+    peak = Math.max(peak, ++active);
+    const [, key, method] = /items\/(\w+)(?:\/(\w+))?/.exec(url);
+    const response = method === "children" ? ["D", "E", "F"].map(prefix => record(prefix + key.slice(1), {
+      itemType: "attachment", contentType: "application/pdf", parentItem: key,
+    })) : method === "fulltext" ? { content: "Indexed " + key } : record(key);
+    return { ok: true, headers: new Headers({ "X-Zotero-Version": "7.0" }), text: async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      bodies++;
+      return JSON.stringify(response);
+    } };
+  } };
+  const results = await Promise.all(keys.map(key => readAIEvidence({
+    itemUri: exampleUri.replace(main.key, key), abstract: false, pdf: true, annotations: false, query: "",
+  }, options)));
+  assert.equal(bodies, 15);
+  assert.equal(peak, 3);
+  assert.equal(readQueue.pending, 0);
+  for (const [i, result] of results.entries()) {
+    assert.deepEqual(result.sources.map(s => s.key), ["D", "E", "F"].map(prefix => prefix + keys[i].slice(1)));
+  }
+  await assert.rejects(readCitedItem(exampleUri, { ...mock(new Response("", { status: 404 })), readQueue }),
+    { code: "ITEM_NOT_FOUND" });
+  assert.equal(readQueue.pending, 0);
 });

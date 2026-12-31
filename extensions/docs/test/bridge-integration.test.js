@@ -1295,6 +1295,28 @@ test("an old extension cannot take part in a ticket exchange", async t => {
   await assert.rejects(old.request("aiRequest", { ticket: "private", client: "codex" }), { code: "EXTENSION_UPDATE_REQUIRED" });
 });
 
+test("a peer supporting AI without notices can still collect an MCP reply by polling", async t => {
+  const old = await bridge(t, {}, BRIDGE_CAPABILITIES.filter(c => c !== "ai-notice-v1"));
+  const input = { mode: "chat", language: "en", instruction: "Example question",
+    sources: [{ id: "P1", kind: "paragraph", title: "Synthetic", text: "Example text" }] };
+  async function panel(method, params) {
+    const response = once(old.extension, "message");
+    old.extension.send({ type: "kosaji.panelRequest", request: { id: method, method, params, deadlineAt: Date.now() + 2000 } });
+    const [message] = await response;
+    assert.equal(message.type, "kosaji.panelResult");
+    return message.response.result;
+  }
+  const client = "codex";
+  const started = await panel("aiStart", { input, client, transport: "mcp" });
+  assert.equal(Object.hasOwn(started, "notice"), false);
+  const { id, ticket } = started;
+  const result = { answer: "Example answer", rows: [] };
+  assert.deepEqual((await old.request("aiRequest", { ticket, client })).input, input);
+  await old.request("aiReply", { ticket, client, result });
+  assert.deepEqual(await panel("aiPoll", { id }), { state: "ready", result });
+  assert.deepEqual(old.messages.map(m => m.type), ["kosaji.panelResult", "kosaji.panelResult"]);
+});
+
 test("panel calls share the bridge queue while note access and edit tickets are not MCP actions", async t => {
   let id = 0, failRefresh = false;
   const audits = [];

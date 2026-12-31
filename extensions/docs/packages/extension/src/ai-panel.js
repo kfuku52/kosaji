@@ -227,7 +227,7 @@ export function aiPanel(ui) {
     let instruction = form.instruction.trim();
     if (form.mode === "rewrite") instruction = "Edit in English. " + a(form.style) + " " + instruction;
     if (form.mode !== "chat" && !instruction) instruction = a(form.mode + "_hint");
-    const packet = await prepareAI(state.project, { ...form, instruction }, changed, call);
+    const packet = await prepareAI(state.project, form, changed, call, instruction);
     prepared = { ...packet, page: 0, replies: [] };
     errorMessage = undefined;
     render();
@@ -254,6 +254,11 @@ export function aiPanel(ui) {
     errorMessage = explain(error);
     show();
   }
+  function notify(notice) {
+    if (!notice || job?.notice !== notice) return;
+    if (job.polling) job.again = true;
+    else void poll(job);
+  }
   async function poll(current) {
     if (job !== current || current.polling) return;
     current.polling = true;
@@ -263,11 +268,20 @@ export function aiPanel(ui) {
       if (job !== current) return;
       if (response.state === "ready") return finish(response.result);
       if (response.state === "failed") return failed({ code: response.error });
-      if (Date.now() >= current.expires) return failed({ code: "AI_EXPIRED" });
-      timer = setTimeout(() => void poll(current), 1800);
+      const left = current.expires - Date.now();
+      if (left <= 0) return failed({ code: "AI_EXPIRED" });
+      // Keep the old cadence for companions without notices. A single
+      // follow-up covers a completion racing with an in-flight poll.
+      timer = setTimeout(() => void poll(current), Math.min(left, current.notice ? 15000 : 1800));
     } catch (error) {
       if (job === current) failed(error);
-    } finally { current.polling = false; }
+    } finally {
+      current.polling = false;
+      if (current.again && job === current) {
+        current.again = false;
+        void poll(current);
+      }
+    }
   }
   async function start(all) {
     if (job) return;
@@ -283,7 +297,8 @@ export function aiPanel(ui) {
         return;
       }
       Object.assign(current, result);
-      show();
+      if (current.ticket) show();
+      else if (current.pollButton) current.pollButton.disabled = false;
       await poll(current);
     } catch (error) {
       if (job === current) failed(error);
@@ -291,9 +306,13 @@ export function aiPanel(ui) {
   }
 
   function promptPreview(input) {
-    const prompt = area(t("prompt"), aiPrompt(input), 9, 160000);
-    prompt.readOnly = true;
-    return node("details", "ai-prompt", node("summary", "", a("raw")), prompt);
+    const details = node("details", "ai-prompt", node("summary", "", a("raw")));
+    details.addEventListener("toggle", () => {
+      const prompt = area(t("prompt"), aiPrompt(input), 9, 160000);
+      prompt.readOnly = true;
+      details.append(prompt);
+    }, { once: true });
+    return details;
   }
   function manual(input) {
     const reply = area(a("paste_json"), "", 5, 150000);
@@ -312,7 +331,9 @@ export function aiPanel(ui) {
       container.append(muted(a("mcp_help")), prompt, copy(command, a("copy_ticket")));
     }
     const stop = button(t("cancel"), () => { cancel(); render(); });
-    container.append(actions(current.id && button(a("poll"), () => poll(current)), stop), muted(a("cancel_hint")));
+    current.pollButton = button(a("poll"), () => poll(current));
+    current.pollButton.disabled = !current.id;
+    container.append(actions(current.pollButton, stop), muted(a("cancel_hint")));
     return container;
   }
   function sendControls(input) {
@@ -384,9 +405,15 @@ export function aiPanel(ui) {
         prepared = undefined;
         render();
       }));
-      out.push(results(mode, prepared, render));
     }
-    view("ai", ...out);
+    // Update controls in place so the browser need not lay out the entire
+    // previous review again or reset the reader's position for each block.
+    const controls = prepared.controls ??= node("div", "stack");
+    controls.replaceChildren(...out);
+    const answers = count ? results(mode, prepared, render) : undefined;
+    if (!controls.isConnected || (answers && !answers.isConnected)) {
+      view("ai", controls, ...(answers ? [answers] : []));
+    } else if (!state.busy) report("");
   }
-  return { open, render, reset };
+  return { open, render, reset, notify };
 }

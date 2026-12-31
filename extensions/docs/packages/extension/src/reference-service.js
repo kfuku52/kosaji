@@ -5,8 +5,8 @@ import {
 import { referenceChanges } from "./reference-changes.js";
 import { referenceDocument } from "./reference-index.js";
 
-// Multiplex requests on the authenticated native port. The daemon executes
-// these in the same serial queue as agent operations and Zotero refreshes.
+// Multiplex requests on the authenticated native port. Document mutations
+// share the serial write queue. Evidence reads and AI status run independently.
 export function referenceService(deps) {
   const calls = new Map();
   let selected;

@@ -34,6 +34,30 @@ the earlier `extensions/docs` directory with the current
 `test/browser/reference-worker.js` fixture. These timings exclude live
 Google and Zotero services.
 
+## AI sidebar performance
+
+From `extensions/docs`, run `node scripts/benchmark-ai.js 5af7f1d`
+to compare against the initial 0.1.9 AI sidebar. Use a trusted revision
+because the benchmark runs code from that revision. It checks complete
+previews, navigation targets, summary counts, MCP pages, quoted evidence
+and change locations before timing. It alternates both implementations
+for three warmups and nine measured rounds. The test uses synthetic
+manuscripts with 360 and 6,000 paragraphs. A separate run simulates
+16 local Zotero abstract reads at 12 ms per HTTP response.
+
+Run `node scripts/test-reference-panel.js --benchmark-ai` to measure a
+15-block citation review in temporary Chrome profiles with English and
+Japanese catalogs. The fixture returns answers immediately. Each run
+counts created elements and checks the initial 180 cards. The first
+warmup also expands all 900 comparisons and reports a digest of the
+rendered text. Compare the digests with the same locale on both versions.
+Use the same benchmark script and `test/browser/reference-worker.js`
+fixture in a temporary export of the older revision, retaining the
+repository layout and `packages/shared`. The timings exclude real AI
+generation, accounts, documents and network services.
+
+## Live reference sidebar checks
+
 For an optional live check on disposable data, put `Figs. 1–3`, `Fig. 10` and
 `Supplementary Fig. 1` in a test document. Put the supplementary caption
 in another document. Check the missing caption with the first document only,

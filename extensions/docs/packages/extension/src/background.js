@@ -191,6 +191,13 @@ function disconnectBridge(port, closePort) {
 
 async function handleBridgeMessage(message) {
   if (message?.type === "kosaji.panelResult") return references.receive(message.response);
+  if (message?.type === "kosaji.aiChanged") {
+    const { notice } = message;
+    if (typeof notice === "string" && /^[0-9a-f-]{36}$/.test(notice)) {
+      await chrome.runtime.sendMessage({ type: "kosaji.aiChanged", notice }).catch(() => {});
+    }
+    return;
+  }
   if (bridgeHandshake && Date.now() >= bridgeHandshake.deadlineAt) {
     disconnectBridge(nativePort, true);
     return;

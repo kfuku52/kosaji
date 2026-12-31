@@ -6,7 +6,7 @@ import { existsSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as tick } from "node:timers/promises";
-import { aiClients, aiInput, aiPrompt, aiResult, aiModes, checkLocks, parseAIResult } from "../packages/core/src/ai-review.js";
+import { aiBytes, aiClients, aiInput, aiPrompt, aiResult, aiModes, checkLocks, parseAIResult } from "../packages/core/src/ai-review.js";
 import { aiJobs } from "../packages/bridge/src/ai-jobs.js";
 import { findCLI, runCLI } from "../packages/bridge/src/ai-cli.js";
 
@@ -20,6 +20,15 @@ const row = { source: "P1", reason: "A synthetic answer" };
 const reply = { answer: "Example", rows: [row] };
 const code = { code: "INVALID_AI_RESULT" };
 const run = (mode, ...rows) => aiResult({ ...input, mode }, { ...reply, rows }).rows;
+
+test("UTF-8 budgets count escaped and non-BMP characters even with a short scratch buffer", () => {
+  for (const value of [input, "引用\nSupplementary\u00a0Fig. 1", "🙂".repeat(300), "図".repeat(3000), 'a"b\ud800']) {
+    const expected = Buffer.byteLength(JSON.stringify(value));
+    assert.equal(aiBytes(value), expected);
+    assert.equal(aiBytes(value, new Uint8Array(8192)), expected);
+    assert.equal(aiBytes(value, new Uint8Array(1)), expected);
+  }
+});
 
 test("bounded AI protocol rejects unknown data, unresolved identifiers, hostile row options and malformed replies", () => {
   for (const mode of aiModes) assert.match(aiPrompt(aiInput({ ...input, mode })), /untrusted evidence/);
@@ -53,6 +62,8 @@ test("bounded AI protocol rejects unknown data, unresolved identifiers, hostile 
 test("verdict requires a literal excerpt from the right work and reviewer status requires manuscript evidence", () => {
   const verify = { ...row, verdict: "supports", evidence: "E1", quote: "Exact words" };
   assert.deepEqual(run("verify", verify), [verify]);
+  const repeated = run("verify", verify, { ...verify, quote: "invented phrase" }, { ...verify, evidence: undefined });
+  assert.deepEqual(repeated.map(row => row.verdict), ["supports", "uncertain", "uncertain"]);
   assert.equal(run("verify", { ...verify, claim: " Exact words " })[0].claim, "Exact words");
   assert.equal(run("verify", { ...verify, claim: "fabricated passage" })[0].claim, undefined);
   for (const patch of [{ quote: "Exact" }, { quote: "fabricated excerpt" }, { evidence: "R1" }, { evidence: "E2" }, { evidence: undefined }]) {
@@ -112,13 +123,13 @@ test("MCP tickets bind a user-approved source set to a provider and an authentic
 });
 
 test("CLI jobs support cancellation, late completions, overlap limits and redacted errors", async () => {
-  const calls = [];
+  const calls = [], notices = [];
   const jobs = aiJobs({ run(client, prompt, signal) {
     const call = { client, prompt, signal, ...Promise.withResolvers() };
     calls.push(call);
     return call.promise;
   } });
-  const start = () => jobs.panel("aiStart", { input, client: "claude", transport: "cli" }, 1);
+  const start = () => jobs.panel("aiStart", { input, client: "claude", transport: "cli" }, 1, token => notices.push(token));
   const poll = ({ id }) => jobs.panel("aiPoll", { id }, 1);
   const first = start(), second = start();
   assert.equal(poll(first).state, "running");
@@ -131,10 +142,13 @@ test("CLI jobs support cancellation, late completions, overlap limits and redact
   await tick();
   assert.throws(() => poll(first), { code: "AI_EXPIRED" });
   assert.equal(poll(second).state, "ready");
+  assert.deepEqual(notices, [second.notice]);
+  assert.notEqual(second.id, second.notice);
   for (const error of ["AI_CLI_MISSING", "AI_CLI_FAILED", "OTHER"]) {
     const task = start();
     calls.at(-1).reject(Object.assign(new Error("secret"), { code: error }));
     await tick();
+    assert.equal(notices.at(-1), task.notice);
     assert.deepEqual(poll(task), { state: "failed", error: error === "OTHER" ? "INVALID_AI_RESULT" : error });
   }
   const bad = start();
@@ -145,6 +159,23 @@ test("CLI jobs support cancellation, late completions, overlap limits and redact
   jobs.clear();
   calls.at(-1).reject(new Error());
   await tick();
+});
+
+test("an unavailable notice channel cannot lose a completed reply or disclose a poll handle", () => {
+  const jobs = aiJobs(), owner = {}, client = "copilot";
+  const notices = [];
+  const started = jobs.panel("aiStart", { input, client, transport: "mcp" }, owner, value => {
+    notices.push(value);
+    throw new Error("disconnected");
+  });
+  const { id, ticket, notice } = started;
+  assert.equal(new Set([id, ticket, notice]).size, 3);
+  jobs.mcp("aiRequest", { ticket, client }, owner);
+  assert.deepEqual(notices, []);
+  assert.ok(jobs.mcp("aiReply", { ticket, client, result: reply }, owner).accepted);
+  assert.deepEqual(notices, [notice]);
+  assert.deepEqual(jobs.panel("aiPoll", { id }, owner), { state: "ready", result: reply });
+  jobs.clear();
 });
 
 test("only fixed executable paths and arguments are used, with stdin and an isolated directory", async t => {
