@@ -58,6 +58,19 @@ test("only the extension panel can read a document, see local metadata or prepar
   await assert.rejects(call("unrelated"), { code: "UNKNOWN_METHOD" });
   await assert.rejects(call("current"), { code: "INVALID_REQUEST" });
   assert.deepEqual(await call("current", { windowId: 8 }), { documentId, companion: true });
+  await assert.rejects(service.handle({ action: "aiStart" }, page), { code: "PANEL_REQUIRED" });
+  assert.equal((await call("aiProviders")).method, "aiProviders");
+  const selectionArgs = { documentIds: [documentId], windowId: 8 };
+  await assert.rejects(call("aiSelection", { ...selectionArgs, documentIds: ["another-document"] }), { code: "DOCUMENT_MISMATCH" });
+  await assert.rejects(call("aiSelection", selectionArgs), { code: "AI_SELECTION" });
+  const sendMessage = chrome.tabs.sendMessage;
+  chrome.tabs.sendMessage = async (id, msg) => {
+    assert.equal(id, tab.id);
+    assert.deepEqual(msg, { type: "kosaji.readSelection", documentId });
+    return { text: "Selected text" };
+  };
+  assert.deepEqual(await call("aiSelection", selectionArgs), { documentId, text: "Selected text" });
+  chrome.tabs.sendMessage = sendMessage;
   assert.equal((await call("document", { documentId })).index.fields.length, 2);
   assert.deepEqual(await call("documents"), { documents: [] });
   assert.deepEqual(await call("pick"), { documentIds: [documentId] });
@@ -89,8 +102,11 @@ test("only the extension panel can read a document, see local metadata or prepar
   service.disconnect();
   await assert.rejects(waiting, { code: "BRIDGE_UNAVAILABLE" });
   peer = undefined;
+  await assert.rejects(call("aiStart"), { code: "AI_UPDATE_REQUIRED" });
+  await assert.rejects(call("prepare", { mode: "rewrite" }), { code: "AI_UPDATE_REQUIRED" });
   await assert.rejects(call("reading"), { code: "BRIDGE_UPDATE_REQUIRED" });
   assert.equal((await call("document", { documentId })).companion, false);
+  assert.equal((await call("document", { documentId })).aiCompanion, false);
 });
 
 test("jump opens the correct document tab without navigating over an editor or sending the excerpt to unrelated tabs", async t => {

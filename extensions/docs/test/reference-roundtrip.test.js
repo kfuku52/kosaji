@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { startBridge } from "../packages/bridge/src/daemon.js";
 import { startNativeHost } from "../packages/bridge/src/native-host.js";
 import { bridgeRequest } from "../packages/bridge/src/client.js";
-import { applyBatch, documentFixture, exampleLines, exampleUri, otherUri, supplement } from "./fixtures/reference-documents.js";
+import { applyBatch, applyTextBatch, documentFixture, exampleLines, exampleUri, otherUri, supplement } from "./fixtures/reference-documents.js";
 
 // Exercise both directions on a real temporary companion socket, including
 // Chrome's native message framing. No host registration, real Docs or Zotero.
@@ -25,6 +25,11 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
   const audit = [], writes = [], refreshes = [], receipts = {};
   const server = startBridge({
     paths: { socket: socketPath }, config, capability, idempotency: receipts,
+    ai: {
+      locate: client => client === "codex",
+      run: async (_client, prompt) => JSON.stringify({ answer: prompt.includes("Example question") ? "Yes" : "No", rows: [] }),
+    },
+    searchCandidates: async ({ query }) => ({ items: [{ title: query }] }),
     writeIdempotency() {}, appendAudit(event) { audit.push(event); },
     runZoteroCitingCommand: async (cmd, target) => {
       refreshes.push([cmd, target]);
@@ -83,7 +88,8 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
       assert.ok(url.endsWith("/documents/" + documentId + ":batchUpdate"));
       const batch = JSON.parse(init.body);
       writes.push(batch);
-      applyBatch(main, batch);
+      if (batch.requests.some(r => r.insertText)) applyTextBatch(main, batch);
+      else applyBatch(main, batch);
       return Response.json({ documentId, replies: batch.requests.map(() => ({})) });
     }
     const selected = [main, extra].find(doc => url.includes("/documents/" + doc.documentId + "?"));
@@ -105,6 +111,26 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
   });
   const review = (method, params) => bridgeRequest(method, params, { socketPath, capability, timeoutMs: 4000 });
   assert.equal((await panel("current", { windowId: 1 })).result.companion, true);
+  assert.equal((await panel("document", { documentId })).result.aiCompanion, true);
+  const payload = { mode: "chat", language: "ja", instruction: "Example question",
+    sources: [{ id: "P1", kind: "paragraph", title: "Synthetic", text: "Previewed passage" }] };
+  assert.deepEqual((await panel("aiProviders", {})).result.clients, ["codex"]);
+  assert.equal((await panel("aiSearch", { query: "Sample" })).result.items[0].title, "Sample");
+  const evidence = await panel("aiEvidence", { itemUri: exampleUri, query: "", abstract: true, pdf: false, annotations: false });
+  assert.deepEqual(evidence.result.sources, [{ kind: "abstract", text: "Local abstract" }]);
+  const start = async transport => (await panel("aiStart", { client: "codex", input: payload, transport })).result;
+  const cli = await start("cli"), mcp = await start("mcp");
+  assert.equal((await panel("aiPoll", { id: cli.id })).result.result.answer, "Yes");
+  assert.equal((await panel("aiPoll", { id: mcp.id })).result.state, "waiting");
+  const proof = { client: "codex", ticket: mcp.ticket };
+  assert.deepEqual((await review("aiRequest", proof)).input, payload);
+  const reply = { answer: "Supported", rows: [{ source: "P1", reason: "Example" }] };
+  assert.deepEqual(await review("aiReply", { ...proof, result: reply }), { accepted: true });
+  assert.deepEqual((await panel("aiPoll", { id: mcp.id })).result.result, reply);
+  await assert.rejects(review("aiRequest", proof), { code: "AI_EXPIRED" });
+  await assert.rejects(review("aiEvidence", { itemUri: exampleUri }));
+  assert.ok((await panel("aiCancel", { id: mcp.id })).result.cancelled);
+  assert.doesNotMatch(JSON.stringify([receipts, audit]), /Previewed passage|Example question|Supported/);
   const result = await review("findReferences", { documentIds, query: "Supplementary Fig. 1", includeCaptions: true });
   assert.deepEqual(result.rows.map(row => row.documentId), documentIds);
   assert.deepEqual((await panel("reading", { itemUri: exampleUri })).result.notes, ["Private note"]);
@@ -125,5 +151,22 @@ test("sidebar preview, one-shot write, refresh and agent review share a native c
   assert.equal(writes.length, 1);
   const after = await review("citationEvidence", { documentIds });
   assert.deepEqual(after.rows.map(r => r.itemUri), [itemUri, itemUri, otherUri]);
+  const p = 1;
+  const expected = (await panel("document", { documentId })).result.index.paragraphs[p].text;
+  const target = { documentId, revisionId: main.revisionId, from: 0, to: expected.length, p, expected };
+  const masked = (await panel("aiPassage", target)).result;
+  assert.equal(masked.text, "Early work [[K1]] identified a pattern in [[K2]]a–c.");
+  const suggestion = "Prior studies [[K1]] identified patterns in [[K2]]a–c.";
+  const preview = (await panel("prepare", { ...target, mode: "rewrite", suggestion })).result;
+  assert.equal(writes.length, 1);
+  const confirmation = { documentId, ticket: preview.ticket };
+  assert.deepEqual(await panel("confirm", confirmation), { ok: true, result: { changed: 1 } });
+  assert.equal((await panel("confirm", confirmation)).code, "STALE_PREVIEW");
+  assert.equal(writes.length, 2);
+  assert.equal(refreshes.length, 1);
+  const revised = (await panel("document", { documentId })).result.index;
+  assert.equal(revised.paragraphs[p].text, preview.after);
+  assert.ok(revised.fields.every(field => field.editable));
+  assert.doesNotMatch(JSON.stringify([receipts, audit]), /Early work|Prior studies/);
   assert.doesNotMatch(JSON.stringify([receipts, audit]), /Private note|Replacement|test-document|BCDEA234|Example abstract/);
 });

@@ -1,10 +1,10 @@
 # Privacy
 
-Kosaji Cite processes Google Docs and Zotero data for citation actions and searches you initiate. There is no Kosaji document server, telemetry, advertising, or analytics.
+Kosaji Cite processes Google Docs and Zotero data for citation actions, searches and optional AI reviews you initiate. There is no Kosaji document server, telemetry, advertising, or analytics.
 
 ## Scope and single purpose
 
-Kosaji Cite helps you find and maintain citations and bibliographies in Google Docs. Kosaji Cite is not affiliated with or endorsed by Google, Zotero, or the Corporation for Digital Scholarship.
+Kosaji Cite helps you review scientific manuscripts, find and maintain citations, and check references in Google Docs. Kosaji Cite is not affiliated with or endorsed by Google, Zotero, or the Corporation for Digital Scholarship.
 
 ## Find in document
 
@@ -48,7 +48,19 @@ Zotero requests go directly to Zotero Desktop on the same computer. The companio
 
 An explicit library search sends the query to local Zotero. A reading request can retrieve the item’s abstract, child notes, PDF attachment identifiers and annotations. The sidebar renders text and can open local Zotero links. It does not retrieve PDF bytes. Following a DOI opens `doi.org` and may take you to a publisher. Those services receive the selected DOI.
 
-Copying a request or excerpt places it on the system clipboard. A Codex request contains selected document IDs and any filters you choose. The sidebar does not send it to an AI service. When a connected client calls the review tools, it can receive findings, document locations, item identifiers and citation metadata. Manuscript excerpts and section labels require `includeContext`. Abstracts require `includeAbstracts`. These tools do not return Zotero notes, highlights, raw fields or the complete index. A client may send tool output to its own provider. Review that client’s settings before sharing confidential material.
+Copying a request or excerpt places it on the system clipboard. Classic Codex prompts contain selected document IDs and filters. For the existing three reference review tools, manuscript excerpts and section labels require `includeContext` and abstracts require `includeAbstracts`. These tools exclude Zotero notes, highlights, raw fields and the complete index. A client may send tool output to its own provider.
+
+## Optional AI and literature searches
+
+The **AI** tab prepares a local preview of the selected scope. An explicit selection request reads visible selected text in the active authorized Docs tab. The preview may include paragraphs, captions, headings, bibliographic metadata, user-entered instructions, previous answers and reviewer comments. Optional evidence can include embedded abstracts, excerpts from Zotero's local PDF text index, highlights and private notes. The index is queried locally. The extension never uploads PDF files. A preview uses local source labels in place of internal document IDs, library keys and positions. Text itself may identify authors, people or projects.
+
+- **Direct via CLI** sends the approved prompt through the companion to the selected local Codex, Claude Code or GitHub Copilot executable. The client may transfer it to the corresponding provider. Kosaji uses standard input, a temporary working directory, a limited environment and fixed arguments. It does not ask for provider API keys or read provider credentials. Checking for installed clients tests for executable files locally.
+- **Chat via MCP** creates a private, time-limited ticket. A connected client presenting it and the chosen client label can retrieve the approved sources and return one structured result. Keep the ticket private. The name is a routing label, not independent proof of client identity. The dedicated `--ai-only` server exposes only those two tools. A full MCP configuration exposes additional independent document operations.
+- **Copy and paste** uses the system clipboard and the chat you choose. Matrix and response exports create CSV files that can include excerpts and reviewer correspondence. Protect those files and your clipboard.
+
+The optional **Search** action sends a keyword query to local Zotero or, when selected, to PubMed (NCBI E-utilities), Crossref or OpenAlex. PubMed also receives the returned identifiers for a metadata lookup. External search is separate from sending a prompt to AI. Following a catalog or DOI link opens that website. Chosen candidates can be included in AI prompts.
+
+The companion holds AI jobs in memory for up to 15 minutes. Cancellation, disconnection or collecting a result releases the job. Sidebar content lasts until a new request replaces it, a project is reloaded or the panel closes. Kosaji does not put prompts, reviewer text, answers or tickets into project storage or audit logs. The client, provider or destination service may retain requests, responses or logs under its own settings. Check its policies, costs and your permission to share before sending. Cancelling cannot recall material already received. A separate confirmation is required for any suggested document edit.
 
 No manuscript text or Zotero library data is sent to Kosaji-operated infrastructure. Kosaji does not sell user data, use it for advertising or credit decisions, transfer it to data brokers, or make it available for routine human review.
 

@@ -31,6 +31,7 @@ export function packageManualCompanion(destination = join(root, "artifacts")) {
       license: "MIT", engines: { node: ">=22.13.0" },
     }, null, 2) + "\n");
     copyFileSync(join(root, "docs", "MANUAL_INSTALL.md"), join(bundle, "README.md"));
+    copyFileSync(join(root, "docs", "AI_PANEL.ja.md"), join(bundle, "AI_PANEL.ja.md"));
     writeFileSync(join(bundle, "Setup.mjs"), [
       'import { manualSetup } from "./Resources/packages/bridge/src/manual-setup.js";',
       'try { process.stdout.write(manualSetup(process.argv.slice(2)) + "\\n"); }',

@@ -1,4 +1,5 @@
 import { localize } from "./i18n.js";
+import { aiPanel } from "./ai-panel.js";
 import { accessCheckMessage } from "./setup-actions.js";
 import { figureKinds } from "./figure-references.js";
 import { referenceProject, searchFigures, searchPapers, literalMatches, excerpt } from "./reference-index.js";
@@ -97,6 +98,10 @@ function explain(error) {
     NO_CHANGE: "no_change", AMBIGUOUS_DOCUMENT_ITEM: "unsafe_field", FIELD_NOT_FOUND: "rescan",
     INVALID_FIELD_CODE: "unsafe_field", ANCHOR_TEXT_OVERLAPS_FIELD: "cursor_error",
     ZOTERO_TIMEOUT: "local_error", INVALID_ITEM_DATA: "local_not_found",
+    AI_NO_SOURCES: "ai_empty", AI_TOO_LARGE: "ai_large", AI_PROTECTED: "ai_unsafe", AI_SELECTION: "ai_paste_hint",
+    AI_LOCK_CHANGED: "ai_locks", AI_SEARCH_FAILED: "ai_search_failed", AI_UPDATE_REQUIRED: "ai_update",
+    INVALID_AI_RESULT: "ai_invalid", INVALID_AI_REQUEST: "ai_empty", AI_CLI_MISSING: "ai_cli_missing",
+    AI_CLI_FAILED: "ai_cli_failed", AI_TIMEOUT: "timeout", AI_EXPIRED: "ai_expired", AI_BUSY: "ai_busy",
   };
   if (Object.hasOwn(known, key)) return t(known[key]);
   return key ? chrome.i18n.getMessage(accessCheckMessage(key)) : t("failed");
@@ -154,7 +159,9 @@ async function load(ids, name = "") {
     message(t("loading") + " " + (++completed) + "/" + ids.length);
     return reply;
   });
-  state.project = referenceProject(replies.map(reply => reply.index));
+  const project = referenceProject(replies.map(reply => reply.index));
+  ai.reset(state.project, project, replies.at(-1).aiCompanion);
+  state.project = project;
   state.projectName = name;
   state.companion = replies.at(-1).companion;
   state.search = search.value = "";
@@ -391,7 +398,9 @@ function figures() {
     const matches = literalMatches(state.project, state.search, 501);
     if (!matches.length) return main.append(empty("none"));
     if (matches.length > 500) main.append(muted(t("first_500")));
-    return main.append(occurrences(matches.slice(0, 500)));
+    let selected = 0;
+    main.append(button(t("ai_rewrite"), () => ai.open("rewrite", { loc: matches[selected] }), "link"));
+    return main.append(occurrences(matches.slice(0, 500), 0, i => { selected = i; }));
   }
   const groups = searchFigures(state.project, state.search);
   if (!groups.length) return main.append(empty("none"));
@@ -409,7 +418,8 @@ function figures() {
 }
 
 function showFigure(g) {
-  view("detail", back(list), node("h1", "", g.label));
+  view("detail", back(list), node("h1", "", g.label),
+    button(t("ai_figures"), () => ai.open("figures", { figure: g.label }), "link"));
   for (const loc of g.captions) main.append(occurrence(loc, undefined, t("caption") + " · " + where(loc)));
   if (!g.captions.length) main.append(muted(t("missingCaption")));
   main.append(h(t("mentions")), occurrences(g.mentions));
@@ -496,6 +506,8 @@ function showPaper(item, position = 0) {
       controls.append(button(t("edit"), () => task(() => openEditor("edit", item, i))),
         button(t("all"), () => task(() => openEditor("all", item, i))));
     } else edits.append(muted(t("unsafe_field")));
+    const paragraph = state.project.documents[loc.d].paragraphs[loc.p];
+    controls.append(button(t("ai_verify"), () => ai.open("verify", { loc: { ...loc, from: 0, to: paragraph.text.length } })));
     edits.append(button(t("verify_paragraph"), () => {
       const prompt = promptBox();
       prompt.value = citePrompt(state.project, "support", "", instruction("support"), loc);
@@ -528,7 +540,7 @@ function list() {
   if (state.tab === "figures") figures();
   if (state.tab === "literature") literature();
   if (state.tab === "checks") checks();
-  if (state.tab === "codex") codex();
+  if (state.tab === "codex") ai.render();
 }
 
 function checks() {
@@ -576,7 +588,7 @@ function copyPrompt(prompt) {
     return t("copied");
   }), "primary");
 }
-function codex() {
+function legacyPrompts() {
   const kinds = ["unused", "mentions", "order", "abstracts", "support"];
   const mode = select(t("question"), kinds.map(k => [k, t("ask_" + k)]), "unused");
   const param = input(t("section"));
@@ -594,7 +606,7 @@ function codex() {
   });
   param.addEventListener("input", update);
   update();
-  main.append(card(h(t("ask")), muted(t("ask_hint")), mode, param, prompt, copyPrompt(prompt), muted(t("privacy"))));
+  return card(h(t("ask")), muted(t("ask_hint")), mode, param, prompt, copyPrompt(prompt), muted(t("privacy")));
 }
 
 function optionForm(options) {
@@ -726,6 +738,9 @@ async function selectedCitation() {
   return t("rescan");
 }
 
+const ai = aiPanel({ node, button, t, input, select, h, actions, card, muted, call, task, view, state,
+  where, section, renderPage, legacyPrompts, report: message, indicator: $("ai-indicator"), explain,
+  action, pill, occurrence, showPaper, openEditor, paperLinks, reload, back });
 $("scope").addEventListener("click", () => task(projects));
 $("reload").addEventListener("click", () => task(reload));
 $("reload").setAttribute("aria-label", t("reload"));
@@ -747,7 +762,7 @@ search.addEventListener("keydown", event => {
 });
 chrome.runtime.onMessage.addListener(message => {
   if (message?.type === "kosaji.referenceSelected" && message.windowId === state.windowId &&
-      ["list", "detail"].includes(state.view)) void task(selectedCitation);
+      ["list", "detail", "ai"].includes(state.view)) void task(selectedCitation);
 });
 await task(async () => {
   state.windowId = (await chrome.windows.getCurrent()).id;

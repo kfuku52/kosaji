@@ -113,6 +113,18 @@ test("review tools refuse an older companion without disclosing selected documen
   assert.equal(received, false);
 });
 
+test("ticket and AI responses stay private when a companion lacks the negotiated AI capability", async t => {
+  let received = false;
+  const socketPath = await serve(t, socket => socket.once("data", () => {
+    socket.on("data", () => { received = true; });
+    socket.write(JSON.stringify({ ...ready, capabilities: BRIDGE_CAPABILITIES.filter(c => c !== "ai-panel-v1") }) + "\n");
+  }));
+  for (const method of ["aiRequest", "aiReply"]) {
+    await assert.rejects(bridgeRequest(method, { ticket: "private" }, { socketPath, timeoutMs: 1000 }), { code: "BRIDGE_UPDATE_REQUIRED" });
+  }
+  assert.equal(received, false);
+});
+
 test("bibliography markers refuse an older companion before dispatch", async (t) => {
   let received = false;
   const socketPath = await serve(t, socket => socket.once("data", () => {

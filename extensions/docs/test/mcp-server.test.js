@@ -8,9 +8,9 @@ import { pathToFileURL } from "node:url";
 
 const server = resolve("packages/mcp/src/server.js");
 
-function runServer(input, nodeArguments = []) {
+function runServer(input, nodeArguments = [], args = []) {
   return new Promise((resolveResult, reject) => {
-    const child = spawn(process.execPath, [...nodeArguments, server], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [...nodeArguments, server, ...args], { stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
@@ -49,6 +49,20 @@ function syntheticBridge(t, implementation) {
   };
 }
 
+test("ticket-only config denies every Docs operation even if a client bypasses discovery", async () => {
+  const messages = [
+    { method: "initialize" }, { method: "tools/list" },
+    { method: "tools/call", params: { name: "kosaji_docs_list_documents" } },
+    { method: "tools/call", params: { name: "kosaji_docs_insert_citation" } },
+  ].map((r, id) => JSON.stringify({ jsonrpc: "2.0", id, ...r }));
+  const { status, stdout } = await runServer(messages.join("\n") + "\n", [], ["--ai-only"]);
+  assert.equal(status, 0);
+  const replies = stdout.trim().split("\n").map(s => JSON.parse(s)).sort((a, b) => a.id - b.id);
+  assert.match(replies[0].result.instructions, /ticket/);
+  assert.deepEqual(replies[1].result.tools.map(tool => tool.name), ["kosaji_docs_ai_request", "kosaji_docs_ai_reply"]);
+  assert.deepEqual(replies.slice(2).map(r => r.error.code), [-32602, -32602]);
+});
+
 test("serves protocol metadata and tool schemas without bridge access", async () => {
   const requests = [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2026-07-28" } },
@@ -60,7 +74,7 @@ test("serves protocol metadata and tool schemas without bridge access", async ()
   assert.equal(responses[0].result.protocolVersion, "2026-07-28");
   const readOnly = responses[1].result.tools.filter(tool => tool.annotations?.readOnlyHint);
   assert.deepEqual(readOnly.map(tool => tool.name).sort(), [
-    "kosaji_docs_audit_duplicate_items", "kosaji_docs_check_references", "kosaji_docs_citation_evidence",
+    "kosaji_docs_ai_request", "kosaji_docs_audit_duplicate_items", "kosaji_docs_check_references", "kosaji_docs_citation_evidence",
     "kosaji_docs_find_references", "kosaji_docs_inspect_document", "kosaji_docs_list_citations",
     "kosaji_docs_list_documents", "kosaji_docs_preview_citation", "kosaji_docs_request_status", "kosaji_docs_status",
   ]);
@@ -163,6 +177,8 @@ test("every advertised MCP action dispatches its exact companion method and argu
   const tools = [
     ["kosaji_docs_request_status", "requestStatus", { idempotencyKey: "synthetic-prior-key" }],
     ["kosaji_docs_status", "status", {}],
+    ["kosaji_docs_ai_request", "aiRequest", { client: "codex", ticket: "synthetic-ticket" }],
+    ["kosaji_docs_ai_reply", "aiReply", { client: "codex", ticket: "synthetic-ticket", result: { answer: "OK", rows: [] } }],
     ["kosaji_docs_list_documents", "listDocuments", { pageToken: "synthetic-page-token" }],
     ["kosaji_docs_find_references", "findReferences", { documentIds: [id], query: "Fig. 1", includeContext: true }],
     ["kosaji_docs_check_references", "checkReferences", { documentIds: [id], issue: "uncited" }],
@@ -188,7 +204,7 @@ test("every advertised MCP action dispatches its exact companion method and argu
     assert.deepEqual(JSON.parse(actual.content[0].text), actual.structuredContent);
     assert.equal(actual.isError, false);
     assert.equal(actual._meta["com.kosaji.docs/activeField"],
-      !["kosaji_docs_list_documents", "kosaji_docs_inspect_document", "kosaji_docs_find_references",
+      !["kosaji_docs_list_documents", "kosaji_docs_inspect_document", "kosaji_docs_find_references", "kosaji_docs_ai_request", "kosaji_docs_ai_reply",
         "kosaji_docs_check_references", "kosaji_docs_citation_evidence"].includes(name));
   }
   assert.deepEqual(adapter.calls(), tools.map(([, method, params]) => ({ method, params })));

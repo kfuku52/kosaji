@@ -1,4 +1,5 @@
 export * from "./active-fields.js";
+export * from "./ai-review.js";
 export * from "./citation-field.js";
 export * from "./docs-request.js";
 export * from "./errors.js";

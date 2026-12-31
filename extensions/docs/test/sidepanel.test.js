@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import { referenceDocument } from "../packages/extension/src/reference-index.js";
 import { documentFixture, exampleLines, exampleUri, otherUri, supplement } from "./fixtures/reference-documents.js";
+import { exampleAIReply } from "./fixtures/ai-answers.js";
+import { maskedPassage, prepareRewrite } from "../packages/extension/src/ai-rewrite.js";
 
 const read = file => readFileSync(new URL("../packages/extension/" + file, import.meta.url), "utf8");
 const catalogs = ["en", "ja"].map(locale => JSON.parse(read("_locales/" + locale + "/messages.json")));
@@ -35,7 +37,11 @@ class Element {
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener(type, fn) { this.events[type] = fn; }
   emit(type, event = {}) { return this.events[type](event); }
-  click() { assert.ok(!this.disabled); return this.emit("click"); }
+  click() {
+    assert.ok(!this.disabled);
+    if (this.tag === "a") return assert.match(this.href, /^blob:/);
+    return this.emit("click");
+  }
   scrollIntoView() { this.scrolled = true; }
   descendants() {
     return this.children.filter(e => e instanceof Element).flatMap(child => [child, ...child.descendants()]);
@@ -350,4 +356,287 @@ test("one sidebar session across projects, references, checks, Codex and edits",
     await button(mainDoc.title).click();
     assert.equal(byId.status.textContent, t("changed"));
   });
+  await ctx.test("AI tasks, scopes, provider handoffs, result navigation and guarded edits", async () => {
+    await aiSession({ main, byId, input, button, click, set, sent, copied }, overrides);
+  });
 });
+
+async function aiSession({ main, byId, input, button, click, set, sent, copied }, overrides) {
+  const raw = documentFixture(exampleLines);
+  const a = key => t("ai_" + key);
+  const choose = key => click("ai_" + key);
+  const send = label => button(a("send") + " · " + label).click();
+  const fill = (key, value) => set(input(a(key)), value);
+  const contains = key => assert.ok(main.textContent.includes(a(key)), key + " in " + main.textContent.slice(0, 200));
+  const starts = [];
+  let response, ticket, actionCount = 0;
+  const poll = () => ({ state: "ready", result: response });
+  const launch = params => {
+    starts.push(params);
+    response = exampleAIReply(params.input);
+    ticket = params.transport === "mcp" ? "ticket-" + starts.length : undefined;
+    return { id: String(starts.length), expires: Date.now() + 60000, ticket };
+  };
+  const current = () => starts.at(-1).input;
+  let matches = [], active = true;
+  Object.assign(overrides, {
+    selection: () => ({}),
+    aiProviders: () => ({ clients: [] }),
+    aiSelection: () => ({ documentId, text: mainDoc.paragraphs[1].text }),
+    aiStart: launch, aiPoll: poll, aiCancel: () => ({ cancelled: true }),
+    aiSearch: () => ({ items: matches }),
+    aiPassage: params => maskedPassage(raw, params),
+    aiEvidence: ({ itemUri }) => ({ itemUri, sources: [{ kind: "fulltext", key: "2345ABCD", page: "4", text: "PDF excerpt" }], incomplete: true }),
+    prepare: params => params.mode === "rewrite" ? { ...prepareRewrite(raw, params).preview, ticket: "once" } :
+      { mode: "cite", itemUri: params.itemUri, count: 1, ticket: "single", examples: [], title: "Work" },
+    confirm: () => { actionCount++; return active ? { changed: 1 } : { code: "STALE_PREVIEW" }; },
+  });
+  await byId.codex.click();
+  await choose("chat");
+  await choose("detect");
+  contains("not_detected");
+  overrides.aiProviders = () => ({ clients: ["codex", "claude", "copilot"] });
+  await choose("detect");
+  assert.match(main.textContent, /Codex, Claude Code, GitHub Copilot/);
+  await choose("preview");
+  assert.equal(byId.status.textContent, a("empty"));
+  fill("question", "Which passages are related?");
+  fill("scope", "section");
+  set(input(t("document")), "0");
+  set(input(t("section")), "Results");
+  fill("language", "ja");
+  await choose("preview");
+  assert.equal(starts.length, 0);
+  assert.ok(!main.textContent.includes("Early work"));
+  await send("Codex");
+  assert.equal(current().language, "ja");
+  assert.equal(starts.at(-1).client, "codex");
+  assert.ok(main.textContent.includes("Fixture response <b>chat</b>"));
+  await choose("copy");
+  assert.ok(copied.at(-1).includes("<b>chat"));
+  await choose("see_work");
+  await byId.codex.click();
+  await choose("follow");
+  contains("history");
+  fill("question", "What else?");
+  await choose("preview");
+  assert.ok(main.textContent.includes("Fixture response"));
+  await choose("edit");
+  await click("remove");
+  fill("scope", "changes");
+  contains("changes_hint");
+  await choose("preview");
+  assert.equal(byId.status.textContent, a("empty"));
+
+  // Manual flow works without a Companion or AI account.
+  await choose("review");
+  fill("transport", "manual");
+  fill("client", "copilot");
+  await choose("preview");
+  await choose("copy_request");
+  assert.match(copied.at(-1), /"mode":"review"/);
+  const reviewed = JSON.parse(copied.at(-1).split("\n").at(-1));
+  input(a("paste_json")).value = "invalid";
+  await choose("import");
+  assert.equal(byId.status.textContent, a("invalid"));
+  input(a("paste_json")).value = JSON.stringify(exampleAIReply(reviewed));
+  await choose("import");
+  contains("major");
+  contains("unreviewed");
+  assert.equal(starts.length, 1);
+  await choose("new");
+
+  // A chat can respond later. An untrusted page cannot create a ticket.
+  await choose("response");
+  fill("comments", "1. First comment\n\n2. Second comment");
+  fill("transport", "mcp");
+  fill("client", "claude");
+  await choose("preview");
+  overrides.aiPoll = () => ({ state: "waiting" });
+  await button(a("issue") + " · Claude Code").click();
+  await choose("copy_ticket");
+  assert.match(copied.at(-1), /kosaji_docs_ai_request.*ticket-2.*kosaji_docs_ai_reply/);
+  assert.doesNotMatch(copied.at(-1), /First comment|test-document/);
+  await byId.figures.click();
+  set(byId.search, "Fig. 1");
+  await main.querySelector("button.entry").click();
+  await choose("figures");
+  assert.equal(byId.status.textContent, a("in_progress"));
+  overrides.aiPoll = poll;
+  await choose("poll");
+  contains("draft");
+  await button(a("export") + " (2)").click();
+  await choose("new");
+
+  // Navigation shortcuts preselect the correct figure group or citation paragraph.
+  await byId.figures.click();
+  set(byId.search, "Fig. 1");
+  await main.querySelector("button.entry").click();
+  await choose("figures");
+  assert.equal(input(t("find_figure")).value, "Fig. 1");
+  fill("transport", "cli");
+  await choose("preview");
+  await send("Claude Code");
+  assert.equal(current().mode, "figures");
+  assert.equal(current().sources.filter(s => s.kind === "caption").length, 1);
+  await byId.literature.click();
+  await main.querySelector("button.entry").click();
+  await choose("verify");
+  assert.equal(input(a("paste")).value, mainDoc.paragraphs[1].text);
+  const checkbox = key => main.descendants().find(el => el.type === "checkbox" && el.parent.textContent === a(key));
+  checkbox("pdf").checked = true;
+  checkbox("pdf").emit("change");
+  await choose("preview");
+  contains("incomplete");
+  await send("Claude Code");
+  contains("quote_checked");
+  await choose("new");
+  const original = overrides.aiPoll;
+  overrides.aiPoll = () => {
+    const source = current().sources.find(s => s.kind === "paragraph").id;
+    const evidence = current().sources.find(s => s.kind === "fulltext").id;
+    return { state: "ready", result: { answer: "Answer", rows: [{ source, evidence, reason: "Expected", verdict: "supports" }] } };
+  };
+  checkbox("pdf").checked = true;
+  checkbox("pdf").emit("change");
+  await choose("preview");
+  await send("Claude Code");
+  contains("no_quote");
+  assert.ok(main.descendants().some(el => el.href?.endsWith("2345ABCD?page=4")));
+  overrides.aiPoll = original;
+  await choose("new");
+
+  // Only an exact catalog match may reach the existing citation preview.
+  await choose("recommend");
+  fill("catalog", "crossref");
+  fill("keywords", "example");
+  await choose("find");
+  assert.equal(byId.status.textContent, t("none"));
+  matches = [{ provider: "crossref", title: "Candidate", doi: "10.1234/example" }];
+  await choose("find");
+  const selectPaper = main.querySelector("label.entry").querySelector("input");
+  for (const value of [true, false, true]) {
+    selectPaper.checked = value;
+    selectPaper.emit("change");
+  }
+  await choose("preview");
+  await send("Claude Code");
+  matches = [];
+  await choose("find_doi");
+  assert.equal(byId.status.textContent, a("match_doi"));
+  matches = [{ title: "Found", doi: "10.1234/example", uri: exampleUri }];
+  await choose("find_doi");
+  await click("preview");
+  assert.equal(sent.at(-1).params.itemUri, exampleUri);
+  assert.equal(actionCount, 0);
+  await byId.codex.click();
+  await choose("new");
+  await choose("recommend");
+  await choose("preview");
+  await send("Claude Code");
+  await click("cite");
+  assert.ok(main.textContent.includes(t("cite_hint")));
+  await byId.codex.click();
+  await choose("new");
+  await choose("matrix");
+  await choose("preview");
+  await send("Claude Code");
+  contains("organism");
+  contains("relation");
+  await button(a("export") + " (2)").click();
+  await choose("new");
+
+  // Exact selection, NBSP equivalence and multiple occurrences.
+  await byId.figures.click();
+  await byId.literal.click();
+  set(byId.search, "Early work");
+  await choose("rewrite");
+  assert.equal(input(a("paste")).value, "Early work");
+  fill("paste", "Not a matching phrase");
+  contains("refine");
+  fill("paste", "Lee et al.");
+  assert.equal(input(a("which")).value, "");
+  fill("which", "2");
+  await choose("selection_read");
+  fill("style", "hedge");
+  fill("client", "copilot");
+  await choose("preview");
+  contains("protected");
+  await send("GitHub Copilot");
+  assert.doesNotMatch(JSON.stringify(current()), /Lee et al\.|zotero\.org/);
+  await choose("check_edit");
+  assert.ok(main.textContent.includes("Revised Early work"));
+  assert.equal(actionCount, 0);
+  await click("cancel");
+  active = false;
+  await choose("check_edit");
+  await choose("apply");
+  assert.equal(byId.status.textContent, t("stale"));
+  assert.equal(actionCount, 1);
+  overrides.confirm = () => ({ code: "BRIDGE_UNAVAILABLE" });
+  await choose("check_edit");
+  await choose("apply");
+  assert.equal(byId.status.textContent, t("unconfirmed"));
+  overrides.confirm = () => ({ changed: 1 });
+  await choose("check_edit");
+  await choose("apply");
+  assert.equal(byId.status.textContent, a("applied"));
+
+  // Lost and late replies, failed providers, explicit cancellation and retry.
+  await choose("review");
+  await choose("preview");
+  overrides.aiPoll = () => ({ state: "failed", error: "AI_CLI_FAILED" });
+  await send("GitHub Copilot");
+  contains("cli_failed");
+  overrides.aiPoll = () => ({ code: "AI_EXPIRED" });
+  await send("GitHub Copilot");
+  contains("expired");
+  overrides.aiStart = () => ({ code: "AI_UPDATE_REQUIRED" });
+  await send("GitHub Copilot");
+  contains("update");
+  overrides.aiStart = () => ({ id: "stale", expires: 0 });
+  overrides.aiPoll = () => ({ state: "running" });
+  await send("GitHub Copilot");
+  contains("expired");
+  const late = Promise.withResolvers();
+  overrides.aiStart = () => late.promise;
+  const pending = send("GitHub Copilot");
+  await click("cancel");
+  late.resolve({ id: "late" });
+  await pending;
+  assert.deepEqual(sent.at(-1).params, { id: "late" });
+  overrides.aiStart = launch;
+  const incomplete = Promise.withResolvers();
+  overrides.aiPoll = () => incomplete.promise;
+  const started = send("GitHub Copilot");
+  await tick();
+  await choose("poll");
+  await click("cancel");
+  incomplete.resolve(poll());
+  await started;
+  assert.ok(!main.textContent.includes("Fixture response"));
+
+  // Per-block navigation and explicit opt-in to send the rest sequentially.
+  const large = referenceDocument(documentFixture(Array.from({ length: 132 }, (_, i) => "Line " + i + " " + "x".repeat(1900))));
+  overrides.document = () => ({ index: large, companion: true });
+  overrides.aiPoll = poll;
+  await byId.reload.click();
+  await choose("review");
+  await choose("preview");
+  contains("chunks");
+  fill("block", "1");
+  const before = starts.length;
+  await button(a("run_all") + " (3)").click();
+  await tick();
+  assert.equal(starts.length, before + 3);
+  assert.ok(main.textContent.includes(a("answer") + " 3/3"));
+  assert.ok(starts.at(-2).input.sources[0].text.startsWith("Line 0 "));
+  assert.deepEqual(starts.slice(-3).flatMap(s => s.input.sources.map(v => v.text)).sort(), large.paragraphs.map(p => p.text).sort());
+  overrides.document = ({ documentId: id }) => ({ index: docs.find(d => d.documentId === id), companion: false, aiCompanion: false });
+  await byId.reload.click();
+  assert.equal(input(a("transport")).value, "manual");
+  contains("update");
+  overrides.document = ({ documentId: id }) => ({ index: docs.find(d => d.documentId === id), companion: true, aiCompanion: true });
+  await byId.reload.click();
+  assert.equal(input(a("transport")).value, "cli");
+}

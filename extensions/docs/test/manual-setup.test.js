@@ -51,7 +51,7 @@ test("manual setup delegates only explicit commands and prints a private stdio c
     verifyRuntime: () => ({ version: "22.13.0", architecture: "arm64" }),
     install: id => { calls.push(["install", id]); return { installedVersion: "0.2.11" }; },
     uninstall: () => calls.push(["uninstall"]),
-    readConfig: () => ({ nodePath: "/synthetic/bin/node", companionPath: "/synthetic/companion" }),
+    readConfig: () => ({ nodePath: "/synthetic/bin/node", companionPath: "/synthetic/companion", capabilities: ["ai-panel-v1"] }),
   };
   assert.match(manualSetup(["check"], options), /No installation changes/);
   assert.deepEqual(calls, []);
@@ -59,6 +59,16 @@ test("manual setup delegates only explicit commands and prints a private stdio c
   const config = JSON.parse(manualSetup(["mcp-config"], options));
   assert.equal(config.mcpServers["kosaji-docs"].command, "/synthetic/bin/node");
   assert.deepEqual(config.mcpServers["kosaji-docs"].args, ["/synthetic/companion/packages/mcp/src/server.js"]);
+  const ai = client => manualSetup(["ai-config", client], options);
+  assert.throws(() => ai("other"), /Usage/);
+  assert.throws(() => manualSetup(["ai-config", "codex"], { ...options, readConfig: () =>
+    ({ ...options.readConfig(), capabilities: ["reference-panel-v1"] }) }), /updated companion/);
+  assert.equal(ai("codex"), '[mcp_servers.kosaji-cite-ai]\ncommand = "/synthetic/bin/node"\nargs = ["/synthetic/companion/packages/mcp/src/server.js","--ai-only"]');
+  const connection = JSON.parse(ai("claude")).mcpServers["kosaji-cite-ai"];
+  assert.deepEqual(connection.args, [...config.mcpServers["kosaji-docs"].args, "--ai-only"]);
+  assert.deepEqual(JSON.parse(ai("vscode")).servers["kosaji-cite-ai"], { type: "stdio", ...connection });
+  assert.deepEqual(JSON.parse(ai("copilot")).mcpServers["kosaji-cite-ai"], { ...connection,
+    type: "local", tools: ["kosaji_docs_ai_request", "kosaji_docs_ai_reply"] });
   assert.match(manualSetup(["uninstall"], options), /were not removed/);
   assert.deepEqual(calls, [["install", identity], ["uninstall"]]);
 });

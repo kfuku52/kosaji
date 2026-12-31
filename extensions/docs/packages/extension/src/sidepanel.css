@@ -157,3 +157,28 @@ mark { padding: 0 1px; border-radius: 3px; color: var(--ink); background: #e2efb
   }
   mark { background: #4a6433; }
 }
+
+/* AI tasks share the manuscript, navigation and status bar. */
+#ai-indicator:empty { display: none; }
+#ai-indicator { font-size: 11px; color: var(--leaf); }
+.ai-grid, .ai-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+button.ai-mode { justify-content: start; padding: 7px 9px; font-size: 12.5px; line-height: 1.3; }
+button.ai-mode[aria-pressed=true] { border-color: var(--leaf); font-weight: 700; }
+button.ai-mode[aria-pressed=true]::before { content: ""; background: var(--leaf); border-radius: 50%; width: 6px; height: 6px; flex: none; }
+.ai-summary { padding: 11px 12px; }
+.ai-summary + .ai-summary { border-top: 1px solid var(--line); }
+.ai-results details .card, .ai-legacy .card { border: 0; border-radius: 0; }
+.ai-results details .card { border-top: 1px solid var(--line); }
+.ai-results .ai-source { gap: 6px; }
+.ai-results h2 { font-size: 13px; }
+.ai-text { white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+.ai-instruction { max-height: 120px; overflow-y: auto; }
+.ai-results del { background: var(--cream); color: var(--gold); }
+.ai-results ins { background: var(--wash); color: var(--leaf); }
+.ai-results blockquote { padding-left: 10px; margin: 0; border-left: 3px solid var(--leaf); }
+.ai-prompt textarea { border: 0; font-size: 12px; }
+.ai-evidence summary { font-size: 12.5px; }
+@media (max-width: 340px) {
+  button.ai-mode { font-size: 12px; padding-inline: 6px; }
+  .ai-pair select { font-size: 12px; padding-inline: 5px; }
+}

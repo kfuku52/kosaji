@@ -37,6 +37,25 @@ function readParagraph(paragraph) {
   return { start, text: text.replace(/\n$/, ""), spans };
 }
 
+function segments(content) {
+  return [["", content.body], ...Object.entries(content.footnotes ?? {}),
+    ...Object.entries(content.headers ?? {}), ...Object.entries(content.footers ?? {})];
+}
+
+// Resolve the same non-empty paragraph ordinal used for sidebar navigation.
+// Return the raw elements only to the worker, never to an AI client.
+export function paragraphAt(document, index) {
+  let p = 0;
+  for (const { tabId, content } of verifiedDocumentTabs(document)) {
+    for (const [segmentId, segment] of segments(content)) {
+      for (const paragraph of paragraphs(segment?.content)) {
+        const value = readParagraph(paragraph);
+        if (value.text.trim() && p++ === index) return { ...value, tabId, segmentId, content, paragraph };
+      }
+    }
+  }
+}
+
 // Reads remain useful if one collaborator's field is broken. The strict
 // decoder remains mandatory for every write; never write from this fallback.
 function readableFields(document, tabs, issues) {
@@ -165,8 +184,7 @@ export function referenceDocument(document, { selected, method } = {}) {
   }
   if (!selected) collectTitles(document.tabs);
   for (const { tabId, content } of tabs) {
-    for (const [segmentId, segment] of [["", content.body], ...Object.entries(content.footnotes ?? {}),
-      ...Object.entries(content.headers ?? {}), ...Object.entries(content.footers ?? {})]) {
+    for (const [segmentId, segment] of segments(content)) {
       const offsets = [];
       if (citations) positions.set(container(tabId, segmentId), offsets);
       let section = "";

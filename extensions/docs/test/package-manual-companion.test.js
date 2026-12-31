@@ -25,6 +25,10 @@ test("manual companion ZIP is reproducible, source-only, self-describing and ind
   assert.ok(entries.every(path => path.startsWith("Kosaji Cite Manual Companion/")));
   assert.ok(entries.every(path => /\.(?:js|mjs|json|md)$|\/LICENSE$/.test(path)));
   assert.ok(entries.some(path => path.endsWith("/Setup.mjs")));
+  assert.ok(entries.some(path => path.endsWith("/AI_PANEL.ja.md")));
+  for (const name of ["ai-jobs", "ai-cli", "ai-review", "ai-search"]) {
+    assert.ok(entries.some(path => path.endsWith("/" + name + ".js")));
+  }
   assert.doesNotMatch(listing.stdout, /node_modules|\.command|Resources\/node\n|\.p12|\.pem|\.DS_Store/);
   const extracted = spawnSync("unzip", ["-q", archive, "-d", join(directory, "unpacked")], { encoding: "utf8" });
   assert.equal(extracted.status, 0);

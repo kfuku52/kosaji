@@ -3,6 +3,7 @@ import { chmodSync } from "node:fs";
 import { acquireSocketOwner } from "./socket-owner.js";
 import { createConnection, createServer } from "node:net";
 import { randomUUID } from "node:crypto";
+import { aiJobs } from "./ai-jobs.js";
 import {
   appendAudit,
   canonicalJson,
@@ -43,6 +44,9 @@ import {
   DOCUMENT_DISCOVERY_CAPABILITY,
   DOCUMENT_METADATA_CAPABILITY,
   REFERENCES_CAPABILITY,
+  AI_CAPABILITY,
+  aiMethods,
+  aiPanelMethods,
   reviewMethods,
   reviewPage,
   reviewRequest,
@@ -67,7 +71,8 @@ import {
   BRIDGE_CAPABILITIES,
 } from "../../core/src/index.js";
 import { KosajiError, invariant } from "../../core/src/errors.js";
-import { readCitedItem, searchLibrary, supplyAbstracts } from "../../core/src/zotero-reading.js";
+import { readCitedItem, readAIEvidence, searchLibrary, supplyAbstracts } from "../../core/src/zotero-reading.js";
+import { searchCandidates } from "../../core/src/ai-search.js";
 
 export function startBridge(options = {}) {
   const paths = options.paths ?? ensureRuntimeDirectory();
@@ -86,6 +91,7 @@ export function startBridge(options = {}) {
   try { pruneReceipts(); }
   catch (error) { releaseOwner(); throw error; }
   const pendingExtension = new Map();
+  const reviews = aiJobs(options.ai);
   const activeRequests = new Map();
   const MAX_CONNECTIONS = 32;
   const HANDSHAKE_TIMEOUT_MS = 5_000;
@@ -171,6 +177,7 @@ export function startBridge(options = {}) {
       try {
         role = validateHandshake(message, capability, config.allowedOrigins);
         if (role === "extension") {
+          if (extensionChannel) reviews.clear(extensionChannel);
           extensionChannel?.close();
           extensionChannel = channel;
           extensionCapabilities = new Set(message.capabilities);
@@ -180,6 +187,7 @@ export function startBridge(options = {}) {
             } else receiveExtensionResponse(channel, message);
           });
           channel.on("close", () => {
+            reviews.clear(channel);
             if (extensionChannel === channel) {
               extensionChannel = undefined;
               extensionCapabilities = new Set();
@@ -216,6 +224,11 @@ export function startBridge(options = {}) {
 
   async function route(method, params, context) {
     if (context.fromPanel) return panelRequest(method, params, context);
+    if (aiMethods.includes(method)) {
+      const channel = requireExtension(context);
+      invariant(extensionCapabilities.has(AI_CAPABILITY), "EXTENSION_UPDATE_REQUIRED", "Update Kosaji Cite to use AI review.");
+      return reviews.mcp(method, params, channel);
+    }
     if (reviewMethods.includes(method)) {
       const request = reviewRequest(method, params);
       requireExtension(context);
@@ -339,8 +352,14 @@ export function startBridge(options = {}) {
   // Only the authenticated extension channel can request this small set of
   // actions. In particular, MCP cannot ask for private notes or commit an edit.
   async function panelRequest(method, params, context) {
-    requireExtension(context);
+    const channel = requireExtension(context);
     const { signal } = context;
+    if (aiPanelMethods.includes(method)) {
+      invariant(extensionCapabilities.has(AI_CAPABILITY), "EXTENSION_UPDATE_REQUIRED", "Update Kosaji Cite to use AI review.");
+      if (method === "aiSearch") return (options.searchCandidates ?? searchCandidates)(params, { signal });
+      if (method === "aiEvidence") return (options.readAIEvidence ?? readAIEvidence)(params, { signal });
+      return reviews.panel(method, params, channel);
+    }
     if (method === "library") {
       return (options.searchLibrary ?? searchLibrary)(params, { signal });
     }
@@ -352,15 +371,16 @@ export function startBridge(options = {}) {
       exactObject(params, ["libraryUri", "itemKey"]);
       return getExactItem(citationSelection(params), { signal });
     }
-    invariant(method === "apply" || method === "refresh", "UNKNOWN_METHOD", "Unknown panel operation.");
+    invariant(["apply", "applyRewrite", "refresh"].includes(method), "UNKNOWN_METHOD", "Unknown panel operation.");
     exactObject(params, ["documentId", "ticket"]);
     const id = documentId(params.documentId);
     const key = idempotencyKey(params.ticket);
     let changed = 0;
-    if (method === "apply") {
+    if (method !== "refresh") {
       // The extension consumes its single-use ticket before making a guarded
       // write. Only that same tab and revision have a valid preview.
-      const audit = { operation: "applyReference", documentHash: stableHash(id), auditId: randomUUID(),
+      const audit = { operation: method === "applyRewrite" ? "applyRewrite" : "applyReference",
+        documentHash: stableHash(id), auditId: randomUUID(),
         idempotencyHash: stableHash(key), itemKeys: [] };
       try {
         const result = await callExtension("extension.applyReference", params, context);
@@ -369,6 +389,7 @@ export function startBridge(options = {}) {
           "INVALID_EXTENSION_RESULT", "The reference update could not be verified.");
         changed = result.changed;
         tryAppendAudit({ ...audit, status: "success" });
+        if (method === "applyRewrite") return { changed };
       } catch (error) {
         tryAppendAudit({ ...audit, status: "failure", errorCode: publicError(error).code });
         throw error;
@@ -867,6 +888,7 @@ export function startBridge(options = {}) {
   function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    reviews.clear();
     stopIdempotencyPruning();
     process.off("SIGINT", shutdown);
     process.off("SIGTERM", shutdown);

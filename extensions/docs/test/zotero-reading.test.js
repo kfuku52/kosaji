@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readCitedItem, searchLibrary, supplyAbstracts } from "../packages/core/src/zotero-reading.js";
+import { readCitedItem, readAIEvidence, searchLibrary, supplyAbstracts } from "../packages/core/src/zotero-reading.js";
 import { exampleUri, otherUri } from "./fixtures/reference-documents.js";
 
 function record(key, data = {}, library = { type: "user", id: 12 }) {
@@ -106,4 +106,41 @@ test("MCP requests only missing abstracts once per identity and marks unavailabl
   assert.equal(result.rows[0].abstract.length, 6000);
   assert.equal(result.rows[2].abstractSource, "zotero");
   assert.equal(result.rows[1].abstractSource, "unavailable");
+});
+
+test("explicit evidence choices bound local reads, isolate notes, rank indexed excerpts and preserve verified page labels", async () => {
+  const params = { itemUri: exampleUri, abstract: true, pdf: false, annotations: false, query: "selective evidence" };
+  const justAbstract = mock(main);
+  const a = await readAIEvidence(params, justAbstract);
+  assert.deepEqual(a.sources, [{ kind: "abstract", text: "Local abstract" }]);
+  assert.equal(justAbstract.calls.length, 1);
+  const options = mock(main, [pdf, note], [hl, record("789AJKLM", { parentItem: pdf.key, itemType: "annotation", annotationText: "No comment" }),
+    record("789AJKLN", { parentItem: pdf.key, itemType: "annotation", annotationComment: "No text" })], {
+    indexedPages: 6, totalPages: 6, content: "page one\fpage two\fpage three\fpage four\fselective evidence\f?!",
+  });
+  const b = await readAIEvidence({ ...params, pdf: true, annotations: true }, options);
+  assert.equal(b.incomplete, false);
+  assert.match(options.calls.at(-1), /items\/4567FGHJ\/fulltext$/);
+  assert.deepEqual(b.sources.map(r => r.kind), ["abstract", "fulltext", "fulltext", "fulltext", "highlight", "note", "highlight", "note", "note"]);
+  assert.deepEqual(b.sources[1], { kind: "fulltext", key: pdf.key, text: "selective evidence", page: "5" });
+  assert.equal(b.sources[4].annotation, hl.key);
+  assert.equal(b.sources[4].page, "3");
+  assert.doesNotMatch(JSON.stringify(b), /private|not shared|<p>/);
+  const plain = mock(main, [pdf], { indexedPages: 3, totalPages: 4, content: "No page labels" });
+  const c = await readAIEvidence({ ...params, abstract: false, pdf: true, query: "" }, plain);
+  assert.equal(plain.calls.length, 3);
+  assert.deepEqual(c.sources.map(r => [r.kind, r.page]), [["fulltext", ""]]);
+  assert.equal(c.incomplete, true);
+  for (const opts of [mock(main, []), mock(main, [pdf], {}), mock(main, [pdf], { content: " " }),
+    mock(main, [pdf], new Response("", { status: 404 }))]) {
+    assert.equal((await readAIEvidence({ ...params, pdf: true }, opts)).incomplete, true);
+  }
+  const stop = new AbortController();
+  const cancelled = mock(main, [pdf], {});
+  await assert.rejects(readAIEvidence({ ...params, pdf: true }, { signal: stop.signal, fetch: (url, init) => {
+    if (url.endsWith("fulltext")) stop.abort();
+    return cancelled.fetch(url, init);
+  } }), { code: "CANCELLED" });
+  await assert.rejects(readAIEvidence({ ...params, abstract: false }), { code: "INVALID_REQUEST" });
+  await assert.rejects(readAIEvidence({ ...params, pdf: 1 }), { code: "INVALID_REQUEST" });
 });

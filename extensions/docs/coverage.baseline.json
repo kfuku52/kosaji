@@ -1,4 +1,14 @@
 {
+  "packages/bridge/src/ai-cli.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 96
+  },
+  "packages/bridge/src/ai-jobs.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 98
+  },
   "packages/bridge/src/audit.js": {
     "lines": 91,
     "functions": 100,
@@ -74,6 +84,16 @@
     "functions": 89,
     "branches": 60
   },
+  "packages/core/src/ai-review.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 100
+  },
+  "packages/core/src/ai-search.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 95
+  },
   "packages/core/src/citation-field.js": {
     "lines": 96,
     "functions": 100,
@@ -143,6 +163,26 @@
     "lines": 100,
     "functions": 100,
     "branches": 93
+  },
+  "packages/extension/src/ai-model.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 99
+  },
+  "packages/extension/src/ai-panel.js": {
+    "lines": 99,
+    "functions": 97,
+    "branches": 95
+  },
+  "packages/extension/src/ai-results.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 93
+  },
+  "packages/extension/src/ai-rewrite.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 96
   },
   "packages/extension/src/anchor-transaction.js": {
     "lines": 94,

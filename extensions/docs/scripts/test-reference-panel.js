@@ -40,6 +40,7 @@ for (const locale of ["en", "ja"]) {
     writeFileSync(join(src, "fixtures.js"), "export const main = " + JSON.stringify(main) +
       ", extra = " + JSON.stringify(supplement()) + ", fileCount = " + (benchmark ? 1000 : 2) + ";\n");
     cpSync("test/browser/reference-worker.js", join(src, "fixture.js"));
+    cpSync("test/fixtures/ai-answers.js", join(src, "ai-answers.js"));
     writeFileSync(join(src, "start.js"), 'import "./fixture.js";\nimport "./background.js";\n');
     writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
     browser = await launchExtension(root);
@@ -159,8 +160,57 @@ for (const locale of ["en", "ja"]) {
     assert.ok((await text()).includes(t("uncited")));
     await capture("checks");
     await click("#codex");
-    assert.match(await evaluate('document.querySelector("textarea").value'), /kosaji_docs_check_references/);
+    assert.match(await evaluate('document.querySelector(".ai-legacy textarea").value'), /kosaji_docs_check_references/);
     await capture("codex");
+    const fill = async (key, value) => evaluate("(() => { const input = [...document.querySelectorAll('[aria-label]')].find(" +
+      "e => e.getAttribute('aria-label') === " + JSON.stringify(t("ai_" + key)) + "); input.value = " + JSON.stringify(value) +
+      "; input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input')); })()");
+    const aiModes = ["chat", "verify", "recommend", "figures", "review", "matrix", "response", "rewrite"];
+    assert.equal(await evaluate("document.querySelectorAll('.ai-mode').length"), aiModes.length);
+    for (const mode of aiModes) {
+      await click("button[data-mode=" + mode + "]");
+      if (mode === "chat") {
+        await fill("question", "What do these figures show?");
+        await byLabel("ai_detect");
+        assert.match(await text(), /Claude Code, GitHub Copilot/);
+      }
+      if (mode === "recommend") {
+        await fill("catalog", "pubmed");
+        await fill("keywords", "example");
+        await byLabel("ai_find");
+        await click('label.entry input[type="checkbox"]');
+      }
+      if (mode === "rewrite") await fill("paste", "Early work (Lee et al., 2022) identified a pattern in Fig. 1a–c.");
+      if (mode === "response") await fill("comments", "1. Please clarify.\n\n2. Explain a limitation.");
+      await byLabel("ai_preview");
+      assert.ok((await text()).includes(t("ai_outgoing")), await text());
+      assert.doesNotMatch(await text(), /Fixture response/);
+      await click("main button.primary");
+      await waitFor(() => evaluate("!!document.querySelector('.ai-results')"), "AI fixture " + mode);
+      assert.ok((await text()).includes("Fixture response <b>" + mode + "</b>"));
+      assert.equal(await evaluate("document.querySelector('.ai-results b')"), null);
+      if (mode === "verify") assert.ok((await text()).includes(t("ai_uncertain")));
+      if (mode === "recommend") assert.ok((await text()).includes(t("ai_find_doi")));
+      if (mode === "matrix" || mode === "response") assert.ok((await text()).includes(t("ai_export")));
+      await capture("ai-" + mode);
+      if (mode === "rewrite") {
+        await byLabel("ai_check_edit");
+        assert.ok((await text()).includes(t("ai_apply")), await text());
+        assert.match(await text(), /Revised Early work/);
+        await capture("ai-edit-preview");
+        await byLabel("cancel");
+      }
+      await byLabel("ai_new");
+    }
+    await click("button[data-mode=chat]");
+    await fill("question", "Check the sample.");
+    await fill("transport", "mcp");
+    await fill("client", "claude");
+    await byLabel("ai_preview");
+    await click("main button.primary");
+    await waitFor(() => evaluate("document.querySelector('main textarea[readonly]:last-child') !== null && " +
+      "[...document.querySelectorAll('main textarea')].some(e => e.value.includes('example-ticket'))"), "MCP one-time ticket");
+    await byLabel("cancel");
     assert.deepEqual(browser.fixtureErrors, []);
     console.log("Chrome side panel, projects, navigation, reading, preview and review passed (" + locale + ").");
   } finally {

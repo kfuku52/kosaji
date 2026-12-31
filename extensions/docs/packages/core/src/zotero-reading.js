@@ -66,12 +66,13 @@ export async function searchLibrary(params, options = {}) {
   invariant(isUnicodeText(params.query) && params.query.trim().length >= 2 && params.query.length <= 160,
     "INVALID_REQUEST", "Enter 2–160 characters to search Zotero.");
   const library = params.libraryUri === undefined ? { type: "users", id: "0" } : libraryUri(params.libraryUri);
-  const query = new URLSearchParams({ q: params.query.trim(), qmode: "titleCreatorYear", limit: "25" });
+  const query = new URLSearchParams({ q: params.query.trim(), qmode: options.evidence ? "everything" : "titleCreatorYear", limit: "25" });
   const response = await read(path(library) + "/items/top?" + query, options);
   if (!Array.isArray(response) || response.length > 25) throw invalid();
   return { items: response.map(row => checkRecord(row, library))
     .filter(({ data }) => !["attachment", "note", "annotation"].includes(data.itemType))
     .map(({ data, uri }) => ({ uri, title: clean(data.title),
+      ...(options.evidence ? { abstract: clean(data.abstractNote, 1200) } : {}),
       author: clean(data.creators?.[0]?.lastName ?? data.creators?.[0]?.name, 128),
       date: clean(data.date, 48), doi: normalizeDoi(clean(data.DOI)) ?? "" })) };
 }
@@ -98,7 +99,7 @@ export async function readCitedItem(itemUri, options = {}) {
       pdfs.push({ key: child.key, title: clean(data.title, 128) });
     }
   }
-  const pages = await mapReferenceReads(pdfs, pdf => children(library, pdf.key, options));
+  const pages = options.skipAnnotations ? [] : await mapReferenceReads(pdfs, pdf => children(library, pdf.key, options));
   for (const [i, annotations] of pages.entries()) {
     if (annotations.length === 100) truncated = true;
     for (const { data: note, key: annotation } of annotations) {
@@ -128,4 +129,68 @@ export async function supplyAbstracts(result, context, lookup = readCitedItem) {
     row.abstractSource = row.abstract ? "zotero" : "unavailable";
   }
   return result;
+}
+
+// Rank windows of Zotero's local text index. A form feed is a PDF page
+// boundary only when the number of pages agrees with the index metadata.
+function passages(record, query) {
+  if (typeof record?.content !== "string") throw invalid();
+  const pages = record.content.trim().split("\f");
+  const numbered = pages.length === record.indexedPages && pages.length > 1;
+  const terms = new Set((query.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).slice(0, 100));
+  const best = [];
+  for (const [index, page] of pages.entries()) {
+    const body = page.replace(/\s+/gu, " ").trim();
+    for (let i = 0; i < body.length; i += 1000) {
+      const text = body.slice(i, i + 1100).toWellFormed();
+      const words = new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+      let score = 0;
+      for (const word of terms) if (words.has(word)) score++;
+      if (best.length === 3 && best[2].score >= score) continue;
+      best.push({ text, page: numbered ? String(index + 1) : "", score });
+      best.sort((a, b) => b.score - a.score);
+      if (best.length > 3) best.pop();
+    }
+  }
+  return best.map(({ text, page }) => ({ text, page }));
+}
+
+// This private panel action is separate from citationEvidence, whose MCP
+// contract excludes annotations, notes and full text.
+export async function readAIEvidence(params, options = {}) {
+  exactObject(params, ["itemUri", "query", "pdf", "annotations", "abstract"]);
+  const { itemUri, query, pdf, annotations, abstract } = params;
+  invariant(isUnicodeText(query) && query.length <= 3000 &&
+    [pdf, annotations, abstract].every(flag => typeof flag === "boolean") && (pdf || annotations || abstract),
+  "INVALID_REQUEST", "Choose an evidence source.");
+  const item = await readCitedItem(itemUri, { ...options, abstractOnly: !pdf && !annotations, skipAnnotations: !annotations });
+  const sources = [];
+  let incomplete = Boolean(item.truncated);
+  if (abstract && item.abstract) sources.push({ kind: "abstract", text: item.abstract });
+  if (pdf) {
+    const library = libraryUri(matchExactItemUri(itemUri)[1]);
+    const texts = await mapReferenceReads(item.pdfs, async ({ key }) => {
+      try {
+        const indexed = await read(path(library) + "/items/" + key + "/fulltext", options);
+        const excerpts = passages(indexed, query);
+        if (!excerpts.length || indexed.indexedPages < indexed.totalPages) incomplete = true;
+        return excerpts.map(row => ({ ...row, kind: "fulltext", key }));
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        incomplete = true;
+        return [];
+      }
+    });
+    if (!item.pdfs.length) incomplete = true;
+    sources.push(...texts.flat());
+  }
+  if (annotations) {
+    for (const h of item.highlights) {
+      const { text, comment, ...link } = h;
+      if (text) sources.push({ ...link, kind: "highlight", text });
+      if (comment) sources.push({ ...link, kind: "note", text: comment });
+    }
+    for (const text of item.notes) if (text) sources.push({ kind: "note", text });
+  }
+  return { itemUri, sources, incomplete };
 }

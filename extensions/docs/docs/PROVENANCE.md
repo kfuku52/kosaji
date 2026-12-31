@@ -64,6 +64,27 @@ The benchmark, linked document, note, annotation, project, sidebar and native ro
 fixtures were written from scratch with synthetic identities and content.
 No third-party extension implementation or source manuscript is included.
 
+## AI sidebar
+
+The protocol, local evidence ranking, structured response validation, guarded
+paragraph edits and synthetic provider fixtures were written for Kosaji Cite.
+No provider SDK, model weights or third-party implementation is bundled.
+Direct adapters use fixed arguments based on locally installed CLI help and
+the [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)
+and [Copilot CLI reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference).
+MCP configuration follows the local Codex CLI, [Claude MCP](https://code.claude.com/docs/en/mcp),
+[Copilot MCP](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)
+and [VS Code MCP](https://code.visualstudio.com/docs/agent-customization/mcp-servers) formats.
+
+Local reading uses [Zotero full text](https://www.zotero.org/support/dev/web_api/v3/fulltext_content)
+and the [PDF page link format](https://forums.zotero.org/discussion/86980/quickly-create-a-open-pdf-link).
+External catalog lookups follow [Crossref REST](https://www.crossref.org/documentation/retrieve-metadata/rest-api/),
+[OpenAlex](https://help.openalex.org/api/) and [NCBI E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25500/).
+The paragraph edit planner uses the [Docs text editing guide](https://developers.google.com/workspace/docs/api/how-tos/move-text)
+and [request schema](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request).
+Tests use local synthetic records, replies and temporary profiles. They do
+not establish live service availability or scientific accuracy.
+
 ## Dependencies
 
 There are no npm runtime dependencies. Node.js 22-or-newer built-in modules and

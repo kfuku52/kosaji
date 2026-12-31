@@ -110,7 +110,30 @@ It returns plain text and Zotero attachment keys. Only user-triggered deep
 links open Zotero or a PDF. Separate MCP projections exclude notes and highlights.
 See [reference review](BRIDGE_PROTOCOL.md#reference-review) for request bounds.
 
-Document mutation is split into two layers:
+### AI sidebar
+
+The panel builds a bounded set of numbered sources from the selected project
+snapshot. It keeps the IDs, positions, attachments, masked field text and
+revision guards required for navigation and writes in a separate local map.
+Only the sources and instruction in the preview are approved for a job.
+One-shot CLI processes receive input over stdin in an empty temporary
+directory. Chat clients can instead use an expiring request/reply ticket.
+Both paths and manual paste share the same strict result decoder. The UI
+resolves local targets, checks excerpts against the submitted sources,
+renders untrusted strings as text and flags missing rows. Catalog and evidence
+lookups have a separate queue so they cannot block cancellation or a write.
+
+For English edits the worker rereads the paragraph and locks links, named
+ranges and mixed emphasis before creating an editable source. A fresh local
+preview verifies the expected text and the ordered placeholders. The user
+confirms a two-minute single-use ticket. The worker checks the original
+document, browser tab and revision. It edits unlocked spans from right to
+left in a guarded batch and rereads both the text and protected identities.
+A response never executes a mutation. See the [protocol](BRIDGE_PROTOCOL.md#ai-review).
+
+### Document mutation
+
+Document mutation is split into two layers.
 
 1. Cursor mode uses a small DOM adapter to insert a unique short-lived placeholder and reports explicit failure if Google Docs no longer accepts the adapter behavior. Exact-text mode instead locates one caller-specified marker in an authorized document through the Docs API and needs no open tab or cursor.
 2. The documented Google Docs API replaces the located text with the rendered citation, applies the Zotero field hyperlink, and creates the encoded named ranges atomically with a revision guard.

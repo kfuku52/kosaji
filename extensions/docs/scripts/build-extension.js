@@ -72,6 +72,10 @@ for (const file of [
   "reference-navigation.js",
   "reference-index.js",
   "reference-changes.js",
+  "ai-rewrite.js",
+  "ai-model.js",
+  "ai-panel.js",
+  "ai-results.js",
   "reference-report.js",
   "reference-service.js",
   "figure-references.js",
@@ -102,13 +106,14 @@ for (const file of ["LICENSE", "PRIVACY.md"]) cpSync(join(root, file), join(outp
 for (const directory of ["assets", "_locales"]) {
   cpSync(join(source, directory), join(output, directory), { recursive: true });
 }
-for (const file of ["active-fields.js", "citation-field.js", "docs-request.js", "document-metadata.js", "errors.js", "validate.js", "version.js", "request-deadline.js", "reference-review.js"]) {
+for (const file of ["active-fields.js", "ai-review.js", "citation-field.js", "docs-request.js", "document-metadata.js", "errors.js", "validate.js", "version.js", "request-deadline.js", "reference-review.js"]) {
   cpSync(join(root, "packages", "core", "src", file), join(output, "lib", file));
 }
 writeFileSync(
   join(output, "lib", "core.js"),
   [
     'export * from "./active-fields.js";',
+    'export * from "./ai-review.js";',
     'export * from "./citation-field.js";',
     'export * from "./docs-request.js";',
     'export * from "./document-metadata.js";',

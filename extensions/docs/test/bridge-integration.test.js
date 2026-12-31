@@ -1290,6 +1290,11 @@ test("review MCP methods cross the authenticated channel, require explicit docum
   await assert.rejects(b.request("checkReferences", { documentIds }), { code });
 });
 
+test("an old extension cannot take part in a ticket exchange", async t => {
+  const old = await bridge(t, {}, BRIDGE_CAPABILITIES.filter(c => c !== "ai-panel-v1"));
+  await assert.rejects(old.request("aiRequest", { ticket: "private", client: "codex" }), { code: "EXTENSION_UPDATE_REQUIRED" });
+});
+
 test("panel calls share the bridge queue while note access and edit tickets are not MCP actions", async t => {
   let id = 0, failRefresh = false;
   const audits = [];

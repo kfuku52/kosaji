@@ -130,6 +130,10 @@
 
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if (message?.type === "kosaji.referenceTab") respond(context());
+    if (message?.type === "kosaji.readSelection" && context().documentId === message.documentId) {
+      const text = window.getSelection()?.toString() ?? "";
+      respond({ text: text.length <= 12000 ? text : "" });
+    }
     if (message?.type === "kosaji.referenceJump") {
       jump(message).then(found => respond({ found })).catch(() => respond({ found: false }));
       return true;

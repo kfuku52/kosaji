@@ -73,3 +73,57 @@ export function applyBatch(doc, batch) {
   }
   doc.revisionId += "-updated";
 }
+
+// A strict UTF-16 model for text-only edits in fixture bodies. Refuse even an
+// intermediate deletion of a protected link or insertion into a named range.
+export function applyTextBatch(doc, batch) {
+  assert.equal(batch.writeControl.requiredRevisionId, doc.revisionId);
+  const { body, namedRanges } = doc.tabs[0].documentTab;
+  const characters = [];
+  for (const { paragraph } of body.content) {
+    for (const el of paragraph.elements) {
+      assert.equal(el.startIndex, characters.length + 1);
+      for (const ch of el.textRun.content.split("")) characters.push({ ch, style: el.textRun.textStyle });
+    }
+  }
+  const ranges = Object.values(namedRanges).flatMap(g => g.namedRanges.flatMap(e => e.ranges));
+  for (const request of batch.requests) {
+    const { insertText, deleteContentRange, updateTextStyle } = request;
+    const range = (deleteContentRange ?? updateTextStyle)?.range;
+    const start = insertText?.location.index ?? range.startIndex;
+    const end = range?.endIndex ?? start;
+    assert.equal((insertText?.location ?? range).tabId, "t.0");
+    assert.ok(start >= 1 && end <= characters.length);
+    const slice = characters.slice(start - 1, end - 1);
+    assert.ok(slice.every(c => c.ch !== "\n" && !c.style?.link));
+    assert.ok(slice.map(c => c.ch).join("").isWellFormed());
+    if (updateTextStyle) {
+      assert.ok(updateTextStyle.fields.includes("link"));
+      for (const c of slice) c.style = updateTextStyle.textStyle;
+      continue;
+    }
+    const value = insertText?.text ?? "";
+    assert.ok(value.isWellFormed());
+    for (const r of ranges) {
+      assert.ok(r.endIndex <= start || r.startIndex >= end);
+      if (r.startIndex >= end) {
+        r.startIndex += value.length - (end - start);
+        r.endIndex += value.length - (end - start);
+      }
+    }
+    characters.splice(start - 1, end - start, ...value.split("").map(ch => ({ ch, style: {} })));
+  }
+  body.content = [];
+  let elements = [];
+  for (const [i, { ch, style }] of characters.entries()) {
+    if (elements.length && elements.at(-1).textRun.textStyle === style) {
+      elements.at(-1).textRun.content += ch;
+      elements.at(-1).endIndex++;
+    } else elements.push({ startIndex: i + 1, endIndex: i + 2, textRun: { content: ch, textStyle: style } });
+    if (ch === "\n") {
+      body.content.push({ paragraph: { elements } });
+      elements = [];
+    }
+  }
+  doc.revisionId += "-revised";
+}

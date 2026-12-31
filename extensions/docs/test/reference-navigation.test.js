@@ -49,6 +49,7 @@ function fixture(options = {}) {
   }, i18n: { getMessage: k => k } };
   runSource("packages/extension/src/reference-navigation.js", {
     document: doc, location, URLSearchParams, Event, chrome, innerWidth: 900, innerHeight: 700,
+    window: { getSelection: () => options.selection },
     navigator: { platform: "Mac" },
     KeyboardEvent: class { constructor(_t, fields) { Object.assign(this, fields); } },
     MutationObserver: class { constructor(fn) { follow = fn; } disconnect() {} observe() {} },
@@ -71,6 +72,10 @@ function fixture(options = {}) {
 test("reference jumps open Find, preserve raw NBSP and choose the shorter direction without touching replace", async () => {
   const f = fixture({ closed: true });
   assert.equal((await f.send({ type: "kosaji.referenceTab" })).documentId, documentId);
+  const read = { type: "kosaji.readSelection", documentId };
+  assert.equal((await f.send(read)).text, "");
+  assert.equal((await fixture({ selection: "Selected text" }).send(read)).text, "Selected text");
+  assert.equal((await fixture({ selection: "A".repeat(12001) }).send(read)).text, "");
   assert.equal((await f.send({ ...start(), occurrence: 4 })).found, true);
   assert.deepEqual(f.steps, [0]);
   assert.deepEqual(f.queries, ["Fig.\u00a01"]);

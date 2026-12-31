@@ -53,6 +53,47 @@ status with the original key before retrying a document change.
 | Product `0.1.0` or a later `0.1.x` patch, protocol `3`, all required capabilities including `zotero-long-deadline-v1` | Yes |
 | Protocol `2`, a different minor/major, or missing capabilities | No |
 
+## AI review
+
+The optional `ai-panel-v1` capability requires compatible extension and
+companion peers. A trusted panel can call `aiProviders`, `aiEvidence`,
+`aiSearch`, `aiStart`, `aiPoll` and `aiCancel`. These methods are private.
+The extension also resolves selections and masks linked passages locally.
+The AI job queue is separate from the lookup and document mutation queues.
+Jobs live in memory on the originating Chrome channel for up to 15 minutes.
+There are at most 12 jobs, including at most two simultaneous CLI calls.
+Direct mode stops a CLI after five minutes. No prompts or replies are
+included in persistent receipts or audit records.
+
+`aiStart` takes `client` (`codex`, `claude` or `copilot`), `transport`
+(`cli` or `mcp`) and `input`. It returns a private job ID and expiry.
+MCP mode also returns a different, single-reply ticket. `aiPoll` reports
+`waiting`, `running`, `failed` or `ready`. The panel cancels the job after
+collecting its result. Disconnecting Chrome drops associated jobs.
+
+| MCP tool | Contract |
+| --- | --- |
+| `kosaji_docs_ai_request` | Supply the private `ticket` and `client` label copied from the sidebar. Returns instructions and the exact approved input, paginated for large requests. Follow `nextOffset` as `offset` until absent. Concatenate instruction fragments and repeated source IDs in order. A ticket is a bearer secret. |
+| `kosaji_docs_ai_reply` | After fetching every page, supply `ticket`, `client` and a `result` object. A valid reply consumes the ticket. The result is for the panel only. |
+
+Running the stdio server with `--ai-only` restricts discovery and dispatch
+to these two tools. Other document and library methods are unavailable on
+that connection. Normal configurations retain their previous tools.
+
+An input contains a mode, language, instruction and up to 500 sources
+(120,000 UTF-8 bytes total). Each source has a local ID, kind, title, text
+and optional links to other source IDs. The response contains an `answer`
+and up to 64 rows (150,000 UTF-8 bytes total). Each row supplies a source ID
+and a reason. Evidence IDs and exact quotations are optional. The instruction
+lists the mode's additional fields. The decoder rejects unknown IDs, fields
+and enum values. Verification requires a linked paper and matching excerpt
+to retain a definite verdict. The panel reports missing comparisons.
+
+`applyRewrite` uses the existing `extension.applyReference` callback and
+guarded confirmation queue for text-only edits. This does not call Zotero
+Refresh. The worker verifies protected content after the write. Neither AI
+tool can prepare or confirm a change.
+
 ## Reference review
 
 The optional `reference-panel-v1` capability adds three read-only MCP tools.

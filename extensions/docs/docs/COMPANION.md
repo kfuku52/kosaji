@@ -14,6 +14,14 @@ Corporation for Digital Scholarship.
 
 ## Before installing
 
+The AI sidebar can use a locally signed-in Codex, Claude Code or GitHub
+Copilot CLI, the MCP server below, or manual prompt and JSON exchange. For
+an MCP connection restricted to approved sidebar requests and replies, append
+`--ai-only` after the server script in the argument array. This configuration
+exposes only `kosaji_docs_ai_request` and `kosaji_docs_ai_reply`. Keep the
+ticket private and the panel open. Inspect every source before authorizing
+sharing with a client and its provider.
+
 - Use the `arm64` companion on Apple silicon or the `x64` companion on an Intel
   Mac. The architecture and product version are in the ZIP filename.
 - Install the Kosaji Cite Chrome extension and copy its ID from

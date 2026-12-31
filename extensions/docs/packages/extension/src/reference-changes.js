@@ -4,6 +4,7 @@ import {
   requireIsolatedFieldRanges, resolveDocumentCitationItems, validCslValue,
 } from "./lib/core.js";
 import { referenceDocument, excerpt } from "./reference-index.js";
+import { maskedPassage, prepareRewrite, verifyRewrite } from "./ai-rewrite.js";
 
 const prefix = "ITEM CSL_CITATION ";
 function selection(uri) {
@@ -124,11 +125,18 @@ export function referenceChanges({ context, read, resolve, insert, write, native
     previews.clear();
     pending.clear();
   }
-  async function prepare(params, opts) {
+  async function activeDocument(params, opts) {
     const tab = await context(opts);
     invariant(tab.documentId === params.documentId, "DOCUMENT_MISMATCH", "Activate the selected document.");
     const doc = await read(tab.documentId, opts);
-    const plan = await prepareReferenceChange(doc, params, resolve);
+    return { tab, doc };
+  }
+  async function passage(params, opts) {
+    return maskedPassage((await activeDocument(params, opts)).doc, params);
+  }
+  async function prepare(params, opts) {
+    const { tab, doc } = await activeDocument(params, opts);
+    const plan = params.mode === "rewrite" ? prepareRewrite(doc, params) : await prepareReferenceChange(doc, params, resolve);
     const ticket = crypto.randomUUID();
     const previous = previews.get(tab.chromeTabId);
     if (previous) clearTimeout(previous.timer);
@@ -145,7 +153,7 @@ export function referenceChanges({ context, read, resolve, insert, write, native
     clearTimeout(preview.timer);
     previews.delete(tab.chromeTabId);
     pending.set(params.ticket, preview);
-    try { return await native("apply", params); }
+    try { return await native(preview.plan.rewrite ? "applyRewrite" : "apply", params); }
     finally { pending.delete(params.ticket); }
   }
   async function apply(params, opts) {
@@ -159,6 +167,11 @@ export function referenceChanges({ context, read, resolve, insert, write, native
     const current = await context(opts);
     invariant(doc.revisionId === preview.revision && tab.chromeTabId === current.chromeTabId && current.documentId === id,
       "STALE_PREVIEW", "The document or active tab changed after preview.");
+    if (plan.rewrite) {
+      await write(id, plan.batch, opts);
+      verifyRewrite(await read(id, opts), plan.rewrite);
+      return { documentId: id, changed: 1 };
+    }
     let expected = plan.changes;
     if (plan.insertion) {
       const result = await insert(plan.insertion, opts, tab);
@@ -169,5 +182,5 @@ export function referenceChanges({ context, read, resolve, insert, write, native
     verifyReferenceChange(await read(id, opts), expected, plan.preview.itemUri);
     return { documentId: id, changed: expected.length };
   }
-  return { prepare, confirm, apply, clear };
+  return { passage, prepare, confirm, apply, clear };
 }

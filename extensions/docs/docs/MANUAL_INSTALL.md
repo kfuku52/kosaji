@@ -66,6 +66,28 @@ them in public support reports. This server uses **stdio**, not an HTTP URL.
 Restart the MCP client, list its tools, and call `kosaji_docs_status` with `{}`.
 Resolve compatibility, document-authorization, or Zotero errors before writing.
 
+## AI sidebar
+
+Open **AI** in the Chrome reference sidebar. Preview the exact request before
+sharing. Direct mode uses an already signed-in Codex, Claude Code or GitHub
+Copilot CLI. Copy and paste works with a chat that returns the requested JSON.
+Clients may send your manuscript and selected evidence to an external service.
+Check the provider's settings and your right to share the material first.
+
+For an MCP connection limited to sidebar requests and replies, choose one of
+`node Setup.mjs ai-config codex`, `node Setup.mjs ai-config claude`,
+`node Setup.mjs ai-config copilot` or `node Setup.mjs ai-config vscode`.
+These commands print the server settings for the installed version without
+editing client configuration. Merge the result into the client's user settings.
+Restart it and check that `kosaji_docs_ai_request` and `kosaji_docs_ai_reply`
+are available. These tools are also included in the full configuration above.
+
+Choose **Chat via MCP** and create a ticket after preview. Paste the chat
+instruction into your connected client. Keep the sidebar open and the ticket
+private. It expires after 15 minutes and accepts one reply. Choosing a client
+does not automatically connect to a specific open chat. Check the result in
+the sidebar. Any suggested document change requires a separate confirmation.
+
 ## Update and uninstall
 
 ZIP installations do not update automatically. Finish active operations, download
@@ -95,6 +117,8 @@ intended document before retrying, and never use a new key to bypass duplicate
 protection. Do not use editor Undo to guess whether a Google API write committed.
 
 ## 日本語の手順
+
+AI 連携の準備と使い方は [AI サイドバーのガイド](AI_PANEL.ja.md) を参照してください。
 
 このZIPはmacOS向けの手動導入版です。Kosajiの公証済みアプリではなく、
 実行ファイルを含まないJavaScriptのパッケージです。Apple Developerの有料契約は不要です。

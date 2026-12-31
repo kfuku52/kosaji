@@ -1,6 +1,6 @@
 import {
-  REFERENCES_CAPABILITY, OPERATION_TIMEOUT_MS, KosajiError, invariant, documentId, documentTabId,
-  exactObject, withinDeadline, remainingTime, isUnicodeText,
+  REFERENCES_CAPABILITY, AI_CAPABILITY, aiPanelMethods, OPERATION_TIMEOUT_MS, KosajiError, invariant, documentId, documentTabId,
+  exactObject, withinDeadline, remainingTime, isUnicodeText, selectedDocuments,
 } from "./lib/core.js";
 import { referenceChanges } from "./reference-changes.js";
 import { referenceDocument } from "./reference-index.js";
@@ -16,7 +16,7 @@ export function referenceService(deps) {
   async function native(method, params) {
     invariant(connected(), "BRIDGE_UPDATE_REQUIRED", "Start the updated Kosaji Cite companion.");
     const id = crypto.randomUUID();
-    const deadlineAt = Date.now() + (["apply", "refresh"].includes(method) ? OPERATION_TIMEOUT_MS : 30000);
+    const deadlineAt = Date.now() + (["apply", "applyRewrite", "refresh"].includes(method) ? OPERATION_TIMEOUT_MS : 30000);
     try {
       return await withinDeadline(() => new Promise((resolve, reject) => {
         calls.set(id, { resolve, reject });
@@ -56,6 +56,10 @@ export function referenceService(deps) {
       "PANEL_REQUIRED", "Use the Kosaji Cite side panel.");
     const { action, params = {} } = message;
     const opts = { deadlineAt: Date.now() + 30000 };
+    if (aiPanelMethods.includes(action) || (action === "prepare" && params.mode === "rewrite")) {
+      invariant(deps.peer()?.capabilities.includes(AI_CAPABILITY), "AI_UPDATE_REQUIRED", "Install the AI companion.");
+      if (action !== "prepare") return native(action, params);
+    }
     switch (action) {
       case "current": {
         const { windowId } = params;
@@ -73,11 +77,19 @@ export function referenceService(deps) {
         const doc = await deps.read(documentId(params.documentId), opts);
         const index = referenceDocument(doc);
         invariant(JSON.stringify(index).length < 15000000, "DOCUMENT_TOO_LARGE", "Document index is too large.");
-        return { index, companion: connected() };
+        return { index, companion: connected(), aiCompanion: deps.peer()?.capabilities.includes(AI_CAPABILITY) === true };
       }
       case "documents": return deps.list(params, opts);
       case "pick": return { documentIds: await deps.pick() };
       case "jump": return jumpToReference(params, opts);
+      case "aiPassage": return changes.passage(params, opts);
+      case "aiSelection": {
+        const { documentId, chromeTabId } = await deps.context({ ...opts, windowId: params.windowId });
+        invariant(selectedDocuments(params.documentIds).includes(documentId), "DOCUMENT_MISMATCH", "Choose a project document.");
+        const reply = await chrome.tabs.sendMessage(chromeTabId, { type: "kosaji.readSelection", documentId });
+        invariant(isUnicodeText(reply?.text) && reply.text.trim() && reply.text.length <= 12000, "AI_SELECTION", "Paste the selected text.");
+        return { documentId, text: reply.text };
+      }
       case "reading":
       case "library": return native(action, params);
       case "prepare": return changes.prepare(params, opts);
