@@ -63,7 +63,9 @@ export function jumpTarget(project, loc, windowId) {
     for (let p = 0; p <= loc.p; p++) {
       const paragraph = doc.paragraphs[p];
       if (paragraph.tabId !== tabId) continue;
-      for (const match of paragraph.text.matchAll(pattern)) {
+      // Avoid a fresh RegExp and iterator for each preceding paragraph.
+      let match;
+      while ((match = pattern.exec(paragraph.text))) {
         if (p === loc.p && match.index >= offset) break;
         spaceOccurrence++;
         if (literal.test(match[0])) occurrence++;

@@ -17,10 +17,18 @@ test("smart search treats figure numbers as identities, panels and grouped range
   assert.deepEqual(match("Fig. 1D"), []);
   assert.deepEqual(match("Fig. 2"), [["Fig. 2", 2, 1]]);
   assert.deepEqual(match("Figs. 1–3").map(([name]) => name), ["Fig. 1", "Fig. 2", "Fig. 3"]);
+  assert.deepEqual(match("Fig. 3, 1, 2"), match("Figs. 1–3"));
+  assert.deepEqual(match("Fig. 1b and Fig. 1"), match("Fig. 1"));
+  assert.deepEqual(match("Fig. 1 and Fig. 1b"), match("Fig. 1"));
+  assert.deepEqual(match("Fig. 1b and Fig. 1d"), match("Fig. 1b"));
+  assert.deepEqual(match("Fig. 9999"), []);
   for (const text of ["Supplementary Fig. 1", "Fig. S1", "supp. fig.1", "Supplementary\u00a0Figure\u00a01"]) {
     assert.deepEqual(match(text), [["Supplementary Fig. 1", 1, 1]]);
   }
   assert.deepEqual(match("Sampling locations"), [["Supplementary Fig. 1", 1, 1]]);
+  assert.deepEqual(match("SAMPLING\u00a0locations"), match("sampling locations"));
+  assert.deepEqual(searchFigures(p, ""), p.groups);
+  assert.deepEqual(searchPapers(p, ""), [...p.papers.values()]);
   assert.equal(match("Table 1")[0][1], 0);
   assert.equal(p.issues.filter(i => i.code === "uncited").length, 1);
   assert.ok(!p.issues.some(i => ["targetMismatch", "missingCaption", "outOfOrder"].includes(i.code)));

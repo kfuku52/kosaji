@@ -50,6 +50,30 @@
     return /件中/.test(bar.textContent) ? [second, first] : [first, second];
   }
 
+  // Docs can leave the old count visible while it searches. Observe before
+  // dispatch, including a re-render of identical counts for a different query.
+  // Some versions leave an unchanged counter untouched, so keep the timeout.
+  async function waitForCounter(bar, action, timeout) {
+    const previous = position(bar);
+    let observer, timer;
+    try {
+      await new Promise(resolve => {
+        observer = new MutationObserver(records => {
+          const next = position(bar);
+          if (!next || next[0] === 0 || next[0] > next[1]) return;
+          if (next[0] !== previous?.[0] || next[1] !== previous?.[1] ||
+              records.some(record => record.target !== bar && position(record.target))) resolve();
+        });
+        observer.observe(bar, { childList: true, characterData: true, subtree: true });
+        timer = setTimeout(resolve, timeout);
+        action();
+      });
+    } finally {
+      observer.disconnect();
+      clearTimeout(timer);
+    }
+  }
+
   async function locate(request, initial) {
     await pause(0);
     if (!current(request)) return false;
@@ -58,9 +82,7 @@
     pending = undefined;
     const { input, bar } = ui;
     input.value = request.needle;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    // The previous match count can remain visible during a Docs search.
-    await pause(200);
+    await waitForCounter(bar, () => input.dispatchEvent(new Event("input", { bubbles: true })), 200);
     let last, steps = 0;
     for (let i = 0; i < 40 && current(request); i++) {
       const active = findBar();
@@ -75,8 +97,11 @@
           const controls = active.bar.querySelectorAll("button");
           if (controls.length !== 4 || ++steps > count) return false;
           const next = controls[(target - at + count) % count <= count / 2 ? 1 : 0];
-          if (!next.disabled) next.click();
           last = at;
+          if (!next.disabled) {
+            await waitForCounter(active.bar, () => next.click(), 60);
+            continue;
+          }
         }
       }
       await pause(60);

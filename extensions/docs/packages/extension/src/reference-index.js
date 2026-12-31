@@ -3,11 +3,13 @@ import {
 } from "./lib/core.js";
 import { parseFigures, figureKinds, figureLabel, figureQuery, figureMatches } from "./figure-references.js";
 
-const CITATION = "ITEM CSL_CITATION ";
 const zoteroLink = /^https?:\/\/(?:www\.)?zotero\.org\/google-docs\/\?([A-Za-z0-9]{6})$/;
 const sectionName = /^(?:abstract|introduction|background|results(?: and discussion)?|discussion|conclusions?|(?:materials and |online )?methods|references|bibliography|figure legends|supplementary (?:information|figures|tables)|序論|緒言|方法|結果|考察|参考文献)$/i;
 const limit = (s, n) => typeof s === "string" ? s.slice(0, n).toWellFormed().trim() : "";
 const fold = text => text.replaceAll("\u00a0", " ").toLowerCase();
+// A project is an immutable snapshot. Keep repeated keystrokes from folding
+// its labels and metadata again, without retaining a project after reload.
+const filters = new WeakMap();
 
 function* paragraphs(elements) {
   for (const element of elements ?? []) {
@@ -38,7 +40,7 @@ function readParagraph(paragraph) {
 // Reads remain useful if one collaborator's field is broken. The strict
 // decoder remains mandatory for every write; never write from this fallback.
 function readableFields(document, tabs, issues) {
-  try { return listActiveFields(document); } catch { /* Isolate corrupt groups. */ }
+  try { return listActiveFields(document, { includeCitation: true }); } catch { /* Isolate corrupt groups. */ }
   const groups = new Map();
   for (const { tabId, content } of tabs) {
     for (const [name, value] of Object.entries(content.namedRanges ?? {})) {
@@ -54,7 +56,7 @@ function readableFields(document, tabs, issues) {
   for (const [fieldId, group] of groups) {
     try {
       const recovered = listActiveFields({ tabs: [...group].map(([tabId, namedRanges]) =>
-        ({ tabProperties: { tabId }, documentTab: { namedRanges } })) });
+        ({ tabProperties: { tabId }, documentTab: { namedRanges } })) }, { includeCitation: true });
       if (recovered.length) { fields.push(...recovered); continue; }
     } catch { /* Report the field without including its raw data. */ }
     issues.push({ code: "brokenField", fieldId });
@@ -90,7 +92,7 @@ function publication(uri, data) {
 function recordField(field, loc, items, index) {
   const { fieldId, kind } = field;
   if (kind !== "citation" && kind !== "unmanagedCitation") return;
-  const cited = JSON.parse(field.code.slice(CITATION.length)).citationItems;
+  const cited = field.citation.citationItems;
   const uris = [];
   for (const entry of cited) {
     const uri = Array.isArray(entry?.uris) && entry.uris.find(matchExactItemUri);
@@ -133,6 +135,7 @@ function checkPlainCitations(index, protectedSpans) {
   }
   if (!known.size) return;
   for (const [p, { text }] of index.paragraphs.entries()) {
+    if (!text.includes("(") && !text.includes("[")) continue;
     for (const match of text.matchAll(/\([^()\n]{1,382}\)|\[[^[\]\n]{1,382}\]/gu)) {
       if (!known.has(fold(match[0]))) continue;
       const from = match.index, to = from + match[0].length;
@@ -142,11 +145,16 @@ function checkPlainCitations(index, protectedSpans) {
   }
 }
 
-export function referenceDocument(document) {
+// Full index by default. A preview reuses the strictly decoded selection,
+// still checking exact ranges and duplicate links across the whole document.
+export function referenceDocument(document, { selected, method } = {}) {
+  const figures = !selected && method !== "citationEvidence";
+  const citations = method !== "findReferences";
+  const checks = figures && citations;
   const tabs = verifiedDocumentTabs(document);
   const index = {
     documentId: documentId(document.documentId), title: limit(document.title, 1024),
-    revisionId: document.revisionId, paragraphs: [], figures: [], fields: [], issues: [],
+    revisionId: document.revisionId, paragraphs: [], figures: [], fields: [], issues: [], items: [],
   };
   const titles = new Map(), positions = new Map(), links = new Map(), items = new Map(), protectedSpans = new Map();
   function collectTitles(nodes) {
@@ -155,25 +163,34 @@ export function referenceDocument(document) {
       collectTitles(tab.childTabs);
     }
   }
-  collectTitles(document.tabs);
+  if (!selected) collectTitles(document.tabs);
   for (const { tabId, content } of tabs) {
     for (const [segmentId, segment] of [["", content.body], ...Object.entries(content.footnotes ?? {}),
       ...Object.entries(content.headers ?? {}), ...Object.entries(content.footers ?? {})]) {
       const offsets = [];
-      positions.set(container(tabId, segmentId), offsets);
+      if (citations) positions.set(container(tabId, segmentId), offsets);
       let section = "";
       for (const paragraph of paragraphs(segment?.content)) {
         const { start, text, spans } = readParagraph(paragraph);
-        if (!text.trim()) continue;
+        const trimmed = text.trim();
+        if (!trimmed) continue;
         const p = index.paragraphs.length;
-        if (/^HEADING_/.test(paragraph.paragraphStyle?.namedStyleType) ||
-            sectionName.test(text.trim().replace(/^\d+\.?\s+/, ""))) {
-          section = limit(text.trim().replace(/^\d+\.?\s+/, ""), 128);
+        if (!selected) {
+          const heading = trimmed.replace(/^\d+\.?\s+/, "");
+          if (/^HEADING_/.test(paragraph.paragraphStyle?.namedStyleType) || sectionName.test(heading)) {
+            section = limit(heading, 128);
+          }
         }
         index.paragraphs.push({ text, section, tabId, tabTitle: titles.get(tabId), segmentId });
+        if (figures) {
+          for (const ref of parseFigures(text, spans)) {
+            ref.p = p;
+            index.figures.push(ref);
+          }
+        }
+        if (!citations) continue;
         offsets.push({ start, p });
-        if (spans.length) protectedSpans.set(p, spans.filter(s => s.link));
-        for (const f of parseFigures(text, spans)) index.figures.push({ p, ...f });
+        if (checks && spans.length) protectedSpans.set(p, spans.filter(s => s.link));
         for (const { from, to, link } of spans) {
           const fieldId = zoteroLink.exec(link?.url)?.[1];
           if (!fieldId) continue;
@@ -186,29 +203,38 @@ export function referenceDocument(document) {
       }
     }
   }
-  for (const field of readableFields(document, tabs, index.issues)) {
+  if (!citations) return index;
+  for (const field of selected ?? readableFields(document, tabs, index.issues)) {
     const { fieldId, range, kind } = field;
     const spans = links.get(fieldId) ?? [];
     links.delete(fieldId);
     if (kind === "bibliography") continue;
     const pos = locate(range, positions, index.paragraphs);
-    if (pos) {
+    if (checks && pos) {
       if (!protectedSpans.has(pos.p)) protectedSpans.set(pos.p, []);
       protectedSpans.get(pos.p).push(pos);
     }
     const linked = Boolean(pos && spans.length === 1 && spans[0].p === pos.p &&
       spans[0].from === pos.from && spans[0].to === pos.to);
+    if (selected) {
+      if (linked) index.fields.push({ fieldId, ...pos, editable: kind === "citation" });
+      continue;
+    }
     const where = pos ?? spans[0];
     if (kind === "unknown" || !linked) index.issues.push({ code: "brokenField", fieldId, ...where });
     if (where) recordField(field, { ...where, linked }, items, index);
   }
-  for (const [fieldId, locations] of links) {
-    const issue = index.issues.find(i => i.fieldId === fieldId);
-    if (issue) Object.assign(issue, locations[0]);
-    else index.issues.push({ code: "orphanLink", fieldId, ...locations[0] });
+  if (selected) return index;
+  if (checks && links.size) {
+    const broken = new Map(index.issues.map(issue => [issue.fieldId, issue]));
+    for (const [fieldId, locations] of links) {
+      const issue = broken.get(fieldId);
+      if (issue) Object.assign(issue, locations[0]);
+      else index.issues.push({ code: "orphanLink", fieldId, ...locations[0] });
+    }
   }
   index.fields.sort((a, b) => a.p - b.p || a.from - b.from);
-  checkPlainCitations(index, protectedSpans);
+  if (checks) checkPlainCitations(index, protectedSpans);
   index.items = [...items.values()];
   return index;
 }
@@ -232,7 +258,7 @@ function checkFigures(figures, issues) {
   }
   const seen = new Set();
   function oncePerSpan(code, ref) {
-    const key = [code, ref.d, ref.p, ref.from].join(":");
+    const key = code + ":" + ref.d + ":" + ref.p + ":" + ref.from;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -265,7 +291,11 @@ function checkFigures(figures, issues) {
   }
 }
 
-export function referenceProject(documents) {
+function groupOrder(a, b) {
+  return figureKinds.indexOf(a.kind) - figureKinds.indexOf(b.kind) || a.number - b.number;
+}
+
+export function referenceProject(documents, { checks = true } = {}) {
   invariant(documents.length > 0 && new Set(documents.map(d => d.documentId)).size === documents.length,
     "INVALID_REQUEST", "Select distinct documents.");
   const figures = new Map(), papers = new Map(), issues = [], dois = new Map();
@@ -284,7 +314,7 @@ export function referenceProject(documents) {
       figures.get(id)[caption ? "captions" : "mentions"].push({ d, ...ref });
     }
   });
-  checkFigures(figures, issues);
+  if (checks) checkFigures(figures, issues);
   for (const paper of papers.values()) {
     const { uri, doi, missing, mentions } = paper;
     if (missing.length) issues.push({ code: "metadata", uri, missing, ...mentions[0] });
@@ -292,8 +322,7 @@ export function referenceProject(documents) {
     if (dois.has(doi)) issues.push({ code: "duplicateDoi", uri, other: dois.get(doi), ...mentions[0] });
     else dois.set(doi, uri);
   }
-  const groups = [...figures.values()].sort((a, b) =>
-    figureKinds.indexOf(a.kind) - figureKinds.indexOf(b.kind) || a.number - b.number);
+  const groups = [...figures.values()].sort(groupOrder);
   return { documents, groups, figures, papers, issues };
 }
 
@@ -313,23 +342,51 @@ export function excerpt(project, loc, radius = 75) {
 
 export function searchFigures(project, input) {
   const query = figureQuery(input);
-  const filter = fold(input.trim());
-  return project.groups.flatMap(group => {
-    if (query) {
-      const matches = loc => figureMatches(loc, query);
+  if (!query) {
+    const filter = fold(input.trim());
+    if (!filter) return project.groups.slice();
+    return project.groups.filter(group => {
+      let terms = filters.get(group);
+      if (!terms) {
+        terms = [fold(group.label), ...group.captions.map(c => fold(project.documents[c.d].paragraphs[c.p].text))];
+        filters.set(group, terms);
+      }
+      return terms.some(term => term.includes(filter));
+    });
+  }
+  const matches = loc => figureMatches(loc, query);
+  const result = [];
+  // A query may repeat a label or list several panels of the same figure.
+  // Look up only requested numbers, then preserve navigator sort order.
+  const needsPanelFilter = new Map();
+  for (const q of query) {
+    const id = q.kind + ":" + q.number;
+    const group = project.figures.get(id);
+    if (group && needsPanelFilter.get(group) !== false) needsPanelFilter.set(group, Boolean(q.panels));
+  }
+  for (const [group, panels] of needsPanelFilter) {
+    if (!panels) result.push(group);
+    else {
       const mentions = group.mentions.filter(matches);
-      if (!mentions.length && !group.captions.some(matches)) return [];
-      return [{ ...group, mentions }];
+      if (mentions.length || group.captions.some(matches)) result.push({ ...group, mentions });
     }
-    const caption = group.captions.some(c => fold(project.documents[c.d].paragraphs[c.p].text).includes(filter));
-    return !filter || caption || fold(group.label).includes(filter) ? [group] : [];
-  });
+  }
+  return result.sort(groupOrder);
 }
 
 export function searchPapers(project, input) {
   const filter = fold(input.trim());
-  return [...project.papers.values()].filter(paper =>
-    [paper.label, paper.authors, paper.title, paper.journal, paper.doi, paper.uri].some(s => fold(s).includes(filter)));
+  if (!filter) return [...project.papers.values()];
+  const result = [];
+  for (const paper of project.papers.values()) {
+    let terms = filters.get(paper);
+    if (!terms) {
+      terms = [paper.label, paper.authors, paper.title, paper.journal, paper.doi, paper.uri].map(fold);
+      filters.set(paper, terms);
+    }
+    if (terms.some(term => term.includes(filter))) result.push(paper);
+  }
+  return result;
 }
 
 export function literalMatches(project, input, limit = 500) {
@@ -340,8 +397,10 @@ export function literalMatches(project, input, limit = 500) {
   const literal = new RegExp(escaped, "giu");
   for (const [d, doc] of project.documents.entries()) {
     for (const [p, { text }] of doc.paragraphs.entries()) {
-      for (const match of text.matchAll(literal)) {
-        matches.push({ d, p, from: match.index, to: match.index + match[0].length });
+      // A failed exec resets lastIndex, so one matcher serves all paragraphs.
+      let match;
+      while ((match = literal.exec(text))) {
+        matches.push({ d, p, from: match.index, to: literal.lastIndex });
         if (matches.length >= limit) return matches;
       }
     }

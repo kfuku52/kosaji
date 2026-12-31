@@ -22,6 +22,27 @@ export function selectedDocuments(ids) {
   return ids.map(documentId);
 }
 
+// Independent reads only. Bound simultaneous responses, keep reading order,
+// and let in-flight reads finish before reporting a failed project load.
+export async function mapReferenceReads(values, read) {
+  const results = new Array(values.length);
+  let next = 0, failed = false, error;
+  async function worker() {
+    while (!failed && next < values.length) {
+      const index = next++;
+      try {
+        results[index] = await read(values[index]);
+      } catch (reason) {
+        if (!failed) error = reason;
+        failed = true;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, values.length) }, worker));
+  if (failed) throw error;
+  return results;
+}
+
 export function reviewRequest(method, params) {
   const require = ok => invariant(ok, "INVALID_REQUEST", "Invalid reference review request.");
   require(reviewMethods.includes(method));

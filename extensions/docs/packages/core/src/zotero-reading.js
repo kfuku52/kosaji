@@ -2,6 +2,7 @@ import { exactObject, isUnicodeText, itemKey, libraryUri, matchExactItemUri } fr
 import { KosajiError, invariant } from "./errors.js";
 import { cancelBody, readZoteroJson, withZoteroSignal, zoteroDeadline } from "./zotero-response.js";
 import { normalizeDoi } from "./citation-field.js";
+import { mapReferenceReads } from "./reference-review.js";
 
 const base = "http://127.0.0.1:23119/api/";
 const invalid = () => new KosajiError("INVALID_ITEM_DATA", "Zotero returned an invalid library record.");
@@ -95,32 +96,34 @@ export async function readCitedItem(itemUri, options = {}) {
     } else if (data.itemType === "attachment" && data.contentType === "application/pdf") {
       if (pdfs.length >= 4) { truncated = true; continue; }
       pdfs.push({ key: child.key, title: clean(data.title, 128) });
-      const annotations = await children(library, child.key, options);
-      if (annotations.length === 100) truncated = true;
-      for (const { data: note, key: annotation } of annotations) {
-        if (note.itemType !== "annotation" || (!note.annotationText && !note.annotationComment)) continue;
-        if (highlights.length >= 36) { truncated = true; break; }
-        highlights.push({ key: child.key, annotation, page: clean(note.annotationPageLabel, 32),
-          text: clean(note.annotationText, 1000), comment: clean(note.annotationComment, 600) });
-      }
+    }
+  }
+  const pages = await mapReferenceReads(pdfs, pdf => children(library, pdf.key, options));
+  for (const [i, annotations] of pages.entries()) {
+    if (annotations.length === 100) truncated = true;
+    for (const { data: note, key: annotation } of annotations) {
+      if (note.itemType !== "annotation" || (!note.annotationText && !note.annotationComment)) continue;
+      if (highlights.length >= 36) { truncated = true; break; }
+      highlights.push({ key: pdfs[i].key, annotation, page: clean(note.annotationPageLabel, 32),
+        text: clean(note.annotationText, 1000), comment: clean(note.annotationComment, 600) });
     }
   }
   return { itemUri, abstract, notes, pdfs, highlights, truncated };
 }
 
 export async function supplyAbstracts(result, context, lookup = readCitedItem) {
-  const byUri = new Map();
+  const missing = new Set(result.rows.filter(row => !row.abstract).map(row => row.itemUri));
+  const byUri = new Map(await mapReferenceReads([...missing], async uri => {
+    const timeoutMs = Math.min(2500, context.remaining());
+    let value;
+    try {
+      value = (await lookup(uri, { abstractOnly: true, signal: context.signal, timeoutMs })).abstract;
+    } catch { /* A missing group library must not suppress other citations. */ }
+    context.remaining();
+    return [uri, clean(value, 6000)];
+  }));
   for (const row of result.rows) {
     if (row.abstract) continue;
-    if (!byUri.has(row.itemUri)) {
-      let value;
-      try {
-        value = (await lookup(row.itemUri, { abstractOnly: true, signal: context.signal,
-          timeoutMs: Math.min(2500, context.remaining()) })).abstract;
-      } catch { /* A missing group library must not suppress other citations. */ }
-      context.remaining();
-      byUri.set(row.itemUri, clean(value, 6000));
-    }
     row.abstract = byUri.get(row.itemUri);
     row.abstractSource = row.abstract ? "zotero" : "unavailable";
   }

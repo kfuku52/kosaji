@@ -131,6 +131,9 @@ test("real worker routes trusted panel and MCP reads, limits output and handles 
   const old = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     requests.push({ url, init });
+    if (url.startsWith("https://www.googleapis.com/drive/")) {
+      return Response.json({ files: [{ id: documentId, name: "Main", capabilities: { canEdit: true } }] });
+    }
     return Response.json(doc);
   };
   t.after(() => { globalThis.fetch = old; });
@@ -149,8 +152,12 @@ test("real worker routes trusted panel and MCP reads, limits output and handles 
   assert.deepEqual(queries, [{ active: true, windowId: 4 }, { active: true, windowId: 8 }]);
   assert.equal((await ui("document", { documentId })).result.index.title, doc.title);
   assert.ok(decodeURIComponent(requests[0].url).includes("fields=title,"));
+  assert.match(decodeURIComponent(requests[0].url), /namedRanges/);
+  assert.deepEqual((await ui("documents", {})).result.documents, [{ documentId, title: "Main", canEdit: true }]);
+  assert.equal(queries.length, 2, "listing a sidebar page should not probe every Chrome tab");
   const response = await request("findReferences", { documentIds: [documentId], query: "Fig. 2" });
   assert.equal(response.result.total, 2);
+  assert.doesNotMatch(decodeURIComponent(requests.at(-1).url), /namedRanges/);
   assert.doesNotMatch(JSON.stringify(response), /manuscript|abstract|title|fieldCode/i);
   assert.equal((await request("applyReference", { ticket: "unknown" })).error.code, "STALE_PREVIEW");
   assert.ok(requests.every(r => r.init.method !== "POST"));

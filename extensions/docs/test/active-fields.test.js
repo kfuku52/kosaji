@@ -15,9 +15,30 @@ import {
   listActiveFields,
   listCitationPlaceholders,
   parseSafeHtml,
+  requireIsolatedFieldRange,
+  requireIsolatedFieldRanges,
   safeFieldSummary,
   validateDocumentDataString,
 } from "../packages/core/src/index.js";
+
+test("bulk range checks agree with individual checks across nested, touching and disjoint containers", () => {
+  const field = (startIndex, endIndex, tabId, segmentId) => ({ range: { startIndex, endIndex, tabId, segmentId } });
+  const fields = [
+    field(8, 10), field(1, 12), field(4, 5), field(12, 15), field(12, 14, "t.1"),
+    field(2, 6, "t.1", "fn"), field(2, 4, "t.1", "fn"), field(15, 19),
+  ];
+  const before = structuredClone(fields);
+  for (let mask = 1; mask < 1 << fields.length; mask++) {
+    const chosen = fields.filter((_, i) => mask & (1 << i));
+    let unsafe = false;
+    try { for (const f of chosen) requireIsolatedFieldRange(fields, f); }
+    catch (error) { assert.equal(error.code, "INVALID_FIELD_RANGE"); unsafe = true; }
+    const bulk = () => requireIsolatedFieldRanges(fields, chosen);
+    if (unsafe) assert.throws(bulk, { code: "INVALID_FIELD_RANGE" });
+    else assert.doesNotThrow(bulk);
+  }
+  assert.deepEqual(fields, before);
+});
 
 function fixtureDocument(fieldId = "Ab3xY9") {
   const field = buildCitationField([{

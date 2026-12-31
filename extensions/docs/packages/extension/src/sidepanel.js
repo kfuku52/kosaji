@@ -3,7 +3,7 @@ import { accessCheckMessage } from "./setup-actions.js";
 import { figureKinds } from "./figure-references.js";
 import { referenceProject, searchFigures, searchPapers, literalMatches, excerpt } from "./reference-index.js";
 import { citePrompt, doiUrl, jumpTarget, savedProjects, saveProject, zoteroUrl } from "./panel-model.js";
-import { issueCodes, selectedDocuments } from "./lib/core.js";
+import { issueCodes, mapReferenceReads, selectedDocuments } from "./lib/core.js";
 
 localize();
 const $ = id => document.querySelector("#" + id);
@@ -146,19 +146,17 @@ function scope() {
 }
 
 async function load(ids, name = "") {
-  const docs = [];
-  let companion;
+  let completed = 0;
   // Swap the whole project only after every requested document succeeds.
-  for (const id of selectedDocuments(ids)) {
-    message(t("loading") + " " + (docs.length + 1) + "/" + ids.length);
+  const replies = await mapReferenceReads(selectedDocuments(ids), async id => {
     const reply = await call("document", { documentId: id });
     if (reply.index.documentId !== id) throw new Error();
-    docs.push(reply.index);
-    companion = reply.companion;
-  }
-  state.project = referenceProject(docs);
+    message(t("loading") + " " + (++completed) + "/" + ids.length);
+    return reply;
+  });
+  state.project = referenceProject(replies.map(reply => reply.index));
   state.projectName = name;
-  state.companion = companion;
+  state.companion = replies.at(-1).companion;
   state.search = search.value = "";
   state.issue = "";
   scope();
@@ -193,14 +191,14 @@ function welcome() {
   stored(), button(t("project"), () => task(projects), "link"));
 }
 
-function stored() {
-  const saved = savedProjects(localStorage);
+function stored(saved = savedProjects(localStorage), onRemove) {
   if (!saved.length) return node("div");
   const group = section(t("saved"), saved.length);
   for (const p of saved) {
     const row = node("div", "entry", button(p.name + " (" + p.ids.length + ")", () => task(() => load(p.ids, p.name)), "link grow"));
     row.append(button(t("remove"), () => {
       saveProject(localStorage, p.name);
+      onRemove?.(p.name);
       row.remove();
       if (state.projectName === p.name) { state.projectName = ""; scope(); }
       if (group.childElementCount === 1) group.remove();
@@ -222,16 +220,23 @@ async function projects(draft, added = []) {
     tokens.add(next);
     incomplete ||= page.incompleteSearch;
   } while (next && tokens.size < 50);
+  let activeId;
+  if (docs.size) {
+    try {
+      activeId = (await call("current", { windowId: state.windowId })).documentId;
+    } catch (error) {
+      if (error.code !== "NO_ACTIVE_DOCUMENT") throw error;
+    }
+  }
   const selected = [...new Set([...(draft?.ids ?? ids()), ...added])];
-  const duplicateTitles = new Set(), titles = new Set();
-  for (const { title } of docs.values()) {
+  const duplicateTitles = new Set(), titles = new Set(), candidates = [];
+  for (const doc of docs.values()) {
+    const { title } = doc;
     if (titles.has(title)) duplicateTitles.add(title);
     titles.add(title);
+    candidates.push({ doc, term: title.toLowerCase() });
   }
-  if (!selected.length) {
-    const currentDoc = [...docs.values()].find(d => d.active);
-    if (currentDoc) selected.push(currentDoc.documentId);
-  }
+  if (!selected.length && docs.has(activeId)) selected.push(activeId);
   const name = input(t("project_name"), draft?.name ?? state.projectName, 80);
   const choices = node("div", "stack");
   const used = node("div", "stack");
@@ -248,13 +253,23 @@ async function projects(draft, added = []) {
   });
   const save = button(t("save"), () => apply(true));
   const scan = button(t("scan"), () => apply(false), "primary");
+  const saved = savedProjects(localStorage);
+  const names = new Set(saved.map(p => p.name));
+  const boxes = new Map();
+  function updateSave() {
+    const value = name.value.trim();
+    save.disabled = scan.disabled || !value;
+    save.textContent = t(names.has(value) ? "update_project" : "save");
+  }
+  function updateBox(box, id) {
+    box.checked = selected.includes(id);
+    box.disabled = !box.checked && selected.length >= 32;
+  }
   function sync() {
-    const filter = searchDocs.value.toLowerCase();
-    choices.replaceChildren();
     used.replaceChildren();
     scan.disabled = !selected.length || selected.length > 32;
-    save.disabled = scan.disabled || !name.value.trim();
-    save.textContent = t(savedProjects(localStorage).some(p => p.name === name.value.trim()) ? "update_project" : "save");
+    updateSave();
+    boxes.forEach(updateBox);
     for (const [i, id] of selected.entries()) {
       const up = button("↑", () => {
         [selected[i - 1], selected[i]] = [id, selected[i - 1]];
@@ -270,29 +285,37 @@ async function projects(draft, added = []) {
       used.append(node("div", "row", pill(i + 1), node("span", "grow", label), up, remove));
     }
     if (selected.length > 32) used.append(muted(t("too_many")));
-    for (const [id, doc] of docs) {
-      if (!doc.title.toLowerCase().includes(filter)) continue;
+  }
+  function showChoices() {
+    const filter = searchDocs.value.toLowerCase();
+    const matches = filter ? candidates.filter(c => c.term.includes(filter)) : candidates;
+    choices.replaceChildren();
+    boxes.clear();
+    renderPage(choices, matches, ({ doc }) => {
+      const id = doc.documentId;
       const box = node("input");
       box.type = "checkbox";
-      box.checked = selected.includes(id);
-      box.disabled = !box.checked && selected.length >= 32;
+      boxes.set(id, box);
+      updateBox(box, id);
       box.addEventListener("change", () => {
         if (box.checked) selected.push(id);
         else selected.splice(selected.indexOf(id), 1);
         sync();
       });
       const duplicate = duplicateTitles.has(doc.title);
-      choices.append(node("label", "", box, node("span", "grow", doc.title +
-        (duplicate ? " · …" + id.slice(-8) : "")), doc.active ? pill(t("active")) : undefined));
-    }
+      return node("label", "", box, node("span", "grow", doc.title +
+        (duplicate ? " · …" + id.slice(-8) : "")), id === activeId ? pill(t("active")) : undefined);
+    });
     if (!choices.childElementCount) choices.append(empty("no_docs"));
   }
-  searchDocs.addEventListener("input", sync);
-  name.addEventListener("input", sync);
+  searchDocs.addEventListener("input", showChoices);
+  name.addEventListener("input", updateSave);
   sync();
+  showChoices();
   view("project", ...(state.project ? [back(list)] : []), node("h1", "", t("project")),
     actions(button(t("current"), () => task(current)), addDocuments(() => ({ name: name.value, ids: selected }))),
-    stored(), card(h(t("order")), muted(t("order_hint")), used, name, actions(scan, save), muted(t("save_hint"))),
+    stored(saved, key => { names.delete(key); updateSave(); }),
+    card(h(t("order")), muted(t("order_hint")), used, name, actions(scan, save), muted(t("save_hint"))),
     card(h(t("authorized")), searchDocs, choices, incomplete || next ? muted(t("incomplete")) : undefined));
 }
 
@@ -335,26 +358,27 @@ function occurrence(loc, run, label) {
 
 function occurrences(locations, selected = 0, onMove) {
   if (!locations.length) return muted(t("no_mentions"));
-  let position = selected;
+  let position = selected, pageStart, rows, active;
   const value = node("span"), list = node("div", "stack");
   const step = amount => move((position + amount + locations.length) % locations.length);
   function move(i) {
     position = i;
     show();
     onMove?.(i);
-    const active = list.querySelector('[aria-current="true"]');
-    active?.scrollIntoView({ block: "nearest" });
+    active.scrollIntoView({ block: "nearest" });
     return task(() => jump(locations[i]), "locating");
   }
   function show() {
     value.textContent = (position + 1) + " / " + locations.length;
     const page = Math.floor(position / 20) * 20;
-    list.replaceChildren();
-    locations.slice(page, page + 20).forEach((loc, i) => {
-      const el = occurrence(loc, () => move(page + i));
-      el.setAttribute("aria-current", String(page + i === position));
-      list.append(el);
-    });
+    if (pageStart !== page) {
+      pageStart = page;
+      rows = locations.slice(page, page + 20).map((loc, i) => occurrence(loc, () => move(page + i)));
+      list.replaceChildren(...rows);
+    }
+    active?.setAttribute("aria-current", "false");
+    active = rows[position - page];
+    active.setAttribute("aria-current", "true");
   }
   show();
   return node("div", "stack", node("div", "pager", button("↑ " + t("prev"), () => step(-1)), value,

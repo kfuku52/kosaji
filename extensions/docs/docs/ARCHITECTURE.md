@@ -76,8 +76,14 @@ extension ID and the exact packaged panel URL before handling panel requests.
 It reads documents using the existing bounded Docs client. The index contains
 paragraphs, their tab and section, label spans and field metadata. The panel
 swaps in a project snapshot only after every selected document loads.
-Filtering, first-use checks and grouping then run in memory. The quick Find
-content script still works independently of authorization and the companion.
+Independent document, abstract and attachment reads run up to three at a time
+within each request. Results retain the selected order even when a later read
+finishes first. The project picker renders 40 choices at a time and filters
+all authorized titles. Filtering, first-use checks and grouping run in memory.
+Normalized search terms are tied to the lifetime of the index. Numbered MCP
+searches skip citation decoding and omit top-level named ranges from their
+Docs field selection. The quick Find content script still works independently
+of authorization and the companion.
 
 The parser recognizes English figure and table labels, supplementary numbers,
 lettered panels, lists and bounded ranges. Supported short Cross Reference
@@ -85,11 +91,16 @@ fragments identify mentions, and their long counterparts indicate captions.
 The suffix is a consistency check alongside the category and number. Heuristics
 use paragraph position, punctuation and bold text for other labels. A damaged
 field can be isolated during review. All writes use the strict field reader.
+Bulk previews reuse one strict decode and check the selected links against
+every tab and segment. Range overlap checks include unselected fields.
+Writes still require the original revision and a single-use confirmation.
 
 Navigation checks the selected document and tab before sending a bounded
 literal excerpt and occurrence number to Docs Find. The content script never
-searches a Replace input. A click in the editor can briefly watch for a visible
-Zotero link. It reports only the document and six-character field IDs. The panel
+searches a Replace input. It watches for a counter update and falls back to a
+bounded wait when Docs leaves the count unchanged. A click in the editor can
+briefly watch for a visible Zotero link. It reports only the document and
+six-character field IDs. The panel
 resolves those IDs in its own snapshot. No page receives local reading data.
 
 The companion uses the [Zotero Local API](https://www.zotero.org/support/dev/web_api/v3/local_api)

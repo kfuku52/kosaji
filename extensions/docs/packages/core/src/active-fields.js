@@ -13,7 +13,9 @@ const MAX_FIELD_CODE = 1024 * 1024;
 const VOID_TAGS = new Set(["area", "base", "col", "embed", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const TEXT_RUN_CACHE = new WeakMap();
 
-export function listActiveFields(document) {
+// Internal readers can retain the already validated CSL for the lifetime of
+// this read. Keep the default field shape and public summaries unchanged.
+export function listActiveFields(document, { includeCitation = false } = {}) {
   const entries = collectNamedRanges(document, FIELD_NAME, "INVALID_FIELD_RANGE");
   const tabOrder = documentTabOrder(document);
   const grouped = new Map();
@@ -26,7 +28,7 @@ export function listActiveFields(document) {
     else grouped.set(fieldId, [entry]);
   }
   return [...grouped]
-    .map(([fieldId, group]) => decodeField(fieldId, group))
+    .map(([fieldId, group]) => decodeField(fieldId, group, includeCitation))
     .sort((left, right) => compareRanges(left.range, right.range, tabOrder));
 }
 
@@ -48,9 +50,13 @@ export function documentDataRecord(document) {
 
 // Internal read model only. Never include this CSL data in a public summary.
 export function documentCitationItems(document) {
-  return listActiveFields(document)
+  return citationItemsFromFields(listActiveFields(document, { includeCitation: true }));
+}
+
+export function citationItemsFromFields(fields) {
+  return fields
     .filter(field => ["citation", "unmanagedCitation"].includes(field.kind))
-    .flatMap(field => JSON.parse(field.code.slice(ITEM_CODE_PREFIX.length)).citationItems.flatMap(item => {
+    .flatMap(field => field.citation.citationItems.flatMap(item => {
       const uris = [...new Set((Array.isArray(item?.uris) ? item.uris : []).filter(matchExactItemUri))];
       return uris.map(itemUri => ({ fieldId: field.fieldId, itemUri, processorId: item.id,
         itemData: item.itemData, uris: [...item.uris] }));
@@ -127,6 +133,24 @@ export function rangesOverlap(left, right) {
 export function requireIsolatedFieldRange(fields, target) {
   invariant(!fields.some(field => field !== target && rangesOverlap(field.range, target.range)),
     "INVALID_FIELD_RANGE", "The selected text overlaps another active Zotero field.");
+}
+
+// For a bulk edit each selected field must be isolated from *all* fields.
+// Keep the furthest end, including enclosing ranges, in each tab and segment.
+export function requireIsolatedFieldRanges(fields, selected) {
+  if (selected.length === 1) return requireIsolatedFieldRange(fields, selected[0]);
+  const targets = new Set(selected), ends = new Map();
+  for (const field of fields.toSorted((a, b) => a.range.startIndex - b.range.startIndex)) {
+    const { tabId = "", segmentId = "", startIndex, endIndex } = field.range;
+    const key = JSON.stringify([tabId, segmentId]);
+    const prior = ends.get(key) ?? { any: 0, target: 0 };
+    const editing = targets.has(field);
+    invariant(startIndex >= (editing ? prior.any : prior.target),
+      "INVALID_FIELD_RANGE", "The selected text overlaps another active Zotero field.");
+    prior.any = Math.max(prior.any, endIndex);
+    if (editing) prior.target = endIndex;
+    ends.set(key, prior);
+  }
 }
 
 // Ordinary text writes need to move preferences only when their deletion can
@@ -509,7 +533,7 @@ export function parseSafeHtml(value) {
   };
 }
 
-function decodeField(fieldId, entries) {
+function decodeField(fieldId, entries, includeCitation) {
   const names = entries.length === 1 ? [entries[0].name] : [...new Set(entries.map(entry => entry.name))];
   const code = decodeNamedRanges(`Z_F${fieldId}`, names);
   invariant(code.length <= MAX_FIELD_CODE, "INVALID_FIELD_CODE", "Active field data is too large.");
@@ -532,14 +556,16 @@ function decodeField(fieldId, entries) {
     linkUrl: `https://www.zotero.org/google-docs/?${fieldId}`,
   };
   if (field.kind === "citation") {
-    const items = parseCitationItems(code.slice(ITEM_CODE_PREFIX.length));
+    const citation = parseCitation(code.slice(ITEM_CODE_PREFIX.length));
+    if (includeCitation) field.citation = citation;
+    const items = parseCitationItems(citation);
     if (items) field.items = items;
     else field.kind = "unmanagedCitation";
   }
   return field;
 }
 
-function parseCitationItems(value) {
+function parseCitation(value) {
   let citation;
   try {
     citation = JSON.parse(value);
@@ -547,6 +573,10 @@ function parseCitationItems(value) {
     invariant(false, "INVALID_FIELD_CODE", "Citation field data is invalid.");
   }
   invariant(Array.isArray(citation?.citationItems), "INVALID_FIELD_CODE", "Citation field data is invalid.");
+  return citation;
+}
+
+function parseCitationItems(citation) {
   // Preserve the complete field for Zotero when a bridge selection cannot represent it.
   if (citation.citationItems.length > MAX_CITATION_ITEMS) return undefined;
   const items = [];

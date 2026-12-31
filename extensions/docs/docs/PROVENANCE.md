@@ -60,7 +60,7 @@ the existing Docs tab and field model and the [Zotero Local API](https://www.zot
 with [Web API item and child records](https://www.zotero.org/support/dev/web_api/v3/basics).
 Identification of Cross Reference links uses observations of document-visible
 fragment prefixes. Caption and label detection are independent heuristics.
-The linked document, note, annotation, project, sidebar and native round-trip
+The benchmark, linked document, note, annotation, project, sidebar and native round-trip
 fixtures were written from scratch with synthetic identities and content.
 No third-party extension implementation or source manuscript is included.
 

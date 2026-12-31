@@ -1,6 +1,6 @@
 {
   "name": "kosaji-cite",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Local-first Zotero-compatible active citations for Google Docs.",
   "type": "module",

@@ -1,6 +1,6 @@
 // Fixture only. The staged extension has neither identity nor nativeMessaging.
 // Intercept Google and Zotero boundaries; never contact a real host or account.
-import { main, extra } from "./fixtures.js";
+import { main, extra, fileCount } from "./fixtures.js";
 const on = { addListener() {} };
 const port = { onDisconnect: on, onMessage: { addListener(fn) { port.receive = fn; } },
   postMessage(message) {
@@ -20,7 +20,14 @@ Object.defineProperty(chrome, "identity", { value: { async getAuthToken() { retu
 self.fetch = async (url, init) => {
   if (init.method && init.method !== "GET") throw new Error("Unexpected write");
   if (url.startsWith("https://www.googleapis.com/drive/")) {
-    return Response.json({ files: [main, extra].map(doc => ({ id: doc.documentId, name: doc.title, capabilities: { canEdit: true } })) });
+    const offset = Number(new URL(url).searchParams.get("pageToken"));
+    const end = Math.min(offset + 100, fileCount);
+    const files = Array.from({ length: end - offset }, (_, i) => {
+      const index = offset + i, doc = [main, extra][index];
+      return { id: doc?.documentId ?? "example-document-" + index, name: doc?.title ?? "Example " + index,
+        capabilities: { canEdit: true } };
+    });
+    return Response.json({ files, nextPageToken: end < fileCount ? String(end) : undefined });
   }
   const doc = [main, extra].find(d => url.includes("/documents/" + d.documentId + "?"));
   if (!doc) throw new Error("Unexpected fixture URL");

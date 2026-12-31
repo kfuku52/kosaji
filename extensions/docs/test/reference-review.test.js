@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewPage, reviewRequest } from "../packages/core/src/reference-review.js";
+import { mapReferenceReads, reviewPage, reviewRequest } from "../packages/core/src/reference-review.js";
 import { readReferenceReport } from "../packages/extension/src/reference-report.js";
 import { data, exampleUri, otherUri, documentFixture, exampleLines, supplement } from "./fixtures/reference-documents.js";
 
@@ -10,6 +10,42 @@ const documentIds = docs.map(d => d.documentId);
 const opts = { deadlineAt: Date.now() + 60000 };
 const run = (method, args, documents = docs) => readReferenceReport(method,
   { documentIds: documents.map(d => d.documentId), ...args }, async id => documents.find(d => d.documentId === id), opts);
+
+test("independent document reads are bounded and commit in the selected order", async () => {
+  const docs = Array.from({ length: 5 }, (_, i) => documentFixture(["See Fig. 2."], "example-document-" + i));
+  const ids = docs.map(d => d.documentId), pending = docs.map(() => Promise.withResolvers());
+  const calls = [];
+  const result = readReferenceReport("findReferences", { documentIds: ids, query: "Fig. 2" }, id => {
+    calls.push(id);
+    return pending[ids.indexOf(id)].promise;
+  }, opts);
+  assert.deepEqual(calls, ids.slice(0, 3));
+  for (const i of [2, 3, 1, 0, 4]) {
+    pending[i].resolve(docs[i]);
+    await new Promise(resolve => setImmediate(resolve));
+    if (i === 2) assert.deepEqual(calls, ids.slice(0, 4));
+  }
+  assert.deepEqual((await result).rows.map(r => r.documentId), ids);
+  assert.deepEqual(calls, ids);
+});
+
+test("parallel reads stop scheduling on failure and reject expired responses without partial results", async () => {
+  const calls = [], pending = Promise.withResolvers();
+  const reads = mapReferenceReads([1, 2, 3, 4, 5], async n => {
+    calls.push(n);
+    if (n === 1) return pending.promise;
+    throw new Error("failed read " + n);
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  pending.resolve(1);
+  await assert.rejects(reads, /failed read 2/);
+  assert.deepEqual(calls, [1, 2, 3]);
+  const controller = new AbortController();
+  await assert.rejects(readReferenceReport("citationEvidence", { documentIds: [main.documentId] },
+    async () => { controller.abort(); return main; }, { ...opts, signal: controller.signal }), { code: "CANCELLED" });
+  await assert.rejects(readReferenceReport("findReferences", { documentIds, query: "not numbered" },
+    assert.fail, opts), { code: "INVALID_REQUEST" });
+});
 
 test("MCP review resolves cross-document captions, fields, ranges and contexts only on request", async () => {
   const smart = await run("findReferences", { query: "Fig. 2" });

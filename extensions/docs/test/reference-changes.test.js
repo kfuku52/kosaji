@@ -74,6 +74,29 @@ test("preview fails closed on conflicts, stale revisions, copied text, missing r
   await refuse(replace, "AMBIGUOUS_DOCUMENT_ITEM", documentFixture([[{ text: "1", fieldId: "AAAAAA", items: [{}, {}] }]]));
 });
 
+test("the optimized preview still checks duplicate links, unselected ranges and all field chunks", async () => {
+  const linked = { text: "1", fieldId: "AAAAAA", items: [{}] };
+  const duplicate = documentFixture([[linked], ["Also ", { text: "1", fieldId: "AAAAAA" }]]);
+  const invalid = doc => assert.rejects(prepareReferenceChange(doc, replace, resolve), { code: "INVALID_FIELD_RANGE" });
+  await invalid(duplicate);
+  const otherTab = documentFixture([[linked]]);
+  const child = documentFixture([[{ text: "1", fieldId: "AAAAAA" }]]).tabs[0];
+  child.tabProperties.tabId = "t.1";
+  otherTab.tabs[0].childTabs = [child];
+  await invalid(otherTab);
+  await invalid(documentFixture([[linked], [{ text: "2", fieldId: "CCCCCC", items: [{ uri: otherUri }], corrupted: true }]]));
+  const overlapping = example();
+  const fields = listActiveFields(overlapping);
+  const { namedRanges } = overlapping.tabs[0].documentTab;
+  const name = "Z_FCCCCCC000BIBL";
+  namedRanges[name] = { name, namedRanges: [{ name, namedRangeId: "overlap", ranges: [fields[0].range] }] };
+  assert.equal(listActiveFields(overlapping).length, 3);
+  await invalid(overlapping);
+  const decoded = listActiveFields(example(), { includeCitation: true });
+  assert.deepEqual(decoded.map(f => f.citation), fields.map(f => parse(f.code)));
+  assert.ok(fields.every(f => !Object.hasOwn(f, "citation")));
+});
+
 test("a confirmation belongs to one Chrome tab, expires, is single-use and is verified after the write", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 5000 });
   let tab = { documentId: target.documentId, chromeTabId: 23 }, doc = example(), ticket;

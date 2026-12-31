@@ -1,7 +1,7 @@
 import {
-  buildCitationField, buildSetFieldCodeRequests, citationOptions, documentCitationItems, documentId, exactObject,
+  buildCitationField, buildSetFieldCodeRequests, citationItemsFromFields, citationOptions, documentId, exactObject,
   existingDocumentDataString, invariant, listActiveFields, matchExactItemUri, requireDocsRevisionId,
-  requireIsolatedFieldRange, resolveDocumentCitationItems, validCslValue,
+  requireIsolatedFieldRanges, resolveDocumentCitationItems, validCslValue,
 } from "./lib/core.js";
 import { referenceDocument, excerpt } from "./reference-index.js";
 
@@ -23,8 +23,8 @@ async function resolveItem(uri, items, resolve) {
   return { itemKey, itemUri: uri, itemData: local.itemData, options: {} };
 }
 
-function editedCode(field, fromUri, replacement, options) {
-  const json = JSON.parse(field.code.slice(prefix.length));
+function editedCode(field, fromUri, replacement, options, identity) {
+  const json = { ...field.citation, citationItems: field.citation.citationItems.slice() };
   const indexes = [];
   const uris = new Set(replacement.uris ?? [replacement.itemUri]);
   for (const [i, item] of json.citationItems.entries()) {
@@ -39,9 +39,7 @@ function editedCode(field, fromUri, replacement, options) {
   invariant(!json.properties?.custom && !json.properties?.dontUpdate,
     "CUSTOM_CITATION", "Edit manually formatted citations in Zotero.");
   const edited = { ...original };
-  if (fromUri !== replacement.itemUri) {
-    const built = buildCitationField([replacement]);
-    const identity = JSON.parse(built.fieldCode.slice(prefix.length)).citationItems[0];
+  if (identity) {
     invariant(json.citationItems.every((it, i) => i === index || String(it.id) !== String(identity.id)),
       "INCONSISTENT_DOCUMENT_ITEM", "The selected items have conflicting processor IDs.");
     Object.assign(edited, identity);
@@ -70,8 +68,8 @@ export async function prepareReferenceChange(document, params, resolve) {
     : fieldId === undefined && options === undefined), "INVALID_REQUEST", "Choose a reference action.");
   if (mode !== "cite") selection(fromUri);
   invariant(mode !== "all" || fromUri !== itemUri, "INVALID_REQUEST", "Choose a different item.");
-  const fields = listActiveFields(document);
-  const items = documentCitationItems(document);
+  const fields = listActiveFields(document, { includeCitation: true });
+  const items = citationItemsFromFields(fields);
   const item = await resolveItem(itemUri, items, resolve);
   const rawTitle = item.itemData.title;
   const title = typeof rawTitle === "string" && rawTitle ? rawTitle.slice(0, 512).toWellFormed() : itemUri;
@@ -82,17 +80,20 @@ export async function prepareReferenceChange(document, params, resolve) {
     buildCitationField([item], { documentData: existingDocumentDataString(document) });
     return { preview: identity, insertion };
   }
-  const index = referenceDocument(document);
-  const locations = new Map(index.fields.map(loc => [loc.fieldId, loc]));
   const matches = new Set(items.filter(i => i.itemUri === fromUri).map(i => i.fieldId));
   const selected = fields.filter(f => (mode === "all" || f.fieldId === fieldId) && matches.has(f.fieldId));
   invariant(selected.length > 0, "FIELD_NOT_FOUND", "The selected citation was not found.");
+  requireIsolatedFieldRanges(fields, selected);
+  const index = referenceDocument(document, { selected });
+  const locations = new Map(index.fields.map(loc => [loc.fieldId, loc]));
+  // A replacement has one exact processor identity across all occurrences.
+  const replacement = fromUri === itemUri ? undefined :
+    JSON.parse(buildCitationField([item]).fieldCode.slice(prefix.length)).citationItems[0];
   const requests = [], changes = [], examples = [];
   for (const field of selected) {
     const loc = locations.get(field.fieldId);
     invariant(loc?.editable && field.kind === "citation", "INVALID_FIELD_RANGE", "The selected field is not safe to edit.");
-    requireIsolatedFieldRange(fields, field);
-    const code = editedCode(field, fromUri, item, options);
+    const code = editedCode(field, fromUri, item, options, replacement);
     requests.push(...buildSetFieldCodeRequests(field, code));
     changes.push({ fieldId: field.fieldId, code });
     if (examples.length < 8) examples.push(excerpt({ documents: [index] }, { ...loc, d: 0 }, 50));

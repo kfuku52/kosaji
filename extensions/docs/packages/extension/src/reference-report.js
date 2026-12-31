@@ -1,17 +1,23 @@
-import { invariant, reviewRequest, reviewPage, remainingTime } from "./lib/core.js";
+import { invariant, mapReferenceReads, reviewRequest, reviewPage, remainingTime } from "./lib/core.js";
 import { figureQuery } from "./figure-references.js";
 import { referenceDocument, referenceProject, searchFigures, excerpt } from "./reference-index.js";
 
 export async function readReferenceReport(method, params, load, options) {
   const request = reviewRequest(method, params);
-  const documents = [];
-  for (const id of request.documentIds) {
-    remainingTime(options.deadlineAt, options.signal);
-    const doc = await load(id, options);
-    invariant(doc.documentId === id, "DOCUMENT_MISMATCH", "The loaded document did not match your selection.");
-    documents.push(referenceDocument(doc));
+  if (method === "findReferences") {
+    invariant(figureQuery(request.query), "INVALID_REQUEST", "Use a numbered figure or table, such as Fig. 3.");
   }
-  return createReferenceReport(method, request, referenceProject(documents));
+  const documents = await mapReferenceReads(request.documentIds, async id => {
+    remainingTime(options.deadlineAt, options.signal);
+    const doc = await load(id, options, method);
+    remainingTime(options.deadlineAt, options.signal);
+    invariant(doc.documentId === id, "DOCUMENT_MISMATCH", "The loaded document did not match your selection.");
+    return referenceDocument(doc, { method });
+  });
+  remainingTime(options.deadlineAt, options.signal);
+  const project = method === "citationEvidence" ? { documents } :
+    referenceProject(documents, { checks: method === "checkReferences" });
+  return createReferenceReport(method, request, project);
 }
 
 export function createReferenceReport(method, request, project) {
@@ -35,7 +41,6 @@ export function createReferenceReport(method, request, project) {
     rows.push(row);
   }
   if (method === "findReferences") {
-    invariant(figureQuery(request.query), "INVALID_REQUEST", "Use a numbered figure or table, such as Fig. 3.");
     for (const g of searchFigures(project, request.query)) {
       for (const loc of request.includeCaptions ? [...g.mentions, ...g.captions] : g.mentions) {
         add(loc, { reference: g.label, caption: loc.caption, linked: loc.linked });

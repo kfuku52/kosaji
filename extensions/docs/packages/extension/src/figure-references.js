@@ -75,14 +75,19 @@ function captionAt(text, from, end, bold) {
 
 export function parseFigures(text, spans = []) {
   const results = [];
+  if (!/fig|table/i.test(text)) return results;
   let seen = 0;
-  for (const label of text.matchAll(labelPattern)) {
+  labelPattern.lastIndex = 0;
+  let label;
+  while ((label = labelPattern.exec(text))) {
     const parsed = sequence(text, label.index + label[0].length);
     if (!parsed) continue;
     const { parts, end, invalid } = parsed;
     const from = label.index;
     const isTable = /^t/i.test(label[2]);
-    const spansHere = spans.filter(s => s.from < end && s.to > from);
+    const spansHere = spans.length ? spans.filter(s => s.from < end && s.to > from) : spans;
+    const style = (label[1]?.toLowerCase() ?? (parts[0].supp ? "s" : "")) + "/" +
+      label[2].toLowerCase().replace(/s(?=\.?$)/, "") + "/" + (label[3] ? "space" : "joined");
     const numbers = new Map();
     let supp = Boolean(label[1]);
     for (const part of parts) {
@@ -93,18 +98,19 @@ export function parseFigures(text, spans = []) {
       const entry = numbers.get(id);
       if (part.panel && !entry.panels.includes(part.panel)) entry.panels += part.panel;
     }
-    for (const { primary, ...entry } of numbers.values()) {
+    for (const { primary, kind, number, panels, ordinal } of numbers.values()) {
       // In a list the first target must not be assigned to all other numbers.
       const span = spansHere.find(s => s.link && s.from < primary.end && s.to >= primary.end - (primary.panel ? 1 : 0))
         ?? (numbers.size === 1 || primary === parts[0] ? spansHere.find(s => s.link) : undefined);
       const cross = crossReference(span?.link?.url);
       const caption = cross?.caption ?? (numbers.size === 1 && captionAt(text, from, end, spansHere.some(s => s.bold)));
-      const style = (label[1]?.toLowerCase() ?? (parts[0].supp ? "s" : "")) + "/" +
-        label[2].toLowerCase().replace(/s(?=\.?$)/, "") + "/" + (label[3] ? "space" : "joined");
-      results.push({
-        from, to: end, ...entry, caption, style, linked: Boolean(span?.link), inferred: Boolean(primary?.inferred), invalid,
-        ...(cross ? { key: cross.key, linkKind: cross.kind } : {}),
-      });
+      const result = { from, to: end, kind, number, panels, ordinal, caption, style,
+        linked: Boolean(span?.link), inferred: Boolean(primary.inferred), invalid };
+      if (cross) {
+        result.key = cross.key;
+        result.linkKind = cross.kind;
+      }
+      results.push(result);
       if (++seen > 4096) throw new RangeError("Too many references in one paragraph.");
     }
   }

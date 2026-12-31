@@ -23,7 +23,9 @@ function fixture(options = {}) {
     dispatchEvent(event) { assert.equal(event.type, "input"); queries.push(this.value); } };
   const bar = {
     querySelector: () => input, querySelectorAll: () => options.changed ? controls.slice(0, 2) : controls,
-    get textContent() { return options.empty ? "0 of 0" : options.ja ? "4 件中 " + state : state + " of 4"; },
+    get textContent() {
+      return (options.label ?? "") + (options.empty ? "0 of 0" : options.ja ? "4 件中 " + state : state + " of 4");
+    },
   };
   const frame = { contentDocument: { activeElement: { dispatchEvent(e) {
     assert.equal(e.key, "f");
@@ -51,12 +53,14 @@ function fixture(options = {}) {
     KeyboardEvent: class { constructor(_t, fields) { Object.assign(this, fields); } },
     MutationObserver: class { constructor(fn) { follow = fn; } disconnect() {} observe() {} },
     setTimeout(fn, ms) {
-      if (ms > 500) timers.set(fn, ms); else queueMicrotask(fn);
+      if (ms > 500 || (options.manual && ms > 0)) timers.set(fn, ms); else queueMicrotask(fn);
       return fn;
     },
     clearTimeout(fn) { timers.delete(fn); },
   }, { newContext: true });
   return { location, steps, queries, badges, notifications,
+    waiting: () => [...timers.values()],
+    count(value) { state = value; follow([{ target: { textContent: bar.textContent } }]); },
     send(message) { return new Promise(resolve => listen(message, {}, resolve)); },
     focus() { shown = true; events.focusin({ isTrusted: true, target: input }); },
     fire(ms) { for (const [cb, value] of timers) if (value === ms) cb(); },
@@ -78,6 +82,35 @@ test("reference jumps open Find, preserve raw NBSP and choose the shorter direct
   assert.deepEqual(ja.steps, [1, 1]);
   assert.equal((await fixture({ changed: true }).send({ ...start(), occurrence: 2 })).found, false);
   assert.equal((await fixture({ empty: true }).send(start())).found, false);
+});
+
+test("an observed count completes Find early, unrelated mutations cannot reuse an old count", async () => {
+  const options = { manual: true };
+  const f = fixture(options);
+  const result = f.send({ ...start(), occurrence: 2 });
+  await tick();
+  options.label = "Searching… ";
+  f.mutate([{ target: { textContent: "unrelated label" } }]);
+  options.empty = true;
+  f.mutate([{ target: { textContent: "0 of 0" } }]);
+  options.empty = false;
+  await tick();
+  assert.deepEqual(f.waiting(), [200]);
+  assert.deepEqual(f.steps, []);
+  f.count(1); // Same numbers, but the counter was rendered for the new query.
+  await tick();
+  assert.deepEqual(f.steps, [1]);
+  assert.deepEqual(f.waiting(), [60]);
+  f.count(2);
+  assert.equal((await result).found, true);
+  assert.deepEqual(f.waiting(), []);
+
+  const late = f.send(start());
+  await tick();
+  f.location.search = "?tab=t.1";
+  f.count(1);
+  assert.equal((await late).found, false);
+  assert.deepEqual(f.waiting(), []);
 });
 
 test("a rejected editor shortcut defers only a current request until the next trusted quick Find", async () => {

@@ -44,6 +44,24 @@ test("the local lookup returns bounded plain text and exact PDF links, without f
   assert.equal(cap.pdfs.length, 4);
 });
 
+test("out-of-order attachment reads preserve PDF order, highlights and parent identities", async () => {
+  const second = record("6789HJKL", { ...pdf.data, key: "6789HJKL" });
+  const another = record("789AJKLM", { ...hl.data, key: "789AJKLM", parentItem: second.key, annotationText: "Second" });
+  const firstReply = Promise.withResolvers(), options = mock(main, [pdf, second], [hl], [another]);
+  const result = await readCitedItem(exampleUri, {
+    async fetch(url, init) {
+      const response = await options.fetch(url, init);
+      if (url.includes("/" + pdf.key + "/children")) await firstReply.promise;
+      if (url.includes("/" + second.key + "/children")) firstReply.resolve();
+      return response;
+    },
+    timeoutMs: 1000,
+  });
+  assert.equal(options.calls.length, 4);
+  assert.deepEqual(result.highlights.map(h => [h.key, h.annotation, h.text]),
+    [[pdf.key, hl.key, "Highlight"], [second.key, another.key, "Second"]]);
+});
+
 test("the local library uses fixed endpoint paths and treats metadata as display data", async () => {
   const options = mock([main, note]);
   const result = await searchLibrary({ query: "A & B" }, options);

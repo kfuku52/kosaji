@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { launchExtension, waitFor } from "../../../packages/shared/extension-browser.cjs";
 import { documentFixture, exampleLines, supplement } from "../test/fixtures/reference-documents.js";
 
+const benchmark = process.argv.includes("--benchmark");
 for (const locale of ["en", "ja"]) {
   const root = mkdtempSync(join(tmpdir(), "kosaji-panel-"));
   let browser;
@@ -36,7 +37,8 @@ for (const locale of ["en", "ja"]) {
     const t = name => messages["panel_" + name].message;
     manifest.background.service_worker = "src/start.js";
     const main = documentFixture(exampleLines);
-    writeFileSync(join(src, "fixtures.js"), "export const main = " + JSON.stringify(main) + ", extra = " + JSON.stringify(supplement()) + ";\n");
+    writeFileSync(join(src, "fixtures.js"), "export const main = " + JSON.stringify(main) +
+      ", extra = " + JSON.stringify(supplement()) + ", fileCount = " + (benchmark ? 1000 : 2) + ";\n");
     cpSync("test/browser/reference-worker.js", join(src, "fixture.js"));
     writeFileSync(join(src, "start.js"), 'import "./fixture.js";\nimport "./background.js";\n');
     writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
@@ -45,7 +47,8 @@ for (const locale of ["en", "ja"]) {
     const html = readFileSync("test/browser/find-spaces.html", "utf8") +
       '<a id="citation" href="https://www.zotero.org/google-docs/?BBBBBB" onclick="return false">Example</a><script>\n' +
       'quick.insertAdjacentHTML("afterend", "<span id=matches></span>");\n' +
-      'quick.addEventListener("input", () => byId("matches").textContent = "1 of 1");\n' +
+      'let updates = 0; quick.addEventListener("input", () => setTimeout(() => {' +
+      'updates++; byId("matches").textContent = "1 of 1"; }, 25));\n' +
       '</script>';
     const doc = await browser.page(url, { [url]: html });
     const popup = await browser.page(browser.extensionUrl + "/src/popup.html");
@@ -64,6 +67,14 @@ for (const locale of ["en", "ja"]) {
     const resize = width => send("Emulation.setDeviceMetricsOverride", { width, height: 820, deviceScaleFactor: 1, mobile: false });
     const ready = () => waitFor(() => evaluate('document.querySelector("main")?.getAttribute("aria-busy") === "false"'), "sidebar ready");
     const click = async selector => { await evaluate("document.querySelector(" + JSON.stringify(selector) + ").click()"); await ready(); };
+    const measure = async (label, expression) => {
+      const samples = [];
+      for (let i = -2; i < 7; i++) {
+        const elapsed = await evaluate(expression);
+        if (i >= 0) samples.push(Number(elapsed.toFixed(2)));
+      }
+      console.log(label + " (" + locale + ")", JSON.stringify({ samples, medianMs: samples.toSorted((a, b) => a - b)[3] }));
+    };
     const text = () => evaluate("document.body.innerText");
     const capture = async name => {
       if (process.env.PANEL_SCREENSHOTS) {
@@ -82,6 +93,13 @@ for (const locale of ["en", "ja"]) {
     await capture("references");
     assert.match(await text(), /Fig\. 1/);
     await click("#scope");
+    if (benchmark) {
+      await measure("Project name typing, 7 keys, 1000 Docs", '(() => {' +
+        'const el = document.querySelector("main input[type=text]"), start = performance.now();' +
+        'el.value = ""; for (const key of "Example") { el.value += key; el.dispatchEvent(new Event("input")); }' +
+        'return performance.now() - start; })()');
+      assert.equal(await evaluate('document.querySelectorAll("main input[type=checkbox]:checked").length'), 1);
+    }
     await evaluate("document.querySelector('input[type=checkbox]:not(:checked)').click()");
     await capture("project");
     await click("main button.primary");
@@ -94,6 +112,17 @@ for (const locale of ["en", "ja"]) {
     await capture("detail");
     await click("button.occurrence");
     assert.match(await doc.evaluate("quick.value"), /Figure.1/);
+    assert.equal(await doc.evaluate("updates"), 1);
+    if (benchmark) {
+      await measure("Sidebar jump, 25 ms simulated Find", 'new Promise(resolve => {' +
+          'const main = document.querySelector("main"), button = main.querySelector("button.occurrence");' +
+          'const observer = new MutationObserver(() => {' +
+          '  if (main.getAttribute("aria-busy") === "false") { observer.disconnect(); resolve(performance.now() - start); }' +
+          '}); observer.observe(main, { attributes: true, attributeFilter: ["aria-busy"] });' +
+          'const start = performance.now(); button.click(); })');
+      assert.equal(await doc.evaluate("updates"), 10);
+      assert.equal(await doc.evaluate('byId("matches").textContent'), "1 of 1");
+    }
     await click("#literature");
     await click("button.entry");
     await capture("literature");

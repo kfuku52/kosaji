@@ -83,7 +83,7 @@ const integration = new GoogleDocsIntegration({
   request: docsRequest,
 });
 const references = referenceService({
-  context: activeDocumentContext, read: readReferenceDocument, list: listDocuments,
+  context: activeDocumentContext, read: readReferenceDocument, list: listDocumentPage,
   pick: pickerSelection,
   peer: () => bridgeInfo, send: message => nativePort.postMessage(message),
   insert: (params, opts, tab) => insertCitation(params, opts.deadlineAt, opts.signal, tab),
@@ -645,7 +645,7 @@ async function loadedDocumentContexts(options) {
     }).catch(() => null)));
 }
 
-async function listDocuments(params, options) {
+async function listDocumentPage(params, options) {
   exactObject(params, ["pageToken"], "listDocuments params");
   validatePageToken(params.pageToken);
   const token = await withinDeadline(() => googleToken(false), options);
@@ -675,24 +675,37 @@ async function listDocuments(params, options) {
       || typeof file.capabilities?.canEdit !== "boolean") {
       throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned invalid document metadata.");
     }
-    return { documentId: file.id, title: file.name, canEdit: file.capabilities.canEdit, open: false, active: false };
+    return { documentId: file.id, title: file.name, canEdit: file.capabilities.canEdit };
   });
   if (new Set(documents.map((document) => document.documentId)).size !== documents.length) {
     throw codedError("INVALID_GOOGLE_RESPONSE", "Google returned duplicate document identities.");
   }
-  // Only ask loaded tabs for document identities when there is a verified page to annotate.
+  return { documents, incompleteSearch: page.incompleteSearch ?? false,
+    ...(page.nextPageToken === undefined ? {} : { nextPageToken: page.nextPageToken }) };
+}
+
+async function listDocuments(params, options) {
+  // The public list needs open-tab metadata. The sidebar only uses its own
+  // active tab and resolves that once after fetching the authorized pages.
+  const page = await listDocumentPage(params, options);
+  const { documents } = page;
   if (documents.length) {
     const contexts = await loadedDocumentContexts(options);
     const activeTab = await withinDeadline(queryActiveTab, options);
     remainingTime(options.deadlineAt, options.signal);
+    const open = new Set();
+    let activeId;
+    for (const context of contexts) {
+      if (!context) continue;
+      open.add(context.documentId);
+      if (context.chromeTabId === activeTab?.id) activeId = context.documentId;
+    }
     for (const entry of documents) {
-      const matches = contexts.filter(context => context?.documentId === entry.documentId);
-      entry.open = matches.length > 0;
-      entry.active = matches.some(context => context.chromeTabId === activeTab?.id);
+      entry.open = open.has(entry.documentId);
+      entry.active = entry.documentId === activeId;
     }
   }
-  return { documents, incompleteSearch: page.incompleteSearch ?? false,
-    ...(page.nextPageToken === undefined ? {} : { nextPageToken: page.nextPageToken }) };
+  return page;
 }
 
 function validatePageToken(value) {
@@ -850,9 +863,11 @@ async function freshGoogleToken() {
   return googleToken(true);
 }
 
-async function readReferenceDocument(id, options) {
+async function readReferenceDocument(id, options, method) {
   const token = await withinDeadline(() => googleToken(false), options);
-  return getDocument(id, token, options, "title," + DOCUMENT_FIELDS.replace("tabId,index", "tabId,index,title"));
+  const fields = "title," + DOCUMENT_FIELDS.replace("tabId,index", "tabId,index,title");
+  // The numbered figure report uses paragraph text and links only.
+  return getDocument(id, token, options, method === "findReferences" ? fields.replace(",namedRanges", "") : fields);
 }
 
 async function getDocument(documentId, token, options, fields = DOCUMENT_FIELDS) {

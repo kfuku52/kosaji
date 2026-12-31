@@ -18,6 +18,22 @@ The fixture rejects document writes. The Node round-trip test separately
 exercises native framing and a temporary companion socket through a guarded
 synthetic batch, refresh and MCP read. No native host is registered.
 
+From `extensions/docs`, run `node scripts/benchmark-references.js 62082ff`
+to compare the current source with the initial sidebar implementation.
+Use only a trusted revision because the benchmark executes its modules.
+It compares complete results for synthetic manuscripts with 1,800 and 10,000
+body paragraphs, including ordinary and nonbreaking spaces, citation clusters,
+ordered search results, edit requests and revision guards. It alternates
+the two implementations after two warmups and reports seven samples and
+their median. The six-document scenario simulates 12 ms per read.
+
+Run `node scripts/test-reference-panel.js --benchmark` in the same directory
+for Chrome timings with 1,000 authorized titles and a simulated 25 ms Find
+response. For comparison, run the same script from a temporary export of
+the earlier `extensions/docs` directory with the current
+`test/browser/reference-worker.js` fixture. These timings exclude live
+Google and Zotero services.
+
 For an optional live check on disposable data, put `Figs. 1–3`, `Fig. 10` and
 `Supplementary Fig. 1` in a test document. Put the supplementary caption
 in another document. Check the missing caption with the first document only,
