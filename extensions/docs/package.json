@@ -1,12 +1,12 @@
 {
   "name": "kosaji-cite",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "Local-first Zotero-compatible active citations for Google Docs.",
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:browser": "node scripts/test-find-spaces.js",
+    "test:browser": "node scripts/test-reference-panel.js && node scripts/test-find-spaces.js",
     "test:coverage": "node ../../packages/shared/coverage.cjs",
     "check:syntax": "node scripts/check-syntax.js",
     "check:licenses": "node scripts/check-licenses.js",

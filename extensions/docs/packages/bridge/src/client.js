@@ -4,7 +4,12 @@ import { LineChannel } from "./line-channel.js";
 import { validBridgeError, validBridgeResponse } from "./protocol.js";
 import { getCapability, runtimePaths } from "./runtime.js";
 import { KosajiError } from "../../core/src/errors.js";
-import { BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION, BRIDGE_CAPABILITIES, DOCUMENT_ITEM_REUSE_CAPABILITY, DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY, compatibleBridgePeer } from "../../core/src/version.js";
+import { reviewMethods } from "../../core/src/reference-review.js";
+import {
+  BRIDGE_PROTOCOL_VERSION, PRODUCT_VERSION, BRIDGE_CAPABILITIES, DOCUMENT_ITEM_REUSE_CAPABILITY,
+  DOCUMENT_DISCOVERY_CAPABILITY, DOCUMENT_METADATA_CAPABILITY, BIBLIOGRAPHY_ANCHOR_TEXT_CAPABILITY,
+  REFERENCES_CAPABILITY, compatibleBridgePeer,
+} from "../../core/src/version.js";
 import { DEFAULT_MUTATION_TIMEOUT_MS, OPERATION_TIMEOUT_MS, remainingTime, validateDeadline } from "../../core/src/request-deadline.js";
 
 export async function bridgeRequest(method, params, options = {}) {
@@ -65,6 +70,10 @@ export async function bridgeRequest(method, params, options = {}) {
         if (message.role !== undefined && message.role !== "client") { invalidResponse(); return; }
         if (!compatibleBridgePeer(message)) {
           rejectOnce(new KosajiError("VERSION_MISMATCH", "The installed Kosaji companion is incompatible."));
+          return;
+        }
+        if (reviewMethods.includes(method) && !message.capabilities.includes(REFERENCES_CAPABILITY)) {
+          rejectOnce(new KosajiError("BRIDGE_UPDATE_REQUIRED", "Update the Kosaji Cite companion to review references."));
           return;
         }
         if (method === "listDocuments" && !message.capabilities.includes(DOCUMENT_DISCOVERY_CAPABILITY)) {

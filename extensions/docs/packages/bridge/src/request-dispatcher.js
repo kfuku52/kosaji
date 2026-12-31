@@ -12,9 +12,11 @@ export function createRequestDispatcher(route, options = {}) {
 
   return async function dispatch(channel, request, extensionChannel) {
     let id;
+    const fromPanel = channel === extensionChannel;
     const respond = (response) => {
       if (channel.closed) return;
-      try { channel.send(response); } catch { channel.destroy(); }
+      try { channel.send(fromPanel ? { type: "kosaji.panelResult", response } : response); }
+      catch { channel.destroy(); }
     };
     try {
       exactObject(request, ["id", "method", "params", "deadlineAt"], "bridge request");
@@ -26,7 +28,7 @@ export function createRequestDispatcher(route, options = {}) {
       const controller = new AbortController();
       const abort = () => controller.abort();
       const context = {
-        extensionChannel, deadlineAt, signal: controller.signal,
+        extensionChannel, deadlineAt, signal: controller.signal, fromPanel,
         remaining: () => remainingTime(deadlineAt, controller.signal, now()),
       };
       const milliseconds = context.remaining();

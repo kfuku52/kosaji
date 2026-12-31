@@ -61,7 +61,7 @@ for (const file of files) {
 }
 
 const manifest = JSON.parse(readFileSync(join(root, "packages", "extension", "manifest.template.json"), "utf8"));
-const expectedPermissions = new Set(["identity", "nativeMessaging"]);
+const expectedPermissions = new Set(["identity", "nativeMessaging", "sidePanel"]);
 const actualPermissions = new Set(manifest.permissions ?? []);
 if (
   actualPermissions.size !== expectedPermissions.size

@@ -9,3 +9,4 @@ export * from "./request-deadline.js";
 export * from "./zotero-citing-client.js";
 export * from "./zotero-local-api.js";
 export * from "./document-metadata.js";
+export * from "./reference-review.js";

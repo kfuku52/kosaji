@@ -73,7 +73,9 @@ test("product manifest exposes localized brand, icons, options, and strict CSP",
   assert.equal(manifest.sandbox, undefined);
   assert.equal(manifest.content_security_policy.sandbox, undefined);
   assert.equal(manifest.options_ui.page, "options.html");
-  assert.deepEqual(manifest.permissions, ["identity", "nativeMessaging"]);
+  assert.deepEqual(manifest.permissions, ["identity", "nativeMessaging", "sidePanel"]);
+  assert.deepEqual(manifest.side_panel, { default_path: "sidepanel.html" });
+  assert.deepEqual(manifest.content_scripts[0].js, ["content-script.js", "find-spaces.js", "reference-navigation.js"]);
   assert.deepEqual(manifest.host_permissions, ["https://docs.googleapis.com/*", "https://www.googleapis.com/drive/v3/files"]);
   assert.deepEqual(manifest.oauth2.scopes, ["https://www.googleapis.com/auth/drive.file"]);
   for (const size of ["16", "32", "48", "128"]) {
@@ -108,6 +110,12 @@ test("built extension core exports every symbol its modules import", async () =>
       "google-docs-integration.js",
       "document-session.js",
       "anchor-transaction.js",
+      "reference-service.js",
+      "reference-changes.js",
+      "reference-index.js",
+      "reference-report.js",
+      "panel-model.js",
+      "sidepanel.js",
     ]) {
       const source = readFileSync(join(buildDirectory, file), "utf8");
       for (const match of source.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']\.\/lib\/core\.js["']/g)) {

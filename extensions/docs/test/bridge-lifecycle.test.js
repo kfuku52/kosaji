@@ -102,6 +102,17 @@ test("malformed responses cannot confirm a submitted write or expose arbitrary e
   }
 });
 
+test("review tools refuse an older companion without disclosing selected documents", async (t) => {
+  let received = false;
+  const socketPath = await serve(t, socket => socket.once("data", () => {
+    socket.on("data", () => { received = true; });
+    socket.write(JSON.stringify({ ...ready, capabilities: BRIDGE_CAPABILITIES.filter(c => c !== "reference-panel-v1") }) + "\n");
+  }));
+  await assert.rejects(bridgeRequest("citationEvidence", { documentIds: ["test-document"] }, { socketPath, timeoutMs: 1000 }),
+    { code: "BRIDGE_UPDATE_REQUIRED" });
+  assert.equal(received, false);
+});
+
 test("bibliography markers refuse an older companion before dispatch", async (t) => {
   let received = false;
   const socketPath = await serve(t, socket => socket.once("data", () => {

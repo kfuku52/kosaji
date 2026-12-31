@@ -34,7 +34,10 @@ import {
   verifiedDocumentTabs,
   withinDeadline,
   compatibleBridgePeer,
+  reviewMethods,
 } from "./lib/core.js";
+import { referenceService } from "./reference-service.js";
+import { readReferenceReport } from "./reference-report.js";
 import { GoogleDocsIntegration } from "./google-docs-integration.js";
 import { captureCursorAnchor, commitAnchor, editorConfirmed, markAnchorWriteStarted, readCursorAnchorSnapshot, rollbackAnchor as rollbackCursorAnchor } from "./anchor-transaction.js";
 
@@ -79,10 +82,31 @@ const integration = new GoogleDocsIntegration({
   getDocument,
   request: docsRequest,
 });
+const references = referenceService({
+  context: activeDocumentContext, read: readReferenceDocument, list: listDocuments,
+  pick: pickerSelection,
+  peer: () => bridgeInfo, send: message => nativePort.postMessage(message),
+  insert: (params, opts, tab) => insertCitation(params, opts.deadlineAt, opts.signal, tab),
+  async write(id, batch, opts) {
+    const token = await withinDeadline(() => googleToken(false), opts);
+    await docsRequest("https://docs.googleapis.com/v1/documents/" + encodeURIComponent(id) + ":batchUpdate",
+      token, { ...opts, method: "POST", body: JSON.stringify(batch) });
+  },
+});
 
 chrome.runtime.onInstalled.addListener(connectBridge);
 chrome.runtime.onStartup.addListener(connectBridge);
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "kosaji.referencePanel") {
+    references.handle(message, sender)
+      .then(result => sendResponse({ ok: true, result }))
+      .catch(error => sendResponse({ ok: false, code: error?.code ?? "PANEL_ERROR" }));
+    return true;
+  }
+  if (message?.type === "kosaji.citationClicked") {
+    references.select(message, sender).then(() => sendResponse({ ok: true })).catch(() => sendResponse({ ok: false }));
+    return true;
+  }
   if (message?.type === "kosaji.popupStatus") {
     popupStatus()
       .then(sendResponse)
@@ -104,10 +128,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === "kosaji.openPicker") {
-    // Another setup surface can request the Picker while consent is still open.
-    // Share the token refresh, selection and tab changes until the flow settles.
-    pendingPicker ??= openPicker().finally(() => { pendingPicker = undefined; });
-    pendingPicker
+    pickerSelection()
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse(safeFailure(error, "PICKER_OPEN_FAILED", "Could not open Google Drive Picker.")));
     return true;
@@ -153,6 +174,7 @@ function finishHandshake() {
 
 function disconnectBridge(port, closePort) {
   if (nativePort !== port) return;
+  references.disconnect();
   nativePort = undefined;
   bridgeInfo = undefined;
   finishHandshake();
@@ -168,6 +190,7 @@ function disconnectBridge(port, closePort) {
 }
 
 async function handleBridgeMessage(message) {
+  if (message?.type === "kosaji.panelResult") return references.receive(message.response);
   if (bridgeHandshake && Date.now() >= bridgeHandshake.deadlineAt) {
     disconnectBridge(nativePort, true);
     return;
@@ -223,6 +246,10 @@ async function handleBridgeMessage(message) {
 }
 
 async function route(method, params, deadlineAt, signal) {
+  if (method === "extension.applyReference") return references.apply(params, { deadlineAt, signal });
+  if (typeof method === "string" && method.startsWith("extension.") && reviewMethods.includes(method.slice(10))) {
+    return readReferenceReport(method.slice(10), params, readReferenceDocument, { deadlineAt, signal });
+  }
   if (method === "extension.capabilities") return { productVersion: PRODUCT_VERSION,
     protocolVersion: BRIDGE_PROTOCOL_VERSION, capabilities: BRIDGE_CAPABILITIES };
   if (method === "extension.status") return activeDocumentContext({ deadlineAt, signal });
@@ -264,7 +291,7 @@ async function route(method, params, deadlineAt, signal) {
   throw codedError("UNKNOWN_METHOD", "The extension method is not allowed.");
 }
 
-async function insertCitation(params, deadlineAt, signal) {
+async function insertCitation(params, deadlineAt, signal, panelTab) {
   exactObject(params, ["items", "citationNumber", "styleId", "superscript", "documentTabId", "documentId",
     "replaceFieldId", "anchorText", "reuseDocumentItems"], "citation insertion params");
   checkDocumentReusePeer(params);
@@ -282,6 +309,10 @@ async function insertCitation(params, deadlineAt, signal) {
   }
   const context = await resolveDocumentContext(params.documentId, { deadlineAt, signal });
   const token = await withinDeadline(() => googleToken(false), { deadlineAt, signal });
+  if (panelTab) {
+    await confirmActiveDocument(panelTab, { deadlineAt, signal });
+    if (context.chromeTabId !== panelTab.chromeTabId) throw codedError("DOCUMENT_MISMATCH", "The cursor tab changed.");
+  }
   if (params.replaceFieldId !== undefined) {
     const document = await getDocument(context.documentId, token, { deadlineAt, signal });
     return replaceCitation(context, token, document, params, deadlineAt, signal);
@@ -693,18 +724,20 @@ function activeDocumentContext(options = { deadlineAt: Date.now() + DOCS_TIMEOUT
   return withinDeadline(() => readActiveDocumentContext(options), options);
 }
 
-async function queryActiveTab() {
-  const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+async function queryActiveTab(windowId) {
+  const tabs = await chrome.tabs.query(windowId === undefined
+    ? { active: true, lastFocusedWindow: true } : { active: true, windowId });
   const tab = tabs?.[0];
   if (!Array.isArray(tabs) || tabs.length > 1 ||
-      (tabs.length && (!loadedTab(tab) || (tab.active !== undefined && tab.active !== true)))) {
+      (tabs.length && (!loadedTab(tab) || (tab.active !== undefined && tab.active !== true) ||
+        (windowId !== undefined && tab.windowId !== windowId)))) {
     throw codedError("DOCUMENT_MISMATCH", "Could not confirm the active tab. Select the intended document and try again.");
   }
   return tab;
 }
 
-async function readActiveDocumentContext({ deadlineAt, signal }) {
-  const tab = await queryActiveTab();
+async function readActiveDocumentContext({ deadlineAt, signal, windowId }) {
+  const tab = await queryActiveTab(windowId);
   remainingTime(deadlineAt, signal);
   if (!tab) {
     throw codedError("NO_ACTIVE_DOCUMENT", "Open an editable Google Docs document first.");
@@ -817,10 +850,15 @@ async function freshGoogleToken() {
   return googleToken(true);
 }
 
-async function getDocument(documentId, token, options) {
+async function readReferenceDocument(id, options) {
+  const token = await withinDeadline(() => googleToken(false), options);
+  return getDocument(id, token, options, "title," + DOCUMENT_FIELDS.replace("tabId,index", "tabId,index,title"));
+}
+
+async function getDocument(documentId, token, options, fields = DOCUMENT_FIELDS) {
   const document = await docsRequest(
     `https://docs.googleapis.com/v1/documents/${encodeURIComponent(documentId)}`
-      + `?includeTabsContent=true&fields=${encodeURIComponent(DOCUMENT_FIELDS)}`,
+      + `?includeTabsContent=true&fields=${encodeURIComponent(fields)}`,
     token,
     options,
   );
@@ -1097,6 +1135,13 @@ async function popupStatus() {
   };
 }
 
+function pickerSelection() {
+  // All extension surfaces share the authorization and tab changes. Only the
+  // authenticated project editor needs the resulting ordered selection.
+  pendingPicker ??= openPicker().finally(() => { pendingPicker = undefined; });
+  return pendingPicker;
+}
+
 async function openPicker() {
   if (!pickerIsConfigured()) {
     throw codedError(
@@ -1145,6 +1190,7 @@ async function openPicker() {
     // Chrome errors can include tab IDs or URLs. Some tabs may already be open.
     throw codedError("PICKER_TABS_FAILED", "Access verified. Check open tabs and open missing documents from Google Drive.");
   }
+  return documentIds;
 }
 
 async function focusPickerDocument(existing, activeTab, options) {

@@ -51,8 +51,9 @@ Kosaji checks Chrome’s tab and window confirmations before continuing.
 Callback verification and tab setup share a bounded deadline after human
 selection ends.
 
-Google's per-file grants are the durable registration store. No local document
-registry, titles, OAuth tokens or extra Chrome storage permission is needed.
+Google’s per-file grants determine access. An optional saved project holds a
+name and ordered IDs in extension-origin local storage. It confers no access.
+The extension does not persist Drive titles, OAuth tokens or document contents.
 `kosaji_docs_list_documents` uses a fixed Drive `files.list` request under
 `drive.file` to return only authorized, non-trashed Google Docs, their names and
 edit capabilities. Loaded/foreground flags come from content-script identity
@@ -66,6 +67,37 @@ Docs tab. Discovery requires the optional `document-discovery-v1` capability;
 older extension/companion citation behavior remains compatible.
 New clients refuse an older companion before sending discovery and report an
 explicit companion update; cancelled or oversized metadata reads fail promptly.
+
+## Reference sidebar
+
+The popup opens a window-scoped [Chrome side panel](https://developer.chrome.com/docs/extensions/reference/api/sidePanel).
+The `sidePanel` permission adds no host or Drive scopes. The worker checks the
+extension ID and the exact packaged panel URL before handling panel requests.
+It reads documents using the existing bounded Docs client. The index contains
+paragraphs, their tab and section, label spans and field metadata. The panel
+swaps in a project snapshot only after every selected document loads.
+Filtering, first-use checks and grouping then run in memory. The quick Find
+content script still works independently of authorization and the companion.
+
+The parser recognizes English figure and table labels, supplementary numbers,
+lettered panels, lists and bounded ranges. Supported short Cross Reference
+fragments identify mentions, and their long counterparts indicate captions.
+The suffix is a consistency check alongside the category and number. Heuristics
+use paragraph position, punctuation and bold text for other labels. A damaged
+field can be isolated during review. All writes use the strict field reader.
+
+Navigation checks the selected document and tab before sending a bounded
+literal excerpt and occurrence number to Docs Find. The content script never
+searches a Replace input. A click in the editor can briefly watch for a visible
+Zotero link. It reports only the document and six-character field IDs. The panel
+resolves those IDs in its own snapshot. No page receives local reading data.
+
+The companion uses the [Zotero Local API](https://www.zotero.org/support/dev/web_api/v3/local_api)
+for explicit library searches and item reads. It checks record, parent and
+library identities before displaying [child items](https://www.zotero.org/support/dev/web_api/v3/basics).
+It returns plain text and Zotero attachment keys. Only user-triggered deep
+links open Zotero or a PDF. Separate MCP projections exclude notes and highlights.
+See [reference review](BRIDGE_PROTOCOL.md#reference-review) for request bounds.
 
 Document mutation is split into two layers:
 

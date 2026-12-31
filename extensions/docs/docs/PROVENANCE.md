@@ -53,6 +53,17 @@ copied. Synthetic fixtures model multiple selected IDs, authorization-scoped
 metadata pages, unloaded/background tabs, pagination and malformed callbacks.
 These tests do not establish live grant persistence or real Picker behavior.
 
+## Reference sidebar
+
+The reference panel uses the [Chrome Side Panel API](https://developer.chrome.com/docs/extensions/reference/api/sidePanel),
+the existing Docs tab and field model and the [Zotero Local API](https://www.zotero.org/support/dev/web_api/v3/local_api)
+with [Web API item and child records](https://www.zotero.org/support/dev/web_api/v3/basics).
+Identification of Cross Reference links uses observations of document-visible
+fragment prefixes. Caption and label detection are independent heuristics.
+The linked document, note, annotation, project, sidebar and native round-trip
+fixtures were written from scratch with synthetic identities and content.
+No third-party extension implementation or source manuscript is included.
+
 ## Dependencies
 
 There are no npm runtime dependencies. Node.js 22-or-newer built-in modules and

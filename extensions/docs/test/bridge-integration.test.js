@@ -1247,3 +1247,97 @@ test("request status distinguishes Zotero processing from a pending user confirm
   assert.equal(completed.state, "completed");
   assert.equal("phase" in completed, false);
 });
+
+test("review MCP methods cross the authenticated channel, require explicit documents and disclose only requested fields", async t => {
+  const calls = [], audits = [];
+  const b = await bridge(t, {
+    appendAudit: event => audits.push(event),
+    readCitedItem: async (uri, options) => {
+      calls.push(uri);
+      assert.equal(options.abstractOnly, true);
+      return { abstract: "A local abstract", notes: ["Private note"] };
+    },
+  });
+  const documentIds = [documentId];
+  const base = { documentId, tabId: "t.0", paragraph: 1, from: 3, to: 10 };
+  const itemUri = selections[0].libraryUri + "/items/" + selections[0].itemKey;
+  const rows = {
+    "extension.findReferences": { ...base, reference: "Fig. 2", caption: false, linked: true },
+    "extension.checkReferences": { ...base, issue: "uncited", reference: "Table 3" },
+    "extension.citationEvidence": { ...base, fieldId: "ABCD23", itemUri, label: "Alpha 2019", title: "Example", doi: "" },
+  };
+  b.receive((message, channel) => channel.send({ id: message.id, ok: true, result: { rows: [rows[message.method]], total: 1 } }));
+  for (const method of ["findReferences", "checkReferences", "citationEvidence"]) {
+    const params = method === "findReferences" ? { documentIds, query: "Fig. 2" } : { documentIds };
+    assert.deepEqual((await b.request(method, params)).rows[0], rows["extension." + method]);
+    await assert.rejects(b.request(method, {}), { code: "INVALID_REQUEST" });
+  }
+  assert.deepEqual(calls, []);
+  const page = await b.request("citationEvidence", { documentIds, includeAbstracts: true });
+  assert.equal(page.rows[0].abstract, "A local abstract");
+  assert.doesNotMatch(JSON.stringify(page), /Private note/);
+  assert.deepEqual(calls, [itemUri]);
+  rows["extension.citationEvidence"].context = "unrequested";
+  await assert.rejects(b.request("citationEvidence", { documentIds }), { code: "UNEXPECTED_PROPERTY" });
+  assert.deepEqual(b.store, {});
+  assert.deepEqual(audits, []);
+  const old = await bridge(t, {}, BRIDGE_CAPABILITIES.filter(c => c !== "reference-panel-v1"));
+  await assert.rejects(old.request("checkReferences", { documentIds }), { code: "EXTENSION_UPDATE_REQUIRED" });
+  let code = "UNKNOWN_METHOD";
+  b.receive((m, c) => c.send({ id: m.id, ok: false, error: { code, message: "Refused." } }));
+  await assert.rejects(b.request("checkReferences", { documentIds }), { code: "EXTENSION_UPDATE_REQUIRED" });
+  code = "DOCUMENT_ACCESS_DENIED";
+  await assert.rejects(b.request("checkReferences", { documentIds }), { code });
+});
+
+test("panel calls share the bridge queue while note access and edit tickets are not MCP actions", async t => {
+  let id = 0, failRefresh = false;
+  const audits = [];
+  const b = await bridge(t, {
+    appendAudit: event => audits.push(event),
+    searchLibrary: async () => ({ items: [] }),
+    readCitedItem: async uri => ({ itemUri: uri, notes: ["Private note"] }),
+    runZoteroCitingCommand: async command => {
+      assert.equal(command, "refresh");
+      if (failRefresh) throw new Error("No refresh");
+      return { completed: true };
+    },
+  });
+  b.receive((message, channel) => {
+    if (!message.id) return;
+    const result = message.method === "extension.applyReference" ? { documentId, changed: 2 }
+      : message.method === "extension.beginIntegration" ? { documentId }
+      : message.method === "extension.listCitations" ? { document, citations: [], bibliographies: [] }
+      : { ended: true };
+    channel.send({ id: message.id, ok: true, result });
+  });
+  function panel(method, params = {}) {
+    const request = { id: "panel-" + (++id), method, params, deadlineAt: Date.now() + 2000 };
+    return new Promise(resolve => {
+      const onReply = m => {
+        if (m.type !== "kosaji.panelResult" || m.response.id !== request.id) return;
+        b.extension.off("message", onReply);
+        resolve(m.response);
+      };
+      b.extension.on("message", onReply);
+      b.extension.send({ type: "kosaji.panelRequest", request });
+    });
+  }
+  const itemUri = selections[0].libraryUri + "/items/" + selections[0].itemKey;
+  assert.equal((await panel("status")).error.code, "UNKNOWN_METHOD");
+  assert.deepEqual((await panel("library", { query: "example" })).result, { items: [] });
+  assert.deepEqual((await panel("reading", { itemUri })).result.notes, ["Private note"]);
+  assert.equal((await panel("resolve", selections[0])).result.itemKey, selections[0].itemKey);
+  await assert.rejects(b.request("reading", { itemUri }), { code: "UNKNOWN_METHOD" });
+  await assert.rejects(b.request("apply", { documentId, ticket: "old-apply-123456" }), { code: "UNKNOWN_METHOD" });
+  assert.equal((await panel("apply", { documentId, ticket: "bad" })).error.code, "INVALID_IDEMPOTENCY_KEY");
+  assert.deepEqual((await panel("apply", { documentId, ticket: "preview-1234567890" })).result, { changed: 2, refreshed: true });
+  assert.equal((await panel("refresh", { documentId, ticket: "refresh-1234567890" })).result.refreshed, true);
+  failRefresh = true;
+  assert.deepEqual((await panel("apply", { documentId, ticket: "preview-1234567891" })).result, { changed: 2, refreshed: false });
+  assert.equal((await panel("refresh", { documentId, ticket: "refresh-1234567891" })).ok, false);
+  b.receive((m, c) => { if (m.id) c.send({ id: m.id, ok: true, result: { documentId, changed: 0 } }); });
+  assert.equal((await panel("apply", { documentId, ticket: "preview-1234567892" })).error.code, "INVALID_EXTENSION_RESULT");
+  assert.ok(audits.some(row => row.operation === "applyReference" && row.status === "success"));
+  assert.doesNotMatch(JSON.stringify([audits, b.store]), /Private note|preview-|1Abcdef/);
+});

@@ -1,6 +1,6 @@
 # Kosaji Cite
 
-Create and maintain active Zotero citations in Google Docs. Start with a disposable copy, keep backups, and check the bibliography before using a changed document. The extension needs a Google OAuth client, a trusted Picker deployment, Zotero and a local macOS bridge.
+Find figure and table references across Google Docs and maintain active Zotero citations. Start with a disposable copy, keep backups, and check the bibliography before using a changed document. Indexing uses Google authorization and a trusted Picker deployment. Local Zotero actions and MCP tools use the macOS companion.
 
 1. [Configure Google and build](../../docs/google-setup.md). Load `dist/extension` and record the extension ID.
 2. Run `npm run package:companion:manual:build` from this directory on a clean checkout. Extract the ZIP under `artifacts/`. The manual companion contains source and relies on your installed Node.js runtime.
@@ -13,6 +13,22 @@ Use **⌘F** (Mac) or **Ctrl+F** in Google Docs and type or paste a phrase such 
 Press **Enter** for the next match, **Shift+Enter** for the previous match or **Esc** to close. **⋮** returns to Docs' Find and replace dialog with its original regular expression setting. Opening Find and replace directly bypasses the feature.
 
 This works in the current Docs editor with the **More options** button and regular expression controls. It needs no Picker selection, companion or Zotero connection. If Docs changes its controls or they are unavailable, use native Find and replace.
+
+## Reference sidebar
+
+Open the Kosaji Cite popup in your Google Doc and choose **Open reference sidebar**. Select an existing document through **Add from Drive** if access is missing. The index is a snapshot. Use the circular arrow in the header to reload after edits. See the [Japanese guide](docs/REFERENCE_PANEL.ja.md) for an example with a manuscript and its supplements.
+
+| In the sidebar | What you can do |
+| --- | --- |
+| Document name → Manage | Select up to 32 authorized Google Docs, order them for first-use checks, then scan or save the project. Put the main text first. Include separate legends, supplements and table documents. Removing a project leaves the files and Google access intact. |
+| Figures & tables | **By number** distinguishes `Fig. 1` from `Fig. 10` and `Supplementary Fig. 1`, including `Fig. 1a`, `Figs. 1–3` and `Figures 1 and 2`. Use **Plain text** for literal substrings with either kind of space. Select a row for its captions and highlighted mentions. Click an excerpt or use Previous / Next to move there in Docs. |
+| Zotero | Filter cited works by title, author, year or DOI. Click a visible Zotero field link in Docs to follow it in the sidebar. Expand a group, open Zotero or the DOI, or load local abstracts, PDFs, notes and highlights. Search My Library for additional items. |
+| Checks | Review unused or missing captions, duplicate or mismatched targets, first-use order, malformed ranges, possible manual references, inconsistent style, suspect Zotero fields, duplicate DOIs and missing bibliographic data. Select a category to narrow the list. |
+| Codex | Choose a review task, inspect the request, then copy it to a client connected to the [Kosaji Cite MCP server](docs/MANUAL_INSTALL.md#connect-an-mcp-client). A cited work also offers **Check this paragraph in Codex**. The prompt contains document IDs. Nothing is sent automatically. |
+
+**Editing.** Activate the target document. To cite again, place the cursor outside existing fields. To edit a single occurrence, select it in the work’s list and change its item, locator, label, prefix, suffix or author suppression. To replace a work throughout that document, choose a different work. Preview the destination, scope, count and examples before applying. A confirmation expires after two minutes and can be used once. A successful edit starts a document-wide Zotero refresh. If an edit or refresh is unconfirmed, inspect the document and use Zotero’s Refresh before considering another edit. Never repeat a write just to refresh its display.
+
+**Limits.** The navigator recognizes common English labels and supported Cross Reference link patterns. It infers plain captions from position, formatting and punctuation. Checks are suggestions. A matching number cannot prove that the intended image exists or a custom link is correct. A pasted citation with no metadata is only flagged when a bracketed rendering matches an existing active citation. Plain-text search shows up to 500 results. Docs sometimes hides links in its canvas or ignores the Find shortcut. In those cases use the Zotero list, or open Find manually and paste the offered excerpt. Abstract-based reviews need human verification against the full article.
 
 ## Setup and citation operations
 

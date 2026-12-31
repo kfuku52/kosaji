@@ -108,6 +108,16 @@ button.primary:hover:not(:disabled) {
   background: #1d56b5;
 }
 
+#panel {
+  width: 100%;
+  text-align: center;
+  background: #406316;
+  border-color: #406316;
+  margin-top: 14px;
+}
+
+#panel:hover { background: #2d4d0b; }
+
 button.link-button {
   background: transparent;
   border-color: transparent;

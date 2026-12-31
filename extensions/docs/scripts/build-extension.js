@@ -69,6 +69,16 @@ for (const file of [
   "content-script.css",
   "content-script.js",
   "find-spaces.js",
+  "reference-navigation.js",
+  "reference-index.js",
+  "reference-changes.js",
+  "reference-report.js",
+  "reference-service.js",
+  "figure-references.js",
+  "panel-model.js",
+  "sidepanel.css",
+  "sidepanel.html",
+  "sidepanel.js",
   "google-docs-integration.js",
   "document-session.js",
   "anchor-transaction.js",
@@ -92,7 +102,7 @@ for (const file of ["LICENSE", "PRIVACY.md"]) cpSync(join(root, file), join(outp
 for (const directory of ["assets", "_locales"]) {
   cpSync(join(source, directory), join(output, directory), { recursive: true });
 }
-for (const file of ["active-fields.js", "citation-field.js", "docs-request.js", "document-metadata.js", "errors.js", "validate.js", "version.js", "request-deadline.js"]) {
+for (const file of ["active-fields.js", "citation-field.js", "docs-request.js", "document-metadata.js", "errors.js", "validate.js", "version.js", "request-deadline.js", "reference-review.js"]) {
   cpSync(join(root, "packages", "core", "src", file), join(output, "lib", file));
 }
 writeFileSync(
@@ -106,6 +116,7 @@ writeFileSync(
     'export * from "./validate.js";',
     'export * from "./version.js";',
     'export * from "./request-deadline.js";',
+    'export * from "./reference-review.js";',
     "",
   ].join("\n"),
 );

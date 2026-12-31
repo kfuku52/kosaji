@@ -60,7 +60,8 @@ test("serves protocol metadata and tool schemas without bridge access", async ()
   assert.equal(responses[0].result.protocolVersion, "2026-07-28");
   const readOnly = responses[1].result.tools.filter(tool => tool.annotations?.readOnlyHint);
   assert.deepEqual(readOnly.map(tool => tool.name).sort(), [
-    "kosaji_docs_audit_duplicate_items", "kosaji_docs_inspect_document", "kosaji_docs_list_citations",
+    "kosaji_docs_audit_duplicate_items", "kosaji_docs_check_references", "kosaji_docs_citation_evidence",
+    "kosaji_docs_find_references", "kosaji_docs_inspect_document", "kosaji_docs_list_citations",
     "kosaji_docs_list_documents", "kosaji_docs_preview_citation", "kosaji_docs_request_status", "kosaji_docs_status",
   ]);
   assert.ok(readOnly.every(tool => tool.annotations.destructiveHint === false));
@@ -163,6 +164,9 @@ test("every advertised MCP action dispatches its exact companion method and argu
     ["kosaji_docs_request_status", "requestStatus", { idempotencyKey: "synthetic-prior-key" }],
     ["kosaji_docs_status", "status", {}],
     ["kosaji_docs_list_documents", "listDocuments", { pageToken: "synthetic-page-token" }],
+    ["kosaji_docs_find_references", "findReferences", { documentIds: [id], query: "Fig. 1", includeContext: true }],
+    ["kosaji_docs_check_references", "checkReferences", { documentIds: [id], issue: "uncited" }],
+    ["kosaji_docs_citation_evidence", "citationEvidence", { documentIds: [id], section: "Results", includeAbstracts: true }],
     ["kosaji_docs_inspect_document", "inspectDocument", { documentId: id }],
     ["kosaji_docs_preview_citation", "previewCitation", { documentId: id, selections }],
     ["kosaji_docs_insert_citation", "insertCitation", { documentId: id, selections, idempotencyKey: "synthetic-insert-key" }],
@@ -184,7 +188,8 @@ test("every advertised MCP action dispatches its exact companion method and argu
     assert.deepEqual(JSON.parse(actual.content[0].text), actual.structuredContent);
     assert.equal(actual.isError, false);
     assert.equal(actual._meta["com.kosaji.docs/activeField"],
-      !["kosaji_docs_list_documents", "kosaji_docs_inspect_document"].includes(name));
+      !["kosaji_docs_list_documents", "kosaji_docs_inspect_document", "kosaji_docs_find_references",
+        "kosaji_docs_check_references", "kosaji_docs_citation_evidence"].includes(name));
   }
   assert.deepEqual(adapter.calls(), tools.map(([, method, params]) => ({ method, params })));
 });

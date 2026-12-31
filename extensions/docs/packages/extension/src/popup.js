@@ -7,6 +7,16 @@ const statusDot = document.querySelector("#status-dot");
 const settings = document.querySelector("#settings");
 const settingsFeedback = document.querySelector("#settings-feedback");
 const authorization = document.querySelector("#authorization");
+const panel = document.querySelector("#panel");
+function panelFailure() { settingsFeedback.textContent = chrome.i18n.getMessage("panel_failed"); }
+// Resolve the window before the click so open() keeps the activation gesture.
+chrome.windows.getCurrent().then(({ id }) => {
+  panel.disabled = false;
+  panel.addEventListener("click", async () => {
+    if (await confirmBrowserAction(() => chrome.sidePanel.open({ windowId: id })).catch(() => false)) return window.close();
+    panelFailure();
+  });
+}).catch(panelFailure);
 
 const loadStatus = createStatusLoader(response => {
   if (authorization.textContent === chrome.i18n.getMessage("document_authorized")) authorization.textContent = "";

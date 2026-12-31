@@ -8,6 +8,31 @@ For a local benchmark, run `npm --prefix extensions/docs run test:browser -- --b
 
 For a live UI check, use a disposable test document in a temporary profile. Include four copies of `Supplementary Fig. 1`, varying the two spaces independently between U+0020 and U+00A0, plus a negative control `Supplementary FigX 1`. Search with ⌘F or Ctrl+F, first typing normal spaces and then pasting nonbreaking spaces. Check that each query finds four matches, Enter and Shift+Enter navigate them, and Esc closes the bar. Check that **More options** restores the original regex preference and that the document and replacement field remain unchanged.
 
+## Reference sidebar
+
+The same browser command opens the real side panel via the popup in two
+temporary profiles, with English and Japanese catalogs. Synthetic Google and
+Zotero responses exercise selection, numbering, navigation, citation links,
+cluster details, reading, preview cancellation, checks and the Codex request.
+The fixture rejects document writes. The Node round-trip test separately
+exercises native framing and a temporary companion socket through a guarded
+synthetic batch, refresh and MCP read. No native host is registered.
+
+For an optional live check on disposable data, put `Figs. 1–3`, `Fig. 10` and
+`Supplementary Fig. 1` in a test document. Put the supplementary caption
+in another document. Check the missing caption with the first document only,
+then add the second and rescan. Verify that `Fig. 1` excludes the other two
+labels in number mode. Verify snippets and jumps in both directions. Save the
+ordered project and reload it. Confirm that removing the project leaves the
+documents and grants intact.
+
+Use two synthetic Zotero items in a shared cluster and repeat one in another
+paragraph. Check that an intervening change invalidates a preview, replacing
+with a cluster peer is refused and cancelling a preview makes no changes.
+On another copy, replace the repeated item. Verify both field identities,
+locators, other cluster members and regenerated bibliography with Zotero.
+Check `sameParagraphAs` on that cluster and verify notes do not appear.
+
 ## Zotero
 
 Use a disposable profile, a test Google account, a temporary document and synthetic Zotero records. Keep an untouched copy. Run only after verifying the deployed Picker origin, OAuth client and requested permissions. Never use an unpublished manuscript or send live data in a report.

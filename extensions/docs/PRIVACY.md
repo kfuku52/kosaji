@@ -10,12 +10,18 @@ Kosaji Cite helps you find and maintain citations and bibliographies in Google D
 
 When you use quick Find on a supported Google Docs page, the content script reads the search field and displays Docs' match count. It passes an escaped search pattern to the same tab's Find controls to match both ordinary and nonbreaking spaces. This works even on documents you have not selected in Picker. Kosaji does not read the document body for search, save queries, send them to the companion or make network requests for this feature.
 
+## Reference sidebar and projects
+
+The `sidePanel` permission displays the reference navigator beside the current tab. Opening it reads the active authorized Google Doc. Loading a project or refreshing a scan reads the selected documents through the Docs API. The index of titles, paragraphs, headings, links, figure labels, citation data and embedded abstracts stays in extension memory. A jump sends a short excerpt to the corresponding Docs tab’s Find controls. Clicking a visible Zotero citation can pass its field and document IDs to the extension to select the matching entry. The content script does not receive the index or the local library.
+
+Saving a project stores its name and ordered Google document IDs in the extension’s local browser storage. The name is the label you enter. Project storage excludes document titles retrieved from Drive, prose, queries, tokens, citation metadata and Zotero notes. Use **Manage** to remove a project. This neither deletes files nor revokes Google permissions. Each load still requires access to every selected file.
+
 ## Data used temporarily
 
 The token and document content are used in memory for the requested operation and are not written to Kosaji audit or diagnostic records.
 
 - The active or explicitly selected Google document ID and tab.
-- Names and edit capabilities of authorized Google Docs, returned temporarily to a requesting agent for document selection; not saved in audit or diagnostic records.
+- Names and edit capabilities of authorized Google Docs, returned to the sidebar or a requesting agent for document selection.
 - A short-lived cursor anchor and active-field metadata.
 - Exact Zotero library and item keys and citation options.
 - Citation metadata needed for the requested active field.
@@ -40,6 +46,10 @@ The extension opens a static Picker page on an HTTPS origin selected at build ti
 
 Zotero requests go directly to Zotero Desktop on the same computer. The companion refuses HTTP redirects for item lookups and citing commands. Extension-to-companion traffic stays on the local computer through Chrome Native Messaging and a user-private local socket.
 
+An explicit library search sends the query to local Zotero. A reading request can retrieve the item’s abstract, child notes, PDF attachment identifiers and annotations. The sidebar renders text and can open local Zotero links. It does not retrieve PDF bytes. Following a DOI opens `doi.org` and may take you to a publisher. Those services receive the selected DOI.
+
+Copying a request or excerpt places it on the system clipboard. A Codex request contains selected document IDs and any filters you choose. The sidebar does not send it to an AI service. When a connected client calls the review tools, it can receive findings, document locations, item identifiers and citation metadata. Manuscript excerpts and section labels require `includeContext`. Abstracts require `includeAbstracts`. These tools do not return Zotero notes, highlights, raw fields or the complete index. A client may send tool output to its own provider. Review that client’s settings before sharing confidential material.
+
 No manuscript text or Zotero library data is sent to Kosaji-operated infrastructure. Kosaji does not sell user data, use it for advertising or credit decisions, transfer it to data brokers, or make it available for routine human review.
 
 ## Google access and Limited Use
@@ -55,7 +65,7 @@ Kosaji's use and transfer of information received from Google APIs adheres to th
 
 Operational records remain only on the user's computer. Audit records are rotated when the current log reaches 5 MiB, and only the current and immediately previous logs are retained. Completed idempotency records are removed after 30 days and limited to the 5,000 most recent entries. Pending records are retained because deleting an unresolved outcome could allow a duplicate document write.
 
-Removing the Chrome extension stops browser access. Running the companion's Uninstall command removes its Native Messaging registration, LaunchAgent, all local audit and idempotency records, socket, bundled runtime, and Keychain capability.
+Removing the Chrome extension stops browser access and clears its project storage. Running the companion's Uninstall command removes its Native Messaging registration, LaunchAgent, all local audit and idempotency records, socket, bundled runtime, and Keychain capability.
 
 Removing Kosaji does not delete Google Docs or Zotero items created or selected by the user. Those remain under the user's Google and Zotero controls.
 

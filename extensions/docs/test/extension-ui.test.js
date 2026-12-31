@@ -63,6 +63,8 @@ async function ui(file, options = {}) {
     querySelectorAll: (selector) => selector.includes("title")
       ? [{ dataset: { i18nTitle: "settings_title" } }] : [{ dataset: { i18n: "brand_tagline" } }, { dataset: { i18n: "missing" } }] };
   globalThis.chrome = { i18n: { getMessage: (key) => key === "missing" ? "" : translated(key), getUILanguage: () => "ja-JP" },
+    windows: { async getCurrent() { return { id: 8 }; } },
+    sidePanel: { async open() { throw new Error("panel unavailable"); } },
     runtime: { lastError: options.lastError, sendMessage(message, callback) {
       callbacks.push({ message, callback });
     }, async openOptionsPage() { element("options").opened = true; } } };
@@ -80,6 +82,8 @@ async function ui(file, options = {}) {
 test("popup reports each readiness state and keeps action failures visible", async t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
   const h = await ui("popup");
+  await h.element("#panel").listeners.click();
+  assert.equal(h.element("#settings-feedback").textContent, translated("panel_failed"));
   const initial = h.latestStatus();
   const openOptionsPage = chrome.runtime.openOptionsPage;
   h.element("#settings").focus();
@@ -213,6 +217,10 @@ test("popup reports each readiness state and keeps action failures visible", asy
     }
   }
   assert.equal(h.closed(), true);
+  let panelWindow;
+  chrome.sidePanel.open = async ({ windowId }) => { panelWindow = windowId; };
+  await h.element("#panel").listeners.click();
+  assert.equal(panelWindow, 8);
   await h.element("#settings").listeners.click();
   assert.equal(h.element("options").opened, true);
   assert.equal(h.element("#settings-feedback").textContent, "");

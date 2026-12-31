@@ -42,6 +42,10 @@ import {
   DOCUMENT_ITEM_REUSE_CAPABILITY,
   DOCUMENT_DISCOVERY_CAPABILITY,
   DOCUMENT_METADATA_CAPABILITY,
+  REFERENCES_CAPABILITY,
+  reviewMethods,
+  reviewPage,
+  reviewRequest,
   MAX_CITATION_ITEMS,
   CitationTransaction,
   anchorText,
@@ -63,6 +67,7 @@ import {
   BRIDGE_CAPABILITIES,
 } from "../../core/src/index.js";
 import { KosajiError, invariant } from "../../core/src/errors.js";
+import { readCitedItem, searchLibrary, supplyAbstracts } from "../../core/src/zotero-reading.js";
 
 export function startBridge(options = {}) {
   const paths = options.paths ?? ensureRuntimeDirectory();
@@ -169,7 +174,11 @@ export function startBridge(options = {}) {
           extensionChannel?.close();
           extensionChannel = channel;
           extensionCapabilities = new Set(message.capabilities);
-          channel.on("message", (message) => receiveExtensionResponse(channel, message));
+          channel.on("message", (message) => {
+            if (message?.type === "kosaji.panelRequest" && channel === extensionChannel) {
+              enqueueClientRequest(channel, message.request, channel);
+            } else receiveExtensionResponse(channel, message);
+          });
           channel.on("close", () => {
             if (extensionChannel === channel) {
               extensionChannel = undefined;
@@ -206,6 +215,24 @@ export function startBridge(options = {}) {
   }
 
   async function route(method, params, context) {
+    if (context.fromPanel) return panelRequest(method, params, context);
+    if (reviewMethods.includes(method)) {
+      const request = reviewRequest(method, params);
+      requireExtension(context);
+      invariant(extensionCapabilities.has(REFERENCES_CAPABILITY), "EXTENSION_UPDATE_REQUIRED",
+        "Update the Kosaji Cite extension for reference review.");
+      let result;
+      try { result = await callExtension("extension." + method, request, context); }
+      catch (error) {
+        if (error?.code !== "UNKNOWN_METHOD") throw error;
+        throw new KosajiError("EXTENSION_UPDATE_REQUIRED", "Reload the updated Kosaji Cite extension for reference review.");
+      }
+      const page = reviewPage(method, request, result);
+      if (method === "citationEvidence" && request.includeAbstracts) {
+        return supplyAbstracts(page, context, options.readCitedItem);
+      }
+      return page;
+    }
     if (method === "status") {
       exactObject(params, [], "status params");
       const zotero = await (options.zoteroStatus ?? zoteroStatus)(context.signal);
@@ -307,6 +334,54 @@ export function startBridge(options = {}) {
     invariant(expectedId === undefined || result.document.idHash === stableHash(expectedId),
       "DOCUMENT_MISMATCH", "The extension reported a different document. Check the intended document before retrying.");
     return result;
+  }
+
+  // Only the authenticated extension channel can request this small set of
+  // actions. In particular, MCP cannot ask for private notes or commit an edit.
+  async function panelRequest(method, params, context) {
+    requireExtension(context);
+    const { signal } = context;
+    if (method === "library") {
+      return (options.searchLibrary ?? searchLibrary)(params, { signal });
+    }
+    if (method === "reading") {
+      exactObject(params, ["itemUri"]);
+      return (options.readCitedItem ?? readCitedItem)(params.itemUri, { signal });
+    }
+    if (method === "resolve") {
+      exactObject(params, ["libraryUri", "itemKey"]);
+      return getExactItem(citationSelection(params), { signal });
+    }
+    invariant(method === "apply" || method === "refresh", "UNKNOWN_METHOD", "Unknown panel operation.");
+    exactObject(params, ["documentId", "ticket"]);
+    const id = documentId(params.documentId);
+    const key = idempotencyKey(params.ticket);
+    let changed = 0;
+    if (method === "apply") {
+      // The extension consumes its single-use ticket before making a guarded
+      // write. Only that same tab and revision have a valid preview.
+      const audit = { operation: "applyReference", documentHash: stableHash(id), auditId: randomUUID(),
+        idempotencyHash: stableHash(key), itemKeys: [] };
+      try {
+        const result = await callExtension("extension.applyReference", params, context);
+        exactObject(result, ["documentId", "changed"]);
+        invariant(result.documentId === id && Number.isSafeInteger(result.changed) && result.changed > 0,
+          "INVALID_EXTENSION_RESULT", "The reference update could not be verified.");
+        changed = result.changed;
+        tryAppendAudit({ ...audit, status: "success" });
+      } catch (error) {
+        tryAppendAudit({ ...audit, status: "failure", errorCode: publicError(error).code });
+        throw error;
+      }
+    }
+    // A failed regeneration must not suggest a retry of a completed edit.
+    try {
+      const result = await integrationMutation("refresh", "refreshCitations", { documentId: id, idempotencyKey: key }, context);
+      return { changed, refreshed: result.officialZoteroCompleted };
+    } catch (error) {
+      if (!changed) throw error;
+      return { changed, refreshed: false };
+    }
   }
 
   function checkReplay(matches) {
