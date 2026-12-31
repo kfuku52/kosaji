@@ -52,3 +52,60 @@
   border-color: #2368d8;
   color: #fff;
 }
+
+/* Only the dialog opened from quick Find gets this presentation. Keep the
+   native replacement controls out of both the layout and the tab order. */
+.kosaji-find-surface {
+  position: fixed !important;
+  inset: var(--kosaji-find-top) 16px auto auto !important;
+}
+
+.kosaji-find-surface .appsDocsUiWizFindandreplacedialogContainer:has(> .kosaji-find) {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.kosaji-find-surface .appsDocsUiWizFindandreplacedialogContainer:has(> .kosaji-find) > :not(.kosaji-find) {
+  display: none !important;
+}
+
+.kosaji-find {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+  color: #1f1f1f;
+  padding: 8px;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+.kosaji-find input {
+  background: #fff;
+  border: 1px solid #747775;
+  border-radius: 6px;
+  color: inherit;
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  font: inherit;
+}
+
+.kosaji-find span {
+  color: #444746;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.kosaji-find button {
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  color: inherit;
+  cursor: pointer;
+  font: 20px/34px system-ui, sans-serif;
+  width: 34px;
+  padding: 0;
+}
+
+.kosaji-find button:hover:enabled { background: #edf2fa; }
+.kosaji-find button:disabled { opacity: .4; cursor: default; }
+.kosaji-find :focus-visible { outline: 2px solid #0b57d0; outline-offset: -2px; }

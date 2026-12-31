@@ -2,6 +2,7 @@
   "extension_name": { "message": "Kosaji Cite" },
   "extension_description": { "message": "Local-first Zotero-compatible active citations for Google Docs." },
   "action_title": { "message": "Open Kosaji Cite" },
+  "find_spaces": { "message": "Find with regular or nonbreaking spaces" },
   "brand_tagline": { "message": "Exact Zotero citations, active in Google Docs." },
   "status_checking": { "message": "Checking local components…" },
   "status_ready": { "message": "Kosaji is ready." },

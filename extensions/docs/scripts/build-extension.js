@@ -68,6 +68,7 @@ for (const file of [
   "background.js",
   "content-script.css",
   "content-script.js",
+  "find-spaces.js",
   "google-docs-integration.js",
   "document-session.js",
   "anchor-transaction.js",

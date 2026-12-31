@@ -1,5 +1,15 @@
 # Optional interoperability checks
 
+## Find in document
+
+Run `node packages/shared/browser.cjs --install` and `npm --prefix extensions/docs run test:browser` from the repository root. This loads the content scripts in a temporary Chrome profile with a synthetic Docs interface. Network requests are intercepted locally.
+
+For a local benchmark, run `npm --prefix extensions/docs run test:browser -- --benchmark` on both revisions. Each group measures 500 changes per run, with two warmups and seven timed runs. The fixture verifies each displayed result and counts searches sent to its Find field. The composition groups simulate a commit followed by an input event for the same text. The longer case adds 190,000 characters. These measurements include the synthetic matcher and exclude Google Docs and network latency.
+
+For a live UI check, use a disposable test document in a temporary profile. Include four copies of `Supplementary Fig. 1`, varying the two spaces independently between U+0020 and U+00A0, plus a negative control `Supplementary FigX 1`. Search with ⌘F or Ctrl+F, first typing normal spaces and then pasting nonbreaking spaces. Check that each query finds four matches, Enter and Shift+Enter navigate them, and Esc closes the bar. Check that **More options** restores the original regex preference and that the document and replacement field remain unchanged.
+
+## Zotero
+
 Use a disposable profile, a test Google account, a temporary document and synthetic Zotero records. Keep an untouched copy. Run only after verifying the deployed Picker origin, OAuth client and requested permissions. Never use an unpublished manuscript or send live data in a report.
 
 1. Confirm the extension and installed companion agree on version and protocol. Check the extension ID in the native host registration.

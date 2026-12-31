@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Find in a synthetic document</title>
+<div id="docs-slidingdialog-content" class="appsDocsUiWizFindbarFindBarContainer">
+  <input id="quick" type="text">
+  <button aria-label="Previous"></button>
+  <button aria-label="Next"></button>
+  <button id="more" aria-label="More options"><i class="docs-icon-more-vert-20x20"></i></button>
+  <button aria-label="Close"></button>
+</div>
+<div id="surface" class="docsCowWizPositionedSurfaceSurface" style="visibility: hidden">
+  <div role="dialog" class="appsDocsUiWizFindandreplacedialogContainer">
+    <div class="appsDocsUiWizFindandreplacedialogCloseButtonContainer"><button id="dismiss">Close</button></div>
+    <div>
+      <div><span><input id="find" type="text"></span><span class="appsDocsUiWizFindandreplacedialogFindInputCounter" id="counter"></span></div>
+      <div><span><input type="text" id="replacement" value="leave unchanged"></span></div>
+      <div class="appsDocsUiWizFindandreplacedialogCheckboxAndLabel">
+        <input type="checkbox" id="regex"><a href="#regular_expressions">Help</a>
+      </div>
+    </div>
+    <div class="appsDocsUiWizFindandreplacedialogButtonsContainer">
+      <button id="replace">Replace</button><button id="replaceAll">Replace all</button>
+      <button id="previous">Previous</button><button id="next">Next</button>
+    </div>
+  </div>
+</div>
+<script>
+  const byId = id => document.getElementById(id);
+  const quick = byId("quick"), find = byId("find"), regex = byId("regex"), surface = byId("surface");
+  const strings = ["Supplementary Fig. 1", "Supplementary\u00a0Fig. 1",
+    "Supplementary Fig.\u00a01", "Supplementary\u00a0Fig.\u00a01",
+    "Supplementary FigX 1", "Supplementary\tFig. 1", "a+b [2]", "a+b\u00a0[2]"];
+  let current = "", index = 0, matches = [], writes = 0;
+  function show() {
+    byId("counter").textContent = (matches.length ? index + 1 : 0) + " of " + matches.length;
+    byId("next").disabled = byId("previous").disabled = !matches.length;
+  }
+  function update() {
+    matches = strings.filter(s => regex.checked ? new RegExp(find.value, "i").test(s) : s.includes(find.value));
+    index = 0;
+    show();
+  }
+  quick.oninput = () => { current = quick.value; };
+  byId("more").onclick = () => {
+    quick.parentElement.style.visibility = "hidden";
+    setTimeout(() => {
+      surface.style.visibility = "visible";
+      find.value = current;
+      update();
+      find.focus();
+    }, 0);
+  };
+  byId("dismiss").onclick = () => {
+    surface.style.visibility = "hidden";
+    find.value = "";
+  };
+  find.oninput = regex.onchange = update;
+  byId("next").onclick = () => { index = (index + 1) % matches.length; show(); };
+  byId("previous").onclick = () => { index = (index + matches.length - 1) % matches.length; show(); };
+  byId("replace").onclick = byId("replaceAll").onclick = byId("replacement").oninput = () => { writes++; };
+  const bar = () => document.querySelector(".kosaji-find");
+  const count = () => bar()?.querySelector("span").textContent;
+  function start() {
+    quick.parentElement.style.visibility = "visible";
+    quick.value = "";
+    quick.focus();
+  }
+</script>

@@ -154,6 +154,11 @@
     "functions": 100,
     "branches": 78
   },
+  "packages/extension/src/find-spaces.js": {
+    "lines": 100,
+    "functions": 100,
+    "branches": 91
+  },
   "packages/extension/src/google-docs-integration.js": {
     "lines": 83,
     "functions": 87,

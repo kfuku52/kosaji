@@ -2,6 +2,7 @@
   "extension_name": { "message": "Kosaji Cite" },
   "extension_description": { "message": "Google DocsでZotero互換のアクティブ引用をローカル処理します。" },
   "action_title": { "message": "Kosaji Citeを開く" },
+  "find_spaces": { "message": "通常のスペースと改行しないスペースを区別せずに検索" },
   "brand_tagline": { "message": "正確なZotero引用をGoogle Docsのアクティブフィールドへ。" },
   "status_checking": { "message": "ローカルコンポーネントを確認しています…" },
   "status_ready": { "message": "Kosajiを使用できます。" },

@@ -6,6 +6,16 @@ Create and maintain active Zotero citations in Google Docs. Start with a disposa
 2. Run `npm run package:companion:manual:build` from this directory on a clean checkout. Extract the ZIP under `artifacts/`. The manual companion contains source and relies on your installed Node.js runtime.
 3. Follow [manual installation and removal](docs/MANUAL_INSTALL.md). Match the extension and companion versions. Check readiness before attempting any document operation.
 
+## Finding citations
+
+Use **⌘F** (Mac) or **Ctrl+F** in Google Docs and type or paste a phrase such as `Supplementary Fig. 1`. Once the query contains a space, Kosaji uses Docs' regular expression search to match either a regular space or a nonbreaking space at each position. Punctuation stays literal. This is still a substring search, so `Fig. 1` also finds `Fig. 10`.
+
+Press **Enter** for the next match, **Shift+Enter** for the previous match or **Esc** to close. **⋮** returns to Docs' Find and replace dialog with its original regular expression setting. Opening Find and replace directly bypasses the feature.
+
+This works in the current Docs editor with the **More options** button and regular expression controls. It needs no Picker selection, companion or Zotero connection. If Docs changes its controls or they are unavailable, use native Find and replace.
+
+## Setup and citation operations
+
 Open **Setup and diagnostics** to check the companion and Google authorization. The Picker row confirms only that a URL is configured. Setup opens in its own tab. To check access to a specific document, open the Kosaji Cite popup in that document’s tab.
 
 Use **Check again** in the popup or setup page to refresh the status without prompting for consent, opening Picker or creating a document.

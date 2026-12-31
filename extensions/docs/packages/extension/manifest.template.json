@@ -48,7 +48,8 @@
         "https://docs.google.com/document/d/*"
       ],
       "js": [
-        "content-script.js"
+        "content-script.js",
+        "find-spaces.js"
       ],
       "css": [
         "content-script.css"

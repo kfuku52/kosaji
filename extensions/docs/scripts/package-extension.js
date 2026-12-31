@@ -30,6 +30,7 @@ const expectedFiles = [
   "document-session.js",
   "content-script.css",
   "content-script.js",
+  "find-spaces.js",
   "google-docs-integration.js",
   "i18n.js",
   "lib/active-fields.js",

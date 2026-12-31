@@ -1,10 +1,14 @@
 # Privacy
 
-Kosaji Cite processes Google Docs and Zotero data only for citation actions you explicitly request. There is no Kosaji document server, telemetry, advertising, or analytics.
+Kosaji Cite processes Google Docs and Zotero data for citation actions and searches you initiate. There is no Kosaji document server, telemetry, advertising, or analytics.
 
 ## Scope and single purpose
 
-Kosaji Cite inserts and maintains Zotero-compatible active citations and bibliographies in Google Docs. It processes data only to provide that user-facing citation workflow. Kosaji Cite is not affiliated with or endorsed by Google, Zotero, or the Corporation for Digital Scholarship.
+Kosaji Cite helps you find and maintain citations and bibliographies in Google Docs. Kosaji Cite is not affiliated with or endorsed by Google, Zotero, or the Corporation for Digital Scholarship.
+
+## Find in document
+
+When you use quick Find on a supported Google Docs page, the content script reads the search field and displays Docs' match count. It passes an escaped search pattern to the same tab's Find controls to match both ordinary and nonbreaking spaces. This works even on documents you have not selected in Picker. Kosaji does not read the document body for search, save queries, send them to the companion or make network requests for this feature.
 
 ## Data used temporarily
 
@@ -61,4 +65,4 @@ Kosaji uses revision-guarded document writes, strict local message schemas, an a
 
 For questions, use GitHub Issues. See the security policy in the repository for sensitive reports.
 
-Last updated: October 2, 2026.
+Last updated: December 31, 2026.
